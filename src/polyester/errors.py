@@ -22,6 +22,11 @@ AUTH_TEMPORARILY_UNAVAILABLE = "AUTH_TEMPORARILY_UNAVAILABLE"
 # A member call targeted the sub-account's owner: the owner cannot be invited,
 # re-roled or removed. The request changed nothing.
 AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED = "AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED"
+# An API key scoped to a sub-account a trading bot held, after the bot's
+# access ended (while the bot holds it the refusal is AUTH_STRATEGY_BOT_MANAGED).
+# Connect ``failed_precondition``, HTTP 412. Final, not retryable: act with a
+# key of the main account instead.
+AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED = "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED"
 
 # A session-only method refused an account API key (or a session token that
 # carries one): call it with an interactive session token.

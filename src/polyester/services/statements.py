@@ -27,6 +27,8 @@ from polyester.errors import (
 from polyester.gen.ledger.read.v1 import statement_export_pb2 as export_pb2
 from polyester.gen.ledger.read.v1.statement_export_connect import StatementExportServiceClient
 from polyester.models.statements import (
+    STATEMENT_EXPORT_FORMAT_CSV,
+    STATEMENT_EXPORT_FORMAT_PDF,
     STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT,
     STATEMENT_EXPORT_TYPE_BALANCES,
     STATEMENT_EXPORT_TYPE_LEDGER,
@@ -63,6 +65,12 @@ _EXPORT_TYPES = {
     STATEMENT_EXPORT_TYPE_LEDGER: export_pb2.LEDGER,
     STATEMENT_EXPORT_TYPE_BALANCES: export_pb2.BALANCES,
 }
+# The file formats a create may ask for; unset is CSV. A PDF is an account
+# statement only.
+_EXPORT_FORMATS = {
+    STATEMENT_EXPORT_FORMAT_CSV: export_pb2.CSV,
+    STATEMENT_EXPORT_FORMAT_PDF: export_pb2.PDF,
+}
 _EXPORT_POLL_INITIAL = 1.0
 _EXPORT_POLL_MAX = 15.0
 
@@ -95,6 +103,8 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
         asset_id: int | None = None,
+        reporting_currency: str | None = None,
+        format: Literal["csv", "pdf"] | None = None,
     ) -> StatementExport:
         """Ask for the whole statement of ``start_time`` (inclusive) to
         ``end_time`` (exclusive) as one CSV file, produced in the background
@@ -133,6 +143,20 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         :meth:`cancel_export`. :meth:`wait_export` reads the export until it
         is final; the file is downloaded over REST (see
         :class:`~polyester.models.StatementExport`).
+
+        ``reporting_currency`` values every row of the file in that currency,
+        ``"USD"``, appending its type's valued columns (see
+        :func:`~polyester.models.statements.parse_statement_csv`); ``None``
+        or "" values nothing and the file is unchanged. It is sent as given,
+        and a currency the server does not offer is refused by the server. A
+        valued export stays queued until the prices of its whole period are
+        final.
+
+        ``format`` is ``"csv"`` (the default when ``None``) or ``"pdf"``, an
+        account statement only: a PDF of another type, or any other value,
+        raises :class:`PolyesterValidationError` before sending. Both are part
+        of the request: the same ``idempotency_key`` with another currency or
+        format is refused with ``ERROR_CODE_IDEMPOTENCY_KEY_REUSED``.
         """
         export_type = _EXPORT_TYPES.get(type) if isinstance(type, str) else None
         if export_type is None:
@@ -160,9 +184,28 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
                 f"{EXPORT_IDEMPOTENCY_KEY_MAX_LEN} characters: letters, digits, '.', '_', ':' "
                 "or '-'"
             )
+        if reporting_currency is not None and not isinstance(reporting_currency, str):
+            raise PolyesterValidationError("reporting_currency must be a string such as 'USD'")
+        export_format = None
+        if format is not None:
+            export_format = _EXPORT_FORMATS.get(format) if isinstance(format, str) else None
+            if export_format is None:
+                raise PolyesterValidationError(
+                    f"format must be {STATEMENT_EXPORT_FORMAT_CSV!r} or "
+                    f"{STATEMENT_EXPORT_FORMAT_PDF!r}, not {format!r}"
+                )
+            if export_format == export_pb2.PDF and type != STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT:
+                raise PolyesterValidationError(
+                    f"format {STATEMENT_EXPORT_FORMAT_PDF!r} is for type "
+                    f"{STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT!r} only, not {type!r}"
+                )
         request = export_pb2.CreateStatementExportRequest(
             type=export_type, idempotency_key=idempotency_key
         )
+        if reporting_currency:
+            request.reporting_currency = reporting_currency
+        if export_format is not None:
+            request.format = export_format
         request.start_time.CopyFrom(start_ts)
         request.end_time.CopyFrom(end_ts)
         if asset_id is not None:

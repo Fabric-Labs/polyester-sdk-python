@@ -1403,6 +1403,20 @@ returns: it needs no credentials and works for at most 60 seconds
 printing shows `[REDACTED]`; call `url.reveal()` to hand it on, and never share,
 store or log it.
 
+`create_export(..., reporting_currency="USD")` also values every row in USD: the
+file appends `reporting_currency` and price, value and price time columns after
+its type's own, and the parsers read them into each row's `price`, `value` and
+`price_time` (`fee_value` on an account statement; the opening and closing
+prices and values, `credits_value`, `debits_value` and `revaluation` on
+balances). A price is the asset's USD index price for the minute holding the
+instant, at most 24 hours old; a value is the amount times the price, rounded
+once to 18 fractional digits. Without a price, the price, value and time are
+`None`, never zero. A valued export stays `"queued"` until the prices of its
+whole period are final. `format="pdf"` produces an account statement as a PDF
+(another type with `"pdf"` raises `PolyesterValidationError` before sending);
+save the download under the download URL's `filename`, which ends `.csv` or
+`.pdf`.
+
 ## Price alerts (devnet)
 
 `client.alerts` manages durable price alerts. Available on devnet; not yet

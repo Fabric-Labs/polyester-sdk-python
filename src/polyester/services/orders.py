@@ -20,6 +20,7 @@ from polyester.codecs.decode.orders import (
     cancel_all_from_proto,
     get_order_from_proto,
     modify_order_from_proto,
+    modify_result_read_from_proto,
     order_mutation_from_proto,
     orders_list_from_proto,
     preview_order_from_proto,
@@ -36,6 +37,7 @@ from polyester.codecs.orders import (
     check_modify_behavior,
     create_order_to_proto,
     modify_order_to_proto,
+    modify_result_request_id,
     normalize_create_order_request,
     parse_optional_subaccount_id,
     preview_order_to_proto,
@@ -62,6 +64,7 @@ from polyester.gen.orders.v1.orders_read_connect import OrdersReadServiceClient
 from polyester.gen.orders.v1.orders_read_pb2 import (
     GetBatchReplaceStatusRequest,
     GetBatchReplaceStatusResponse,
+    GetModifyOrderResultRequest,
     GetOpenOrdersRequest,
     GetOrderHistoryRequest,
     GetOrderRequest,
@@ -81,6 +84,7 @@ from polyester.models import (
     CreateOrderRequest,
     GetOrderResult,
     ModifyOrderResult,
+    ModifyResultRead,
     OrderId,
     OrderKey,
     OrderMutationResult,
@@ -678,6 +682,58 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             lambda client, req: client.modify_order(req),
             proto_request,
             modify_order_from_proto,
+        )
+
+    async def get_modify_result(
+        self,
+        *,
+        request_id: str,
+        account: AccountScope | None = None,
+        sub_account_id: str | int | None = None,
+    ) -> ModifyResultRead:
+        """Read the outcome of the modification sent with ``request_id``.
+
+        Readable as soon as :meth:`modify` returns, for 5 minutes. ``phase``
+        is ``in_flight`` while the accepted modification has no final answer
+        yet (read again shortly), or ``answered`` with ``result``: an applied
+        modification has ``action_taken`` and its order IDs, a rejected one an
+        empty ``action_taken`` and its ``code``.
+
+        - ``unavailable`` raises the retryable
+          :class:`~polyester.errors.PolyesterServerError`: the result can't be
+          established yet, so send the same request again.
+        - ``not_found`` (:func:`~polyester.errors.is_not_found`) means no
+          modification is in flight or retained under this ``request_id``:
+          none was accepted with it, :meth:`modify` itself raised the
+          rejection, or the 5 minutes ended. It never proves a rejection:
+          reconcile the order itself with :meth:`get`, and never modify again
+          because a result is not found.
+
+        Use a fresh ``request_id`` for each distinct modification. One used
+        again after its 60-second replay names the newest modification
+        accepted under it; compare the result's ``ts_ns`` with when the
+        modification was sent. A ``request_id`` that is not 1 to 64 of
+        ``[A-Za-z0-9._:/-]`` raises :class:`PolyesterValidationError` before
+        sending. Each read costs one unit of the account's trading read limit.
+        """
+        request = GetModifyOrderResultRequest(request_id=modify_result_request_id(request_id))
+        parsed_sub = parse_optional_subaccount_id(
+            self._resolve_sub_account_id(sub_account_id, account=account)
+        )
+        if parsed_sub is not None:
+            request.subaccount_id = parsed_sub
+        return await unary_auth_decoded(
+            self._transport,
+            OrdersReadServiceClient,
+            lambda client, req: client.get_modify_order_result(req),
+            request,
+            echoed(
+                "GetModifyOrderResult",
+                "request_id",
+                request.request_id,
+                lambda msg: msg.request_id or None,
+                modify_result_read_from_proto,
+            ),
         )
 
     async def cancel_all(

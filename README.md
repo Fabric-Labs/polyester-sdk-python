@@ -1562,6 +1562,22 @@ await client.orders.modify(
 )
 ```
 
+When a modify's outcome is unknown (a timeout, a dropped connection), read it
+by its `request_id` with `orders.get_modify_result`, for 5 minutes after the
+modify: `phase` is `in_flight` until the modification has its final answer,
+then `answered` with the `result` `orders.modify` returns (a rejected one has
+an empty `action_taken` and its `code`). A retryable `PolyesterServerError`
+means the result can't be established yet: read again. A not-found error
+never proves a rejection: reconcile the order itself with `orders.get`, and
+never modify again because a result is not found. Use a fresh `request_id` for
+each distinct modification.
+
+```python
+outcome = await client.orders.get_modify_result(request_id="quote-7:refresh/42")
+if outcome.phase == "answered" and outcome.result is not None:
+    print(outcome.result.action_taken or outcome.result.code)
+```
+
 A stop-loss or take-profit with `order_type="market"` takes an optional
 slippage cap, `max_slippage_ticks` (Q9 ticks) or `max_slippage_bps` (1–10000
 for a buy, 1–9999 for a sell), at most one; without one the pair's default

@@ -518,6 +518,7 @@ class SyncOrdersService(_SyncSubscribeService):
 
     get = call(AsyncOrdersService.get)
     get_batch_replace_status = call(AsyncOrdersService.get_batch_replace_status)
+    get_modify_result = call(AsyncOrdersService.get_modify_result)
     list_history = call(AsyncOrdersService.list_history)
     list_open = call(AsyncOrdersService.list_open)
     modify = call(AsyncOrdersService.modify)

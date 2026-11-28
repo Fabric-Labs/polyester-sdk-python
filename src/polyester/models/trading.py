@@ -749,6 +749,21 @@ class ModifyOrderResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     ts_ns: int | None = None
 
 
+class ModifyResultRead(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """The outcome of a modification, read by its ``request_id``.
+
+    ``phase`` is ``in_flight`` while the accepted modification has no final
+    answer yet (``result`` is ``None``: read again shortly), or ``answered``
+    with ``result``, the answer ``orders.modify`` returns: an applied
+    modification has ``action_taken`` and its order IDs, a rejected one an
+    empty ``action_taken`` and its ``code``.
+    """
+
+    request_id: str
+    phase: str
+    result: ModifyOrderResult | None = None
+
+
 class CancelledOrder(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One order whose cancellation a cancel-all requested."""
 

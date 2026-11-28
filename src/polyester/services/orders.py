@@ -527,6 +527,14 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         limit raises :class:`~polyester.errors.PolyesterRateLimitError` and is
         not evaluated, so debounce previews and back off instead of retrying
         at once.
+
+        A post-only limit order is checked against a recent best opposite
+        price, as :meth:`create` checks it: one that would cross previews
+        ``admissible=False`` with ``rejection.code`` ``"POST_ONLY_CROSS"``. A
+        pegged order is checked at the price its peg sets, never at its cap.
+        The check is skipped when no recent price is available or a pegged
+        order's price cannot be set from it, and the book can move, so
+        :meth:`create` may still refuse the order with ``POST_ONLY_CROSS``.
         """
         normalized = normalize_create_order_request(request, **kwargs)
         normalized = msgspec.structs.replace(
@@ -1004,6 +1012,11 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
           account has no retained batch with this ID: none was accepted for
           it, or the window ended. It never proves that a replacement was
           rejected.
+
+        Only a batch that admitted at least one item keeps its result, with its
+        original ``accepted_ts_ns``: one whose every item was rejected keeps
+        none, so a repeat under its request ID is evaluated as a new request
+        and this read answers ``not_found`` for it.
 
         After the window, reconcile the individual orders with
         :meth:`get`, by each item's old and replacement order IDs, and never

@@ -332,7 +332,14 @@ class OrderTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
 
 
 class AttachedRiskLegState(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """Runtime state for one attached take-profit, stop-loss, or trailing leg."""
+    """Runtime state for one attached take-profit, stop-loss, or trailing leg.
+
+    ``status`` is ``"created"`` while the parent order has no executable
+    settled exposure, and ``"running"`` once settled fills move it there, even
+    if no full quantity step remains; the leg can fire only while a full
+    quantity step is available, and stays ``"running"`` when it fires, with its
+    child order in ``child_order_id``. An attached leg never shows ``"armed"``.
+    """
 
     status: str = ""
     armed_ts_ns: str = ""
@@ -1438,6 +1445,9 @@ class BatchReplaceOrdersResult(msgspec.Struct, kw_only=True, omit_defaults=True)
     results: list[BatchReplaceAdmissionItem]
     accepted_count: int = 0
     rejected_count: int = 0
+    # When the account's trading engine admitted the batch, in nanoseconds
+    # since the Unix epoch; a replay under the same request ID returns the
+    # same value.
     accepted_ts_ns: int = 0
 
 

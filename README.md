@@ -624,6 +624,15 @@ boundary, not an expected fill price. A rejection's `code` names the refusal
 as `orders.create` would raise it (`ERROR_CODE_BAD_QTY`), with its field
 violations; `evaluated_at_ms` records when admission was
 evaluated. Preview is not deployed on every API
+boundary, not an expected fill price. Rejections carry stable labels such as
+`BAD_QTY` plus field violations; `evaluated_at_ms` records when admission was
+evaluated. A post-only limit order is checked against a recent best opposite
+price, as create checks it: one that would cross previews `admissible=False`
+with the `POST_ONLY_CROSS` rejection. A pegged order is checked at the price its
+peg sets, never at its cap. The check is skipped when no recent price is
+available or a pegged order's price cannot be set from it, and the book can
+move, so create may still refuse the order with `POST_ONLY_CROSS`. Preview is
+not deployed on every API
 host, so handle an unimplemented/not-found response and do not make Preview a
 prerequisite for order submission.
 
@@ -1765,6 +1774,14 @@ answer `ERROR_CODE_TRIGGER_NOT_FOUND`, which also names an ID that is none of
 the account's triggers: treat it as ended only for a trigger you know you
 created. An ended ladder or TWAP answers the same; a running one still
 answers `ERROR_CODE_TRIGGER_NOT_MODIFIABLE` to anything but a cancel.
+
+For `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`, a cancel is safe to send
+again, and a repeat may answer `ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS` while
+the first is still being applied (wait and send it again, or read the trigger);
+before retrying a pause, resume or modify, read the trigger with
+`triggers.get(trigger_id=...)`, or list an OCO's legs by its order list ID or
+client list ID. Read the status a resume leaves from its result rather than
+assume `"armed"`.
 
 Trigger IDs are opaque, per-account values: use one only as the API gave it,
 for the account that owns it, and derive nothing from it. IDs and page tokens

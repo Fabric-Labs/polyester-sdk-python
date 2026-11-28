@@ -276,7 +276,8 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         25 ms, doubling up to 500 ms, for about 2 seconds, then raises
         ``PolyesterServerError``.
 
-        With the catalogs loaded, the trigger's ``symbol`` names its pair.
+        With the catalogs loaded, the trigger's ``symbol`` names its pair. A
+        trigger that has ended stays readable with no expiry.
         """
         request = GetTriggerRequest(trigger_id=id_to_int(trigger_id, "trigger_id"))
         parsed_sub = parse_optional_subaccount_id(
@@ -858,6 +859,13 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         :func:`~polyester.errors.is_trigger_already_ended` tells the first
         apart; ``TRIGGER_NOT_FOUND`` also names an ID that is none of the
         account's triggers, so the helper leaves it out.
+
+        Read the status a resume leaves from the result rather than assume
+        ``"armed"``: a standalone stop-loss or take-profit resumes ``"armed"``;
+        a trailing stop ``"armed"``, or ``"created"`` while its activation
+        price has not activated it; an attached leg ``"running"`` once its
+        parent order has a settled fill, else ``"created"``; an OCO leg
+        ``"running"``. A TWAP or ladder cannot be paused or resumed.
         """
         request = ResumeTriggerRequest(
             trigger_id=id_to_int(trigger_id, "trigger_id"),

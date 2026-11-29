@@ -13,6 +13,7 @@ from polyester.codecs.scalars import (
     format_id,
     timestamp_parts_to_datetime,
 )
+from polyester.gen.orders.v1 import orders_pb2
 
 _ENUM_PREFIXES = (
     "SIDE_",
@@ -83,6 +84,34 @@ def error_code_name(enum_type: EnumTypeWrapper, value: int) -> str:
         return enum_type.Name(value)
     except (ValueError, TypeError):
         return f"UNKNOWN_ERROR_CODE({value})"
+
+
+def order_error_code(raw_code: int) -> str:
+    """An Orders API refusal as every order path names it, and as
+    ``PolyesterApiError.code`` does: the full ``orders.v1.ErrorCode`` name
+    (``ERROR_CODE_MIN_QTY``). A number this SDK does not know reads
+    ``UNKNOWN_ERROR_CODE(n)``."""
+    return error_code_name(orders_pb2.ErrorCode, raw_code)
+
+
+def order_error_code_from_name(name: str) -> str:
+    """An Orders API refusal sent as its name, with or without the
+    ``ERROR_CODE_`` prefix (``POST_ONLY_CROSS``), as :func:`order_error_code`
+    names its number (``ERROR_CODE_POST_ONLY_CROSS``). A name this SDK does
+    not know carries no number, so it stays as sent; empty stays empty."""
+    if not name:
+        return ""
+    prefixed = name if name.startswith("ERROR_CODE_") else f"ERROR_CODE_{name}"
+    value = orders_pb2.ErrorCode.DESCRIPTOR.values_by_name.get(prefixed)
+    return order_error_code(value.number) if value is not None else name
+
+
+def order_refusal_code(detail: orders_pb2.ErrorDetail, name: str) -> str:
+    """A batch item's refusal as :func:`order_error_code` names it: from the
+    code of its ``orders.v1.ErrorDetail``, or from the name the item carries
+    when the detail has no code. Empty for an item with neither."""
+    code = int(detail.code)
+    return order_error_code(code) if code else order_error_code_from_name(name)
 
 
 def has_field(message: Message, field_name: str) -> bool:

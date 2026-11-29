@@ -121,16 +121,16 @@ async def test_batch_create_keeps_each_rejections_field_violations() -> None:
         {
             "status": "rejected",
             "client_order_id": "off-tick",
-            "code": "error_code_price_tick_size",
+            "code": "ERROR_CODE_PRICE_TICK_SIZE",
             "violations": _violations(TICK_FIELD, "tick_size", TICK_MESSAGE),
         },
         {
             "status": "rejected",
             "client_order_id": "tiny",
-            "code": "error_code_min_qty",
+            "code": "ERROR_CODE_MIN_QTY",
             "violations": _violations(QTY_FIELD, "minimum", QTY_MESSAGE),
         },
-        {"status": "rejected", "client_order_id": "plain", "code": "error_code_bad_price"},
+        {"status": "rejected", "client_order_id": "plain", "code": "ERROR_CODE_BAD_PRICE"},
     ]
 
 
@@ -208,7 +208,8 @@ async def test_batch_cancel_and_replace_keep_each_rejections_field_violations() 
         {
             "status": "rejected",
             "order_id": format_id(45),
-            "code": "INVALID_ARGUMENT",
+            # Named from the typed detail, not the item's code string.
+            "code": "ERROR_CODE_MIN_QTY",
             "violations": _violations(QTY_FIELD, "minimum", QTY_MESSAGE),
         },
     ]
@@ -250,7 +251,7 @@ async def test_batch_cancel_and_replace_keep_each_rejections_field_violations() 
     admitted, rejected = replaced.results
     assert _public(admitted).get("violations") is None
     assert _public(rejected)["violations"] == _violations(TICK_FIELD, "tick_size", TICK_MESSAGE)
-    assert (rejected.old_order_id, rejected.code) == (format_id(44), "PRICE_TICK_SIZE")
+    assert (rejected.old_order_id, rejected.code) == (format_id(44), "ERROR_CODE_PRICE_TICK_SIZE")
 
 
 @pytest.mark.asyncio
@@ -288,7 +289,7 @@ async def test_batch_cancel_keeps_an_unresolved_order_id_empty() -> None:
     assert [item.order_id for item in result.results] == [format_id(42), "", format_id(77)]
     assert (result.results[1].client_order_id, result.results[1].code) == (
         "missing",
-        "ORDER_UNKNOWN",
+        "ERROR_CODE_ORDER_UNKNOWN",
     )
 
 

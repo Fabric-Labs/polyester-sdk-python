@@ -359,7 +359,7 @@ def test_preview_order_rejection_with_violations() -> None:
     )
     assert preview.admissible is False
     assert preview.rejection is not None
-    assert preview.rejection.code == "BAD_QTY"
+    assert preview.rejection.code == "ERROR_CODE_BAD_QTY"
     assert len(preview.rejection.violations) == 1
     assert preview.rejection.violations[0].field_path == "order.qty"
     assert preview.rejection.violations[0].rule_id == "qty.min"

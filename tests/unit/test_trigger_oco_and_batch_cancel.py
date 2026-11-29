@@ -382,7 +382,7 @@ async def test_batch_cancel_sends_the_ids_in_order_and_reads_each_result(oco_cli
     assert accepted == BatchCancelTriggerResultItem(status="accepted", trigger_id=format_id(TP_ID))
     assert rejected.status == "rejected"
     assert rejected.trigger_id == format_id(SL_ID)
-    assert rejected.code == "RATE_LIMIT_EXCEEDED"
+    assert rejected.code == "ERROR_CODE_RATE_LIMIT_EXCEEDED"
     assert rejected.rate_limit is not None
     assert rejected.rate_limit.retry_after_ms == 250
     assert rejected.violations == [

@@ -118,7 +118,8 @@ def test_order_error_codes(code: str) -> None:
         market=btc_market(),
     )
     assert preview.rejection is not None
-    assert preview.rejection.code == code.removeprefix("ERROR_CODE_")
+    # A preview names the refusal as the raised error does.
+    assert preview.rejection.code == code
 
 
 def test_auth_temporarily_unavailable_code() -> None:

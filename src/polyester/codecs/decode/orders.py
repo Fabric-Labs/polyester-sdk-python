@@ -19,6 +19,9 @@ from polyester.codecs.proto_helpers import (
     format_optional_uint64_id,
     format_uint64_id,
     has_field,
+    order_error_code,
+    order_error_code_from_name,
+    order_refusal_code,
     proto_enum_name,
     timestamp_to_ms,
     timestamp_to_rfc3339,
@@ -679,27 +682,15 @@ def order_mutation_from_proto(msg, *, market: OrderMarket | None) -> OrderMutati
     )
 
 
-def _error_code_label(raw_code: int) -> str:
-    if raw_code == 0:
-        return "UNSPECIFIED"
-    try:
-        code = orders_pb2.ErrorCode.Name(raw_code)
-    except (ValueError, TypeError):
-        return f"UNKNOWN_ERROR_CODE({raw_code})"
-    if not code or code == str(raw_code):
-        return f"UNKNOWN_ERROR_CODE({raw_code})"
-    return code.removeprefix("ERROR_CODE_")
-
-
 def reject_reason_label(raw_code: int) -> str:
     """An order's or order event's ``reject_reason``, and an order command
     outcome's ``reason``: the Orders API error code in lower case without its
     ``ERROR_CODE_`` prefix (``post_only_cross``). A code this SDK does not know
     reads ``UNKNOWN_ERROR_CODE(n)``."""
-    label = _error_code_label(raw_code)
+    label = order_error_code(raw_code)
     if label.startswith("UNKNOWN_ERROR_CODE("):
         return label
-    return label.lower()
+    return label.removeprefix("ERROR_CODE_").lower()
 
 
 def cancel_reason_label(raw: int) -> str:
@@ -725,7 +716,7 @@ def _order_error_detail_from_proto(
     msg: orders_pb2.ErrorDetail, *, symbol: str | None
 ) -> OrderErrorDetail:
     return OrderErrorDetail(
-        code=_error_code_label(int(msg.code)),
+        code=order_error_code(int(msg.code)),
         violations=_field_violations_from_proto(msg),
         rate_limit=(
             rate_limit_detail_from_proto(msg.rate_limit) if msg.HasField("rate_limit") else None
@@ -907,7 +898,7 @@ def batch_replace_from_proto(
             replacement_order_id=(
                 format_uint64_id(item.replacement_order_id) if item.replacement_order_id else ""
             ),
-            code=item.code,
+            code=order_refusal_code(item.error, item.code),
             rate_limit=(
                 rate_limit_detail_from_proto(item.error.rate_limit)
                 if item.HasField("error") and item.error.HasField("rate_limit")
@@ -951,17 +942,6 @@ def batch_replace_from_proto(
     )
 
 
-def batch_replace_item_error_code(code: str) -> str:
-    """Name a batch replace status item's refusal as ``PolyesterApiError.code``
-    names it: ``POST_ONLY_CROSS`` becomes ``ERROR_CODE_POST_ONLY_CROSS``, the
-    code a single modify raises. A code this SDK does not know stays as sent;
-    empty stays empty."""
-    if not code:
-        return ""
-    prefixed = code if code.startswith("ERROR_CODE_") else f"ERROR_CODE_{code}"
-    return prefixed if prefixed in orders_pb2.ErrorCode.DESCRIPTOR.values_by_name else code
-
-
 def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
     if not msg.batch_request_id:
         raise PolyesterResponseContractError("GetBatchReplaceStatus", "missing batch_request_id")
@@ -991,8 +971,7 @@ def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
                     else ""
                 ),
                 order_status=proto_enum_name(OrderStatus, item.order_status),
-                code=item.code,
-                error_code=batch_replace_item_error_code(item.code),
+                code=order_error_code_from_name(item.code),
                 updated_ts_ns=ts_ns_from_response(
                     item.updated_ts_ns,
                     context="GetBatchReplaceStatus",
@@ -1067,16 +1046,7 @@ def _batch_create_result_item(item, market: OrderMarket) -> BatchCreateResultIte
             ),
         )
     if item.HasField("rejected"):
-        raw_code = int(item.rejected.error.code)
-        if raw_code == 0:
-            code = "error_code_unspecified"
-        try:
-            if raw_code:
-                code = proto_enum_name(orders_pb2.ErrorCode, raw_code)
-        except (ValueError, TypeError):
-            code = f"unknown_error_code({raw_code})"
-        if raw_code and code == str(raw_code):
-            code = f"unknown_error_code({raw_code})"
+        code = order_error_code(int(item.rejected.error.code))
         rate_limit = (
             rate_limit_detail_from_proto(item.rejected.error.rate_limit)
             if item.rejected.HasField("error") and item.rejected.error.HasField("rate_limit")
@@ -1162,7 +1132,7 @@ def batch_cancel_from_proto(msg: orders_pb2.BatchCancelOrdersResponse) -> BatchC
             status=_batch_cancel_item_status(item.status),
             order_id=format_uint64_id(item.order_id) if item.order_id else "",
             client_order_id=item.client_order_id,
-            code=item.code,
+            code=order_refusal_code(item.error, item.code),
             rate_limit=(
                 rate_limit_detail_from_proto(item.error.rate_limit)
                 if item.HasField("error") and item.error.HasField("rate_limit")

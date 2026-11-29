@@ -67,6 +67,6 @@ def test_batch_create_rejection_exposes_existing_order_id() -> None:
     )
 
     duplicate, capacity = result.results
-    assert duplicate.code == "error_code_conflict_duplicate_client_order_id"
+    assert duplicate.code == "ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID"
     assert duplicate.existing_order_id == format_id(4242)
     assert capacity.existing_order_id == ""

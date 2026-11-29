@@ -25,6 +25,7 @@ from polyester.codecs.proto_helpers import (
     error_code_name,
     format_uint64_id,
     optional_timestamp_ceil,
+    order_error_code,
     rfc3339_ceil,
     u128_to_str,
 )
@@ -196,7 +197,7 @@ def _ladder_cause(detail) -> tuple[str | None, int | None]:
     ``None`` for each one it leaves unset (any other detail sets neither)."""
     if detail is None or detail.DESCRIPTOR.full_name != "orders.v1.ErrorDetail":
         return None, None
-    cause = error_code_name(orders_pb2.ErrorCode, detail.cause_code) if detail.cause_code else None
+    cause = order_error_code(detail.cause_code) if detail.cause_code else None
     level = int(detail.level_index) if detail.HasField("level_index") else None
     return cause, level
 
@@ -570,7 +571,7 @@ def _map_connect_error(exc: ConnectError):
             if full_name == "polyester.ratelimit.v1.RateLimitDetail":
                 return _rate_limit_error(error_message, proto_detail=unpacked)
             if full_name == "orders.v1.ErrorDetail":
-                code_name = error_code_name(orders_pb2.ErrorCode, unpacked.code)
+                code_name = order_error_code(unpacked.code)
                 # A permission refusal raises the same error as its REST
                 # problem (HTTP 403), code included. A sub-account policy
                 # code is one only when its status says so: a policy cap

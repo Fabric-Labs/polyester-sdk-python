@@ -14,10 +14,8 @@ from werkzeug import Request, Response
 
 from polyester import PolyesterAuthError, PolyesterBatchReplaceTimeoutError
 from polyester.auth import ApiKeyCredentials
-from polyester.codecs.decode.orders import (
-    batch_replace_item_error_code,
-    batch_replace_status_from_proto,
-)
+from polyester.codecs.decode.orders import batch_replace_status_from_proto
+from polyester.codecs.proto_helpers import order_error_code_from_name
 from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
@@ -124,7 +122,7 @@ def test_status_counts_that_cannot_describe_admission_are_contract_errors(
     ],
 )
 def test_item_code_maps_to_the_error_code_a_modify_raises(code: str, want: str) -> None:
-    assert batch_replace_item_error_code(code) == want
+    assert order_error_code_from_name(code) == want
 
 
 def _orders_service(httpserver: HTTPServer) -> tuple[AsyncOrdersService, TransportFactory]:

@@ -971,6 +971,10 @@ class CancelOcoResult(msgspec.Struct, kw_only=True, omit_defaults=True):
 class BatchCancelTriggerResultItem(msgspec.Struct, kw_only=True, omit_defaults=True):
     status: str = ""
     trigger_id: str = ""
+    # A rejected item's refusal as ``PolyesterApiError.code`` and every other
+    # order path name it (``ERROR_CODE_ORDER_UNKNOWN``), or
+    # ``UNKNOWN_ERROR_CODE(n)`` for a number this SDK does not know; empty for
+    # an accepted item.
     code: str = ""
     rate_limit: RateLimitDetail | None = None
     # Field violations a rejection names, in the order the server sent them;
@@ -1501,6 +1505,10 @@ class BatchCancelResultItem(msgspec.Struct, kw_only=True, omit_defaults=True):
     status: str = ""
     order_id: str = ""
     client_order_id: str = ""
+    # A rejected item's refusal as ``PolyesterApiError.code`` and every other
+    # order path name it (``ERROR_CODE_ORDER_UNKNOWN``), or
+    # ``UNKNOWN_ERROR_CODE(n)`` for a number this SDK does not know; empty for
+    # an accepted item.
     code: str = ""
     rate_limit: RateLimitDetail | None = None
     # Field violations a rejection names, in the order the server sent them;

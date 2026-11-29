@@ -20,6 +20,8 @@ from polyester.codecs.proto_helpers import (
     format_uint64_id,
     has_field,
     order_error_code,
+    order_error_code_from_name,
+    order_refusal_code,
     proto_enum_name,
     timestamp_to_ms,
     timestamp_to_rfc3339,
@@ -896,13 +898,7 @@ def batch_replace_from_proto(
             replacement_order_id=(
                 format_uint64_id(item.replacement_order_id) if item.replacement_order_id else ""
             ),
-            # The refusal as every order path names it: from its error detail,
-            # or from the name the item carries when the detail has no code.
-            code=(
-                order_error_code(int(item.error.code))
-                if item.error.code
-                else batch_replace_item_error_code(item.code)
-            ),
+            code=order_refusal_code(item.error, item.code),
             rate_limit=(
                 rate_limit_detail_from_proto(item.error.rate_limit)
                 if item.HasField("error") and item.error.HasField("rate_limit")
@@ -946,19 +942,6 @@ def batch_replace_from_proto(
     )
 
 
-def batch_replace_item_error_code(code: str) -> str:
-    """Name a batch replace item's refusal, sent as its name without the
-    prefix, as :func:`order_error_code` names it: ``POST_ONLY_CROSS`` becomes
-    ``ERROR_CODE_POST_ONLY_CROSS``, the code a single modify raises. A name
-    this SDK does not know carries no number, so it stays as sent; empty
-    stays empty."""
-    if not code:
-        return ""
-    prefixed = code if code.startswith("ERROR_CODE_") else f"ERROR_CODE_{code}"
-    value = orders_pb2.ErrorCode.DESCRIPTOR.values_by_name.get(prefixed)
-    return order_error_code(value.number) if value is not None else code
-
-
 def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
     if not msg.batch_request_id:
         raise PolyesterResponseContractError("GetBatchReplaceStatus", "missing batch_request_id")
@@ -988,7 +971,7 @@ def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
                     else ""
                 ),
                 order_status=proto_enum_name(OrderStatus, item.order_status),
-                code=batch_replace_item_error_code(item.code),
+                code=order_error_code_from_name(item.code),
                 updated_ts_ns=ts_ns_from_response(
                     item.updated_ts_ns,
                     context="GetBatchReplaceStatus",
@@ -1149,7 +1132,7 @@ def batch_cancel_from_proto(msg: orders_pb2.BatchCancelOrdersResponse) -> BatchC
             status=_batch_cancel_item_status(item.status),
             order_id=format_uint64_id(item.order_id) if item.order_id else "",
             client_order_id=item.client_order_id,
-            code=item.code,
+            code=order_refusal_code(item.error, item.code),
             rate_limit=(
                 rate_limit_detail_from_proto(item.error.rate_limit)
                 if item.HasField("error") and item.error.HasField("rate_limit")

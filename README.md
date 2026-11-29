@@ -499,10 +499,13 @@ releasing local state.
 Every order path names a refusal in one form, the one `PolyesterApiError.code`
 uses: the full `orders.v1.ErrorCode` name, such as `ERROR_CODE_MIN_QTY`, or
 `UNKNOWN_ERROR_CODE(n)` for a number this SDK does not know. Each path has one
-field for it, `code`: the error `orders.create` raises, `orders.preview`'s
-`rejection`, and a rejected `batch_create` item, `batch_replace` item and
-batch replace status item. A status item carries only the refusal's name, so a
-name this SDK does not know stays as sent.
+field for it, `code`: the error `orders.create` (and `triggers.cancel`)
+raises, `orders.preview`'s `rejection`, and a rejected `batch_create` item,
+`batch_replace` item, batch replace status item, `batch_cancel` item and
+`triggers.batch_cancel` item. A batch item is named from its error detail's
+code, or from the name it carries when the detail has none. A status item
+carries only the refusal's name, so a name this SDK does not know stays as
+sent.
 
 Attached take-profit / stop-loss use the same friendly keys as the read
 model (`trigger_price`, `trigger_price_source`, `order_type`, `limit_price`). Child execution is

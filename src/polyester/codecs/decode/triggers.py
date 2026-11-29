@@ -14,7 +14,12 @@ from polyester.codecs.decode.orders import (
     pair_symbol,
 )
 from polyester.codecs.decode.ratelimit import rate_limit_detail_from_proto
-from polyester.codecs.proto_helpers import format_uint64_id, has_field, proto_enum_name
+from polyester.codecs.proto_helpers import (
+    format_uint64_id,
+    has_field,
+    order_refusal_code,
+    proto_enum_name,
+)
 from polyester.codecs.proto_helpers import timestamp_to_datetime as _timestamp
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
@@ -534,7 +539,7 @@ def batch_cancel_triggers_from_proto(
             BatchCancelTriggerResultItem(
                 status=status,
                 trigger_id=format_uint64_id(item.trigger_id),
-                code=item.code,
+                code=order_refusal_code(item.error, item.code),
                 rate_limit=(
                     rate_limit_detail_from_proto(item.error.rate_limit)
                     if item.HasField("error") and item.error.HasField("rate_limit")

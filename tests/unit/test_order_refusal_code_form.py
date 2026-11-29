@@ -1,10 +1,11 @@
 """Every order path names a refusal as ``PolyesterApiError.code`` does.
 
 The server refuses the same below-minimum BTC-USDT order on each path with
-the same ``orders.v1.ErrorCode``. ``orders.create`` raises it, ``preview``
-reports it as ``rejection.code``, and a ``batch_create``, ``batch_replace``
-and batch replace status item as its ``code``: one field each, in one form,
-the full enum name (``ERROR_CODE_MIN_QTY``), or
+the same ``orders.v1.ErrorDetail``. ``orders.create`` and
+``triggers.cancel`` raise it, ``preview`` reports it as ``rejection.code``,
+and a ``batch_create``, ``batch_replace``, batch replace status,
+``batch_cancel`` and ``triggers.batch_cancel`` item as its ``code``: one field
+each, in one form, the full enum name (``ERROR_CODE_MIN_QTY``), or
 ``UNKNOWN_ERROR_CODE(n)`` for a number this SDK does not know. Each call goes
 to a local server; nothing is live.
 """
@@ -24,6 +25,7 @@ from polyester import AsyncPolyester
 from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterApiError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
+from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models import OrderId
 from tests.hardening_support import (
     HttpScript,
@@ -71,7 +73,7 @@ class Server:
 
     def answer(self, rpc: str) -> HttpScript:
         detail = _detail(self.code)
-        if rpc == "CreateOrder":
+        if rpc in ("CreateOrder", "CancelTrigger"):
             value = base64.b64encode(detail.SerializeToString()).decode()
             return HttpScript.json(
                 400,
@@ -105,6 +107,36 @@ class Server:
                         item_index=0,
                         status=orders_pb2.BATCH_REPLACE_ITEM_ADMISSION_STATUS_REJECTED,
                         old_order_id=44,
+                        code=_sent_name(self.code),
+                        error=detail,
+                    )
+                ],
+                rejected_count=1,
+            )
+        elif rpc == "BatchCancelOrders":
+            response = orders_pb2.BatchCancelOrdersResponse(
+                results=[
+                    orders_pb2.BatchCancelResultItem(
+                        status=orders_pb2.BatchCancelResultItem.REJECTED,
+                        order_id=44,
+                        code=_sent_name(self.code),
+                        error=detail,
+                    ),
+                    # Only the name, with no typed code.
+                    orders_pb2.BatchCancelResultItem(
+                        status=orders_pb2.BatchCancelResultItem.REJECTED,
+                        order_id=45,
+                        code="ORDER_UNKNOWN",
+                    ),
+                ],
+                rejected_count=2,
+            )
+        elif rpc == "BatchCancelTriggers":
+            response = triggers_pb2.BatchCancelTriggersResponse(
+                results=[
+                    triggers_pb2.BatchCancelTriggersResultItem(
+                        status=triggers_pb2.BatchCancelTriggersResultItem.REJECTED,
+                        trigger_id=46,
                         code=_sent_name(self.code),
                         error=detail,
                     )
@@ -195,12 +227,27 @@ async def _codes(client: AsyncPolyester) -> dict[str, str]:
     assert _violations(replaced) == VIOLATIONS
     status = await client.orders.get_batch_replace_status(batch_request_id=format_id(9))
     (read,) = status.items
+    canceled = await client.orders.batch_cancel(
+        items=[{"key": OrderId(format_id(44))}, {"key": OrderId(format_id(45))}]
+    )
+    cancel_item, name_only = canceled.results
+    assert _violations(cancel_item) == VIOLATIONS
+    # A refusal sent only by name reads the same form.
+    assert name_only.code == "ERROR_CODE_ORDER_UNKNOWN"
+    triggers = await client.triggers.batch_cancel(trigger_ids=[format_id(46)])
+    (trigger_item,) = triggers.results
+    assert _violations(trigger_item) == VIOLATIONS
+    with pytest.raises(PolyesterApiError) as trigger_raised:
+        await client.triggers.cancel(trigger_id=format_id(46))
     return {
         "create": raised.value.code or "",
         "preview": preview.rejection.code,
         "batch_create": created.code,
         "batch_replace": replaced.code,
         "batch_replace_status": read.code,
+        "batch_cancel": cancel_item.code,
+        "batch_cancel_triggers": trigger_item.code,
+        "cancel_trigger": trigger_raised.value.code or "",
     }
 
 

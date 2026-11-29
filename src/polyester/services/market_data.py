@@ -17,7 +17,7 @@ from polyester.codecs.decode.market_data import (
 )
 from polyester.codecs.proto_helpers import optional_datetime_to_timestamp
 from polyester.codecs.realtime_decode import decode_candle_point_bytes
-from polyester.codecs.scalars import UINT64_MAX
+from polyester.codecs.scalars import UINT64_MAX, exact_integer
 from polyester.codecs.spot_config import spot_config_from_dict
 from polyester.errors import PolyesterValidationError
 from polyester.gen.marketdata.v1 import asset_info_pb2, marketdata_pb2
@@ -83,6 +83,26 @@ _CANDLE_TIMEFRAMES: dict[str, str] = {
     **{label: label for label in TIMEFRAME_ALIASES},
     **{enum_name: label for label, enum_name in TIMEFRAME_ALIASES.items()},
 }
+
+
+def _trades_bound(when: datetime | None, ts_ns: int | None, name: str) -> Timestamp | None:
+    """One inclusive ``get_trades`` bound, given as ``{name}_time`` (an aware
+    datetime) or ``{name}_ts_ns`` (Unix nanoseconds), as its ``Timestamp``:
+    nanoseconds map to seconds and nanos exactly. ``None`` when neither is
+    given; both is refused."""
+    if when is not None and ts_ns is not None:
+        raise PolyesterValidationError(
+            f"get_trades {name}_time and {name}_ts_ns cannot both be set; give one"
+        )
+    if ts_ns is None:
+        return optional_datetime_to_timestamp(when, f"{name}_time")
+    exact = exact_integer(ts_ns, f"get_trades {name}_ts_ns", min_value=0, max_value=UINT64_MAX)
+    seconds, nanos = divmod(exact, 1_000_000_000)
+    return Timestamp(seconds=seconds, nanos=nanos)
+
+
+def _timestamp_ns(timestamp: Timestamp) -> int:
+    return timestamp.seconds * 1_000_000_000 + timestamp.nanos
 
 
 class AsyncMarketDataService(BaseService):
@@ -157,6 +177,8 @@ class AsyncMarketDataService(BaseService):
         side: str | None = None,
         page_token: str | None = None,
         after_trade_id: int | None = None,
+        start_ts_ns: int | None = None,
+        end_ts_ns: int | None = None,
     ) -> MarketTradesResult:
         """List public trades for one market.
 
@@ -165,6 +187,15 @@ class AsyncMarketDataService(BaseService):
         ``page_token`` (the previous result's ``next_page_token``) narrow and
         page them. ``start_time`` and ``end_time`` are timezone-aware
         ``datetime`` objects: an int, float, string or naive datetime raises
+        :class:`~polyester.errors.PolyesterValidationError` before any request.
+
+        ``start_ts_ns`` and ``end_ts_ns`` give the same inclusive bounds in
+        Unix nanoseconds, as ``trades.list`` takes them, so a trade's ``ts_ns``
+        can bound the range exactly: a ``datetime`` holds only microseconds.
+        Each is an integer from 0 to 2**64 - 1, sent as the request's
+        ``Timestamp`` to the nanosecond. Give each bound in one form: a bound
+        given both ways, a start after the end when either is in nanoseconds,
+        or any other value raises
         :class:`~polyester.errors.PolyesterValidationError` before any request.
 
         With ``after_trade_id`` the call instead walks the market's trades by
@@ -177,17 +208,27 @@ class AsyncMarketDataService(BaseService):
         page token.
         """
         validated_limit = validate_limit(limit, GetTradesRequest)
-        start_ts = optional_datetime_to_timestamp(start_time, "start_time")
-        end_ts = optional_datetime_to_timestamp(end_time, "end_time")
+        start_ts = _trades_bound(start_time, start_ts_ns, "start")
+        end_ts = _trades_bound(end_time, end_ts_ns, "end")
+        if (
+            (start_ts_ns is not None or end_ts_ns is not None)
+            and start_ts is not None
+            and end_ts is not None
+            and _timestamp_ns(start_ts) > _timestamp_ns(end_ts)
+        ):
+            raise PolyesterValidationError(
+                f"get_trades start ({_timestamp_ns(start_ts)} ns) must be <= "
+                f"end ({_timestamp_ns(end_ts)} ns) when both are set"
+            )
         if after_trade_id is not None:
             if isinstance(after_trade_id, bool) or not isinstance(after_trade_id, int):
                 raise PolyesterValidationError("get_trades after_trade_id must be an integer")
             if after_trade_id < 0 or after_trade_id > UINT64_MAX:
                 raise PolyesterValidationError("get_trades after_trade_id exceeds uint64 range")
-            if start_time is not None or end_time is not None or side or page_token:
+            if start_ts is not None or end_ts is not None or side or page_token:
                 raise PolyesterValidationError(
                     "get_trades after_trade_id cannot be combined with "
-                    "start_time, end_time, side or page_token"
+                    "start_time, end_time, start_ts_ns, end_ts_ns, side or page_token"
                 )
         # Trades are decoded with the pair's catalog quantity scale.
         await self._ensure_catalogs()

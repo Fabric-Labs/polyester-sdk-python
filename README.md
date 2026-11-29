@@ -2468,9 +2468,10 @@ Each row also carries the rolling stats: `open_24h` (the 24h open
 `change_24h_bp` is measured from), `trade_count_24h`, `vwap_24h` (the 24h
 volume-weighted average price), `open_utc_day` (the price at 00:00 UTC) and
 `stats_1h`, `stats_4h` and `stats_7d` (`RollingWindowStats`: `open`, `high`,
-`low` and `change_bps` of each rolling window). A price the server has no value
-for is `None`, never zero, and so is a window whose open is unavailable. The
-stream below keeps them on every row it emits.
+`low` and `change_bps` of each rolling window). Only an unavailable value reads
+as absent: an open sent as 0, a window left out or a VWAP left out is `None`,
+never zero. A VWAP the server sends is kept even at 0, and so is a trade count
+of 0. The stream below keeps them on every row it emits.
 
 ```python
 newest = await client.market_overview.list(order_by="date_added", sort="desc", limit=10)

@@ -81,8 +81,9 @@ def test_item_refused_after_admission_decodes_while_counted_as_accepted() -> Non
 
     item = status.items[0]
     assert item.phase == "rejected"
-    assert item.code == "POST_ONLY_CROSS"
-    assert item.error_code == "ERROR_CODE_POST_ONLY_CROSS"
+    # One field, named as a single modify raises it.
+    assert item.code == "ERROR_CODE_POST_ONLY_CROSS"
+    assert not hasattr(item, "error_code")
     assert item.old_order_id == format_id(1234567890123450001)
     assert item.replacement_order_id == ""
     assert (status.accepted_count, status.rejected_count) == (1, 0)
@@ -175,7 +176,7 @@ async def test_wait_batch_replace_polls_until_no_item_is_admitted(
     }
     assert [item.phase for item in status.items] == ["working", "rejected"]
     assert status.items[0].replacement_order_id == format_id(1234567890123450003)
-    assert status.items[1].error_code == "ERROR_CODE_POST_ONLY_CROSS"
+    assert status.items[1].code == "ERROR_CODE_POST_ONLY_CROSS"
     assert status.items[1].replacement_order_id == ""
 
 

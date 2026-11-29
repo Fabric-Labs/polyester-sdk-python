@@ -101,7 +101,7 @@ def test_preview_rejection_surfaces_rate_limit_detail() -> None:
         market=btc_market(8),
     )
     assert result.rejection is not None
-    assert result.rejection.code == "RATE_LIMIT_EXCEEDED"
+    assert result.rejection.code == "ERROR_CODE_RATE_LIMIT_EXCEEDED"
     assert result.rejection.rate_limit is not None
     assert result.rejection.rate_limit.retry_after_ms == 500
     assert result.rejection.rate_limit.policy_class == "TRADING_PLACE"

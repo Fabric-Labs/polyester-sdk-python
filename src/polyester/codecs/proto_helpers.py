@@ -13,6 +13,7 @@ from polyester.codecs.scalars import (
     format_id,
     timestamp_parts_to_datetime,
 )
+from polyester.gen.orders.v1 import orders_pb2
 
 _ENUM_PREFIXES = (
     "SIDE_",
@@ -83,6 +84,14 @@ def error_code_name(enum_type: EnumTypeWrapper, value: int) -> str:
         return enum_type.Name(value)
     except (ValueError, TypeError):
         return f"UNKNOWN_ERROR_CODE({value})"
+
+
+def order_error_code(raw_code: int) -> str:
+    """An Orders API refusal as every order path names it, and as
+    ``PolyesterApiError.code`` does: the full ``orders.v1.ErrorCode`` name
+    (``ERROR_CODE_MIN_QTY``). A number this SDK does not know reads
+    ``UNKNOWN_ERROR_CODE(n)``."""
+    return error_code_name(orders_pb2.ErrorCode, raw_code)
 
 
 def has_field(message: Message, field_name: str) -> bool:

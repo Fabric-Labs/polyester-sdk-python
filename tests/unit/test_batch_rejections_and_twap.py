@@ -121,16 +121,16 @@ async def test_batch_create_keeps_each_rejections_field_violations() -> None:
         {
             "status": "rejected",
             "client_order_id": "off-tick",
-            "code": "error_code_price_tick_size",
+            "code": "ERROR_CODE_PRICE_TICK_SIZE",
             "violations": _violations(TICK_FIELD, "tick_size", TICK_MESSAGE),
         },
         {
             "status": "rejected",
             "client_order_id": "tiny",
-            "code": "error_code_min_qty",
+            "code": "ERROR_CODE_MIN_QTY",
             "violations": _violations(QTY_FIELD, "minimum", QTY_MESSAGE),
         },
-        {"status": "rejected", "client_order_id": "plain", "code": "error_code_bad_price"},
+        {"status": "rejected", "client_order_id": "plain", "code": "ERROR_CODE_BAD_PRICE"},
     ]
 
 
@@ -250,7 +250,7 @@ async def test_batch_cancel_and_replace_keep_each_rejections_field_violations() 
     admitted, rejected = replaced.results
     assert _public(admitted).get("violations") is None
     assert _public(rejected)["violations"] == _violations(TICK_FIELD, "tick_size", TICK_MESSAGE)
-    assert (rejected.old_order_id, rejected.code) == (format_id(44), "PRICE_TICK_SIZE")
+    assert (rejected.old_order_id, rejected.code) == (format_id(44), "ERROR_CODE_PRICE_TICK_SIZE")
 
 
 @pytest.mark.asyncio

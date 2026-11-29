@@ -496,6 +496,14 @@ may be omitted. Treat a cancel
 response as an admission acknowledgement and reconcile with `list_open` before
 releasing local state.
 
+Every order path names a refusal in one form, the one `PolyesterApiError.code`
+uses: the full `orders.v1.ErrorCode` name, such as `ERROR_CODE_MIN_QTY`, or
+`UNKNOWN_ERROR_CODE(n)` for a number this SDK does not know. Each path has one
+field for it, `code`: the error `orders.create` raises, `orders.preview`'s
+`rejection`, and a rejected `batch_create` item, `batch_replace` item and
+batch replace status item. A status item carries only the refusal's name, so a
+name this SDK does not know stays as sent.
+
 Attached take-profit / stop-loss use the same friendly keys as the read
 model (`trigger_price`, `trigger_price_source`, `order_type`, `limit_price`). Child execution is
 `market` (default) or `limit`, not `limit_ioc` / `limit_fok`, and not a
@@ -609,8 +617,9 @@ available, resolved base quantity plus protected price bound before submitting.
 Preview accepts the same public create kwargs and encodes them as an
 `OrderIntent` (same wire contract as create). It does not return fee or
 quote-debit estimates. `protected_price_bound` is a protective execution
-boundary, not an expected fill price. Rejections carry stable labels such as
-`BAD_QTY` plus field violations; `evaluated_at_ms` records when admission was
+boundary, not an expected fill price. A rejection's `code` names the refusal
+as `orders.create` would raise it (`ERROR_CODE_BAD_QTY`), with its field
+violations; `evaluated_at_ms` records when admission was
 evaluated. Preview is not deployed on every API
 host, so handle an unimplemented/not-found response and do not make Preview a
 prerequisite for order submission.
@@ -711,7 +720,7 @@ reference price (the last trade is a close estimate), the upper limit is
 `floor(R * (1 + upper_bps / 10000) / tick) * tick` and the lower limit
 `ceil(R * (1 - lower_bps / 10000) / tick) * tick`. A limit buy priced above
 the upper limit, or a limit sell below the lower limit, is refused
-`PRICE_BAND_VIOLATION`; a market order trades only up to the band and its rest
+`ERROR_CODE_PRICE_BAND_VIOLATION`; a market order trades only up to the band and its rest
 is canceled with `cancel_reason` `price_band`.
 `SpotConfig.assets` lists each asset (`SpotAssetConfig`) with
 `included_in_equity`: whether it counts in the account's total equity. Value
@@ -786,9 +795,9 @@ polls through `unavailable`, other server or network errors, and `not_found`,
 because an older API could answer it for a few seconds after admission; a rate
 limit or any other error is raised. After the window, reconcile the individual
 orders with `orders.get` and never send an accepted batch again. An item's
-`updated_ts_ns` is an observation time, not the refusal's identity. A `rejected` item's `error_code` names the refusal as a
-single modify raises it (`ERROR_CODE_POST_ONLY_CROSS`; `code` is the raw
-`POST_ONLY_CROSS`), and its `replacement_order_id` is empty. The server keeps
+`updated_ts_ns` is an observation time, not the refusal's identity. A `rejected` item's `code` names the refusal as a
+single modify raises it (`ERROR_CODE_POST_ONLY_CROSS`), and its
+`replacement_order_id` is empty. The server keeps
 a batch's status for 60 seconds from acceptance, so the wait stops there (or
 at `timeout=`), even during a read, with `PolyesterBatchReplaceTimeoutError`,
 whose `last_status` is the last status read: a `not_found` proves nothing, so
@@ -821,7 +830,7 @@ receipt = await client.orders.batch_replace(
 status = await client.orders.wait_batch_replace(batch_request_id=receipt.batch_request_id)
 for item in status.items:
     if item.phase == "rejected":
-        print(item.old_order_id, "unchanged:", item.error_code)
+        print(item.old_order_id, "unchanged:", item.code)
 ```
 
 A replacement order's `cum_qty` includes the quantity filled by its

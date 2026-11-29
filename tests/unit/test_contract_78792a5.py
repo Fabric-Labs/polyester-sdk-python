@@ -564,7 +564,7 @@ def test_batch_create_rejection_has_no_quote_echo() -> None:
         )
     )
     item = result.results[0]
-    assert item.code == "error_code_quote_size_too_small"
+    assert item.code == "ERROR_CODE_QUOTE_SIZE_TOO_SMALL"
     assert item.submitted_quote_proceeds_scaled == item.submitted_max_quote_debit_scaled == ""
 
 

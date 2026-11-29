@@ -199,7 +199,7 @@ def test_batch_create_from_proto() -> None:
     assert result.results[0].client_order_id == "cid-a"
     assert result.results[1].status == "rejected"
     assert result.results[1].client_order_id == "cid-b"
-    assert result.results[1].code == "error_code_bad_qty"
+    assert result.results[1].code == "ERROR_CODE_BAD_QTY"
 
 
 def test_batch_create_rejects_missing_outcome() -> None:
@@ -221,7 +221,7 @@ def test_batch_create_preserves_unknown_rejection_code() -> None:
         rejected_count=1,
     )
     result = decode_btc_batch(msg)
-    assert result.results[0].code == "unknown_error_code(99999)"
+    assert result.results[0].code == "UNKNOWN_ERROR_CODE(99999)"
 
 
 def test_batch_create_rejects_count_mismatch() -> None:

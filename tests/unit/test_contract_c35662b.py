@@ -663,7 +663,7 @@ def test_refused_preview_names_the_price_band_limit() -> None:
     )
     preview = preview_order_from_proto(reply, market=btc_market())
     assert preview.rejection is not None
-    assert preview.rejection.code == "PRICE_BAND_VIOLATION"
+    assert preview.rejection.code == "ERROR_CODE_PRICE_BAND_VIOLATION"
     assert preview.rejection.price_band_limit is not None
     assert preview.rejection.price_band_limit.ticks == 1_837_500_000_000
     reply.rejection.ClearField("price_band_limit_ticks")

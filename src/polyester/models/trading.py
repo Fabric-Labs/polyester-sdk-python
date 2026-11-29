@@ -441,8 +441,13 @@ class OrderFieldViolation(msgspec.Struct, kw_only=True, omit_defaults=True):
 class OrderErrorDetail(msgspec.Struct, kw_only=True, omit_defaults=True):
     """Why an order would be refused (``PreviewOrderResult.rejection``).
 
+    ``code`` names the refusal as ``PolyesterApiError.code`` and every other
+    order path do: the full ``orders.v1.ErrorCode`` name
+    (``"ERROR_CODE_MIN_QTY"``), or ``UNKNOWN_ERROR_CODE(n)`` for a number this
+    SDK does not know.
+
     ``price_band_limit`` is set only on a preview refused with ``code``
-    ``"PRICE_BAND_VIOLATION"``: the band limit the order's limit price
+    ``"ERROR_CODE_PRICE_BAND_VIOLATION"``: the band limit the order's limit price
     is past, the highest admitted price for a buy and the lowest for a sell,
     as the market last published its band. ``None`` otherwise.
     """
@@ -1386,6 +1391,9 @@ class BatchReplaceAdmissionItem(msgspec.Struct, kw_only=True, omit_defaults=True
     client_order_id: str = ""
     old_order_id: str = ""
     replacement_order_id: str = ""
+    # A refused item's refusal as ``PolyesterApiError.code`` and every other
+    # order path name it (``ERROR_CODE_MIN_QTY``), or ``UNKNOWN_ERROR_CODE(n)``
+    # for a number this SDK does not know; empty for an admitted item.
     code: str = ""
     rate_limit: RateLimitDetail | None = None
     action_taken: str = ""
@@ -1417,11 +1425,10 @@ class BatchReplaceStatusItem(msgspec.Struct, kw_only=True, omit_defaults=True):
     cross) reads ``rejected``: the order kept its previous price and quantity
     and keeps ``old_order_id``, and ``replacement_order_id`` is empty.
 
-    ``code`` is the refusal as the server sends it, without the
-    ``ERROR_CODE_`` prefix (``POST_ONLY_CROSS``). ``error_code`` is the same
-    refusal as ``PolyesterApiError.code`` names it
-    (``ERROR_CODE_POST_ONLY_CROSS``), or ``code`` unchanged when this SDK does
-    not know it.
+    ``code`` names a rejected item's refusal as ``PolyesterApiError.code``
+    and every other order path do (``ERROR_CODE_POST_ONLY_CROSS``, the code a
+    single modify raises). The server sends only its name, so a name this SDK
+    does not know stays as sent.
     """
 
     item_index: int
@@ -1430,7 +1437,6 @@ class BatchReplaceStatusItem(msgspec.Struct, kw_only=True, omit_defaults=True):
     replacement_order_id: str = ""
     order_status: str = ""
     code: str = ""
-    error_code: str = ""
     updated_ts_ns: int = 0
     action_taken: str = ""
 
@@ -1449,6 +1455,9 @@ class BatchCreateResultItem(msgspec.Struct, kw_only=True, omit_defaults=True):
     status: str = ""
     order_id: str = ""
     client_order_id: str = ""
+    # A rejected item's refusal as ``PolyesterApiError.code`` and every other
+    # order path name it (``ERROR_CODE_MIN_QTY``), or ``UNKNOWN_ERROR_CODE(n)``
+    # for a number this SDK does not know; empty for an accepted item.
     code: str = ""
     rate_limit: RateLimitDetail | None = None
     # On a duplicate-client-order-ID rejection: the order that already holds the

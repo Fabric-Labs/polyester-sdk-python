@@ -29,6 +29,7 @@ from polyester.models.market import (
     MarketOverviewList,
     MarketOverviewSparkline,
     MarketTrade,
+    RollingWindowStats,
 )
 from polyester.models.trading import (
     ApiKeysList,
@@ -397,6 +398,28 @@ def decode_market_overview_entry(data: dict[str, Any]) -> MarketOverviewEntry:
             empty_when_zero=True,
         )
 
+    def window(*keys: str) -> RollingWindowStats | None:
+        # Absent while the window's open is unavailable.
+        stats = _field(data, *keys, default=None)
+        if not isinstance(stats, dict):
+            return None
+
+        def window_price(*names: str) -> Price | None:
+            value = int(_field(stats, *names, default=0) or 0)
+            return Price.from_ticks(value, symbol=symbol or None) if value else None
+
+        return RollingWindowStats(
+            open=window_price("openTicks", "open_ticks"),
+            high=window_price("highTicks", "high_ticks"),
+            low=window_price("lowTicks", "low_ticks"),
+            change_bps=int(_field(stats, "changeBps", "change_bps", default=0) or 0),
+        )
+
+    # The VWAP is an optional field: sent, even as 0, it is a price.
+    vwap_ticks = _field(data, "vwap24hTicks", "vwap_24h_ticks", default=None)
+    vwap_24h = (
+        Price.from_ticks(int(vwap_ticks), symbol=symbol or None) if vwap_ticks is not None else None
+    )
     best_bid, best_bid_qty = book_side("bid")
     best_ask, best_ask_qty = book_side("ask")
     return MarketOverviewEntry(
@@ -428,6 +451,13 @@ def decode_market_overview_entry(data: dict[str, Any]) -> MarketOverviewEntry:
         ],
         high_24h=price("high24hTicks", "high_24h_ticks"),
         low_24h=price("low24hTicks", "low_24h_ticks"),
+        open_24h=price("open24hTicks", "open_24h_ticks"),
+        trade_count_24h=int(_field(data, "tradeCount24h", "trade_count_24h", default=0) or 0),
+        vwap_24h=vwap_24h,
+        open_utc_day=price("openUtcDayTicks", "open_utc_day_ticks"),
+        stats_1h=window("stats1h", "stats_1h"),
+        stats_4h=window("stats4h", "stats_4h"),
+        stats_7d=window("stats7d", "stats_7d"),
         best_bid=best_bid,
         best_bid_qty=best_bid_qty,
         best_ask=best_ask,

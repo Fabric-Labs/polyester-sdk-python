@@ -1485,6 +1485,11 @@ result = await client.alerts.update(
 attached take-profit, stop-loss and trailing-stop triggers of one order. An
 unknown trigger type, or a parent order ID that is zero or not an order ID,
 raises `PolyesterValidationError` before sending.
+`triggers.list(client_trigger_id=...)` keeps the triggers created with that
+client trigger ID, running or ended, newest first, to find the trigger of a
+create whose outcome is unknown; it follows the create's rule (1 to 36 bytes of
+UTF-8) and raises `PolyesterValidationError` with
+`ERROR_CODE_CLIENT_TRIGGER_ID_INVALID` before sending otherwise.
 
 <!-- readme-setup
 order_id = "Bht3tfQZv8E"
@@ -2458,6 +2463,15 @@ the sort key (`"change_24h_bps"`, the absolute 24h change; `"volume_24h_usd"`;
 `"SPARKLINE_1M"`; 24h when unset). An unknown value raises `PolyesterValidationError` before sending. A
 `next_page_token` is bound to the symbols and sort it was issued for: pass it back
 with the same ones.
+
+Each row also carries the rolling stats: `open_24h` (the 24h open
+`change_24h_bp` is measured from), `trade_count_24h`, `vwap_24h` (the 24h
+volume-weighted average price), `open_utc_day` (the price at 00:00 UTC) and
+`stats_1h`, `stats_4h` and `stats_7d` (`RollingWindowStats`: `open`, `high`,
+`low` and `change_bps` of each rolling window). Only an unavailable value reads
+as absent: an open sent as 0, a window left out or a VWAP left out is `None`,
+never zero. A VWAP the server sends is kept even at 0, and so is a trade count
+of 0. The stream below keeps them on every row it emits.
 
 ```python
 newest = await client.market_overview.list(order_by="date_added", sort="desc", limit=10)

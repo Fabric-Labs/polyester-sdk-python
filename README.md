@@ -2275,7 +2275,11 @@ a unit, such as `from_ts_sec` or `start_ts_ns`, take an integer in that unit,
 
 `get_trades()` lists trades newest first. Narrow it with `start_time` /
 `end_time` (inclusive), `side` (`"buy"` or `"sell"` aggressor), and page with
-`page_token=result.next_page_token`.
+`page_token=result.next_page_token`. To bound the range to the nanosecond, for
+example with a trade's `ts_ns`, pass `start_ts_ns` / `end_ts_ns` (Unix
+nanoseconds, as `trades.list` takes them) instead: a `datetime` holds only
+microseconds. Give each bound in one form; both forms of one bound raise
+`PolyesterValidationError`.
 
 To backfill trades a live stream missed, walk by trade ID instead: oldest
 first and gap-free. Start from `after_trade_id=0` (or the last trade ID you

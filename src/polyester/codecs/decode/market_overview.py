@@ -17,6 +17,7 @@ from polyester.models.market import (
     MarketOverviewEntry,
     MarketOverviewList,
     MarketOverviewSparkline,
+    RollingWindowStats,
     SpotPairVolumeSeries,
     SpotVolumeHistory,
     StablecoinConversionRate,
@@ -45,6 +46,27 @@ def _decoded_base_volume(
 def _price_or_none(ticks: int, symbol: str | None) -> Price | None:
     """A price the server sent, or ``None`` for 0, which means none."""
     return Price.from_ticks(int(ticks), symbol=symbol) if ticks else None
+
+
+def rolling_window_stats_from_proto(
+    msg: marketoverview_pb2.RollingWindowStats, symbol: str | None
+) -> RollingWindowStats:
+    """One rolling window's stats; a price sent as 0 is ``None``."""
+    return RollingWindowStats(
+        open=_price_or_none(msg.open_ticks, symbol),
+        high=_price_or_none(msg.high_ticks, symbol),
+        low=_price_or_none(msg.low_ticks, symbol),
+        change_bps=int(msg.change_bps),
+    )
+
+
+def _rolling_window(
+    msg: marketoverview_pb2.MarketOverview, field_name: str, symbol: str | None
+) -> RollingWindowStats | None:
+    """A window the server sent, or ``None`` while its open is unavailable."""
+    if not msg.HasField(field_name):
+        return None
+    return rolling_window_stats_from_proto(getattr(msg, field_name), symbol)
 
 
 def _book_side(
@@ -163,6 +185,17 @@ def market_overview_entry_from_proto(
         ],
         high_24h=_price_or_none(msg.high_24h_ticks, symbol or None),
         low_24h=_price_or_none(msg.low_24h_ticks, symbol or None),
+        open_24h=_price_or_none(msg.open_24h_ticks, symbol or None),
+        trade_count_24h=int(msg.trade_count_24h),
+        vwap_24h=(
+            Price.from_ticks(int(msg.vwap_24h_ticks), symbol=symbol or None)
+            if msg.HasField("vwap_24h_ticks")
+            else None
+        ),
+        open_utc_day=_price_or_none(msg.open_utc_day_ticks, symbol or None),
+        stats_1h=_rolling_window(msg, "stats_1h", symbol or None),
+        stats_4h=_rolling_window(msg, "stats_4h", symbol or None),
+        stats_7d=_rolling_window(msg, "stats_7d", symbol or None),
         best_bid=best_bid,
         best_bid_qty=best_bid_qty,
         best_ask=best_ask,

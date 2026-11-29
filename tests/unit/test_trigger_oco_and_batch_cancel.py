@@ -538,3 +538,33 @@ async def test_create_oco_sends_the_supported_self_trade_modes(oco_client, mode,
     await _create_oco(client, self_trade_prevention_mode=mode)
     [request] = server.requests("CreateOco")
     assert request.oco.self_trade_prevention_mode == wire
+
+
+# --- list by client trigger ID -------------------------------------------------
+
+
+@pytest.mark.parametrize("client_trigger_id", ["tp-btc-1", " padded ", "x" * 36, "止" * 12])
+async def test_list_sends_the_client_trigger_id_filter_as_given(
+    oco_client, client_trigger_id
+) -> None:
+    client, server = oco_client
+    server.answers["ListTriggers"] = _ok(triggers.ListTriggersResponse())
+    await client.triggers.list(client_trigger_id=client_trigger_id)
+    await client.triggers.list()
+    filtered, unfiltered = server.requests("ListTriggers")
+    assert filtered.client_trigger_id == client_trigger_id
+    assert not filtered.HasField("client_list_id")
+    assert not unfiltered.HasField("client_trigger_id")
+
+
+@pytest.mark.parametrize("client_trigger_id", ["", "x" * 37, "止" * 13, "\ud800", 7])
+async def test_list_refuses_a_bad_client_trigger_id_before_sending(
+    oco_client, client_trigger_id
+) -> None:
+    client, server = oco_client
+    server.answers["ListTriggers"] = _ok(triggers.ListTriggersResponse())
+    message = "client_trigger_id must be 1 to 36 bytes"
+    with pytest.raises(PolyesterValidationError, match=message) as caught:
+        await client.triggers.list(client_trigger_id=client_trigger_id)
+    assert caught.value.code == "ERROR_CODE_CLIENT_TRIGGER_ID_INVALID"
+    assert server.seen == []

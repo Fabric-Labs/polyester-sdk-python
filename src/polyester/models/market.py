@@ -147,6 +147,23 @@ class LivePriceBand(msgspec.Struct, kw_only=True, omit_defaults=True):
         return self.state not in ("", "unknown") and now <= self.valid_until_ts_ns
 
 
+class RollingWindowStats(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """Executed trade prices over one rolling window that ends now, never the
+    index price. A price the server sent as 0 is ``None``."""
+
+    open: Price | None = None
+    """Price at the start of the window: the last trade price before the
+    window's first minute or, for a market that first traded later, its first
+    trade."""
+    high: Price | None = None
+    """Highest price in the window, counting the open and every trade."""
+    low: Price | None = None
+    """Lowest price in the window, counting the open and every trade."""
+    change_bps: int = 0
+    """Change from the open to the last price in basis points, truncated toward
+    zero: 123 is +1.23%."""
+
+
 class MarketOverviewEntry(msgspec.Struct, kw_only=True, omit_defaults=True):
     symbol_id: int
     symbol: str = ""
@@ -163,6 +180,29 @@ class MarketOverviewEntry(msgspec.Struct, kw_only=True, omit_defaults=True):
     """Highest trade price over the last 24 hours; ``None`` when the server sent none."""
     low_24h: Price | None = None
     """Lowest trade price over the last 24 hours; ``None`` when the server sent none."""
+    open_24h: Price | None = None
+    """The 24h open ``change_24h_bp`` is measured from; ``None`` while the open
+    is unavailable: the market has no trade yet, its first trade is a few
+    seconds old, or its trade history cannot be read for a while."""
+    trade_count_24h: int = 0
+    """Number of trades executed in the 24h window."""
+    vwap_24h: Price | None = None
+    """24h volume-weighted average trade price, rounded down; ``None`` when the
+    window has no base volume or the 24h base volume is not sent. It is
+    computed from the exact 24h quote notional, so dividing the displayed
+    volumes can differ slightly."""
+    open_utc_day: Price | None = None
+    """Price at the start of the current UTC day (00:00 UTC); the change since
+    the day open is ``last_price`` against it. ``None`` while the open is
+    unavailable, as for ``open_24h``, and for a few seconds after 00:00 UTC
+    while the new day's first price is recorded."""
+    stats_1h: RollingWindowStats | None = None
+    """Rolling 1h stats, over a minute-granular window like the 24h stats;
+    ``None`` while the window's open is unavailable, as for ``open_24h``."""
+    stats_4h: RollingWindowStats | None = None
+    """Rolling 4h stats; ``None`` under the same conditions as ``stats_1h``."""
+    stats_7d: RollingWindowStats | None = None
+    """Rolling 7-day stats; ``None`` under the same conditions as ``stats_1h``."""
     best_bid: Price | None = None
     """Best bid price; ``None`` when the bid side of the book is empty."""
     best_bid_qty: Quantity | None = None

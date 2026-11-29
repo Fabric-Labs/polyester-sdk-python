@@ -33,6 +33,7 @@ from polyester.codecs.triggers import (
     create_trigger_to_proto,
     modify_trigger_to_proto,
     trigger_type_to_proto,
+    validate_client_trigger_id,
 )
 from polyester.errors import PolyesterValidationError
 from polyester.gen.triggers.v1.triggers_connect import TriggersServiceClient
@@ -169,6 +170,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         parent_order_id: str | int | None = None,
         order_list_id: str | int | None = None,
         client_list_id: str | None = None,
+        client_trigger_id: str | None = None,
     ) -> TriggersList:
         """List triggers.
 
@@ -193,6 +195,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         that rule (empty, longer, with spaces or other characters), raises
         ``PolyesterValidationError`` before sending.
         Each trigger reads back its ``order_list_id`` and ``client_list_id``.
+
+        ``client_trigger_id`` keeps the triggers created with that client
+        trigger ID, running or ended, newest first: use it to find the trigger
+        of a create whose outcome is unknown
+        (``ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN``). It follows the
+        create's rule, 1 to 36 bytes of UTF-8 with any characters, and is sent
+        unchanged; another value raises ``PolyesterValidationError`` with
+        ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`` before sending. OCO legs have
+        no client trigger ID.
 
         With the catalogs loaded, each trigger's ``symbol`` names its pair.
 
@@ -234,6 +245,8 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             request.order_list_id = order_list
         if client_list_id is not None:
             request.client_list_id = validate_client_list_id(client_list_id)
+        if client_trigger_id is not None:
+            request.client_trigger_id = validate_client_trigger_id(client_trigger_id)
         # Decoded with the pair's catalog scales: a load in progress is
         # awaited, and a failed one leaves the quantities unscaled.
         await self._ensure_catalogs(required=False)

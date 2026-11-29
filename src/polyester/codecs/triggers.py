@@ -27,6 +27,16 @@ TRIGGER_TYPE_TO_PROTO: dict[str, str] = pure._TRIGGER_TYPES
 TRIGGER_PRICE_SOURCE_TO_PROTO: dict[str, str] = pure._PRICE_SOURCES
 
 
+def validate_client_trigger_id(value: object) -> str:
+    """Check a client trigger ID as a create does: 1 to 36 bytes of UTF-8, any
+    characters.
+
+    The ID is returned, and sent, exactly as given. A refusal carries
+    ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID``, the code the API answers.
+    """
+    return call(pure._client_trigger_id, value)
+
+
 def _contract_int_range(message: Any, name: str, kind: str, wire_max: int) -> tuple[int, int]:
     """The ``gte``/``gt`` and ``lte``/``lt`` bounds the contract sets on an integer field.
 

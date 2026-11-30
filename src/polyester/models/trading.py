@@ -1083,7 +1083,10 @@ class LedgerTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     transfer_id: str = ""
     # The account bucket's balance after this transfer, an exact integer at the
     # fixed 18-decimal ledger scale like ``amount``. None when the server sent
-    # none; a zero balance is "0".
+    # none; a zero balance is "0". A leg of a TRADING balance update that counts
+    # the transfer before its balance after it is final carries none, and does
+    # not arrive again: read it from the transfer list or stream by
+    # ``transfer_id``. Never read None as zero.
     balance_after: str | None = None
     # Decimal correlation ID that groups related transfer legs; empty when none.
     link_id: str = ""

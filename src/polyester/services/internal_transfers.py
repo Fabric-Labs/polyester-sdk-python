@@ -13,6 +13,7 @@ from polyester.codecs.contract_limits import (
 )
 from polyester.codecs.decode.internal_transfers import (
     internal_transfer_batch_from_abandon,
+    internal_transfer_batch_from_get_by_key,
     internal_transfer_batch_from_proto,
     internal_transfer_from_proto,
 )
@@ -246,6 +247,61 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             lambda msg: internal_transfer_batch_from_proto(
                 msg, request_id=checked, operation="GetInternalTransferBatch"
             ),
+        )
+
+    async def get_batch_by_key(
+        self,
+        *,
+        idempotency_key: str,
+        legs: Sequence[InternalTransferLeg | Mapping[str, Any]] | None = None,
+    ) -> InternalTransferBatchResult:
+        """Read the batch stored under the idempotency key :meth:`batch_create`
+        sent (``GetInternalTransferBatch`` by key), without changing anything:
+        for a create whose answer was lost, it reads the batch's outcome as
+        :meth:`batch_create` answered it, and the stored request's fingerprint
+        in ``request_hash``.
+
+        Unlike :meth:`abandon_batch` it never abandons the key: a key no batch
+        was submitted under raises a not-found error
+        (:func:`~polyester.errors.is_not_found`, ``ERROR_CODE_NOT_FOUND``), and
+        the key stays free. An abandoned key reads ``"abandoned"``, with no
+        ``request_id``, legs or ``request_hash``.
+
+        With ``legs``, the legs given to :meth:`batch_create` in the same order,
+        it sends their fingerprint
+        (:func:`~polyester.codecs.internal_transfer_hash.internal_transfer_batch_request_hash`
+        of the legs :meth:`batch_create` sends for them) as
+        ``expected_request_hash``: a batch from another request under the key
+        raises :class:`~polyester.errors.PolyesterApiError` for which
+        :func:`~polyester.errors.is_batch_request_hash_mismatch` is true. Legs
+        are refused before sending as :meth:`batch_create` refuses them.
+        ``None`` reads the batch unchecked.
+
+        It needs the read permission on every source account of the batch, not
+        the move permission, and no MFA. ``idempotency_key`` is 1 to 128
+        characters, sent exactly as given.
+        """
+        if not isinstance(idempotency_key, str) or not (
+            ABANDON_IDEMPOTENCY_KEY_MIN_LEN
+            <= len(idempotency_key)
+            <= ABANDON_IDEMPOTENCY_KEY_MAX_LEN
+        ):
+            raise PolyesterValidationError(
+                "get_batch_by_key requires an idempotency_key of "
+                f"{ABANDON_IDEMPOTENCY_KEY_MIN_LEN} to {ABANDON_IDEMPOTENCY_KEY_MAX_LEN} "
+                "characters, as batch_create sent it"
+            )
+        request = GetInternalTransferBatchRequest(idempotency_key=idempotency_key)
+        if legs is not None:
+            create = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
+            self._fill_batch_legs(create, legs, operation="get_batch_by_key")
+            request.expected_request_hash = internal_transfer_batch_request_hash(create.legs)
+        return await unary_auth_decoded(
+            self._transport,
+            InternalTransferServiceClient,
+            lambda client, req: client.get_internal_transfer_batch(req),
+            request,
+            internal_transfer_batch_from_get_by_key,
         )
 
     async def abandon_batch(self, *, idempotency_key: str) -> InternalTransferBatchResult:

@@ -1203,7 +1203,8 @@ class InternalTransferBatchResult(msgspec.Struct, kw_only=True, omit_defaults=Tr
     accepted or refused: read it with ``internal_transfers.get_batch`` or
     ``wait_batch``) or ``"refused"`` (nothing moved, and nothing will under
     this idempotency key; the legs that caused it carry ``error_code``).
-    ``"abandoned"``, which only ``internal_transfers.abandon_batch`` answers,
+    ``"abandoned"``, which only ``internal_transfers.abandon_batch`` and
+    ``internal_transfers.get_batch_by_key`` answer,
     means no batch was ever submitted under the idempotency key and none ever
     will be: nothing moved, ``request_id`` is "" and ``legs`` is empty.
     ``request_id`` is the batch's identifier, "" when it was refused before it
@@ -1214,6 +1215,11 @@ class InternalTransferBatchResult(msgspec.Struct, kw_only=True, omit_defaults=Tr
     request_id: str = ""
     status: str = ""
     legs: list[InternalTransferBatchLegResult] = []
+    # The 32-byte fingerprint of the create request stored with the batch
+    # (``internal_transfer_batch_request_hash`` of its legs). Only
+    # ``internal_transfers.get_batch_by_key`` sets it, and not for an abandoned
+    # key; ``None`` otherwise.
+    request_hash: bytes | None = None
 
 
 class DepositAddress(msgspec.Struct, kw_only=True, omit_defaults=True):

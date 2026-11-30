@@ -654,6 +654,7 @@ class SyncInternalTransfersService(_SyncService):
 
     abandon_batch = call(AsyncInternalTransfersService.abandon_batch)
     abandon_batch_matching = call(AsyncInternalTransfersService.abandon_batch_matching)
+    get_batch_by_key = call(AsyncInternalTransfersService.get_batch_by_key)
     batch_create = call(AsyncInternalTransfersService.batch_create)
     create = call(AsyncInternalTransfersService.create)
     get_batch = call(AsyncInternalTransfersService.get_batch)

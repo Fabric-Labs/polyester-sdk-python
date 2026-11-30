@@ -2116,6 +2116,14 @@ A batch from another request under the key raises `PolyesterApiError` for which
 `is_batch_request_hash_mismatch(err)` is true
 (`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`); the key and the funds are unchanged.
 
+To only look, without abandoning anything, read the batch by its key with
+`internal_transfers.get_batch_by_key(idempotency_key=..., legs=...)`. It
+answers the batch as `batch_create` answered it, with the stored request's
+fingerprint in `request_hash`; with the legs given to `batch_create`, a batch
+from another request is refused (`is_batch_request_hash_mismatch`). A key no
+batch was submitted under raises a not-found error and stays free, and an
+abandoned key reads `"abandoned"`. Leave `legs` out to read without the check.
+
 ### Dust conversion
 
 `client.dust_conversions` turns dust, Trading balances too small to trade (worth at most 10

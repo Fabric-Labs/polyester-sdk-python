@@ -124,6 +124,7 @@ METHODS = {
     "internal_transfers.abandon_batch_matching": (
         AsyncInternalTransfersService.abandon_batch_matching
     ),
+    "internal_transfers.get_batch_by_key": AsyncInternalTransfersService.get_batch_by_key,
     "sub_accounts.list_account_activity": AsyncSubAccountsService.list_account_activity,
     "dust_conversions.list_balances": AsyncDustConversionsService.list_balances,
     "dust_conversions.quote": AsyncDustConversionsService.quote,

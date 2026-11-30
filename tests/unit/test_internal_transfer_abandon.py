@@ -304,3 +304,147 @@ async def test_abandon_batch_matching_refusals() -> None:
             with pytest.raises(PolyesterValidationError):
                 await client.internal_transfers.abandon_batch_matching(**kwargs)
     assert len(requests) == 1
+
+
+# --- reading a batch by its idempotency key -----------------------------------------------------
+
+_GET_PATH = "/transfer.v1.InternalTransferService/GetInternalTransferBatch"
+
+
+def _accepted_read(request_hash: bytes) -> it_pb2.GetInternalTransferBatchResponse:
+    return it_pb2.GetInternalTransferBatchResponse(
+        request_id="92640625967207661803151833376978068587",
+        status=it_pb2.BATCH_ACCEPTED,
+        legs=[
+            it_pb2.InternalTransferBatchLegResult(
+                leg_index=0,
+                status=it_pb2.LEG_CREDITED,
+                transfer_id="tr-a",
+                flow_id="flow_A",
+                asset_id=1,
+                credited_at_ts_ns=1_700_000_000_000_000_001,
+            )
+        ],
+        request_hash=request_hash,
+    )
+
+
+async def test_get_batch_by_key_reads_the_stored_batch_and_its_fingerprint() -> None:
+    """It sends the key and the fingerprint of the legs batch_create sends,
+    returns the stored fingerprint, and writes nothing; without legs it reads
+    unchecked."""
+    from polyester.codecs.internal_transfer_hash import internal_transfer_batch_request_hash
+
+    want = b""
+    replies: list[Message] = []
+
+    def answer(req: ParsedRequest) -> HttpScript:
+        if req.path == _GET_PATH:
+            return _ok(replies[0])(req)
+        return HttpScript.json(404, {"code": "not_found", "message": "no"})
+
+    async with _client(answer) as (client, requests):
+        with pytest.raises(PolyesterError):
+            await client.internal_transfers.batch_create(
+                legs=[_leg()], idempotency_key="rebalance-1"
+            )
+        want = internal_transfer_batch_request_hash(
+            list(it_pb2.BatchCreateInternalTransfersRequest.FromString(requests[0].body).legs)
+        )
+        replies.append(_accepted_read(want))
+        batch = await client.internal_transfers.get_batch_by_key(
+            idempotency_key="rebalance-1", legs=[_leg()]
+        )
+        unchecked = await client.internal_transfers.get_batch_by_key(idempotency_key="rebalance-1")
+    _, checked_read, unchecked_read = requests
+    sent = it_pb2.GetInternalTransferBatchRequest.FromString(checked_read.body)
+    assert checked_read.path == _GET_PATH and checked_read.headers.get("x-api-signature")
+    assert (sent.idempotency_key, sent.request_id) == ("rebalance-1", "")
+    assert sent.HasField("expected_request_hash") and sent.expected_request_hash == want
+    assert not it_pb2.GetInternalTransferBatchRequest.FromString(unchecked_read.body).HasField(
+        "expected_request_hash"
+    )
+    assert (batch.status, batch.request_hash) == ("accepted", want)
+    assert unchecked.request_hash == want
+
+
+async def test_get_batch_by_key_refusals_and_an_abandoned_key() -> None:
+    """Another request's batch is refused with BATCH_REQUEST_HASH_MISMATCH; a
+    key no batch was submitted under answers not found; an abandoned key reads
+    "abandoned" with no fingerprint."""
+    from polyester import is_batch_request_hash_mismatch
+    from polyester.errors import is_not_found
+
+    mismatch = _transfer_error(
+        "failed_precondition", it_pb2.ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH, 400
+    )
+    async with _client(mismatch) as (client, _):
+        with pytest.raises(PolyesterApiError) as caught:
+            await client.internal_transfers.get_batch_by_key(idempotency_key="k", legs=[_leg()])
+    assert is_batch_request_hash_mismatch(caught.value)
+    assert not is_retryable_error(caught.value)
+
+    unknown = _transfer_error("not_found", it_pb2.ERROR_CODE_NOT_FOUND, 404)
+    async with _client(unknown) as (client, _):
+        with pytest.raises(PolyesterError) as missing:
+            await client.internal_transfers.get_batch_by_key(idempotency_key="unused")
+    assert is_not_found(missing.value)
+    assert not is_retryable_error(missing.value)
+    assert not is_batch_request_hash_mismatch(missing.value)
+
+    abandoned = it_pb2.GetInternalTransferBatchResponse(status=it_pb2.BATCH_ABANDONED)
+    async with _client(_ok(abandoned)) as (client, requests):
+        batch = await client.internal_transfers.get_batch_by_key(
+            idempotency_key="abandoned-1", legs=[_leg()]
+        )
+    assert (batch.status, batch.request_id, batch.legs, batch.request_hash) == (
+        "abandoned",
+        "",
+        [],
+        None,
+    )
+    assert [req.path for req in requests] == [_GET_PATH]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(_accepted_read(b""), id="no-fingerprint"),
+        pytest.param(_accepted_read(b"\x00" * 31), id="short-fingerprint"),
+        pytest.param(
+            it_pb2.GetInternalTransferBatchResponse(
+                status=it_pb2.BATCH_ABANDONED, request_hash=b"\x00" * 32
+            ),
+            id="abandoned-with-fingerprint",
+        ),
+        pytest.param(
+            it_pb2.GetInternalTransferBatchResponse(status=it_pb2.BATCH_ABANDONED, request_id="1"),
+            id="abandoned-with-request",
+        ),
+    ],
+)
+async def test_get_batch_by_key_refuses_an_answer_that_breaks_the_contract(reply) -> None:
+    async with _client(_ok(reply)) as (client, _):
+        with pytest.raises(PolyesterResponseContractError):
+            await client.internal_transfers.get_batch_by_key(idempotency_key="k")
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({"idempotency_key": ""}, id="empty-key"),
+        pytest.param({"idempotency_key": "k", "legs": []}, id="empty-legs"),
+        pytest.param(
+            {
+                "idempotency_key": "k",
+                "legs": [InternalTransferLeg(asset_id=0, quantity="1", quantity_scale=18)],
+            },
+            id="leg-without-asset",
+        ),
+    ],
+)
+async def test_get_batch_by_key_refuses_bad_input_before_sending(kwargs) -> None:
+    async with _client(_ok(it_pb2.GetInternalTransferBatchResponse())) as (client, requests):
+        with pytest.raises(PolyesterValidationError):
+            await client.internal_transfers.get_batch_by_key(**kwargs)
+    assert requests == []

@@ -210,3 +210,34 @@ def internal_transfer_batch_from_abandon(
             f"abandoned batch has request_id {msg.request_id!r} and {len(msg.legs)} legs",
         )
     return InternalTransferBatchResult(status="abandoned", legs=[])
+
+
+def internal_transfer_batch_from_get_by_key(
+    msg: internal_transfer_pb2.GetInternalTransferBatchResponse,
+) -> InternalTransferBatchResult:
+    """Decode a ``GetInternalTransferBatch`` answer to a read by idempotency
+    key.
+
+    ``BATCH_ABANDONED`` is status ``"abandoned"`` with no ``request_id``, no
+    legs and no fingerprint. Any other answer is the batch stored under the
+    key, checked as :func:`internal_transfer_batch_from_proto` checks a read,
+    with the stored request's 32-byte ``request_hash``. Anything else breaks
+    the contract.
+    """
+    operation = "GetInternalTransferBatch"
+    if msg.status == internal_transfer_pb2.BATCH_ABANDONED:
+        if msg.request_id or msg.legs or msg.request_hash:
+            raise PolyesterResponseContractError(
+                operation,
+                f"abandoned batch has request_id {msg.request_id!r}, {len(msg.legs)} legs "
+                f"and a {len(msg.request_hash)}-byte request_hash",
+            )
+        return InternalTransferBatchResult(status="abandoned", legs=[])
+    result = internal_transfer_batch_from_proto(msg, operation=operation)
+    if len(msg.request_hash) != 32:
+        raise PolyesterResponseContractError(
+            operation,
+            f"batch read by key has a {len(msg.request_hash)}-byte request_hash, not 32",
+        )
+    result.request_hash = bytes(msg.request_hash)
+    return result

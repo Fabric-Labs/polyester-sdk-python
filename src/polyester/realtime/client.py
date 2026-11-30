@@ -316,9 +316,13 @@ class AsyncRealtimeClient:
         ``symbol_id`` to its pair's name, which their quantities and prices
         are bound to. The stream keeps the latest of each given.
 
-        Every subscription of the same account receives the same event
-        objects, whose lists are plain lists: treat events as read-only, and
-        copy before changing one (``list(event.orders)``).
+        Live events are shared: every subscription of the same account
+        receives the same event objects, their lists and the mutable
+        ``Order`` models in them, nested ``lineage`` and risk models
+        included. Treat events as read-only, and copy what you change,
+        nested objects included (``copy.deepcopy(event)``):
+        ``list(event.orders)`` alone still shares the orders. The catch-up a
+        later subscription starts from is decoded afresh for it.
         """
         from polyester.realtime.private_orders import (
             PrivateOrderStream,

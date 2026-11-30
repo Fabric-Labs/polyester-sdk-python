@@ -273,3 +273,42 @@ async def test_new_client_order_id_equal_to_empty_but_not_a_string_is_refused(
         ):
             await send(client, _EqualsEverything())
     assert seen == []
+
+
+class _UnprintableId:
+    """Not a string, and ``str()`` of it raises."""
+
+    def __str__(self) -> str:
+        raise RuntimeError("no text form")
+
+
+_KEY_CALLS: dict[str, Call] = {
+    "modify": lambda c, v: c.orders.modify(key=ClientOrderId(v), symbol="BTC-USDT", new_price="2"),
+    "cancel": lambda c, v: c.orders.cancel(key=ClientOrderId(v)),
+}
+
+
+# A ClientOrderId key's value is checked for its type before anything reads it.
+@pytest.mark.parametrize("call", list(_KEY_CALLS))
+async def test_client_order_id_key_type_is_checked_before_reading_it(
+    httpserver: HTTPServer, call: str
+) -> None:
+    seen = _recording(httpserver)
+    async with _client(httpserver) as client:
+        with pytest.raises(PolyesterValidationError, match=r"^client_order_id must be a string$"):
+            await _KEY_CALLS[call](client, _UnprintableId())
+    assert seen == []
+
+
+@pytest.mark.parametrize("value", ["", "   "], ids=repr)
+@pytest.mark.parametrize("call", list(_KEY_CALLS))
+async def test_empty_client_order_id_key_keeps_its_refusal(
+    httpserver: HTTPServer, call: str, value: str
+) -> None:
+    seen = _recording(httpserver)
+    async with _client(httpserver) as client:
+        with pytest.raises(
+            PolyesterValidationError, match=rf"^{call} requires a non-empty ClientOrderId$"
+        ):
+            await _KEY_CALLS[call](client, value)
+    assert seen == []

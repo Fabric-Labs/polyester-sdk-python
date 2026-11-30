@@ -2633,11 +2633,16 @@ the list; a root key cannot subscribe to a sub-account's channels.
   iterating it stops, and so does one that starts later: with
   `StopAsyncIteration`, or with the terminal error of a realtime subscription
   that failed. Updates queued before that are delivered first.
-- Treat every event as read-only. Events are frozen dataclasses, but their
-  lists are plain lists, and one event object can reach more than one
+- Treat every event as read-only. One event object can reach more than one
   consumer: every live orders subscription of the same account receives the
-  same objects. Changing an event's list (`event.orders.pop()`) changes it for
-  every other consumer. Copy before changing: `orders = list(event.orders)`.
+  same objects as they are delivered. Events are frozen dataclasses, but
+  their lists are plain lists and the models in them (`Order`, its
+  `lineage`, its attached risk) are mutable, so changing any of them
+  (`event.orders.pop()`, `event.orders[0].lineage.generation = 2`) changes it
+  for every other consumer. Copying the list is not enough: copy what you
+  change, nested objects included, for example `mine = copy.deepcopy(event)`.
+  The catch-up a subscription joining later gets is decoded afresh for it, so
+  no consumer's change reaches it.
 - Subscription queues are bounded. If the consumer falls behind, the SDK raises
   `PolyesterRealtimeOverflowError` and faults the subscription; it does **not**
   silently drop updates.
@@ -2712,9 +2717,13 @@ async with subscription:
   event is `PrivateOrdersConnected`. A failure before that raises (for
   example `PolyesterAuthError` for a refused token, or
   `PolyesterRealtimeError` with `code == "FORBIDDEN"`).
-- Every subscription of the same account receives the same event objects.
-  Treat them as read-only, and copy a list before changing it
-  (`list(event.orders)`), or another consumer sees the change.
+- Live events are shared: every subscription of the same account receives the
+  same event objects, their lists and the `Order` models in them, nested
+  `lineage` and risk models included. Treat them as read-only, and copy what
+  you change, nested objects included (`copy.deepcopy(event)`), or another
+  consumer sees the change; `list(event.orders)` alone still shares the
+  orders. The catch-up a later subscription starts from is decoded afresh for
+  it.
 - Orders are the same `Order` model the order reads return. Two copies with
   the same `version` are identical, and a higher `version` is newer. To merge
   with a read: read `list_open()`, subscribe, wait for `PrivateOrdersReady`,

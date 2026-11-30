@@ -392,8 +392,13 @@ def polyester(
       raise _err(f"{label} must be a non-zero ID, not 0")
     return parsed
 
+  def _str(value, field):
+    if not isinstance(value, str):
+      raise _err(f"{field} must be a string")
+    return value
+
   def _check_correlation_id(value, field, max_len):
-    if not value or len(value) > max_len:
+    if not _str(value, field) or len(value) > max_len:
       raise _err(f"{field} must be 1 to {max_len} characters")
     for char in value:
       if not (char.isascii() and (char.isalnum() or char in "._:/-")):
@@ -401,9 +406,7 @@ def polyester(
     return value
 
   def _required_client_id(value, field, max_len=_CLIENT_ID_MAX_LEN):
-    if not isinstance(value, str):
-      raise _err(f"{field} must be a string")
-    return _check_correlation_id(value.strip(), field, max_len)
+    return _check_correlation_id(_str(value, field).strip(), field, max_len)
 
   def _optional_client_id(value, field="client_order_id", max_len=_CLIENT_ID_MAX_LEN, trim=True):
     # Type before value, never ==: None, or "" (blank if trim), sends no ID.
@@ -424,8 +427,6 @@ def polyester(
     return value
 
   def _client_list_id(value, field="client_list_id"):
-    if not isinstance(value, str):
-      raise _err(f"{field} must be a string", _CLIENT_LIST_ID_INVALID)
     return _coded(_CLIENT_LIST_ID_INVALID, _check_correlation_id, value, field, _CLIENT_LIST_ID_MAX_LEN)
 
   def _aware(value, field):
@@ -1296,11 +1297,11 @@ def polyester(
 
   def _require_order_key(key, op):
     if _is(key, "order_id"):
-      if key.value is None or (isinstance(key.value, str) and key.value.strip() == ""):
+      if key.value is None or isinstance(key.value, str) and not key.value.strip():
         raise _err(f"{op} requires a non-empty OrderId")
       return key
     if _is(key, "client_order_id"):
-      if not str(key.value).strip():
+      if not _str(key.value, "client_order_id").strip():
         raise _err(f"{op} requires a non-empty ClientOrderId")
       return key
     raise _err(f"{op} requires an OrderKey (OrderId or ClientOrderId)")

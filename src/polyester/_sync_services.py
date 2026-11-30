@@ -554,9 +554,13 @@ class SyncOrdersService(_SyncSubscribeService):
     ) -> SyncSubscription:
         """:meth:`AsyncOrdersService.subscribe`, each event passed to ``on_event``.
 
-        Every subscription of the same account receives the same event
-        objects: treat events as read-only, and copy before changing one
-        (``list(event.orders)``).
+        Live events are shared: every subscription of the same account
+        receives the same event objects, their lists and the mutable
+        ``Order`` models in them, nested ``lineage`` and risk models
+        included. Treat events as read-only, and copy what you change,
+        nested objects included (``copy.deepcopy(event)``):
+        ``list(event.orders)`` alone still shares the orders. The catch-up a
+        later subscription starts from is decoded afresh for it.
         """
         return self._subscribe_sync("subscribe", on_event, on_error, account_id=account_id)
 

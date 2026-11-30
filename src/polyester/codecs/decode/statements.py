@@ -56,6 +56,8 @@ def statement_export_from_proto(msg: export_pb2.StatementExport, operation: str)
             "STATEMENT_EXPORT_FAILURE_REASON_",
         ),
         history_available_from=optional_timestamp_ceil(msg, "history_available_from"),
+        reporting_currency=msg.reporting_currency,
+        format=_label(export_pb2.StatementExportFormat, int(msg.format), ""),
     )
 
 

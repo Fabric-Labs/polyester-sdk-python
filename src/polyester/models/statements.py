@@ -28,6 +28,11 @@ STATEMENT_EXPORT_TYPE_LEDGER = "ledger"
 # :class:`~polyester.errors.PolyesterStatementHistoryUnavailableError`.
 STATEMENT_EXPORT_TYPE_BALANCES = "balances"
 
+# Statement export formats: the file an export produces. A CSV file of any
+# type (the default), or an account statement as one PDF file.
+STATEMENT_EXPORT_FORMAT_CSV = "csv"
+STATEMENT_EXPORT_FORMAT_PDF = "pdf"
+
 # The statement columns every row carries, by header name. Later releases may
 # append columns: read them by name, never by position.
 STATEMENT_COLUMNS = (
@@ -44,6 +49,24 @@ STATEMENT_COLUMNS = (
 # Columns a statement may lack: a statement exported before ``flow_id`` existed
 # reads it as "".
 STATEMENT_OPTIONAL_COLUMNS = ("flow_id",)
+# Columns an export valued in a reporting currency appends after its type's
+# own, by type. Without a price, a price, value or price time is empty and
+# reads as None, never as zero; an export without a reporting currency has
+# none of them.
+STATEMENT_VALUED_COLUMNS = ("reporting_currency", "price", "value", "fee_value", "price_time")
+LEDGER_VALUED_COLUMNS = ("reporting_currency", "price", "value", "price_time")
+BALANCES_VALUED_COLUMNS = (
+    "reporting_currency",
+    "opening_price",
+    "opening_value",
+    "credits_value",
+    "debits_value",
+    "closing_price",
+    "closing_value",
+    "revaluation",
+    "opening_price_time",
+    "closing_price_time",
+)
 # The ledger columns every row carries, by header name. Later releases may
 # append columns: read them by name, never by position.
 LEDGER_COLUMNS = (
@@ -94,6 +117,14 @@ class StatementRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     deposit, withdrawal or internal transfer linked before the export was
     created; a flow linked later shows in ``transfers.list`` and in a new
     export. Both are "" when there is none.
+
+    An export valued in a reporting currency also has ``reporting_currency``
+    (``"USD"``), ``price`` (the asset's index price for the minute holding the
+    entry), ``value`` (``amount`` times ``price``), ``fee_value`` and
+    ``price_time`` (the end of that price minute). They are exact decimal
+    strings in the reporting currency, and ``None`` without a price, never
+    zero; a zero amount values at ``"0"`` even without one. An export without
+    a reporting currency has ``reporting_currency`` "" and the rest ``None``.
     """
 
     time: datetime
@@ -106,6 +137,11 @@ class StatementRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     balance: str = ""
     link_id: str = ""
     flow_id: str = ""
+    reporting_currency: str = ""
+    price: str | None = None
+    value: str | None = None
+    fee_value: str | None = None
+    price_time: datetime | None = None
 
 
 class LedgerRow(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -131,6 +167,9 @@ class LedgerRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     "" when unknown. ``link_id`` correlates related legs (a trade's match ID)
     and ``flow_id`` is the lifecycle flow linked before the export was
     created, as on :class:`StatementRow`; both are "" when there is none.
+
+    An export valued in a reporting currency also has ``reporting_currency``,
+    ``price``, ``value`` and ``price_time``, as on :class:`StatementRow`.
     """
 
     time: datetime
@@ -144,6 +183,10 @@ class LedgerRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     balance: str = ""
     link_id: str = ""
     flow_id: str = ""
+    reporting_currency: str = ""
+    price: str | None = None
+    value: str | None = None
+    price_time: datetime | None = None
 
 
 class BalancesRow(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -159,6 +202,15 @@ class BalancesRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``opening_balance`` plus ``credits`` minus ``debits``. Amounts are exact
     decimal strings in whole units of ``asset``; never parse them as floats.
     ``movements`` counts the period's ledger movements on the bucket.
+
+    An export valued in a reporting currency also has ``reporting_currency``,
+    the opening and closing ``*_price`` and ``*_value`` with their
+    ``*_price_time``, ``credits_value`` and ``debits_value`` (the sums of the
+    valued ledger file's ``value`` for the bucket and asset) and
+    ``revaluation`` (the change in value from price moves). Every row
+    reconciles in value: ``closing_value`` is ``opening_value`` plus
+    ``credits_value`` minus ``debits_value`` plus ``revaluation``. A price, a
+    value or a sum that lacks a price is ``None``, never zero.
     """
 
     account: str
@@ -168,6 +220,16 @@ class BalancesRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     debits: str = ""
     closing_balance: str = ""
     movements: int = 0
+    reporting_currency: str = ""
+    opening_price: str | None = None
+    opening_value: str | None = None
+    credits_value: str | None = None
+    debits_value: str | None = None
+    closing_price: str | None = None
+    closing_value: str | None = None
+    revaluation: str | None = None
+    opening_price_time: datetime | None = None
+    closing_price_time: datetime | None = None
 
 
 def parse_statement_csv(text: str) -> list[StatementRow]:
@@ -194,6 +256,11 @@ def parse_statement_csv(text: str) -> list[StatementRow]:
             balance=value["balance"],
             link_id=value["link_id"],
             flow_id=value.get("flow_id", ""),
+            reporting_currency=value.get("reporting_currency", ""),
+            price=_priced(value, "price"),
+            value=_priced(value, "value"),
+            fee_value=_priced(value, "fee_value"),
+            price_time=_price_time(value, "price_time", line, "statement"),
         )
         for line, value in _csv_records(text, "statement", STATEMENT_COLUMNS)
     ]
@@ -223,6 +290,10 @@ def parse_ledger_csv(text: str) -> list[LedgerRow]:
             balance=value["balance"],
             link_id=value["link_id"],
             flow_id=value["flow_id"],
+            reporting_currency=value.get("reporting_currency", ""),
+            price=_priced(value, "price"),
+            value=_priced(value, "value"),
+            price_time=_price_time(value, "price_time", line, "ledger"),
         )
         for line, value in _csv_records(text, "ledger", LEDGER_COLUMNS)
     ]
@@ -249,9 +320,30 @@ def parse_balances_csv(text: str) -> list[BalancesRow]:
             debits=value["debits"],
             closing_balance=value["closing_balance"],
             movements=_count(value["movements"], line),
+            reporting_currency=value.get("reporting_currency", ""),
+            opening_price=_priced(value, "opening_price"),
+            opening_value=_priced(value, "opening_value"),
+            credits_value=_priced(value, "credits_value"),
+            debits_value=_priced(value, "debits_value"),
+            closing_price=_priced(value, "closing_price"),
+            closing_value=_priced(value, "closing_value"),
+            revaluation=_priced(value, "revaluation"),
+            opening_price_time=_price_time(value, "opening_price_time", line, "balances"),
+            closing_price_time=_price_time(value, "closing_price_time", line, "balances"),
         )
         for line, value in _csv_records(text, "balances", BALANCES_COLUMNS)
     ]
+
+
+def _priced(record: dict[str, str], column: str) -> str | None:
+    """A valued column: an exact decimal string, or None when it is empty
+    (no price) or the file has no such column (not valued)."""
+    return record.get(column) or None
+
+
+def _price_time(record: dict[str, str], column: str, line: int, kind: str) -> datetime | None:
+    raw = record.get(column)
+    return _statement_time(raw, line, kind) if raw else None
 
 
 def _count(value: str, line: int) -> int:
@@ -349,6 +441,12 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     when the server names none; ``"UNKNOWN(n)"`` for a value this SDK does
     not know.
 
+    ``reporting_currency`` is the currency the file values every row in
+    (``"USD"``), or "" for none. ``format`` is ``STATEMENT_EXPORT_FORMAT_CSV``
+    (``"csv"``) or ``STATEMENT_EXPORT_FORMAT_PDF`` (``"pdf"``, an account
+    statement only), "" when the server names none (a CSV file), and
+    ``"UNKNOWN(n)"`` for a format this SDK does not know.
+
     ``export_id`` and ``subaccount_id`` are public IDs; ``subaccount_id`` is
     "" for a root account. ``asset_id`` is 0 for every asset. The file covers
     ``start_time`` up to ``complete_through``, exclusive: the earlier of
@@ -381,6 +479,8 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     expires_at: datetime | None = None
     failure_reason: str = ""
     history_available_from: datetime | None = None
+    reporting_currency: str = ""
+    format: str = ""
 
 
 class StatementExportsPage(msgspec.Struct, kw_only=True, omit_defaults=True):

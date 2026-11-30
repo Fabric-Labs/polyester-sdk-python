@@ -55,6 +55,11 @@ class AutoWithdrawStepState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     STEP_FAILED: _ClassVar[AutoWithdrawStepState]
     STEP_SKIPPED: _ClassVar[AutoWithdrawStepState]
 
+class AutoWithdrawConversionWaitReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    WAIT_REASON_UNSPECIFIED: _ClassVar[AutoWithdrawConversionWaitReason]
+    OPEN_SWAP_LIMIT: _ClassVar[AutoWithdrawConversionWaitReason]
+
 class AutoWithdrawPreviewStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     PREVIEW_STATUS_UNSPECIFIED: _ClassVar[AutoWithdrawPreviewStatus]
@@ -92,6 +97,8 @@ STEP_SUBMITTED: AutoWithdrawStepState
 STEP_COMPLETED: AutoWithdrawStepState
 STEP_FAILED: AutoWithdrawStepState
 STEP_SKIPPED: AutoWithdrawStepState
+WAIT_REASON_UNSPECIFIED: AutoWithdrawConversionWaitReason
+OPEN_SWAP_LIMIT: AutoWithdrawConversionWaitReason
 PREVIEW_STATUS_UNSPECIFIED: AutoWithdrawPreviewStatus
 WILL_PAY: AutoWithdrawPreviewStatus
 ROLLS_OVER: AutoWithdrawPreviewStatus
@@ -268,7 +275,7 @@ class AutoWithdrawRun(_message.Message):
     def __init__(self, run_seq: _Optional[int] = ..., rule_version: _Optional[int] = ..., scheduled_for: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., state: _Optional[_Union[AutoWithdrawRunState, str]] = ..., reason: _Optional[str] = ..., steps: _Optional[_Iterable[_Union[AutoWithdrawStep, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., conversions: _Optional[_Iterable[_Union[AutoWithdrawConversion, _Mapping]]] = ...) -> None: ...
 
 class AutoWithdrawConversion(_message.Message):
-    __slots__ = ("source_asset_id", "amount_e18", "swap_id", "execution", "status", "reason", "is_terminal", "executed_amount_e18", "unspent_amount_e18", "received_amount_e18", "legs", "skip_reason")
+    __slots__ = ("source_asset_id", "amount_e18", "swap_id", "execution", "status", "reason", "is_terminal", "executed_amount_e18", "unspent_amount_e18", "received_amount_e18", "legs", "skip_reason", "wait_reason")
     SOURCE_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
@@ -281,6 +288,7 @@ class AutoWithdrawConversion(_message.Message):
     RECEIVED_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
     LEGS_FIELD_NUMBER: _ClassVar[int]
     SKIP_REASON_FIELD_NUMBER: _ClassVar[int]
+    WAIT_REASON_FIELD_NUMBER: _ClassVar[int]
     source_asset_id: int
     amount_e18: _u128_pb2.U128
     swap_id: int
@@ -293,7 +301,8 @@ class AutoWithdrawConversion(_message.Message):
     received_amount_e18: _u128_pb2.U128
     legs: _containers.RepeatedCompositeFieldContainer[_swap_pb2.SwapLeg]
     skip_reason: str
-    def __init__(self, source_asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., swap_id: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., status: _Optional[_Union[_swap_pb2.SwapStatus, str]] = ..., reason: _Optional[_Union[_swap_pb2.SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., unspent_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., received_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[_swap_pb2.SwapLeg, _Mapping]]] = ..., skip_reason: _Optional[str] = ...) -> None: ...
+    wait_reason: AutoWithdrawConversionWaitReason
+    def __init__(self, source_asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., swap_id: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., status: _Optional[_Union[_swap_pb2.SwapStatus, str]] = ..., reason: _Optional[_Union[_swap_pb2.SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., unspent_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., received_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[_swap_pb2.SwapLeg, _Mapping]]] = ..., skip_reason: _Optional[str] = ..., wait_reason: _Optional[_Union[AutoWithdrawConversionWaitReason, str]] = ...) -> None: ...
 
 class ListAutoWithdrawRunsRequest(_message.Message):
     __slots__ = ("subaccount_id", "limit", "page_token")

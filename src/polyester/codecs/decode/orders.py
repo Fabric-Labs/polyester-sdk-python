@@ -63,6 +63,7 @@ from polyester.models import (
     DeadManSwitchScope,
     GetOrderResult,
     ModifyOrderResult,
+    ModifyResultRead,
     OrderErrorDetail,
     OrderFeeTotal,
     OrderFieldViolation,
@@ -785,12 +786,53 @@ def modify_order_from_proto(msg: orders_pb2.ModifyOrderResponse) -> ModifyOrderR
         action_taken=action_taken,
         old_order_id=format_uint64_id(msg.old_order_id) if msg.old_order_id else "",
         final_order_id=format_uint64_id(msg.final_order_id) if msg.final_order_id else "",
-        code=msg.code,
+        code=order_error_code_from_name(msg.code),
         take_profit_trigger_id=_leg_trigger_id(msg, "take_profit_trigger_id"),
         stop_loss_trigger_id=_leg_trigger_id(msg, "stop_loss_trigger_id"),
         trailing_stop_trigger_id=_leg_trigger_id(msg, "trailing_stop_trigger_id"),
         ts_ns=paired_ts_ns(msg, "ts_ns", "ts"),
     )
+
+
+_MODIFY_RESULT_PHASES = {
+    orders_read_pb2.MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT: "in_flight",
+    orders_read_pb2.MODIFY_ORDER_RESULT_PHASE_ANSWERED: "answered",
+}
+
+
+def modify_result_read_from_proto(
+    msg: orders_read_pb2.GetModifyOrderResultResponse,
+) -> ModifyResultRead:
+    """A ``GetModifyOrderResult`` reply. An answered modification carries its
+    result: an applied one as ``orders.modify`` decodes it, a rejected one with
+    an empty action, no order IDs required, and its code."""
+    operation = "GetModifyOrderResult"
+    if not msg.request_id:
+        raise PolyesterResponseContractError(operation, "missing request_id")
+    phase = _MODIFY_RESULT_PHASES.get(msg.phase)
+    if phase is None:
+        raise PolyesterResponseContractError(operation, f"unknown phase {msg.phase!r}")
+    if phase == "in_flight":
+        return ModifyResultRead(request_id=msg.request_id, phase=phase)
+    if not msg.HasField("result"):
+        raise PolyesterResponseContractError(operation, "answered without a result")
+    answer = msg.result
+    if answer.action_taken:
+        result = modify_order_from_proto(answer)
+    elif answer.code:
+        result = ModifyOrderResult(
+            code=order_error_code_from_name(answer.code),
+            old_order_id=format_uint64_id(answer.old_order_id) if answer.old_order_id else "",
+            final_order_id=(
+                format_uint64_id(answer.final_order_id) if answer.final_order_id else ""
+            ),
+            ts_ns=paired_ts_ns(answer, "ts_ns", "ts"),
+        )
+    else:
+        raise PolyesterResponseContractError(
+            operation, "answered result has neither an action nor a code"
+        )
+    return ModifyResultRead(request_id=msg.request_id, phase=phase, result=result)
 
 
 def cancel_all_from_proto(msg: orders_pb2.CancelAllOrdersResponse) -> CancelAllOrdersResult:

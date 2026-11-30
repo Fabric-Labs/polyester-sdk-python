@@ -13,19 +13,26 @@ from polyester.codecs.contract_limits import (
 )
 from polyester.codecs.decode.internal_transfers import (
     internal_transfer_batch_from_abandon,
+    internal_transfer_batch_from_get_by_key,
     internal_transfer_batch_from_proto,
     internal_transfer_from_proto,
 )
+from polyester.codecs.internal_transfer_hash import internal_transfer_batch_request_hash
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.scalars import UINT32_MAX, exact_integer, parse_account_id
 from polyester.codecs.withdraw import str_to_u128_proto
-from polyester.errors import PolyesterError, PolyesterValidationError
+from polyester.errors import (
+    PolyesterError,
+    PolyesterResponseContractError,
+    PolyesterValidationError,
+)
 from polyester.gen.transfer.v1.internal_transfer_connect import InternalTransferServiceClient
 from polyester.gen.transfer.v1.internal_transfer_pb2 import (
     AbandonInternalTransferBatchRequest,
     BatchCreateInternalTransfersRequest,
     CreateInternalTransferRequest,
     GetInternalTransferBatchRequest,
+    GetInternalTransferBatchResponse,
     InternalTransferBatchLeg,
 )
 from polyester.models import (
@@ -161,27 +168,8 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
                 f"batch_create requires an idempotency_key of {BATCH_IDEMPOTENCY_KEY_MIN_LEN} "
                 f"to {BATCH_IDEMPOTENCY_KEY_MAX_LEN} characters reused across retries"
             )
-        if isinstance(legs, str | bytes | Mapping) or not isinstance(legs, Sequence):
-            raise PolyesterValidationError("legs must be a sequence of InternalTransferLeg")
-        if len(legs) < BATCH_MIN_LEGS:
-            raise PolyesterValidationError(
-                f"batch_create takes at least {BATCH_MIN_LEGS} leg; got {len(legs)}"
-            )
         request = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
-        for index, raw in enumerate(legs):
-            leg = _leg(raw, index)
-            self._fill_transfer(
-                request.legs.add(),
-                asset_id=leg.asset_id,
-                quantity=leg.quantity,
-                quantity_scale=leg.quantity_scale,
-                account=leg.account,  # type: ignore[arg-type]
-                sub_account_id=leg.sub_account_id,
-                destination_account_id=leg.destination_account_id,
-                destination_subaccount_id=leg.destination_subaccount_id,
-                destination_smart_account_address=leg.destination_smart_account_address,
-                label=f"legs[{index}]",
-            )
+        self._fill_batch_legs(request, legs, operation="batch_create")
         leg_count = len(request.legs)
         try:
             return await unary_auth_decoded(
@@ -200,6 +188,36 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             if exc.status_code is not None and exc.status_code >= 500:
                 exc._outcome_known = False
             raise
+
+    def _fill_batch_legs(
+        self,
+        request: BatchCreateInternalTransfersRequest,
+        legs: Sequence[InternalTransferLeg | Mapping[str, Any]],
+        *,
+        operation: str,
+    ) -> None:
+        """Fill ``request.legs`` with ``legs``, checked as :meth:`batch_create`
+        checks them."""
+        if isinstance(legs, str | bytes | Mapping) or not isinstance(legs, Sequence):
+            raise PolyesterValidationError("legs must be a sequence of InternalTransferLeg")
+        if len(legs) < BATCH_MIN_LEGS:
+            raise PolyesterValidationError(
+                f"{operation} takes at least {BATCH_MIN_LEGS} leg; got {len(legs)}"
+            )
+        for index, raw in enumerate(legs):
+            leg = _leg(raw, index)
+            self._fill_transfer(
+                request.legs.add(),
+                asset_id=leg.asset_id,
+                quantity=leg.quantity,
+                quantity_scale=leg.quantity_scale,
+                account=leg.account,  # type: ignore[arg-type]
+                sub_account_id=leg.sub_account_id,
+                destination_account_id=leg.destination_account_id,
+                destination_subaccount_id=leg.destination_subaccount_id,
+                destination_smart_account_address=leg.destination_smart_account_address,
+                label=f"legs[{index}]",
+            )
 
     async def get_batch(self, *, request_id: str) -> InternalTransferBatchResult:
         """A batch's current outcome and the state of every leg, by the
@@ -234,6 +252,84 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             lambda msg: internal_transfer_batch_from_proto(
                 msg, request_id=checked, operation="GetInternalTransferBatch"
             ),
+        )
+
+    async def get_batch_by_key(
+        self,
+        *,
+        idempotency_key: str,
+        legs: Sequence[InternalTransferLeg | Mapping[str, Any]] | None = None,
+    ) -> InternalTransferBatchResult:
+        """Read the batch stored under the idempotency key :meth:`batch_create`
+        sent (``GetInternalTransferBatch`` by key), without changing anything:
+        for a create whose answer was lost, it reads the batch's outcome as
+        :meth:`batch_create` answered it, and the stored request's fingerprint
+        in ``request_hash``.
+
+        Unlike :meth:`abandon_batch` it never abandons the key: a key no batch
+        was submitted under raises a not-found error
+        (:func:`~polyester.errors.is_not_found`, ``ERROR_CODE_NOT_FOUND``), and
+        the key stays free. An abandoned key reads ``"abandoned"``, with no
+        ``request_id``, legs or ``request_hash``.
+
+        With ``legs``, the legs given to :meth:`batch_create` in the same order,
+        it sends their fingerprint
+        (:func:`~polyester.codecs.internal_transfer_hash.internal_transfer_batch_request_hash`
+        of the legs :meth:`batch_create` sends for them) as
+        ``expected_request_hash``: a batch from another request under the key
+        raises :class:`~polyester.errors.PolyesterApiError` for which
+        :func:`~polyester.errors.is_batch_request_hash_mismatch` is true. Legs
+        are refused before sending as :meth:`batch_create` refuses them.
+        ``None`` reads the batch unchecked. A checked read whose answer names
+        another fingerprint than the one sent raises
+        :class:`~polyester.errors.PolyesterResponseContractError`: it never
+        answers another request's batch.
+
+        It needs the read permission on every source account of the batch, not
+        the move permission, and no MFA. ``idempotency_key`` is 1 to 128
+        characters, sent exactly as given.
+        """
+        if not isinstance(idempotency_key, str) or not (
+            ABANDON_IDEMPOTENCY_KEY_MIN_LEN
+            <= len(idempotency_key)
+            <= ABANDON_IDEMPOTENCY_KEY_MAX_LEN
+        ):
+            raise PolyesterValidationError(
+                "get_batch_by_key requires an idempotency_key of "
+                f"{ABANDON_IDEMPOTENCY_KEY_MIN_LEN} to {ABANDON_IDEMPOTENCY_KEY_MAX_LEN} "
+                "characters, as batch_create sent it"
+            )
+        request = GetInternalTransferBatchRequest(idempotency_key=idempotency_key)
+        expected: bytes | None = None
+        if legs is not None:
+            create = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
+            self._fill_batch_legs(create, legs, operation="get_batch_by_key")
+            expected = internal_transfer_batch_request_hash(create.legs)
+            request.expected_request_hash = expected
+
+        def decode(msg: GetInternalTransferBatchResponse) -> InternalTransferBatchResult:
+            result = internal_transfer_batch_from_get_by_key(msg)
+            # A checked read answers only the batch of the request it named: a
+            # stored batch with another fingerprint is the server's
+            # BATCH_REQUEST_HASH_MISMATCH, never an answer.
+            if (
+                expected is not None
+                and result.status != "abandoned"
+                and result.request_hash != expected
+            ):
+                raise PolyesterResponseContractError(
+                    "GetInternalTransferBatch",
+                    f"checked read answered request_hash {(result.request_hash or b'').hex()}, "
+                    f"not the expected {expected.hex()}",
+                )
+            return result
+
+        return await unary_auth_decoded(
+            self._transport,
+            InternalTransferServiceClient,
+            lambda client, req: client.get_internal_transfer_batch(req),
+            request,
+            decode,
         )
 
     async def abandon_batch(self, *, idempotency_key: str) -> InternalTransferBatchResult:
@@ -279,6 +375,53 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             InternalTransferServiceClient,
             lambda client, req: client.abandon_internal_transfer_batch(req),
             AbandonInternalTransferBatchRequest(idempotency_key=idempotency_key),
+            internal_transfer_batch_from_abandon,
+        )
+
+    async def abandon_batch_matching(
+        self,
+        *,
+        idempotency_key: str,
+        legs: Sequence[InternalTransferLeg | Mapping[str, Any]],
+    ) -> InternalTransferBatchResult:
+        """:meth:`abandon_batch` that acts only on the batch ``legs`` created:
+        pass the idempotency key and the legs given to :meth:`batch_create`, in
+        the same order.
+
+        It sends the key and the request's fingerprint
+        (:func:`~polyester.codecs.internal_transfer_hash.internal_transfer_batch_request_hash`
+        of the legs :meth:`batch_create` sends for them) as
+        ``expected_request_hash``. If a batch from another request is stored
+        under the key, it raises :class:`~polyester.errors.PolyesterApiError`
+        for which :func:`~polyester.errors.is_batch_request_hash_mismatch` is
+        true (``ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH``): the key and the
+        funds are unchanged, and it is not retryable. Otherwise it answers as
+        :meth:`abandon_batch` does; a key that is free or already abandoned
+        answers ``"abandoned"``. The legs are refused before sending as
+        :meth:`batch_create` refuses them, so convert them with the same
+        catalogs and default sub-account the create used.
+        """
+        if not isinstance(idempotency_key, str) or not (
+            ABANDON_IDEMPOTENCY_KEY_MIN_LEN
+            <= len(idempotency_key)
+            <= ABANDON_IDEMPOTENCY_KEY_MAX_LEN
+        ):
+            raise PolyesterValidationError(
+                "abandon_batch_matching requires an idempotency_key of "
+                f"{ABANDON_IDEMPOTENCY_KEY_MIN_LEN} to {ABANDON_IDEMPOTENCY_KEY_MAX_LEN} "
+                "characters, as batch_create sent it"
+            )
+        create = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
+        self._fill_batch_legs(create, legs, operation="abandon_batch_matching")
+        request = AbandonInternalTransferBatchRequest(
+            idempotency_key=idempotency_key,
+            expected_request_hash=internal_transfer_batch_request_hash(create.legs),
+        )
+        return await unary_auth_decoded(
+            self._transport,
+            InternalTransferServiceClient,
+            lambda client, req: client.abandon_internal_transfer_batch(req),
+            request,
             internal_transfer_batch_from_abandon,
         )
 

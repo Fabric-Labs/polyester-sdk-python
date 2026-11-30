@@ -332,7 +332,14 @@ class OrderTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
 
 
 class AttachedRiskLegState(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """Runtime state for one attached take-profit, stop-loss, or trailing leg."""
+    """Runtime state for one attached take-profit, stop-loss, or trailing leg.
+
+    ``status`` is ``"created"`` while the parent order has no executable
+    settled exposure, and ``"running"`` once settled fills move it there, even
+    if no full quantity step remains; the leg can fire only while a full
+    quantity step is available, and stays ``"running"`` when it fires, with its
+    child order in ``child_order_id``. An attached leg never shows ``"armed"``.
+    """
 
     status: str = ""
     armed_ts_ns: str = ""
@@ -738,6 +745,9 @@ class ModifyOrderResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     action_taken: str = ""
     old_order_id: str = ""
     final_order_id: str = ""
+    # A rejected modification's refusal, named as every order path names one:
+    # the full ``ErrorCode`` name (``ERROR_CODE_MIN_QTY``); a name this SDK
+    # does not know is kept as sent. Empty when it was applied.
     code: str = ""
     # Trigger IDs of the attached-risk legs this order configured; empty for a
     # leg the order does not have.
@@ -747,6 +757,21 @@ class ModifyOrderResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     # When the server answered the modify, in nanoseconds since the Unix
     # epoch; None when it sent no time.
     ts_ns: int | None = None
+
+
+class ModifyResultRead(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """The outcome of a modification, read by its ``request_id``.
+
+    ``phase`` is ``in_flight`` while the accepted modification has no final
+    answer yet (``result`` is ``None``: read again shortly), or ``answered``
+    with ``result``, the answer ``orders.modify`` returns: an applied
+    modification has ``action_taken`` and its order IDs, a rejected one an
+    empty ``action_taken`` and its ``code``.
+    """
+
+    request_id: str
+    phase: str
+    result: ModifyOrderResult | None = None
 
 
 class CancelledOrder(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1061,7 +1086,10 @@ class LedgerTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     transfer_id: str = ""
     # The account bucket's balance after this transfer, an exact integer at the
     # fixed 18-decimal ledger scale like ``amount``. None when the server sent
-    # none; a zero balance is "0".
+    # none; a zero balance is "0". A leg of a TRADING balance update that counts
+    # the transfer before its balance after it is final carries none, and does
+    # not arrive again: read it from the transfer list or stream by
+    # ``transfer_id``. Never read None as zero.
     balance_after: str | None = None
     # Decimal correlation ID that groups related transfer legs; empty when none.
     link_id: str = ""
@@ -1175,7 +1203,8 @@ class InternalTransferBatchResult(msgspec.Struct, kw_only=True, omit_defaults=Tr
     accepted or refused: read it with ``internal_transfers.get_batch`` or
     ``wait_batch``) or ``"refused"`` (nothing moved, and nothing will under
     this idempotency key; the legs that caused it carry ``error_code``).
-    ``"abandoned"``, which only ``internal_transfers.abandon_batch`` answers,
+    ``"abandoned"``, which only ``internal_transfers.abandon_batch`` and
+    ``internal_transfers.get_batch_by_key`` answer,
     means no batch was ever submitted under the idempotency key and none ever
     will be: nothing moved, ``request_id`` is "" and ``legs`` is empty.
     ``request_id`` is the batch's identifier, "" when it was refused before it
@@ -1186,6 +1215,11 @@ class InternalTransferBatchResult(msgspec.Struct, kw_only=True, omit_defaults=Tr
     request_id: str = ""
     status: str = ""
     legs: list[InternalTransferBatchLegResult] = []
+    # The 32-byte fingerprint of the create request stored with the batch
+    # (``internal_transfer_batch_request_hash`` of its legs). Only
+    # ``internal_transfers.get_batch_by_key`` sets it, and not for an abandoned
+    # key; ``None`` otherwise.
+    request_hash: bytes | None = None
 
 
 class DepositAddress(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1423,6 +1457,9 @@ class BatchReplaceOrdersResult(msgspec.Struct, kw_only=True, omit_defaults=True)
     results: list[BatchReplaceAdmissionItem]
     accepted_count: int = 0
     rejected_count: int = 0
+    # When the account's trading engine admitted the batch, in nanoseconds
+    # since the Unix epoch; a replay under the same request ID returns the
+    # same value.
     accepted_ts_ns: int = 0
 
 

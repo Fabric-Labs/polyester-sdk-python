@@ -58,6 +58,12 @@ class BatchReplacePhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     BATCH_REPLACE_PHASE_REJECTED: _ClassVar[BatchReplacePhase]
     BATCH_REPLACE_PHASE_TERMINAL: _ClassVar[BatchReplacePhase]
 
+class ModifyOrderResultPhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED: _ClassVar[ModifyOrderResultPhase]
+    MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT: _ClassVar[ModifyOrderResultPhase]
+    MODIFY_ORDER_RESULT_PHASE_ANSWERED: _ClassVar[ModifyOrderResultPhase]
+
 class OrderOriginScope(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     ORDER_ORIGIN_SCOPE_UNSPECIFIED: _ClassVar[OrderOriginScope]
@@ -108,6 +114,9 @@ BATCH_REPLACE_PHASE_ADMITTED: BatchReplacePhase
 BATCH_REPLACE_PHASE_WORKING: BatchReplacePhase
 BATCH_REPLACE_PHASE_REJECTED: BatchReplacePhase
 BATCH_REPLACE_PHASE_TERMINAL: BatchReplacePhase
+MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED: ModifyOrderResultPhase
+MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT: ModifyOrderResultPhase
+MODIFY_ORDER_RESULT_PHASE_ANSWERED: ModifyOrderResultPhase
 ORDER_ORIGIN_SCOPE_UNSPECIFIED: OrderOriginScope
 DIRECT: OrderOriginScope
 ATTACHED_RISK: OrderOriginScope
@@ -357,7 +366,7 @@ class OrderTransfer(_message.Message):
     def __init__(self, match_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., is_debit: _Optional[bool] = ..., transfer_code: _Optional[_Union[_catalog_pb2.TransferCode, str]] = ..., account_code: _Optional[_Union[_catalog_pb2.AccountCode, str]] = ..., ts_ns: _Optional[int] = ..., tx_id: _Optional[str] = ...) -> None: ...
 
 class GetOpenOrdersRequest(_message.Message):
-    __slots__ = ("subaccount_id", "symbol_id", "side", "limit", "page_token", "include_attached_risk", "include_attached_risk_state", "trigger_id")
+    __slots__ = ("subaccount_id", "symbol_id", "side", "limit", "page_token", "include_attached_risk", "include_attached_risk_state", "trigger_id", "lineage_id")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
@@ -366,6 +375,7 @@ class GetOpenOrdersRequest(_message.Message):
     INCLUDE_ATTACHED_RISK_FIELD_NUMBER: _ClassVar[int]
     INCLUDE_ATTACHED_RISK_STATE_FIELD_NUMBER: _ClassVar[int]
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
+    LINEAGE_ID_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     symbol_id: _containers.RepeatedScalarFieldContainer[int]
     side: _orders_pb2.Side
@@ -374,7 +384,8 @@ class GetOpenOrdersRequest(_message.Message):
     include_attached_risk: bool
     include_attached_risk_state: bool
     trigger_id: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[_Iterable[int]] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., include_attached_risk: _Optional[bool] = ..., include_attached_risk_state: _Optional[bool] = ..., trigger_id: _Optional[int] = ...) -> None: ...
+    lineage_id: int
+    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[_Iterable[int]] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., include_attached_risk: _Optional[bool] = ..., include_attached_risk_state: _Optional[bool] = ..., trigger_id: _Optional[int] = ..., lineage_id: _Optional[int] = ...) -> None: ...
 
 class GetOpenOrdersResponse(_message.Message):
     __slots__ = ("orders", "next_page_token")
@@ -385,7 +396,7 @@ class GetOpenOrdersResponse(_message.Message):
     def __init__(self, orders: _Optional[_Iterable[_Union[Order, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class GetOrderHistoryRequest(_message.Message):
-    __slots__ = ("subaccount_id", "symbol_id", "side", "status", "start_ts_ns", "end_ts_ns", "limit", "page_token", "include_attached_risk", "include_attached_risk_state", "trigger_id")
+    __slots__ = ("subaccount_id", "symbol_id", "side", "status", "start_ts_ns", "end_ts_ns", "limit", "page_token", "include_attached_risk", "include_attached_risk_state", "trigger_id", "lineage_id")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
@@ -397,6 +408,7 @@ class GetOrderHistoryRequest(_message.Message):
     INCLUDE_ATTACHED_RISK_FIELD_NUMBER: _ClassVar[int]
     INCLUDE_ATTACHED_RISK_STATE_FIELD_NUMBER: _ClassVar[int]
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
+    LINEAGE_ID_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     symbol_id: _containers.RepeatedScalarFieldContainer[int]
     side: _orders_pb2.Side
@@ -408,7 +420,8 @@ class GetOrderHistoryRequest(_message.Message):
     include_attached_risk: bool
     include_attached_risk_state: bool
     trigger_id: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[_Iterable[int]] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., status: _Optional[_Union[OrderStatus, str]] = ..., start_ts_ns: _Optional[int] = ..., end_ts_ns: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., include_attached_risk: _Optional[bool] = ..., include_attached_risk_state: _Optional[bool] = ..., trigger_id: _Optional[int] = ...) -> None: ...
+    lineage_id: int
+    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[_Iterable[int]] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., status: _Optional[_Union[OrderStatus, str]] = ..., start_ts_ns: _Optional[int] = ..., end_ts_ns: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., include_attached_risk: _Optional[bool] = ..., include_attached_risk_state: _Optional[bool] = ..., trigger_id: _Optional[int] = ..., lineage_id: _Optional[int] = ...) -> None: ...
 
 class GetOrderHistoryResponse(_message.Message):
     __slots__ = ("orders", "next_page_token")
@@ -497,6 +510,24 @@ class GetBatchReplaceStatusRequest(_message.Message):
     subaccount_id: int
     batch_request_id: int
     def __init__(self, subaccount_id: _Optional[int] = ..., batch_request_id: _Optional[int] = ...) -> None: ...
+
+class GetModifyOrderResultRequest(_message.Message):
+    __slots__ = ("subaccount_id", "request_id")
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    subaccount_id: int
+    request_id: str
+    def __init__(self, subaccount_id: _Optional[int] = ..., request_id: _Optional[str] = ...) -> None: ...
+
+class GetModifyOrderResultResponse(_message.Message):
+    __slots__ = ("request_id", "phase", "result")
+    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    request_id: str
+    phase: ModifyOrderResultPhase
+    result: _orders_pb2.ModifyOrderResponse
+    def __init__(self, request_id: _Optional[str] = ..., phase: _Optional[_Union[ModifyOrderResultPhase, str]] = ..., result: _Optional[_Union[_orders_pb2.ModifyOrderResponse, _Mapping]] = ...) -> None: ...
 
 class BatchReplaceStatusItem(_message.Message):
     __slots__ = ("item_index", "phase", "old_order_id", "replacement_order_id", "order_status", "code", "updated_ts_ns", "action_taken")

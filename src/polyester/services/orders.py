@@ -20,6 +20,7 @@ from polyester.codecs.decode.orders import (
     cancel_all_from_proto,
     get_order_from_proto,
     modify_order_from_proto,
+    modify_result_read_from_proto,
     order_mutation_from_proto,
     orders_list_from_proto,
     preview_order_from_proto,
@@ -36,6 +37,7 @@ from polyester.codecs.orders import (
     check_modify_behavior,
     create_order_to_proto,
     modify_order_to_proto,
+    modify_result_request_id,
     normalize_create_order_request,
     parse_optional_subaccount_id,
     preview_order_to_proto,
@@ -62,6 +64,7 @@ from polyester.gen.orders.v1.orders_read_connect import OrdersReadServiceClient
 from polyester.gen.orders.v1.orders_read_pb2 import (
     GetBatchReplaceStatusRequest,
     GetBatchReplaceStatusResponse,
+    GetModifyOrderResultRequest,
     GetOpenOrdersRequest,
     GetOrderHistoryRequest,
     GetOrderRequest,
@@ -81,6 +84,7 @@ from polyester.models import (
     CreateOrderRequest,
     GetOrderResult,
     ModifyOrderResult,
+    ModifyResultRead,
     OrderId,
     OrderKey,
     OrderMutationResult,
@@ -264,11 +268,20 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         include_attached_risk: bool = False,
         include_attached_risk_state: bool = False,
         trigger_id: str | int | None = None,
+        lineage_id: str | int | None = None,
     ) -> OrdersList:
         """List open orders.
 
         When ``trigger_id`` is set, only child orders created by that trigger
         are returned (for example TWAP/ladder slice children).
+
+        ``lineage_id`` lists the open generation of one logical order, by its
+        ``Order.lineage`` ID (the order ID of its first generation). One
+        generation is open at a time: while a replace is processed it is the
+        order being replaced, and its replacement once it was accepted. A
+        later generation's order ID matches nothing. An ID that is not an
+        order ID, or zero, raises :class:`PolyesterValidationError` before
+        sending.
         """
         validated_limit = validate_limit(limit, GetOpenOrdersRequest, allow_none=True)
         request = GetOpenOrdersRequest(
@@ -286,6 +299,8 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.limit = validated_limit
         if trigger_id is not None:
             request.trigger_id = id_to_int(trigger_id, "trigger_id")
+        if lineage_id is not None:
+            request.lineage_id = _lineage_filter(lineage_id)
         # Decoded with the pair's catalog scales: a load in progress is
         # awaited, and a failed one leaves the quantities unscaled.
         await self._ensure_catalogs(required=False)
@@ -313,6 +328,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         trigger_id: str | int | None = None,
         start_ts_ns: int | None = None,
         end_ts_ns: int | None = None,
+        lineage_id: str | int | None = None,
     ) -> OrdersList:
         """List order history.
 
@@ -323,6 +339,13 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         Unix nanoseconds; each is sent only when not ``None``. An explicit
         ``end_ts_ns=0`` returns an empty page, and a start after any other end
         raises :class:`PolyesterValidationError` before sending.
+
+        ``lineage_id`` lists the ended generations of one logical order,
+        newest (highest lineage generation) first, by its ``Order.lineage``
+        ID; :meth:`list_open` lists its open one. A later generation's order
+        ID matches nothing, and a ``page_token`` is bound to the filter: send
+        the same ``lineage_id`` with it. An ID that is not an order ID, or
+        zero, raises :class:`PolyesterValidationError` before sending.
         """
         start, end = validate_time_range("orders.list_history", start_ts_ns, end_ts_ns)
         validated_limit = validate_limit(limit, GetOrderHistoryRequest)
@@ -335,6 +358,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.start_ts_ns = start
         if end is not None:
             request.end_ts_ns = end
+        # Checked before the catalogs are awaited, so a failed load never
+        # masks the refusal.
+        if lineage_id is not None:
+            request.lineage_id = _lineage_filter(lineage_id)
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
@@ -523,6 +550,14 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         limit raises :class:`~polyester.errors.PolyesterRateLimitError` and is
         not evaluated, so debounce previews and back off instead of retrying
         at once.
+
+        A post-only limit order is checked against a recent best opposite
+        price, as :meth:`create` checks it: one that would cross previews
+        ``admissible=False`` with ``rejection.code`` ``"POST_ONLY_CROSS"``. A
+        pegged order is checked at the price its peg sets, never at its cap.
+        The check is skipped when no recent price is available or a pegged
+        order's price cannot be set from it, and the book can move, so
+        :meth:`create` may still refuse the order with ``POST_ONLY_CROSS``.
         """
         normalized = normalize_create_order_request(request, **kwargs)
         normalized = msgspec.structs.replace(
@@ -678,6 +713,58 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             lambda client, req: client.modify_order(req),
             proto_request,
             modify_order_from_proto,
+        )
+
+    async def get_modify_result(
+        self,
+        *,
+        request_id: str,
+        account: AccountScope | None = None,
+        sub_account_id: str | int | None = None,
+    ) -> ModifyResultRead:
+        """Read the outcome of the modification sent with ``request_id``.
+
+        Readable as soon as :meth:`modify` returns, for 5 minutes. ``phase``
+        is ``in_flight`` while the accepted modification has no final answer
+        yet (read again shortly), or ``answered`` with ``result``: an applied
+        modification has ``action_taken`` and its order IDs, a rejected one an
+        empty ``action_taken`` and its ``code``.
+
+        - ``unavailable`` raises the retryable
+          :class:`~polyester.errors.PolyesterServerError`: the result can't be
+          established yet, so send the same request again.
+        - ``not_found`` (:func:`~polyester.errors.is_not_found`) means no
+          modification is in flight or retained under this ``request_id``:
+          none was accepted with it, :meth:`modify` itself raised the
+          rejection, or the 5 minutes ended. It never proves a rejection:
+          reconcile the order itself with :meth:`get`, and never modify again
+          because a result is not found.
+
+        Use a fresh ``request_id`` for each distinct modification. One used
+        again after its 60-second replay names the newest modification
+        accepted under it; compare the result's ``ts_ns`` with when the
+        modification was sent. A ``request_id`` that is not 1 to 64 of
+        ``[A-Za-z0-9._:/-]`` raises :class:`PolyesterValidationError` before
+        sending. Each read costs one unit of the account's trading read limit.
+        """
+        request = GetModifyOrderResultRequest(request_id=modify_result_request_id(request_id))
+        parsed_sub = parse_optional_subaccount_id(
+            self._resolve_sub_account_id(sub_account_id, account=account)
+        )
+        if parsed_sub is not None:
+            request.subaccount_id = parsed_sub
+        return await unary_auth_decoded(
+            self._transport,
+            OrdersReadServiceClient,
+            lambda client, req: client.get_modify_order_result(req),
+            request,
+            echoed(
+                "GetModifyOrderResult",
+                "request_id",
+                request.request_id,
+                lambda msg: msg.request_id or None,
+                modify_result_read_from_proto,
+            ),
         )
 
     async def cancel_all(
@@ -948,6 +1035,11 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
           account has no retained batch with this ID: none was accepted for
           it, or the window ended. It never proves that a replacement was
           rejected.
+
+        Only a batch that admitted at least one item keeps its result, with its
+        original ``accepted_ts_ns``: one whose every item was rejected keeps
+        none, so a repeat under its request ID is evaluated as a new request
+        and this read answers ``not_found`` for it.
 
         After the window, reconcile the individual orders with
         :meth:`get`, by each item's old and replacement order IDs, and never
@@ -1458,3 +1550,12 @@ def is_batch_replace_settled(status: BatchReplaceStatusResult) -> bool:
     return bool(status.items) and all(
         item.phase in {"working", "rejected", "terminal"} for item in status.items
     )
+
+
+def _lineage_filter(lineage_id: str | int) -> int:
+    """The ``lineage_id`` of a lineage filter; an ID that is not an order ID,
+    or zero, is refused."""
+    parsed = id_to_int(lineage_id, "lineage_id")
+    if parsed == 0:
+        raise PolyesterValidationError("lineage_id must be a non-zero order ID")
+    return parsed

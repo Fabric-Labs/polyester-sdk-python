@@ -624,6 +624,15 @@ boundary, not an expected fill price. A rejection's `code` names the refusal
 as `orders.create` would raise it (`ERROR_CODE_BAD_QTY`), with its field
 violations; `evaluated_at_ms` records when admission was
 evaluated. Preview is not deployed on every API
+boundary, not an expected fill price. Rejections carry stable labels such as
+`BAD_QTY` plus field violations; `evaluated_at_ms` records when admission was
+evaluated. A post-only limit order is checked against a recent best opposite
+price, as create checks it: one that would cross previews `admissible=False`
+with the `POST_ONLY_CROSS` rejection. A pegged order is checked at the price its
+peg sets, never at its cap. The check is skipped when no recent price is
+available or a pegged order's price cannot be set from it, and the book can
+move, so create may still refuse the order with `POST_ONLY_CROSS`. Preview is
+not deployed on every API
 host, so handle an unimplemented/not-found response and do not make Preview a
 prerequisite for order submission.
 
@@ -1080,6 +1089,14 @@ so a restart can read the last hour rather than the whole history; an explicit
 `end_ts_ns=0` returns an empty page, and a start after any other end raises
 `PolyesterValidationError` before sending.
 
+To read every generation of one logical order (an order and the orders that
+replaced it), pass its lineage ID as `lineage_id=`: `orders.list_open` returns
+the open generation and `orders.list_history` the ended ones, newest generation
+first. A later generation's order ID matches nothing. If a replace can happen
+between the two calls, keep the higher `version` of each order ID, and read
+again until the generations run from 1 with none missing and the newest did not
+end with cancel reason `replaced`.
+
 ## VIP, spot fees, and trading rate limits
 
 Public catalog reads need no credentials. Authenticated VIP status, effective spot fees, and
@@ -1403,6 +1420,20 @@ returns: it needs no credentials and works for at most 60 seconds
 printing shows `[REDACTED]`; call `url.reveal()` to hand it on, and never share,
 store or log it.
 
+`create_export(..., reporting_currency="USD")` also values every row in USD: the
+file appends `reporting_currency` and price, value and price time columns after
+its type's own, and the parsers read them into each row's `price`, `value` and
+`price_time` (`fee_value` on an account statement; the opening and closing
+prices and values, `credits_value`, `debits_value` and `revaluation` on
+balances). A price is the asset's USD index price for the minute holding the
+instant, at most 24 hours old; a value is the amount times the price, rounded
+once to 18 fractional digits. Without a price, the price, value and time are
+`None`, never zero. A valued export stays `"queued"` until the prices of its
+whole period are final. `format="pdf"` produces an account statement as a PDF
+(another type with `"pdf"` raises `PolyesterValidationError` before sending);
+save the download under the download URL's `filename`, which ends `.csv` or
+`.pdf`.
+
 ## Price alerts (devnet)
 
 `client.alerts` manages durable price alerts. Available on devnet; not yet
@@ -1560,6 +1591,22 @@ from polyester.models import OrderId
 await client.orders.modify(
     key=OrderId(order_id), symbol="BTC-USDT", new_price="64672.97", clear_attached_risk=True
 )
+```
+
+When a modify's outcome is unknown (a timeout, a dropped connection), read it
+by its `request_id` with `orders.get_modify_result`, for 5 minutes after the
+modify: `phase` is `in_flight` until the modification has its final answer,
+then `answered` with the `result` `orders.modify` returns (a rejected one has
+an empty `action_taken` and its `code`). A retryable `PolyesterServerError`
+means the result can't be established yet: read again. A not-found error
+never proves a rejection: reconcile the order itself with `orders.get`, and
+never modify again because a result is not found. Use a fresh `request_id` for
+each distinct modification.
+
+```python
+outcome = await client.orders.get_modify_result(request_id="quote-7:refresh/42")
+if outcome.phase == "answered" and outcome.result is not None:
+    print(outcome.result.action_taken or outcome.result.code)
 ```
 
 A stop-loss or take-profit with `order_type="market"` takes an optional
@@ -1735,6 +1782,14 @@ answer `ERROR_CODE_TRIGGER_NOT_FOUND`, which also names an ID that is none of
 the account's triggers: treat it as ended only for a trigger you know you
 created. An ended ladder or TWAP answers the same; a running one still
 answers `ERROR_CODE_TRIGGER_NOT_MODIFIABLE` to anything but a cancel.
+
+For `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`, a cancel is safe to send
+again, and a repeat may answer `ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS` while
+the first is still being applied (wait and send it again, or read the trigger);
+before retrying a pause, resume or modify, read the trigger with
+`triggers.get(trigger_id=...)`, or list an OCO's legs by its order list ID or
+client list ID. Read the status a resume leaves from its result rather than
+assume `"armed"`.
 
 Trigger IDs are opaque, per-account values: use one only as the API gave it,
 for the account that owns it, and derive nothing from it. IDs and page tokens
@@ -2052,6 +2107,22 @@ for which `is_idempotency_key_abandoned(err)` is true
 (`ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED`); it is final and not retryable, so
 submit under a new key. Abandoning needs `INTERNAL_TRANSFER` on the API key's
 policy but no MFA, and calling it again with the same key is always safe.
+
+`internal_transfers.abandon_batch_matching(idempotency_key=..., legs=...)` does
+the same only for the batch those legs created: pass the legs you gave
+`batch_create`, and it sends their fingerprint
+(`polyester.codecs.internal_transfer_hash.internal_transfer_batch_request_hash`).
+A batch from another request under the key raises `PolyesterApiError` for which
+`is_batch_request_hash_mismatch(err)` is true
+(`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`); the key and the funds are unchanged.
+
+To only look, without abandoning anything, read the batch by its key with
+`internal_transfers.get_batch_by_key(idempotency_key=..., legs=...)`. It
+answers the batch as `batch_create` answered it, with the stored request's
+fingerprint in `request_hash`; with the legs given to `batch_create`, a batch
+from another request is refused (`is_batch_request_hash_mismatch`). A key no
+batch was submitted under raises a not-found error and stays free, and an
+abandoned key reads `"abandoned"`. Leave `legs` out to read without the check.
 
 ### Dust conversion
 

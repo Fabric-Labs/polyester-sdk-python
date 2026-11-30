@@ -72,6 +72,7 @@ class NotBacktestableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     NO_REFERENCE_CANDLES: _ClassVar[NotBacktestableReason]
     PLACES_LIMIT_ORDERS: _ClassVar[NotBacktestableReason]
     READS_VOLUME: _ClassVar[NotBacktestableReason]
+    PLACES_TRIGGERS: _ClassVar[NotBacktestableReason]
 
 class OrderSide(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -172,6 +173,7 @@ MIXED_QUOTE_ASSETS: NotBacktestableReason
 NO_REFERENCE_CANDLES: NotBacktestableReason
 PLACES_LIMIT_ORDERS: NotBacktestableReason
 READS_VOLUME: NotBacktestableReason
+PLACES_TRIGGERS: NotBacktestableReason
 SIDE_UNSPECIFIED: OrderSide
 BUY: OrderSide
 SELL: OrderSide
@@ -1017,11 +1019,15 @@ class Bot(_message.Message):
         FAILURES_IN_A_ROW: _ClassVar[Bot.PauseReason]
         ENVIRONMENT_RESET: _ClassVar[Bot.PauseReason]
         UNRECORDED_ORDER: _ClassVar[Bot.PauseReason]
+        UNCONFIRMED_TRIGGER: _ClassVar[Bot.PauseReason]
+        REPLACED_ORDER_UNTRACKED: _ClassVar[Bot.PauseReason]
     PAUSE_REASON_UNSPECIFIED: Bot.PauseReason
     BOT_DECIDED: Bot.PauseReason
     FAILURES_IN_A_ROW: Bot.PauseReason
     ENVIRONMENT_RESET: Bot.PauseReason
     UNRECORDED_ORDER: Bot.PauseReason
+    UNCONFIRMED_TRIGGER: Bot.PauseReason
+    REPLACED_ORDER_UNTRACKED: Bot.PauseReason
     BOT_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1185,10 +1191,12 @@ class ReturnBotFundsResponse(_message.Message):
     def __init__(self, funds_return: _Optional[_Union[BotFundsReturn, _Mapping]] = ...) -> None: ...
 
 class GetBotFundsReturnRequest(_message.Message):
-    __slots__ = ("return_id",)
+    __slots__ = ("return_id", "bot_id")
     RETURN_ID_FIELD_NUMBER: _ClassVar[int]
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
     return_id: int
-    def __init__(self, return_id: _Optional[int] = ...) -> None: ...
+    bot_id: int
+    def __init__(self, return_id: _Optional[int] = ..., bot_id: _Optional[int] = ...) -> None: ...
 
 class GetBotFundsReturnResponse(_message.Message):
     __slots__ = ("funds_return",)
@@ -1717,20 +1725,22 @@ class ListBotLogsResponse(_message.Message):
     def __init__(self, entries: _Optional[_Iterable[_Union[BotLogEntry, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., follow_token: _Optional[str] = ..., deployed_again: _Optional[bool] = ...) -> None: ...
 
 class CommunityBacktest(_message.Message):
-    __slots__ = ("status", "not_backtestable_reason", "window", "metrics", "report", "failure")
+    __slots__ = ("status", "not_backtestable_reason", "window", "metrics", "report", "failure", "sparkline")
     STATUS_FIELD_NUMBER: _ClassVar[int]
     NOT_BACKTESTABLE_REASON_FIELD_NUMBER: _ClassVar[int]
     WINDOW_FIELD_NUMBER: _ClassVar[int]
     METRICS_FIELD_NUMBER: _ClassVar[int]
     REPORT_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
+    SPARKLINE_FIELD_NUMBER: _ClassVar[int]
     status: Backtest.Status
     not_backtestable_reason: NotBacktestableReason
     window: TimeWindow
     metrics: BacktestMetrics
     report: BacktestReport
     failure: str
-    def __init__(self, status: _Optional[_Union[Backtest.Status, str]] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ..., window: _Optional[_Union[TimeWindow, _Mapping]] = ..., metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., report: _Optional[_Union[BacktestReport, _Mapping]] = ..., failure: _Optional[str] = ...) -> None: ...
+    sparkline: _containers.RepeatedCompositeFieldContainer[EquityPoint]
+    def __init__(self, status: _Optional[_Union[Backtest.Status, str]] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ..., window: _Optional[_Union[TimeWindow, _Mapping]] = ..., metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., report: _Optional[_Union[BacktestReport, _Mapping]] = ..., failure: _Optional[str] = ..., sparkline: _Optional[_Iterable[_Union[EquityPoint, _Mapping]]] = ...) -> None: ...
 
 class CommunityStrategySummary(_message.Message):
     __slots__ = ("listing_id", "title", "tags", "markets", "author_username", "backtest", "published_at", "forks")

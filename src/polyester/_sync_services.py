@@ -518,6 +518,7 @@ class SyncOrdersService(_SyncSubscribeService):
 
     get = call(AsyncOrdersService.get)
     get_batch_replace_status = call(AsyncOrdersService.get_batch_replace_status)
+    get_modify_result = call(AsyncOrdersService.get_modify_result)
     list_history = call(AsyncOrdersService.list_history)
     list_open = call(AsyncOrdersService.list_open)
     modify = call(AsyncOrdersService.modify)
@@ -652,6 +653,8 @@ class SyncInternalTransfersService(_SyncService):
     """``Polyester`` view of :class:`~polyester.services.AsyncInternalTransfersService`."""
 
     abandon_batch = call(AsyncInternalTransfersService.abandon_batch)
+    abandon_batch_matching = call(AsyncInternalTransfersService.abandon_batch_matching)
+    get_batch_by_key = call(AsyncInternalTransfersService.get_batch_by_key)
     batch_create = call(AsyncInternalTransfersService.batch_create)
     create = call(AsyncInternalTransfersService.create)
     get_batch = call(AsyncInternalTransfersService.get_batch)

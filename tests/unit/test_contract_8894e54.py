@@ -29,7 +29,7 @@ from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.ledger.v1 import catalog_pb2
 from polyester.gen.orders.v1 import orders_read_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as it_pb2
-from polyester.models import OrderId
+from polyester.models import ClientOrderId, OrderId
 from tests.hardening_support import (
     HttpScript,
     MockHttpServer,
@@ -129,6 +129,42 @@ async def test_get_order_decodes_a_refused_batch_replacement_without_terms(wire_
     assert order.price is None and order.avg_px is None
     encoded = json.loads(msgspec.json.encode(order))
     assert not set(_TERMS) & set(encoded), encoded
+
+
+@pytest.mark.parametrize("wire_format", ["binary", "json"])
+async def test_get_order_by_client_order_id_decodes_a_refused_batch_replacement(
+    wire_format,
+) -> None:
+    """Read by the client order ID a refused batch item named, GetOrder answers
+    the same REJECTED placeholder for 60 seconds, with its client order ID set
+    and no pair; orders.get sends the client order ID and decodes it as it
+    does for the read by order ID."""
+    reply = json.loads(json.dumps(_REFUSED_REPLACEMENT_REPLY))
+    reply["order"]["clientOrderId"] = "succ-1"
+
+    def answer(req: ParsedRequest) -> HttpScript:
+        if req.body.lstrip().startswith(b"{"):
+            return HttpScript.json(200, reply)
+        message = json_format.ParseDict(reply, orders_read_pb2.GetOrderResponse())
+        return connect_proto_response(message.SerializeToString())
+
+    async with _client(answer, wire_format=wire_format) as (client, requests):
+        result = await client.orders.get(key=ClientOrderId("succ-1"))
+    (request,) = requests
+    if wire_format == "json":
+        sent = json_format.Parse(request.body, orders_read_pb2.GetOrderRequest())
+    else:
+        sent = orders_read_pb2.GetOrderRequest.FromString(request.body)
+    assert sent.client_order_id == "succ-1" and not sent.order_id
+    order = result.order
+    assert order is not None
+    assert (order.status, order.client_order_id, order.symbol_id, order.version) == (
+        "rejected",
+        "succ-1",
+        None,
+        1,
+    )
+    assert order.batch_request_id == format_id(_BATCH_ID)
 
 
 def test_a_refused_batch_replacement_looks_up_no_pair() -> None:

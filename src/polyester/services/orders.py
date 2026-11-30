@@ -268,11 +268,20 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         include_attached_risk: bool = False,
         include_attached_risk_state: bool = False,
         trigger_id: str | int | None = None,
+        lineage_id: str | int | None = None,
     ) -> OrdersList:
         """List open orders.
 
         When ``trigger_id`` is set, only child orders created by that trigger
         are returned (for example TWAP/ladder slice children).
+
+        ``lineage_id`` lists the open generation of one logical order, by its
+        ``Order.lineage`` ID (the order ID of its first generation). One
+        generation is open at a time: while a replace is processed it is the
+        order being replaced, and its replacement once it was accepted. A
+        later generation's order ID matches nothing. An ID that is not an
+        order ID, or zero, raises :class:`PolyesterValidationError` before
+        sending.
         """
         validated_limit = validate_limit(limit, GetOpenOrdersRequest, allow_none=True)
         request = GetOpenOrdersRequest(
@@ -290,6 +299,8 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.limit = validated_limit
         if trigger_id is not None:
             request.trigger_id = id_to_int(trigger_id, "trigger_id")
+        if lineage_id is not None:
+            request.lineage_id = _lineage_filter(lineage_id)
         # Decoded with the pair's catalog scales: a load in progress is
         # awaited, and a failed one leaves the quantities unscaled.
         await self._ensure_catalogs(required=False)
@@ -317,6 +328,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         trigger_id: str | int | None = None,
         start_ts_ns: int | None = None,
         end_ts_ns: int | None = None,
+        lineage_id: str | int | None = None,
     ) -> OrdersList:
         """List order history.
 
@@ -327,6 +339,13 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         Unix nanoseconds; each is sent only when not ``None``. An explicit
         ``end_ts_ns=0`` returns an empty page, and a start after any other end
         raises :class:`PolyesterValidationError` before sending.
+
+        ``lineage_id`` lists the ended generations of one logical order,
+        newest (highest lineage generation) first, by its ``Order.lineage``
+        ID; :meth:`list_open` lists its open one. A later generation's order
+        ID matches nothing, and a ``page_token`` is bound to the filter: send
+        the same ``lineage_id`` with it. An ID that is not an order ID, or
+        zero, raises :class:`PolyesterValidationError` before sending.
         """
         start, end = validate_time_range("orders.list_history", start_ts_ns, end_ts_ns)
         validated_limit = validate_limit(limit, GetOrderHistoryRequest)
@@ -356,6 +375,8 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.page_token = page_token
         if trigger_id is not None:
             request.trigger_id = id_to_int(trigger_id, "trigger_id")
+        if lineage_id is not None:
+            request.lineage_id = _lineage_filter(lineage_id)
         await self._ensure_catalogs(required=False)
         return await unary_auth_decoded(
             self._transport,
@@ -1527,3 +1548,12 @@ def is_batch_replace_settled(status: BatchReplaceStatusResult) -> bool:
     return bool(status.items) and all(
         item.phase in {"working", "rejected", "terminal"} for item in status.items
     )
+
+
+def _lineage_filter(lineage_id: str | int) -> int:
+    """The ``lineage_id`` of a lineage filter; an ID that is not an order ID,
+    or zero, is refused."""
+    parsed = id_to_int(lineage_id, "lineage_id")
+    if parsed == 0:
+        raise PolyesterValidationError("lineage_id must be a non-zero order ID")
+    return parsed

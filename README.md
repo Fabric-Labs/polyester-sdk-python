@@ -1089,6 +1089,14 @@ so a restart can read the last hour rather than the whole history; an explicit
 `end_ts_ns=0` returns an empty page, and a start after any other end raises
 `PolyesterValidationError` before sending.
 
+To read every generation of one logical order (an order and the orders that
+replaced it), pass its lineage ID as `lineage_id=`: `orders.list_open` returns
+the open generation and `orders.list_history` the ended ones, newest generation
+first. A later generation's order ID matches nothing. If a replace can happen
+between the two calls, keep the higher `version` of each order ID, and read
+again until the generations run from 1 with none missing and the newest did not
+end with cancel reason `replaced`.
+
 ## VIP, spot fees, and trading rate limits
 
 Public catalog reads need no credentials. Authenticated VIP status, effective spot fees, and

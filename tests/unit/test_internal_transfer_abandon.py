@@ -20,7 +20,7 @@ from polyester import (
     PolyesterValidationError,
     is_idempotency_key_abandoned,
 )
-from polyester.errors import is_retryable_error, mutation_outcome_unknown
+from polyester.errors import PolyesterError, is_retryable_error, mutation_outcome_unknown
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as it_pb2
 from polyester.models import InternalTransferLeg
 from tests.hardening_support import (
@@ -236,3 +236,71 @@ async def test_an_idempotency_conflict_is_not_an_abandoned_key() -> None:
         with pytest.raises(PolyesterApiError) as raised:
             await client.internal_transfers.batch_create(legs=[_leg()], idempotency_key="k")
     assert not is_idempotency_key_abandoned(raised.value)
+
+
+async def test_abandon_batch_matching_sends_the_creates_fingerprint() -> None:
+    """It sends the key and the fingerprint of the legs batch_create sends;
+    abandon_batch sends none."""
+    from polyester.codecs.internal_transfer_hash import internal_transfer_batch_request_hash
+
+    leg = InternalTransferLeg(
+        asset_id=1,
+        quantity="1",
+        quantity_scale=18,
+        destination_smart_account_address=" 0x2222222222222222222222222222222222222222 ",
+    )
+    abandoned = it_pb2.AbandonInternalTransferBatchResponse(status=it_pb2.BATCH_ABANDONED)
+
+    def answer(req: ParsedRequest) -> HttpScript:
+        if req.path == _ABANDON_PATH:
+            return _ok(abandoned)(req)
+        return HttpScript.json(404, {"code": "not_found", "message": "no"})
+
+    async with _client(answer) as (client, requests):
+        with pytest.raises(PolyesterError):
+            await client.internal_transfers.batch_create(legs=[leg], idempotency_key="rebalance-1")
+        batch = await client.internal_transfers.abandon_batch_matching(
+            idempotency_key="rebalance-1", legs=[leg]
+        )
+        await client.internal_transfers.abandon_batch(idempotency_key="rebalance-1")
+    assert batch.status == "abandoned"
+    created, matching, plain = requests
+    want = internal_transfer_batch_request_hash(
+        list(it_pb2.BatchCreateInternalTransfersRequest.FromString(created.body).legs)
+    )
+    sent = it_pb2.AbandonInternalTransferBatchRequest.FromString(matching.body)
+    assert matching.path == _ABANDON_PATH and matching.headers.get("x-api-signature")
+    assert sent.idempotency_key == "rebalance-1"
+    assert sent.HasField("expected_request_hash") and sent.expected_request_hash == want
+    unmatched = it_pb2.AbandonInternalTransferBatchRequest.FromString(plain.body)
+    assert not unmatched.HasField("expected_request_hash")
+
+
+async def test_abandon_batch_matching_refusals() -> None:
+    """Another request's batch is refused with BATCH_REQUEST_HASH_MISMATCH,
+    final and not retryable; legs batch_create refuses are refused before
+    sending."""
+    from polyester import BATCH_REQUEST_HASH_MISMATCH, is_batch_request_hash_mismatch
+
+    mismatch = _transfer_error(
+        "failed_precondition", it_pb2.ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH, 400
+    )
+    async with _client(mismatch) as (client, requests):
+        with pytest.raises(PolyesterApiError) as caught:
+            await client.internal_transfers.abandon_batch_matching(
+                idempotency_key="k", legs=[_leg()]
+            )
+        assert is_batch_request_hash_mismatch(caught.value)
+        assert caught.value.code == BATCH_REQUEST_HASH_MISMATCH
+        assert not is_retryable_error(caught.value)
+        assert not mutation_outcome_unknown(caught.value)
+        assert not is_idempotency_key_abandoned(caught.value)
+        bad_leg = InternalTransferLeg(asset_id=0, quantity="1", quantity_scale=18)
+        for kwargs in (
+            {"idempotency_key": "k", "legs": []},
+            {"idempotency_key": "k", "legs": [bad_leg]},
+            {"idempotency_key": "", "legs": [_leg()]},
+        ):
+            with pytest.raises(PolyesterValidationError):
+                await client.internal_transfers.abandon_batch_matching(**kwargs)
+    assert len(requests) == 1

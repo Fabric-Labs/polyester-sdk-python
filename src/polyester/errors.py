@@ -162,6 +162,13 @@ STATEMENT_HISTORY_UNAVAILABLE = "ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE"
 # key.
 IDEMPOTENCY_KEY_ABANDONED = "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED"
 
+# transfer.v1.ErrorCode of ``internal_transfers.abandon_batch_matching`` when
+# the batch stored under the idempotency key came from another create request
+# than the legs given (39; ConnectRPC ``failed_precondition``). The key and the
+# funds are unchanged. Final for that request, not retryable: check which legs
+# the key was created with.
+BATCH_REQUEST_HASH_MISMATCH = "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH"
+
 # chain.withdraw.v1.ErrorCode of a withdrawal, or an auto-withdraw destination,
 # whose destination address is a deposit address issued for a Quick Swap (51;
 # REST ``DESTINATION_SWAP_DEPOSIT_ADDRESS``). Such an address is never a
@@ -763,6 +770,14 @@ def is_idempotency_key_abandoned(err: BaseException) -> bool:
     idempotency key was abandoned (:data:`IDEMPOTENCY_KEY_ABANDONED`). Nothing
     moved under the key; final: submit the batch under a new key."""
     return isinstance(err, PolyesterApiError) and err.code == IDEMPOTENCY_KEY_ABANDONED
+
+
+def is_batch_request_hash_mismatch(err: BaseException) -> bool:
+    """Whether ``err`` refuses ``internal_transfers.abandon_batch_matching``
+    because the batch stored under the key came from another request
+    (:data:`BATCH_REQUEST_HASH_MISMATCH`). The key and the funds are
+    unchanged; final, not retryable."""
+    return isinstance(err, PolyesterApiError) and err.code == BATCH_REQUEST_HASH_MISMATCH
 
 
 def is_destination_swap_deposit_address(err: BaseException) -> bool:

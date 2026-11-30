@@ -121,6 +121,9 @@ METHODS = {
     "statements.get_export_download_url": AsyncStatementsService.get_export_download_url,
     "internal_transfers.get_batch": AsyncInternalTransfersService.get_batch,
     "internal_transfers.abandon_batch": AsyncInternalTransfersService.abandon_batch,
+    "internal_transfers.abandon_batch_matching": (
+        AsyncInternalTransfersService.abandon_batch_matching
+    ),
     "sub_accounts.list_account_activity": AsyncSubAccountsService.list_account_activity,
     "dust_conversions.list_balances": AsyncDustConversionsService.list_balances,
     "dust_conversions.quote": AsyncDustConversionsService.quote,

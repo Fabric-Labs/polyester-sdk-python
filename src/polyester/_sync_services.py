@@ -653,6 +653,7 @@ class SyncInternalTransfersService(_SyncService):
     """``Polyester`` view of :class:`~polyester.services.AsyncInternalTransfersService`."""
 
     abandon_batch = call(AsyncInternalTransfersService.abandon_batch)
+    abandon_batch_matching = call(AsyncInternalTransfersService.abandon_batch_matching)
     batch_create = call(AsyncInternalTransfersService.batch_create)
     create = call(AsyncInternalTransfersService.create)
     get_batch = call(AsyncInternalTransfersService.get_batch)

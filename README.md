@@ -2100,6 +2100,14 @@ for which `is_idempotency_key_abandoned(err)` is true
 submit under a new key. Abandoning needs `INTERNAL_TRANSFER` on the API key's
 policy but no MFA, and calling it again with the same key is always safe.
 
+`internal_transfers.abandon_batch_matching(idempotency_key=..., legs=...)` does
+the same only for the batch those legs created: pass the legs you gave
+`batch_create`, and it sends their fingerprint
+(`polyester.codecs.internal_transfer_hash.internal_transfer_batch_request_hash`).
+A batch from another request under the key raises `PolyesterApiError` for which
+`is_batch_request_hash_mismatch(err)` is true
+(`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`); the key and the funds are unchanged.
+
 ### Dust conversion
 
 `client.dust_conversions` turns dust, Trading balances too small to trade (worth at most 10

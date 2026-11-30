@@ -120,6 +120,26 @@ async def test_a_rejected_modification_has_its_code_and_no_action() -> None:
     assert (result.result.action_taken, result.result.code) == ("", "ERROR_CODE_MIN_QTY")
 
 
+@pytest.mark.parametrize(
+    ("sent", "named"),
+    [
+        ("MIN_QTY", "ERROR_CODE_MIN_QTY"),
+        ("ERROR_CODE_POST_ONLY_CROSS", "ERROR_CODE_POST_ONLY_CROSS"),
+        ("SOME_FUTURE_CODE", "SOME_FUTURE_CODE"),
+    ],
+)
+async def test_a_recovered_refusal_is_named_as_every_order_path_names_it(
+    sent: str, named: str
+) -> None:
+    rejected = orders_pb2.ModifyOrderResponse(code=sent)
+    result, _ = await _read(
+        _reply(orders_read_pb2.MODIFY_ORDER_RESULT_PHASE_ANSWERED, rejected),
+        request_id="mm-quote-7:refresh/42",
+    )
+    assert result.result is not None
+    assert result.result.code == named
+
+
 @pytest.mark.parametrize("request_id", ["", " padded ", "x" * 65, "no spaces", "bad#char", 42])
 async def test_a_request_id_outside_the_contract_is_refused_before_sending(
     request_id: Any,

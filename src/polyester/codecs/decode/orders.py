@@ -786,7 +786,7 @@ def modify_order_from_proto(msg: orders_pb2.ModifyOrderResponse) -> ModifyOrderR
         action_taken=action_taken,
         old_order_id=format_uint64_id(msg.old_order_id) if msg.old_order_id else "",
         final_order_id=format_uint64_id(msg.final_order_id) if msg.final_order_id else "",
-        code=msg.code,
+        code=order_error_code_from_name(msg.code),
         take_profit_trigger_id=_leg_trigger_id(msg, "take_profit_trigger_id"),
         stop_loss_trigger_id=_leg_trigger_id(msg, "stop_loss_trigger_id"),
         trailing_stop_trigger_id=_leg_trigger_id(msg, "trailing_stop_trigger_id"),
@@ -821,7 +821,7 @@ def modify_result_read_from_proto(
         result = modify_order_from_proto(answer)
     elif answer.code:
         result = ModifyOrderResult(
-            code=answer.code,
+            code=order_error_code_from_name(answer.code),
             old_order_id=format_uint64_id(answer.old_order_id) if answer.old_order_id else "",
             final_order_id=(
                 format_uint64_id(answer.final_order_id) if answer.final_order_id else ""

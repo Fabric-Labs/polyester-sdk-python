@@ -745,6 +745,9 @@ class ModifyOrderResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     action_taken: str = ""
     old_order_id: str = ""
     final_order_id: str = ""
+    # A rejected modification's refusal, named as every order path names one:
+    # the full ``ErrorCode`` name (``ERROR_CODE_MIN_QTY``); a name this SDK
+    # does not know is kept as sent. Empty when it was applied.
     code: str = ""
     # Trigger IDs of the attached-risk legs this order configured; empty for a
     # leg the order does not have.

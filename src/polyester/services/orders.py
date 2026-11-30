@@ -83,6 +83,7 @@ from polyester.models import (
     OrderKey,
     OrderMutationResult,
     OrdersList,
+    OrderTransfer,
     PreviewOrderResult,
     StopAllTradingResult,
     StopAllTradingTriggerFailure,
@@ -1254,7 +1255,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         The result holds the last poll's order, trades and transfers, with that
         read's ``executions_complete``. A settlement leg that several execution
         pages repeat (one match's fills on more than one page) is kept once, by
-        ``tx_id``, in the order first read.
+        its leg key ``(tx_id, account_code, is_debit)``, in the order first read.
 
         ``timeout`` (seconds) bounds the whole wait, page reads included: a read
         still in flight when it passes is abandoned, a read that finishes after
@@ -1326,6 +1327,11 @@ async def wait_for_order_trades_complete(
         await asyncio.sleep(min(max(poll_interval, 0.0), remaining))
 
 
+def _leg_key(leg: OrderTransfer) -> tuple[str, int, bool]:
+    """A settlement leg's identity: ``(tx_id, account_code, is_debit)``."""
+    return leg.tx_id, leg.account_code, leg.is_debit
+
+
 async def _get_order_execution_pages(
     orders: AsyncOrdersService,
     *,
@@ -1340,9 +1346,11 @@ async def _get_order_execution_pages(
     requested: set[str] = set()
     trades: list = []
     transfers: list = []
-    # tx_ids of the legs earlier pages returned: a match whose fills span
-    # pages repeats its legs on each, and the contract says to keep them once.
-    seen_tx_ids: set[str] = set()
+    # Leg keys (tx_id, account_code, is_debit) of the legs earlier pages
+    # returned: a match whose fills span pages repeats its legs on each, and
+    # the repeat is kept once. Legs sharing a tx_id are different legs when
+    # their account_code or is_debit differ, and are all kept.
+    seen_legs: set[tuple[str, int, bool]] = set()
     order = None
     while True:
         page = await orders.get(
@@ -1358,9 +1366,9 @@ async def _get_order_execution_pages(
             order = page.order
         trades.extend(page.trades)
         transfers.extend(
-            leg for leg in page.transfers if not leg.tx_id or leg.tx_id not in seen_tx_ids
+            leg for leg in page.transfers if not leg.tx_id or _leg_key(leg) not in seen_legs
         )
-        seen_tx_ids.update(leg.tx_id for leg in page.transfers if leg.tx_id)
+        seen_legs.update(_leg_key(leg) for leg in page.transfers if leg.tx_id)
         if not page.next_page_token:
             return GetOrderResult(
                 order=order,

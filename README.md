@@ -2540,8 +2540,11 @@ the list; a root key cannot subscribe to a sub-account's channels.
   channels publish batches. Each event of a batch is yielded on its own, in
   order. An event that fails to decode is reported through `set_on_error(...)`
   without dropping the rest of its batch. Both legs of a ledger transfer share
-  `LedgerTransfer.transfer_id`; with `account_code` it identifies a leg, and
-  a repeated leg replaces the earlier copy. `LedgerTransfer.balance_after` is
+  `LedgerTransfer.transfer_id`; a leg is identified by `(transfer_id,
+  account_code, is_debit)`, and a repeated leg replaces the earlier copy. An
+  order's settlement legs (`OrderTransfer`, from `orders.get` or
+  `trades.list(include_transfers=True)`) join to ledger transfers on
+  `OrderTransfer.tx_id` = `LedgerTransfer.transfer_id`. `LedgerTransfer.balance_after` is
   the account bucket's balance after the transfer, an exact integer at the
   18-decimal ledger scale like `amount`, or `None` when the server sends none.
   `LedgerTransfer.link_id` is the decimal correlation ID of related legs, empty

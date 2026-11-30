@@ -11,6 +11,44 @@ permissions:
   contents: read
 
 jobs:
+  # Fails on any known vulnerability in the runtime dependencies a fresh
+  # install resolves today. There is no lockfile, so each run resolves anew,
+  # on every supported Python, the way `pip install polyester-sdk` does.
+  advisories:
+    name: Advisory scan
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.11
+            3.12
+
+      - name: Install pip-audit 2.10.1
+        run: python3.12 -m pip install pip-audit==2.10.1
+
+      - name: Resolve runtime dependencies
+        run: |
+          for py in 3.11 3.12; do
+            "python$py" -m venv "$RUNNER_TEMP/runtime-$py"
+            "$RUNNER_TEMP/runtime-$py/bin/python" -m pip install --quiet .
+            "$RUNNER_TEMP/runtime-$py/bin/python" -m pip freeze --exclude polyester-sdk \
+              > "$RUNNER_TEMP/runtime-$py.txt"
+            echo "Python $py resolves:"; cat "$RUNNER_TEMP/runtime-$py.txt"
+          done
+
+      - name: pip-audit
+        run: |
+          status=0
+          for py in 3.11 3.12; do
+            echo "Python $py:"
+            python3.12 -m pip_audit --strict --no-deps --disable-pip --progress-spinner off \
+              -r "$RUNNER_TEMP/runtime-$py.txt" || status=1
+          done
+          exit "$status"
+
   test:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     strategy:

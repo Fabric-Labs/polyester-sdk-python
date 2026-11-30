@@ -213,3 +213,63 @@ async def test_new_client_order_id_string_or_none_is_sent_as_before(
         assert not isinstance(caught.value, PolyesterValidationError)
     assert [m.new_client_order_id for m in sent["ModifyOrder"]] == [wire]
     assert [m.items[0].new_client_order_id for m in sent["BatchReplaceOrders"]] == [wire]
+
+
+class _StrictStr(str):
+    """A ``str`` that compares only with strings, as some ID types do."""
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, str):
+            raise TypeError("compares only with str")
+        return str.__eq__(self, other)
+
+    __hash__ = str.__hash__
+
+
+class _EqualsEverything:
+    """Not a string, but equal to any value, the empty string included."""
+
+    def __eq__(self, other: object) -> bool:
+        return True
+
+    __hash__ = object.__hash__
+
+
+def _modify_new_id(client: Any, value: Any) -> Any:
+    return client.orders.modify(
+        key=_KEY, symbol="BTC-USDT", new_price="2", new_client_order_id=value
+    )
+
+
+def _replace_new_id(client: Any, value: Any) -> Any:
+    return client.orders.batch_replace(
+        symbol="BTC-USDT", items=[{"key": _KEY, "new_price": "2", "new_client_order_id": value}]
+    )
+
+
+# The check never compares a value before knowing it is a string: equality is
+# the value's own, and may refuse or accept anything.
+async def test_new_client_order_id_str_subclass_is_sent_without_comparing_it(
+    httpserver: HTTPServer,
+) -> None:
+    sent = _serve_orders(httpserver)
+    async with _client(httpserver) as client:
+        for send in (_modify_new_id, _replace_new_id):
+            with pytest.raises(Exception) as caught:
+                await send(client, _StrictStr("cid-2"))
+            assert not isinstance(caught.value, PolyesterValidationError | TypeError), caught.value
+    assert [m.new_client_order_id for m in sent["ModifyOrder"]] == ["cid-2"]
+    assert [m.items[0].new_client_order_id for m in sent["BatchReplaceOrders"]] == ["cid-2"]
+
+
+@pytest.mark.parametrize("send", [_modify_new_id, _replace_new_id], ids=["modify", "batch_replace"])
+async def test_new_client_order_id_equal_to_empty_but_not_a_string_is_refused(
+    httpserver: HTTPServer, send: Call
+) -> None:
+    seen = _recording(httpserver)
+    async with _client(httpserver) as client:
+        with pytest.raises(
+            PolyesterValidationError, match=r"^new_client_order_id must be a string$"
+        ):
+            await send(client, _EqualsEverything())
+    assert seen == []

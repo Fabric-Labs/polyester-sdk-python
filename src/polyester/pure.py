@@ -405,13 +405,11 @@ def polyester(
       raise _err(f"{field} must be a string")
     return _check_correlation_id(value.strip(), field, max_len)
 
-  def _optional_client_id(value, field="client_order_id", max_len=_CLIENT_ID_MAX_LEN):
-    if value is None or isinstance(value, str) and not value.strip():
+  def _optional_client_id(value, field="client_order_id", max_len=_CLIENT_ID_MAX_LEN, trim=True):
+    # Type before value, never ==: None, or "" (blank if trim), sends no ID.
+    if value is None or isinstance(value, str) and not (value.strip() if trim else value):
       return None
     return _required_client_id(value, field, max_len)
-
-  def _optional_request_id(value):
-    return _optional_client_id(value, "request_id", _REQUEST_ID_MAX_LEN)
 
   def _client_trigger_id(value):
     message = f"client_trigger_id must be 1 to {_CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"
@@ -1379,7 +1377,7 @@ def polyester(
     risk = _replacement_risk(new_attached_risk, clear_attached_risk, symbol)
     if symbol_id <= 0:
       raise _err("modify requires a resolved symbol_id")
-    request = _put({}, "requestId", _optional_request_id(request_id))
+    request = _put({}, "requestId", _optional_client_id(request_id, "request_id", _REQUEST_ID_MAX_LEN))
     request["symbolId"] = int(symbol_id)
     request.update(_order_key(key, "modify"))
     _account(request, sub_account_id)
@@ -1392,8 +1390,7 @@ def polyester(
       if name not in _MODIFY_BEHAVIORS:
         raise _err("behavior must be amend_or_replace, amend_only, or replace_only")
       request["behavior"] = _MODIFY_BEHAVIORS[name]
-    if new_client_order_id not in (None, ""):
-      request["newClientOrderId"] = _required_client_id(new_client_order_id, "new_client_order_id")
+    _put(request, "newClientOrderId", _optional_client_id(new_client_order_id, "new_client_order_id", trim=False))
     if risk is not None:
       request["newAttachedRisk"] = risk
     return request

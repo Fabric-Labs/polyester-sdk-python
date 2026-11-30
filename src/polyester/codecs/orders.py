@@ -14,7 +14,6 @@ from polyester.codecs.correlation_id import (
     check_correlation_id,
     optional_client_id,
     optional_request_id,
-    required_client_id,
 )
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.scalars import (
@@ -442,9 +441,14 @@ def batch_replace_item_to_proto(
             pure._new_qty_scaled, new_qty, quantity_scale, symbol, symbol_id
         )
     # A modify's rule: None or "" keeps the ID; any other non-string is refused.
-    new_client_order_id = item.get("new_client_order_id")
-    if new_client_order_id not in (None, ""):
-        proto.new_client_order_id = required_client_id(new_client_order_id, "new_client_order_id")
+    new_client_order_id = call(
+        pure._optional_client_id,
+        item.get("new_client_order_id"),
+        "new_client_order_id",
+        trim=False,
+    )
+    if new_client_order_id is not None:
+        proto.new_client_order_id = new_client_order_id
     risk = replacement_risk_policy(
         new_attached_risk, clear_attached_risk, symbol=symbol, risk_field=risk_field
     )

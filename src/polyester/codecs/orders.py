@@ -538,7 +538,22 @@ def _include_triggers(value: object, label: str) -> bool:
     return value
 
 
-def _cancel_side(side: object) -> Any:
+def check_modify_behavior(behavior: object) -> None:
+    """Refuse a modify ``behavior`` that names none, before anything is awaited.
+
+    ``None`` leaves it to the server. The request builder in ``pure.py`` checks
+    the same rule again when it encodes the request.
+    """
+    if behavior is None:
+        return
+    name = behavior.lower() if isinstance(behavior, str) else ""
+    if name not in pure._MODIFY_BEHAVIORS:
+        raise PolyesterValidationError(
+            "behavior must be amend_or_replace, amend_only, or replace_only"
+        )
+
+
+def cancel_side_to_proto(side: object) -> Any:
     """The one side a cancel narrows to: ``"buy"`` or ``"sell"``, in any case.
 
     Only an omitted side (``None``) cancels both sides. Any other value, such as
@@ -584,7 +599,7 @@ def cancel_all_after_to_proto(
         # 0 means every market, as when omitted.
         proto.symbol_id = market_id(symbol_id, "cancel_all_after symbol_id")
     if side is not None:
-        proto.side = _cancel_side(side)
+        proto.side = cancel_side_to_proto(side)
     return proto
 
 
@@ -717,7 +732,7 @@ def cancel_all_orders_to_proto(
     if unique_ids:
         proto.symbol_ids.extend(unique_ids)
     if side is not None:
-        proto.side = _cancel_side(side)
+        proto.side = cancel_side_to_proto(side)
     return proto
 
 

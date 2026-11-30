@@ -31,7 +31,9 @@ from polyester.codecs.orders import (
     cancel_all_after_to_proto,
     cancel_all_orders_request_id,
     cancel_all_orders_to_proto,
+    cancel_side_to_proto,
     catalog_order_scales,
+    check_modify_behavior,
     create_order_to_proto,
     modify_order_to_proto,
     normalize_create_order_request,
@@ -640,6 +642,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         a new price or quantity; with ``new_attached_risk`` it raises before
         sending.
         """
+        # Checked before the catalogs are awaited: a failed or pending catalog
+        # load never hides a refused behavior.
+        check_modify_behavior(behavior)
         await self._ensure_catalogs()
         symbol_id: int | None = None
         if self._wait_for_catalogs is not None:
@@ -741,6 +746,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                 "orders.cancel_all accepts only one of symbol, symbols, or symbol_ids"
             )
         key = cancel_all_orders_request_id(request_id)
+        # A side that names none would cancel both sides; it is refused before
+        # the catalogs are awaited, like the filters above.
+        if side is not None:
+            cancel_side_to_proto(side)
         if symbol or symbol_list:
             await self._ensure_catalogs()
         proto_request = cancel_all_orders_to_proto(
@@ -1195,7 +1204,14 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         sending instead of arming the switch for both sides."""
         # A blank symbol would arm the switch for every market (and, with
         # include_triggers, stop every trigger on every pair when it fires).
-        if check_optional_symbol(symbol, label="orders.cancel_all_after symbol") is not None:
+        symbol_given = (
+            check_optional_symbol(symbol, label="orders.cancel_all_after symbol") is not None
+        )
+        # A side that names none would arm the switch for both sides; it is
+        # refused before the catalogs are awaited.
+        if side is not None:
+            cancel_side_to_proto(side)
+        if symbol_given:
             await self._ensure_catalogs()
         proto_request = cancel_all_after_to_proto(
             sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),

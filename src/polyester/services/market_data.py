@@ -231,6 +231,14 @@ class AsyncMarketDataService(BaseService):
                     "get_trades after_trade_id cannot be combined with "
                     "start_time, end_time, start_ts_ns, end_ts_ns, side or page_token"
                 )
+        side_filter = None
+        if side is not None:
+            # Only an omitted side lists both: "", 0 or False is refused, before
+            # the catalogs are awaited.
+            side_key = side.lower() if isinstance(side, str) else ""
+            if side_key not in _TRADE_SIDE_FILTERS:
+                raise PolyesterValidationError("get_trades side must be 'buy' or 'sell'")
+            side_filter = _TRADE_SIDE_FILTERS[side_key]
         # Trades are decoded with the pair's catalog quantity scale.
         await self._ensure_catalogs()
         resolved_symbol_id = resolve_symbol_id(
@@ -247,12 +255,8 @@ class AsyncMarketDataService(BaseService):
             request.start_time.CopyFrom(start_ts)
         if end_ts is not None:
             request.end_time.CopyFrom(end_ts)
-        if side is not None:
-            # Only an omitted side lists both: "", 0 or False is refused.
-            side_key = side.lower() if isinstance(side, str) else ""
-            if side_key not in _TRADE_SIDE_FILTERS:
-                raise PolyesterValidationError("get_trades side must be 'buy' or 'sell'")
-            request.side = _TRADE_SIDE_FILTERS[side_key]
+        if side_filter is not None:
+            request.side = side_filter
         if page_token:
             request.page_token = page_token
         if after_trade_id is not None:

@@ -25,4 +25,4 @@ def required_client_id(value: str, field: str) -> str:
 
 
 def optional_request_id(value: str | None) -> str | None:
-    return call(pure._optional_request_id, value)
+    return call(pure._optional_client_id, value, "request_id", REQUEST_ID_MAX_LEN)

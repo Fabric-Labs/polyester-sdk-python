@@ -1341,6 +1341,14 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         higher ``version``. Gaps, expired tokens and reconnects resume from
         the last applied position automatically. A failure that ends the
         stream (for example a refused token) is raised from iteration.
+
+        Live events are shared: every subscription of the same account
+        receives the same event objects, their lists and the mutable
+        ``Order`` models in them, nested ``lineage`` and risk models
+        included. Treat events as read-only, and copy what you change,
+        nested objects included (``copy.deepcopy(event)``):
+        ``list(event.orders)`` alone still shares the orders. The catch-up a
+        later subscription starts from is decoded afresh for it.
         """
         client = require_realtime(self._realtime)
         resolved = resolve_account_id(account_id, self._default_account_id)

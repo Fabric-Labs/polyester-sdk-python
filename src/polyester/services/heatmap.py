@@ -70,8 +70,10 @@ class AsyncHeatmapService(BaseService):
         The first page runs from ``from_ts_sec`` (or ``start_time``, else 5 minutes
         before the end) to ``end_time``, or to now without one. ``from_ts_sec`` is
         an integer of Unix seconds (negative before 1970); ``start_time`` and ``end_time`` are
-        timezone-aware ``datetime`` objects. Any other type, or a naive datetime,
-        raises :class:`~polyester.errors.PolyesterValidationError` before any request.
+        timezone-aware ``datetime`` objects. Any other type, a naive datetime, or an
+        end before the start raises :class:`~polyester.errors.PolyesterValidationError`
+        before any request. Times are compared and the default start is taken in UTC,
+        so a zone's daylight-saving change never shifts the window.
 
         ``interval`` is ``"1s"``, ``"1m"``, ``"5m"`` or ``"1h"`` (or ``"INTERVAL_1M"``),
         ``quantity_mode`` is ``"close"`` or ``"peak"``. ``depth`` is requested as itself
@@ -177,7 +179,7 @@ def _time_range(
     """The request's time range, every bound checked. A continuation sends
     only the bounds given (none: no range); a first page defaults the end to
     now and the start to 5 minutes before the end. ``from_ts_sec`` wins over
-    ``start_time``."""
+    ``start_time``. An end before the start is refused."""
     start = None if start_time is None else aware_datetime(start_time, "start_time")
     end = None if end_time is None else aware_datetime(end_time, "end_time")
     start_name = "start_time"
@@ -193,12 +195,18 @@ def _time_range(
         if end is None:
             end = datetime.now(UTC)
         if start is None:
+            # In UTC: in the caller's zone the subtraction reads the wall
+            # clock, 65 minutes across a daylight-saving fall-back.
             try:
-                start = end - timedelta(minutes=5)
+                start = end.astimezone(UTC) - timedelta(minutes=5)
             except OverflowError:
                 raise PolyesterValidationError(
                     "end_time is outside the supported range (years 1 to 9999 in UTC)"
                 ) from None
+    # The contract's order rule, between UTC instants: two times in one zone
+    # compare as wall-clock readings.
+    if start is not None and end is not None and end.astimezone(UTC) < start.astimezone(UTC):
+        raise PolyesterValidationError(f"end_time must not be before {start_name}")
     if start is None and end is None:
         return None
     time_range = HeatmapTimeRange()

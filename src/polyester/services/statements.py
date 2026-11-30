@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from polyester.codecs.contract_limits import (
@@ -175,7 +175,10 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         start_ts = datetime_to_timestamp(start_time, "start_time")
         end_ts = datetime_to_timestamp(end_time, "end_time")
         # The span, never start_time + 366 days: that overflows near year 9999.
-        if not timedelta(0) < end_time - start_time <= EXPORT_MAX_PERIOD:
+        # Between UTC instants: two times in one zone subtract as wall-clock
+        # readings, an hour off across a daylight-saving change.
+        span = end_time.astimezone(UTC) - start_time.astimezone(UTC)
+        if not timedelta(0) < span <= EXPORT_MAX_PERIOD:
             raise PolyesterValidationError(
                 "end_time must be after start_time and at most 366 days after it"
             )

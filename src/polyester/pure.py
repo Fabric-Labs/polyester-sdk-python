@@ -392,26 +392,27 @@ def polyester(
       raise _err(f"{label} must be a non-zero ID, not 0")
     return parsed
 
+  def _str(value, field):
+    if not isinstance(value, str):
+      raise _err(f"{field} must be a string")
+    return value
+
   def _check_correlation_id(value, field, max_len):
-    if not value or len(value) > max_len:
+    if not _str(value, field) or len(value) > max_len:
       raise _err(f"{field} must be 1 to {max_len} characters")
     for char in value:
       if not (char.isascii() and (char.isalnum() or char in "._:/-")):
         raise _err(f"{field} contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -")
     return value
 
-  def _optional_client_id(value, field="client_order_id"):
-    if value is None or not value.strip():
-      return None
-    return _check_correlation_id(value.strip(), field, _CLIENT_ID_MAX_LEN)
+  def _required_client_id(value, field, max_len=_CLIENT_ID_MAX_LEN):
+    return _check_correlation_id(_str(value, field).strip(), field, max_len)
 
-  def _required_client_id(value, field):
-    return _check_correlation_id(value.strip(), field, _CLIENT_ID_MAX_LEN)
-
-  def _optional_request_id(value):
-    if value is None or not value.strip():
+  def _optional_client_id(value, field="client_order_id", max_len=_CLIENT_ID_MAX_LEN, trim=True):
+    # Type before value, never ==: None, or "" (blank if trim), sends no ID.
+    if value is None or isinstance(value, str) and not (value.strip() if trim else value):
       return None
-    return _check_correlation_id(value.strip(), "request_id", _REQUEST_ID_MAX_LEN)
+    return _required_client_id(value, field, max_len)
 
   def _client_trigger_id(value):
     message = f"client_trigger_id must be 1 to {_CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"
@@ -426,8 +427,6 @@ def polyester(
     return value
 
   def _client_list_id(value, field="client_list_id"):
-    if not isinstance(value, str):
-      raise _err(f"{field} must be a string", _CLIENT_LIST_ID_INVALID)
     return _coded(_CLIENT_LIST_ID_INVALID, _check_correlation_id, value, field, _CLIENT_LIST_ID_MAX_LEN)
 
   def _aware(value, field):
@@ -1298,11 +1297,11 @@ def polyester(
 
   def _require_order_key(key, op):
     if _is(key, "order_id"):
-      if key.value is None or (isinstance(key.value, str) and key.value.strip() == ""):
+      if key.value is None or isinstance(key.value, str) and not key.value.strip():
         raise _err(f"{op} requires a non-empty OrderId")
       return key
     if _is(key, "client_order_id"):
-      if not str(key.value).strip():
+      if not _str(key.value, "client_order_id").strip():
         raise _err(f"{op} requires a non-empty ClientOrderId")
       return key
     raise _err(f"{op} requires an OrderKey (OrderId or ClientOrderId)")
@@ -1379,7 +1378,7 @@ def polyester(
     risk = _replacement_risk(new_attached_risk, clear_attached_risk, symbol)
     if symbol_id <= 0:
       raise _err("modify requires a resolved symbol_id")
-    request = _put({}, "requestId", _optional_request_id(request_id))
+    request = _put({}, "requestId", _optional_client_id(request_id, "request_id", _REQUEST_ID_MAX_LEN))
     request["symbolId"] = int(symbol_id)
     request.update(_order_key(key, "modify"))
     _account(request, sub_account_id)
@@ -1392,8 +1391,7 @@ def polyester(
       if name not in _MODIFY_BEHAVIORS:
         raise _err("behavior must be amend_or_replace, amend_only, or replace_only")
       request["behavior"] = _MODIFY_BEHAVIORS[name]
-    if new_client_order_id:
-      request["newClientOrderId"] = _required_client_id(new_client_order_id, "new_client_order_id")
+    _put(request, "newClientOrderId", _optional_client_id(new_client_order_id, "new_client_order_id", trim=False))
     if risk is not None:
       request["newAttachedRisk"] = risk
     return request

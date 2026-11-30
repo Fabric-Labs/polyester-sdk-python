@@ -63,3 +63,26 @@ async def test_a_bad_lineage_filter_is_refused_before_sending(read, lineage) -> 
     ):
         await call(lineage_id=lineage)
     assert capture.calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", READS)
+@pytest.mark.parametrize("lineage", [0, "not-an-id!"])
+async def test_a_bad_lineage_filter_is_refused_before_the_catalogs_are_awaited(
+    read, lineage
+) -> None:
+    """With a symbol to resolve, a failing catalog load does not mask the
+    refusal of a bad lineage filter: it is checked first."""
+    from unittest.mock import AsyncMock
+
+    capture, call = read()
+    service = call.__self__
+    service._ensure_catalogs = AsyncMock(side_effect=RuntimeError("catalog load failed"))
+    kwargs = {"symbol": "BTC-USDT"} if call.__name__ == "list_history" else {}
+    with (
+        patch("polyester.services.orders.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError, match="lineage_id"),
+    ):
+        await call(lineage_id=lineage, **kwargs)
+    service._ensure_catalogs.assert_not_awaited()
+    assert capture.calls == 0

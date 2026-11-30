@@ -358,6 +358,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.start_ts_ns = start
         if end is not None:
             request.end_ts_ns = end
+        # Checked before the catalogs are awaited, so a failed load never
+        # masks the refusal.
+        if lineage_id is not None:
+            request.lineage_id = _lineage_filter(lineage_id)
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
@@ -375,8 +379,6 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.page_token = page_token
         if trigger_id is not None:
             request.trigger_id = id_to_int(trigger_id, "trigger_id")
-        if lineage_id is not None:
-            request.lineage_id = _lineage_filter(lineage_id)
         await self._ensure_catalogs(required=False)
         return await unary_auth_decoded(
             self._transport,

@@ -21,13 +21,18 @@ from polyester.codecs.internal_transfer_hash import internal_transfer_batch_requ
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.scalars import UINT32_MAX, exact_integer, parse_account_id
 from polyester.codecs.withdraw import str_to_u128_proto
-from polyester.errors import PolyesterError, PolyesterValidationError
+from polyester.errors import (
+    PolyesterError,
+    PolyesterResponseContractError,
+    PolyesterValidationError,
+)
 from polyester.gen.transfer.v1.internal_transfer_connect import InternalTransferServiceClient
 from polyester.gen.transfer.v1.internal_transfer_pb2 import (
     AbandonInternalTransferBatchRequest,
     BatchCreateInternalTransfersRequest,
     CreateInternalTransferRequest,
     GetInternalTransferBatchRequest,
+    GetInternalTransferBatchResponse,
     InternalTransferBatchLeg,
 )
 from polyester.models import (
@@ -275,7 +280,10 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         raises :class:`~polyester.errors.PolyesterApiError` for which
         :func:`~polyester.errors.is_batch_request_hash_mismatch` is true. Legs
         are refused before sending as :meth:`batch_create` refuses them.
-        ``None`` reads the batch unchecked.
+        ``None`` reads the batch unchecked. A checked read whose answer names
+        another fingerprint than the one sent raises
+        :class:`~polyester.errors.PolyesterResponseContractError`: it never
+        answers another request's batch.
 
         It needs the read permission on every source account of the batch, not
         the move permission, and no MFA. ``idempotency_key`` is 1 to 128
@@ -292,16 +300,36 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
                 "characters, as batch_create sent it"
             )
         request = GetInternalTransferBatchRequest(idempotency_key=idempotency_key)
+        expected: bytes | None = None
         if legs is not None:
             create = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
             self._fill_batch_legs(create, legs, operation="get_batch_by_key")
-            request.expected_request_hash = internal_transfer_batch_request_hash(create.legs)
+            expected = internal_transfer_batch_request_hash(create.legs)
+            request.expected_request_hash = expected
+
+        def decode(msg: GetInternalTransferBatchResponse) -> InternalTransferBatchResult:
+            result = internal_transfer_batch_from_get_by_key(msg)
+            # A checked read answers only the batch of the request it named: a
+            # stored batch with another fingerprint is the server's
+            # BATCH_REQUEST_HASH_MISMATCH, never an answer.
+            if (
+                expected is not None
+                and result.status != "abandoned"
+                and result.request_hash != expected
+            ):
+                raise PolyesterResponseContractError(
+                    "GetInternalTransferBatch",
+                    f"checked read answered request_hash {(result.request_hash or b'').hex()}, "
+                    f"not the expected {expected.hex()}",
+                )
+            return result
+
         return await unary_auth_decoded(
             self._transport,
             InternalTransferServiceClient,
             lambda client, req: client.get_internal_transfer_batch(req),
             request,
-            internal_transfer_batch_from_get_by_key,
+            decode,
         )
 
     async def abandon_batch(self, *, idempotency_key: str) -> InternalTransferBatchResult:

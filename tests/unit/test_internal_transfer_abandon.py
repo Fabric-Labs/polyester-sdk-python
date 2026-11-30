@@ -448,3 +448,17 @@ async def test_get_batch_by_key_refuses_bad_input_before_sending(kwargs) -> None
         with pytest.raises(PolyesterValidationError):
             await client.internal_transfers.get_batch_by_key(**kwargs)
     assert requests == []
+
+
+async def test_a_checked_read_refuses_another_requests_fingerprint() -> None:
+    """A checked read whose reply carries another 32-byte request_hash breaks
+    the contract: it never answers another batch's outcome. An unchecked read
+    returns the stored hash as sent."""
+    other = b"\xab" * 32
+    async with _client(_ok(_accepted_read(other))) as (client, _):
+        with pytest.raises(PolyesterResponseContractError):
+            await client.internal_transfers.get_batch_by_key(
+                idempotency_key="rebalance-1", legs=[_leg()]
+            )
+        unchecked = await client.internal_transfers.get_batch_by_key(idempotency_key="rebalance-1")
+    assert unchecked.request_hash == other

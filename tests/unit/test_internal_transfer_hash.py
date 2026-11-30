@@ -65,6 +65,11 @@ def test_normalizes_the_destination() -> None:
     assert _to_address("  0xABCDEF0123456789abcdef0123456789ABCDEF01\t") == lower
     assert _to_address("0XABCDEF0123456789abcdef0123456789ABCDEF01") != lower
     assert _to_address("Name.eth") != _to_address("name.eth")
+    # The contract trims Unicode whitespace (the White_Space property): U+001C
+    # to U+001F, which str.strip() also strips, are kept.
+    for kept in ("\x1c", "\x1d", "\x1e", "\x1f"):
+        assert _to_address(kept + "0xabcdef0123456789abcdef0123456789abcdef01") != lower, kept
+    assert _to_address("\u2028\u3000\x85 0xabcdef0123456789abcdef0123456789abcdef01\u202f") == lower
     unset = internal_transfer_batch_request_hash([it_pb2.InternalTransferBatchLeg(asset_id=7)])
     zero = internal_transfer_batch_request_hash(
         [it_pb2.InternalTransferBatchLeg(asset_id=7, amount_e18=u128_pb2.U128())]

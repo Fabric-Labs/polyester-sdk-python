@@ -10,6 +10,13 @@ from polyester.gen.transfer.v1 import internal_transfer_pb2
 
 _DOMAIN = b"internal-transfer-atomic-batch:v1"
 _HEX_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
+# The characters with the Unicode White_Space property, which the contract
+# trims. str.strip() also strips U+001C to U+001F, which are not whitespace.
+_WHITE_SPACE = (
+    "\t\n\x0b\x0c\r \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
 
 
 def internal_transfer_batch_request_hash(
@@ -43,7 +50,7 @@ def internal_transfer_batch_request_hash(
             word(2)
             word(leg.destination_subaccount_id)
         elif destination == "destination_smart_account_address":
-            address = leg.destination_smart_account_address.strip()
+            address = leg.destination_smart_account_address.strip(_WHITE_SPACE)
             if _HEX_ADDRESS.fullmatch(address):
                 address = address.lower()
             encoded = address.encode("utf-8")

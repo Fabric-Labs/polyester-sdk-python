@@ -114,7 +114,8 @@ def _trigger_event_type_label(value: int) -> str:
 
 
 def trigger_event_type_from_label(label: str) -> int:
-    key = label.strip().lower()
+    # A value that is not a str names no event type, so it is refused.
+    key = label.strip().lower() if isinstance(label, str) else ""
     if key not in _TRIGGER_EVENT_TYPE_FROM_LABEL:
         raise PolyesterValidationError(
             f"invalid trigger event type {label!r}; "

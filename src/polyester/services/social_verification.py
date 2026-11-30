@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from polyester.codecs.decode.common import api_data_from_proto
-from polyester.codecs.enums import resolve_proto_enum
+from polyester.errors import PolyesterValidationError
 from polyester.gen.auth.v1 import social_verification_pb2 as sv_pb2
 from polyester.gen.auth.v1.social_verification_connect import SocialVerificationServiceClient
 from polyester.models import ApiData
@@ -21,6 +24,24 @@ _METHOD_ALIASES = {
 }
 
 
+def _member(enum: Any, value: object, aliases: Mapping[str, Any], field: str) -> Any:
+    """A member of the field's own enum: a short label or the member's full
+    name, in any case. A name from another enum, or the unspecified member
+    (0), is refused rather than sent as the member with the same number."""
+    if isinstance(value, str):
+        key = value.lower().replace("-", "_")
+        number = aliases.get(key)
+        if number is None and key.upper() in enum.DESCRIPTOR.values_by_name:
+            number = enum.Value(key.upper())
+        if number:
+            return number
+    raise PolyesterValidationError(f"unknown {field}: {value!r}")
+
+
+def _provider(value: object) -> Any:
+    return _member(sv_pb2.SocialProvider, value, _PROVIDER_ALIASES, "provider")
+
+
 class AsyncSocialVerificationService(BaseService):
     async def start(
         self,
@@ -30,13 +51,11 @@ class AsyncSocialVerificationService(BaseService):
         handle: str | None = None,
     ) -> ApiData:
         request = sv_pb2.StartSocialVerificationRequest(
-            provider=resolve_proto_enum(
-                sv_pb2, provider, aliases=_PROVIDER_ALIASES, field_name="provider"
-            ),
+            provider=_provider(provider),
         )
-        if method:
-            request.method = resolve_proto_enum(
-                sv_pb2, method, aliases=_METHOD_ALIASES, field_name="method"
+        if method is not None:
+            request.method = _member(
+                sv_pb2.SocialVerificationMethod, method, _METHOD_ALIASES, "method"
             )
         if handle:
             request.handle = handle
@@ -50,9 +69,7 @@ class AsyncSocialVerificationService(BaseService):
 
     async def mark_ready(self, *, provider: str) -> ApiData:
         request = sv_pb2.SocialVerificationReadyRequest(
-            provider=resolve_proto_enum(
-                sv_pb2, provider, aliases=_PROVIDER_ALIASES, field_name="provider"
-            ),
+            provider=_provider(provider),
         )
         return await unary_auth_decoded(
             self._transport,
@@ -82,9 +99,7 @@ class AsyncSocialVerificationService(BaseService):
         ``AUTH_SOCIAL_CHANGE_LIMIT_REACHED`` before any step-up is asked.
         """
         request = sv_pb2.GetSocialVerificationRequest(
-            provider=resolve_proto_enum(
-                sv_pb2, provider, aliases=_PROVIDER_ALIASES, field_name="provider"
-            ),
+            provider=_provider(provider),
         )
         return await unary_auth_decoded(
             self._transport,

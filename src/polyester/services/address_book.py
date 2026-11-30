@@ -110,7 +110,7 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
-        if kind:
+        if kind is not None:
             request.kind = address_book_entry_kind_from_label(kind)
         if page_token:
             request.page_token = page_token
@@ -139,9 +139,9 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
-        if direction:
+        if direction is not None:
             request.direction = transfer_counterparty_direction_from_label(direction)
-        if kind:
+        if kind is not None:
             request.kind = address_book_entry_kind_from_label(kind)
         return await unary_auth_decoded(
             self._transport,

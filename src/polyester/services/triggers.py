@@ -902,7 +902,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
-        if event_type:
+        if event_type is not None:
             request.event_type = cast(TriggerEventType, trigger_event_type_from_label(event_type))
         if page_token:
             request.page_token = page_token

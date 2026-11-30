@@ -975,7 +975,10 @@ sent it is covered, while one still in flight or with an unknown outcome may be
 admitted after it and stay open, so send a second cancel-all, with a fresh
 `request_id`, once those calls have answered. A retry with the same
 `request_id` returns the original outcome and covers nothing admitted since;
-keep its `include_triggers` unchanged. Without `include_triggers`: Orders
+keep its `include_triggers` unchanged. `side` (`"buy"` or `"sell"`, in any
+case) narrows either call to one side; left out (`None`), it covers both. Any
+other value, `""`, `0` or `False` included, raises `PolyesterValidationError`
+before sending instead of covering both sides. Without `include_triggers`: Orders
 that triggers placed (TWAP slices, ladder levels, exit orders) are canceled like
 any other; a ladder stops once its levels are canceled. An attached stop-loss,
 take-profit or trailing leg whose exit order is canceled ends, and so do the
@@ -2274,7 +2277,8 @@ a unit, such as `from_ts_sec` or `start_ts_ns`, take an integer in that unit,
 `expires_at` an RFC3339 string.
 
 `get_trades()` lists trades newest first. Narrow it with `start_time` /
-`end_time` (inclusive), `side` (`"buy"` or `"sell"` aggressor), and page with
+`end_time` (inclusive), `side` (`"buy"` or `"sell"` aggressor; left out, both
+sides; any other value raises `PolyesterValidationError`), and page with
 `page_token=result.next_page_token`. To bound the range to the nanosecond, for
 example with a trade's `ts_ns`, pass `start_ts_ns` / `end_ts_ns` (Unix
 nanoseconds, as `trades.list` takes them) instead: a `datetime` holds only

@@ -24,8 +24,9 @@ _DIRECTION_LABELS: dict[str, int] = {
 }
 
 
-def _label_key(value: str) -> str:
-    return value.strip().lower().replace("-", "_")
+def _label_key(value: object) -> str:
+    # A value that is not a str matches no label, so it is refused, not skipped.
+    return value.strip().lower().replace("-", "_") if isinstance(value, str) else ""
 
 
 def address_book_entry_kind_from_label(kind: str) -> Any:

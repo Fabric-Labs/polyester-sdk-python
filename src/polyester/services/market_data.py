@@ -183,7 +183,8 @@ class AsyncMarketDataService(BaseService):
         """List public trades for one market.
 
         By default trades come newest first; ``start_time`` / ``end_time``
-        (inclusive), ``side`` (``"buy"`` or ``"sell"`` aggressor) and
+        (inclusive), ``side`` (``"buy"`` or ``"sell"`` aggressor; ``None``
+        lists both, any other value raises before any request) and
         ``page_token`` (the previous result's ``next_page_token``) narrow and
         page them. ``start_time`` and ``end_time`` are timezone-aware
         ``datetime`` objects: an int, float, string or naive datetime raises
@@ -225,11 +226,19 @@ class AsyncMarketDataService(BaseService):
                 raise PolyesterValidationError("get_trades after_trade_id must be an integer")
             if after_trade_id < 0 or after_trade_id > UINT64_MAX:
                 raise PolyesterValidationError("get_trades after_trade_id exceeds uint64 range")
-            if start_ts is not None or end_ts is not None or side or page_token:
+            if start_ts is not None or end_ts is not None or side is not None or page_token:
                 raise PolyesterValidationError(
                     "get_trades after_trade_id cannot be combined with "
                     "start_time, end_time, start_ts_ns, end_ts_ns, side or page_token"
                 )
+        side_filter = None
+        if side is not None:
+            # Only an omitted side lists both: "", 0 or False is refused, before
+            # the catalogs are awaited.
+            side_key = side.lower() if isinstance(side, str) else ""
+            if side_key not in _TRADE_SIDE_FILTERS:
+                raise PolyesterValidationError("get_trades side must be 'buy' or 'sell'")
+            side_filter = _TRADE_SIDE_FILTERS[side_key]
         # Trades are decoded with the pair's catalog quantity scale.
         await self._ensure_catalogs()
         resolved_symbol_id = resolve_symbol_id(
@@ -246,11 +255,8 @@ class AsyncMarketDataService(BaseService):
             request.start_time.CopyFrom(start_ts)
         if end_ts is not None:
             request.end_time.CopyFrom(end_ts)
-        if side:
-            side_key = side.lower()
-            if side_key not in _TRADE_SIDE_FILTERS:
-                raise PolyesterValidationError("get_trades side must be 'buy' or 'sell'")
-            request.side = _TRADE_SIDE_FILTERS[side_key]
+        if side_filter is not None:
+            request.side = side_filter
         if page_token:
             request.page_token = page_token
         if after_trade_id is not None:

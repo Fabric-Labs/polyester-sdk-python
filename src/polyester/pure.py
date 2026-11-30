@@ -1387,8 +1387,8 @@ def polyester(
       request["newPriceTicks"] = str(_new_price_ticks(new_price, symbol))
     if new_qty is not None:
       request["newQtyScaled"] = str(_new_qty_scaled(new_qty, quantity_scale, symbol, symbol_id))
-    if behavior:
-      name = behavior.lower()
+    if behavior is not None:
+      name = behavior.lower() if isinstance(behavior, str) else ""
       if name not in _MODIFY_BEHAVIORS:
         raise _err("behavior must be amend_or_replace, amend_only, or replace_only")
       request["behavior"] = _MODIFY_BEHAVIORS[name]

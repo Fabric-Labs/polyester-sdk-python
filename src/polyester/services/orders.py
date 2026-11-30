@@ -718,6 +718,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``PolyesterValidationError`` instead of matching every pair; leave them
         out to cancel on every pair; more than one of ``symbol``, ``symbols``
         and ``symbol_ids`` is refused before the catalogs are awaited.
+        ``side`` (``"buy"`` or ``"sell"``, in any case) cancels one side; left
+        out (``None``) it cancels both. Any other value, ``""``, ``0`` or
+        ``False`` included, raises ``PolyesterValidationError`` before sending
+        instead of cancelling both sides.
         ``request_id`` is sent exactly as given:
         one that is empty, padded or otherwise malformed is refused, never
         replaced. Left out (``None``), the SDK generates one but does not
@@ -1183,7 +1187,12 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``symbol`` limits the switch to one market; left out (``None``) it
         covers every market. A blank ``symbol`` (empty or whitespace-only)
         raises ``PolyesterValidationError`` instead of arming the switch for
-        every market, and nothing is sent or awaited."""
+        every market, and nothing is sent or awaited.
+
+        ``side`` (``"buy"`` or ``"sell"``, in any case) limits the switch to one
+        side; left out (``None``) it covers both. Any other value, ``""``,
+        ``0`` or ``False`` included, raises ``PolyesterValidationError`` before
+        sending instead of arming the switch for both sides."""
         # A blank symbol would arm the switch for every market (and, with
         # include_triggers, stop every trigger on every pair when it fires).
         if check_optional_symbol(symbol, label="orders.cancel_all_after symbol") is not None:

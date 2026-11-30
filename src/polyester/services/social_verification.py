@@ -34,7 +34,7 @@ class AsyncSocialVerificationService(BaseService):
                 sv_pb2, provider, aliases=_PROVIDER_ALIASES, field_name="provider"
             ),
         )
-        if method:
+        if method is not None:
             request.method = resolve_proto_enum(
                 sv_pb2, method, aliases=_METHOD_ALIASES, field_name="method"
             )

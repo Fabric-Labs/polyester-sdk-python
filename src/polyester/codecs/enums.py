@@ -13,6 +13,8 @@ def resolve_proto_enum(
     aliases: Mapping[str, int] | None = None,
     field_name: str = "value",
 ) -> Any:
+    if not isinstance(label, str):
+        raise PolyesterValidationError(f"unknown {field_name}: {label!r}")
     key = label.lower().replace("-", "_")
     if aliases and key in aliases:
         return aliases[key]

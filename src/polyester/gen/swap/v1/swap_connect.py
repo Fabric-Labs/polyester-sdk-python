@@ -33,6 +33,9 @@ class SwapService(Protocol):
     async def list_swaps(self, request: swap_dot_v1_dot_swap__pb2.ListSwapsRequest, ctx: RequestContext) -> swap_dot_v1_dot_swap__pb2.ListSwapsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def list_swap_orders(self, request: swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest, ctx: RequestContext) -> swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class SwapServiceASGIApplication(ConnectASGIApplication[SwapService]):
     def __init__(self, service: SwapService | AsyncGenerator[SwapService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
@@ -88,6 +91,16 @@ class SwapServiceASGIApplication(ConnectASGIApplication[SwapService]):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.list_swaps,
+                ),
+                "/swap.v1.SwapService/ListSwapOrders": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListSwapOrders",
+                        service_name="swap.v1.SwapService",
+                        input=swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest,
+                        output=swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.list_swap_orders,
                 ),
             },
             interceptors=interceptors,
@@ -203,6 +216,26 @@ class SwapServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def list_swap_orders(
+        self,
+        request: swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListSwapOrders",
+                service_name="swap.v1.SwapService",
+                input=swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest,
+                output=swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
 
 
 
@@ -217,6 +250,8 @@ class SwapServiceSync(Protocol):
     def cancel_swap(self, request: swap_dot_v1_dot_swap__pb2.CancelSwapRequest, ctx: RequestContext) -> swap_dot_v1_dot_swap__pb2.CancelSwapResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_swaps(self, request: swap_dot_v1_dot_swap__pb2.ListSwapsRequest, ctx: RequestContext) -> swap_dot_v1_dot_swap__pb2.ListSwapsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_swap_orders(self, request: swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest, ctx: RequestContext) -> swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -273,6 +308,16 @@ class SwapServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.list_swaps,
+                ),
+                "/swap.v1.SwapService/ListSwapOrders": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListSwapOrders",
+                        service_name="swap.v1.SwapService",
+                        input=swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest,
+                        output=swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.list_swap_orders,
                 ),
             },
             interceptors=interceptors,
@@ -382,6 +427,26 @@ class SwapServiceClientSync(ConnectClientSync):
                 service_name="swap.v1.SwapService",
                 input=swap_dot_v1_dot_swap__pb2.ListSwapsRequest,
                 output=swap_dot_v1_dot_swap__pb2.ListSwapsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def list_swap_orders(
+        self,
+        request: swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListSwapOrders",
+                service_name="swap.v1.SwapService",
+                input=swap_dot_v1_dot_swap__pb2.ListSwapOrdersRequest,
+                output=swap_dot_v1_dot_swap__pb2.ListSwapOrdersResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

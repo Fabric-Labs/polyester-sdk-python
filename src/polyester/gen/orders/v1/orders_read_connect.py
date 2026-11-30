@@ -33,6 +33,9 @@ class OrdersReadService(Protocol):
     async def get_batch_replace_status(self, request: orders_dot_v1_dot_orders__read__pb2.GetBatchReplaceStatusRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetBatchReplaceStatusResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def get_modify_order_result(self, request: orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class OrdersReadServiceASGIApplication(ConnectASGIApplication[OrdersReadService]):
     def __init__(self, service: OrdersReadService | AsyncGenerator[OrdersReadService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
@@ -88,6 +91,16 @@ class OrdersReadServiceASGIApplication(ConnectASGIApplication[OrdersReadService]
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.get_batch_replace_status,
+                ),
+                "/orders.v1.OrdersReadService/GetModifyOrderResult": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetModifyOrderResult",
+                        service_name="orders.v1.OrdersReadService",
+                        input=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest,
+                        output=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_modify_order_result,
                 ),
             },
             interceptors=interceptors,
@@ -203,6 +216,26 @@ class OrdersReadServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def get_modify_order_result(
+        self,
+        request: orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetModifyOrderResult",
+                service_name="orders.v1.OrdersReadService",
+                input=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest,
+                output=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
 
 
 
@@ -217,6 +250,8 @@ class OrdersReadServiceSync(Protocol):
     def get_order(self, request: orders_dot_v1_dot_orders__read__pb2.GetOrderRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetOrderResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_batch_replace_status(self, request: orders_dot_v1_dot_orders__read__pb2.GetBatchReplaceStatusRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetBatchReplaceStatusResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_modify_order_result(self, request: orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -273,6 +308,16 @@ class OrdersReadServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.get_batch_replace_status,
+                ),
+                "/orders.v1.OrdersReadService/GetModifyOrderResult": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetModifyOrderResult",
+                        service_name="orders.v1.OrdersReadService",
+                        input=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest,
+                        output=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_modify_order_result,
                 ),
             },
             interceptors=interceptors,
@@ -382,6 +427,26 @@ class OrdersReadServiceClientSync(ConnectClientSync):
                 service_name="orders.v1.OrdersReadService",
                 input=orders_dot_v1_dot_orders__read__pb2.GetBatchReplaceStatusRequest,
                 output=orders_dot_v1_dot_orders__read__pb2.GetBatchReplaceStatusResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_modify_order_result(
+        self,
+        request: orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetModifyOrderResult",
+                service_name="orders.v1.OrdersReadService",
+                input=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultRequest,
+                output=orders_dot_v1_dot_orders__read__pb2.GetModifyOrderResultResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

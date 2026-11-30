@@ -170,6 +170,7 @@ class ActivitySystemReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ACTIVITY_SYSTEM_QUICKSWAP_POOL_PROVISIONED: _ClassVar[ActivitySystemReason]
     ACTIVITY_SYSTEM_QUICKSWAP_BROKER_PROVISIONED: _ClassVar[ActivitySystemReason]
     ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING: _ClassVar[ActivitySystemReason]
+    ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED: _ClassVar[ActivitySystemReason]
 
 class ActivitySignInMethod(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -309,6 +310,7 @@ ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_SETTLED: ActivitySystemReason
 ACTIVITY_SYSTEM_QUICKSWAP_POOL_PROVISIONED: ActivitySystemReason
 ACTIVITY_SYSTEM_QUICKSWAP_BROKER_PROVISIONED: ActivitySystemReason
 ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING: ActivitySystemReason
+ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED: ActivitySystemReason
 ACTIVITY_SIGN_IN_UNSPECIFIED: ActivitySignInMethod
 ACTIVITY_SIGN_IN_WALLET: ActivitySignInMethod
 ACTIVITY_SIGN_IN_CONNECTED_APP: ActivitySignInMethod

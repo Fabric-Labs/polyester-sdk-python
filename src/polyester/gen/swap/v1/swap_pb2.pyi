@@ -73,6 +73,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     DIRECTION_UNSUPPORTED: _ClassVar[ErrorCode]
     SWAP_ALREADY_FINAL: _ClassVar[ErrorCode]
     SWAP_NOT_CANCELABLE: _ClassVar[ErrorCode]
+    OPEN_SWAP_LIMIT: _ClassVar[ErrorCode]
 SIDE_UNSPECIFIED: Side
 BUY: Side
 SELL: Side
@@ -118,6 +119,7 @@ SERVICE_UNAVAILABLE: ErrorCode
 DIRECTION_UNSUPPORTED: ErrorCode
 SWAP_ALREADY_FINAL: ErrorCode
 SWAP_NOT_CANCELABLE: ErrorCode
+OPEN_SWAP_LIMIT: ErrorCode
 
 class SwapTerms(_message.Message):
     __slots__ = ("subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "execution")
@@ -320,7 +322,7 @@ class SwapProgress(_message.Message):
     def __init__(self, completed_slices: _Optional[int] = ..., total_slices: _Optional[int] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deadline: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., slices: _Optional[_Iterable[_Union[SwapSlice, _Mapping]]] = ..., slices_truncated: _Optional[bool] = ...) -> None: ...
 
 class Swap(_message.Message):
-    __slots__ = ("swap_id", "idempotency_key", "subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "min_amount_out_e18", "status", "reason", "is_terminal", "executed_amount_e18", "unspent_amount_e18", "received_amount_e18", "orders", "created_at", "execution", "intermediate_asset_id", "intermediate_remainder_e18", "legs", "progress", "cancel_requested_at")
+    __slots__ = ("swap_id", "idempotency_key", "subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "min_amount_out_e18", "status", "reason", "is_terminal", "executed_amount_e18", "unspent_amount_e18", "received_amount_e18", "orders", "created_at", "execution", "intermediate_asset_id", "intermediate_remainder_e18", "legs", "progress", "cancel_requested_at", "orders_truncated", "version")
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -342,6 +344,8 @@ class Swap(_message.Message):
     LEGS_FIELD_NUMBER: _ClassVar[int]
     PROGRESS_FIELD_NUMBER: _ClassVar[int]
     CANCEL_REQUESTED_AT_FIELD_NUMBER: _ClassVar[int]
+    ORDERS_TRUNCATED_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     swap_id: int
     idempotency_key: str
     subaccount_id: int
@@ -363,7 +367,9 @@ class Swap(_message.Message):
     legs: _containers.RepeatedCompositeFieldContainer[SwapLeg]
     progress: SwapProgress
     cancel_requested_at: _timestamp_pb2.Timestamp
-    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., source_asset_id: _Optional[int] = ..., destination_asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., status: _Optional[_Union[SwapStatus, str]] = ..., reason: _Optional[_Union[SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., unspent_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., received_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., orders: _Optional[_Iterable[_Union[SwapOrder, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., execution: _Optional[_Union[Execution, _Mapping]] = ..., intermediate_asset_id: _Optional[int] = ..., intermediate_remainder_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[SwapLeg, _Mapping]]] = ..., progress: _Optional[_Union[SwapProgress, _Mapping]] = ..., cancel_requested_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    orders_truncated: bool
+    version: int
+    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., source_asset_id: _Optional[int] = ..., destination_asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., status: _Optional[_Union[SwapStatus, str]] = ..., reason: _Optional[_Union[SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., unspent_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., received_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., orders: _Optional[_Iterable[_Union[SwapOrder, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., execution: _Optional[_Union[Execution, _Mapping]] = ..., intermediate_asset_id: _Optional[int] = ..., intermediate_remainder_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[SwapLeg, _Mapping]]] = ..., progress: _Optional[_Union[SwapProgress, _Mapping]] = ..., cancel_requested_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., orders_truncated: _Optional[bool] = ..., version: _Optional[int] = ...) -> None: ...
 
 class QuoteSwapRequest(_message.Message):
     __slots__ = ("terms", "max_slippage_bps")
@@ -443,14 +449,34 @@ class ListSwapsResponse(_message.Message):
     next_page_token: str
     def __init__(self, swaps: _Optional[_Iterable[_Union[Swap, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
+class ListSwapOrdersRequest(_message.Message):
+    __slots__ = ("swap_id", "limit", "page_token")
+    SWAP_ID_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    swap_id: int
+    limit: int
+    page_token: str
+    def __init__(self, swap_id: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
+
+class ListSwapOrdersResponse(_message.Message):
+    __slots__ = ("orders", "next_page_token")
+    ORDERS_FIELD_NUMBER: _ClassVar[int]
+    NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    orders: _containers.RepeatedCompositeFieldContainer[SwapOrder]
+    next_page_token: str
+    def __init__(self, orders: _Optional[_Iterable[_Union[SwapOrder, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
+
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "swap_id", "min_amount_e18", "max_amount_e18")
+    __slots__ = ("code", "swap_id", "min_amount_e18", "max_amount_e18", "max_open_swaps")
     CODE_FIELD_NUMBER: _ClassVar[int]
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     MIN_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
     MAX_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
+    MAX_OPEN_SWAPS_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     swap_id: int
     min_amount_e18: _u128_pb2.U128
     max_amount_e18: _u128_pb2.U128
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., swap_id: _Optional[int] = ..., min_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+    max_open_swaps: int
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., swap_id: _Optional[int] = ..., min_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_open_swaps: _Optional[int] = ...) -> None: ...

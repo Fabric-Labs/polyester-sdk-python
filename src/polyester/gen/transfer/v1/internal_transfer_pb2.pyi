@@ -54,6 +54,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_DUST_CONVERSION_FAILED: _ClassVar[ErrorCode]
     ERROR_CODE_BATCH_TOO_MANY_SOURCES: _ClassVar[ErrorCode]
     ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED: _ClassVar[ErrorCode]
+    ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH: _ClassVar[ErrorCode]
 
 class InternalTransferStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -115,6 +116,7 @@ ERROR_CODE_DUST_BALANCE_CHANGED: ErrorCode
 ERROR_CODE_DUST_CONVERSION_FAILED: ErrorCode
 ERROR_CODE_BATCH_TOO_MANY_SOURCES: ErrorCode
 ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED: ErrorCode
+ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH: ErrorCode
 INTERNAL_TRANSFER_STATUS_UNSPECIFIED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_ACCEPTED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_REJECTED: InternalTransferStatus
@@ -248,28 +250,34 @@ class BatchCreateInternalTransfersResponse(_message.Message):
     def __init__(self, request_id: _Optional[str] = ..., status: _Optional[_Union[InternalTransferBatchStatus, str]] = ..., legs: _Optional[_Iterable[_Union[InternalTransferBatchLegResult, _Mapping]]] = ...) -> None: ...
 
 class GetInternalTransferBatchRequest(_message.Message):
-    __slots__ = ("request_id", "idempotency_key")
+    __slots__ = ("request_id", "idempotency_key", "expected_request_hash")
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_REQUEST_HASH_FIELD_NUMBER: _ClassVar[int]
     request_id: str
     idempotency_key: str
-    def __init__(self, request_id: _Optional[str] = ..., idempotency_key: _Optional[str] = ...) -> None: ...
+    expected_request_hash: bytes
+    def __init__(self, request_id: _Optional[str] = ..., idempotency_key: _Optional[str] = ..., expected_request_hash: _Optional[bytes] = ...) -> None: ...
 
 class GetInternalTransferBatchResponse(_message.Message):
-    __slots__ = ("request_id", "status", "legs")
+    __slots__ = ("request_id", "status", "legs", "request_hash")
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     LEGS_FIELD_NUMBER: _ClassVar[int]
+    REQUEST_HASH_FIELD_NUMBER: _ClassVar[int]
     request_id: str
     status: InternalTransferBatchStatus
     legs: _containers.RepeatedCompositeFieldContainer[InternalTransferBatchLegResult]
-    def __init__(self, request_id: _Optional[str] = ..., status: _Optional[_Union[InternalTransferBatchStatus, str]] = ..., legs: _Optional[_Iterable[_Union[InternalTransferBatchLegResult, _Mapping]]] = ...) -> None: ...
+    request_hash: bytes
+    def __init__(self, request_id: _Optional[str] = ..., status: _Optional[_Union[InternalTransferBatchStatus, str]] = ..., legs: _Optional[_Iterable[_Union[InternalTransferBatchLegResult, _Mapping]]] = ..., request_hash: _Optional[bytes] = ...) -> None: ...
 
 class AbandonInternalTransferBatchRequest(_message.Message):
-    __slots__ = ("idempotency_key",)
+    __slots__ = ("idempotency_key", "expected_request_hash")
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_REQUEST_HASH_FIELD_NUMBER: _ClassVar[int]
     idempotency_key: str
-    def __init__(self, idempotency_key: _Optional[str] = ...) -> None: ...
+    expected_request_hash: bytes
+    def __init__(self, idempotency_key: _Optional[str] = ..., expected_request_hash: _Optional[bytes] = ...) -> None: ...
 
 class AbandonInternalTransferBatchResponse(_message.Message):
     __slots__ = ("request_id", "status", "legs")

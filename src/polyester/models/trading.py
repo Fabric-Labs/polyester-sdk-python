@@ -313,8 +313,11 @@ class OrderOrigin(msgspec.Struct, kw_only=True, omit_defaults=True):
 class OrderTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     """Settlement leg linked to a match on an order or user-trades page.
 
-    Identify a match by ``(symbol_id, match_id)``. Deduplicate repeated
-    settlement legs across pages by ``tx_id``.
+    Identify a match by ``(symbol_id, match_id)``. ``tx_id`` is the ledger
+    ``transfer_id``: join a leg to ``transfers.list`` and ``transfers.subscribe``
+    on ``OrderTransfer.tx_id`` = ``LedgerTransfer.transfer_id``. A leg is
+    identified by ``(tx_id, account_code, is_debit)``: deduplicate settlement
+    legs that several pages repeat by that key.
     """
 
     match_id: str = ""
@@ -1052,7 +1055,9 @@ class LedgerTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     source: TransferSide | None = None
     destination: TransferSide | None = None
     # Unsigned 128-bit decimal shared by both legs of one transfer; with
-    # ``account_code`` it identifies a leg, so a repeated leg replaces the earlier copy.
+    # ``account_code`` and ``is_debit`` it identifies a leg, so a repeated leg
+    # replaces the earlier copy. An order's settlement legs carry it as
+    # ``OrderTransfer.tx_id``.
     transfer_id: str = ""
     # The account bucket's balance after this transfer, an exact integer at the
     # fixed 18-decimal ledger scale like ``amount``. None when the server sent

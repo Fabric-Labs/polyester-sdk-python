@@ -71,7 +71,10 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
         across accepted replacements. ``through_generation`` is an inclusive
         ceiling and requires ``lineage_id``. Set ``include_transfers`` to
         receive settlement legs; identify a match by ``(symbol_id, match_id)``
-        and deduplicate repeated legs across pages by ``tx_id``.
+        and deduplicate repeated legs across pages by their leg key ``(tx_id,
+        account_code, is_debit)``. A leg's ``tx_id`` is the ledger
+        ``transfer_id``: join it to ``transfers.list`` on
+        ``LedgerTransfer.transfer_id``.
 
         ``start_ts_ns`` and ``end_ts_ns`` bound the inclusive time range in
         Unix nanoseconds; each is sent only when not ``None``. An explicit

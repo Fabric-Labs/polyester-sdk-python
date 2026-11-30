@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from polyester.codecs.contract_limits import (
+    contract_string_in,
     contract_string_length,
     contract_string_pattern,
     contract_uint32_max,
@@ -48,6 +49,11 @@ EXPORT_IDEMPOTENCY_KEY_MIN_LEN, EXPORT_IDEMPOTENCY_KEY_MAX_LEN = contract_string
 )
 _EXPORT_IDEMPOTENCY_KEY_PATTERN = re.compile(
     contract_string_pattern(export_pb2.CreateStatementExportRequest, "idempotency_key")
+)
+# The reporting currencies a create may name, "" for none, exactly as the
+# contract spells them.
+_REPORTING_CURRENCIES = contract_string_in(
+    export_pb2.CreateStatementExportRequest, "reporting_currency"
 )
 LIST_EXPORTS_MAX_LIMIT = contract_uint32_max(export_pb2.ListStatementExportsRequest, "limit")
 _EXPORT_PAGE_TOKEN_MAX_LEN = contract_string_length(
@@ -147,10 +153,11 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         ``reporting_currency`` values every row of the file in that currency,
         ``"USD"``, appending its type's valued columns (see
         :func:`~polyester.models.statements.parse_statement_csv`); ``None``
-        or "" values nothing and the file is unchanged. It is sent as given,
-        and a currency the server does not offer is refused by the server. A
-        valued export stays queued until the prices of its whole period are
-        final.
+        or "" values nothing and the file is unchanged. It is sent as given:
+        a currency the contract does not offer (another code, another letter
+        case, or padding) raises :class:`PolyesterValidationError` before
+        sending. A valued export stays queued until the prices of its whole
+        period are final.
 
         ``format`` is ``"csv"`` (the default when ``None``) or ``"pdf"``, an
         account statement only: a PDF of another type, or any other value,
@@ -184,8 +191,14 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
                 f"{EXPORT_IDEMPOTENCY_KEY_MAX_LEN} characters: letters, digits, '.', '_', ':' "
                 "or '-'"
             )
-        if reporting_currency is not None and not isinstance(reporting_currency, str):
-            raise PolyesterValidationError("reporting_currency must be a string such as 'USD'")
+        if reporting_currency is not None and (
+            not isinstance(reporting_currency, str)
+            or reporting_currency not in _REPORTING_CURRENCIES
+        ):
+            allowed = ", ".join(repr(value) for value in _REPORTING_CURRENCIES if value)
+            raise PolyesterValidationError(
+                f"reporting_currency must be {allowed} or empty, not {reporting_currency!r}"
+            )
         export_format = None
         if format is not None:
             export_format = _EXPORT_FORMATS.get(format) if isinstance(format, str) else None

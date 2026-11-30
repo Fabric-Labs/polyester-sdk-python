@@ -104,6 +104,10 @@ async def test_csv_is_sent_when_asked() -> None:
         pytest.param({"type": "account_statement", "format": "xlsx"}, id="unknown"),
         pytest.param({"type": "account_statement", "format": 2}, id="number"),
         pytest.param({"type": "ledger", "reporting_currency": 840}, id="currency-number"),
+        pytest.param({"type": "ledger", "reporting_currency": "EUR"}, id="currency-other"),
+        pytest.param({"type": "ledger", "reporting_currency": "usd"}, id="currency-lower"),
+        pytest.param({"type": "ledger", "reporting_currency": " USD"}, id="currency-padded"),
+        pytest.param({"type": "ledger", "reporting_currency": "USD "}, id="currency-trailing"),
     ],
 )
 async def test_a_format_or_currency_outside_the_contract_is_refused_before_sending(

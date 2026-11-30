@@ -104,6 +104,8 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             destination_smart_account_address=destination_smart_account_address,
             label="create",
         )
+        if not isinstance(idempotency_key, str):
+            raise PolyesterValidationError("idempotency_key must be a string")
         if not idempotency_key.strip():
             raise PolyesterValidationError(
                 "create requires a non-empty idempotency_key reused across retries"

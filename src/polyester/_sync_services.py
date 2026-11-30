@@ -552,6 +552,12 @@ class SyncOrdersService(_SyncSubscribeService):
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
+        """:meth:`AsyncOrdersService.subscribe`, each event passed to ``on_event``.
+
+        Every subscription of the same account receives the same event
+        objects: treat events as read-only, and copy before changing one
+        (``list(event.orders)``).
+        """
         return self._subscribe_sync("subscribe", on_event, on_error, account_id=account_id)
 
 

@@ -315,6 +315,10 @@ class AsyncRealtimeClient:
         (``orders.subscribe`` passes the catalogs'). ``order_symbols`` maps a
         ``symbol_id`` to its pair's name, which their quantities and prices
         are bound to. The stream keeps the latest of each given.
+
+        Every subscription of the same account receives the same event
+        objects, whose lists are plain lists: treat events as read-only, and
+        copy before changing one (``list(event.orders)``).
         """
         from polyester.realtime.private_orders import (
             PrivateOrderStream,

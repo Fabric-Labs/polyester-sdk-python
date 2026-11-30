@@ -400,18 +400,18 @@ def polyester(
         raise _err(f"{field} contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -")
     return value
 
-  def _optional_client_id(value, field="client_order_id"):
-    if value is None or not value.strip():
-      return None
-    return _check_correlation_id(value.strip(), field, _CLIENT_ID_MAX_LEN)
+  def _required_client_id(value, field, max_len=_CLIENT_ID_MAX_LEN):
+    if not isinstance(value, str):
+      raise _err(f"{field} must be a string")
+    return _check_correlation_id(value.strip(), field, max_len)
 
-  def _required_client_id(value, field):
-    return _check_correlation_id(value.strip(), field, _CLIENT_ID_MAX_LEN)
+  def _optional_client_id(value, field="client_order_id", max_len=_CLIENT_ID_MAX_LEN):
+    if value is None or isinstance(value, str) and not value.strip():
+      return None
+    return _required_client_id(value, field, max_len)
 
   def _optional_request_id(value):
-    if value is None or not value.strip():
-      return None
-    return _check_correlation_id(value.strip(), "request_id", _REQUEST_ID_MAX_LEN)
+    return _optional_client_id(value, "request_id", _REQUEST_ID_MAX_LEN)
 
   def _client_trigger_id(value):
     message = f"client_trigger_id must be 1 to {_CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"
@@ -1392,7 +1392,7 @@ def polyester(
       if name not in _MODIFY_BEHAVIORS:
         raise _err("behavior must be amend_or_replace, amend_only, or replace_only")
       request["behavior"] = _MODIFY_BEHAVIORS[name]
-    if new_client_order_id:
+    if new_client_order_id not in (None, ""):
       request["newClientOrderId"] = _required_client_id(new_client_order_id, "new_client_order_id")
     if risk is not None:
       request["newAttachedRisk"] = risk

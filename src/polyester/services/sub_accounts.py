@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from polyester.codecs.contract_limits import (
@@ -293,7 +293,13 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
             request.api_key_id = api_key_id
         start_ts = optional_datetime_to_timestamp(start_time, "start_time")
         end_ts = optional_datetime_to_timestamp(end_time, "end_time")
-        if start_time is not None and end_time is not None and not end_time > start_time:
+        # Compared in UTC: two times in one zone compare as wall-clock
+        # readings, which repeat across a daylight-saving fall-back.
+        if (
+            start_time is not None
+            and end_time is not None
+            and not end_time.astimezone(UTC) > start_time.astimezone(UTC)
+        ):
             raise PolyesterValidationError("end_time must be after start_time")
         if start_ts is not None:
             request.start_time.CopyFrom(start_ts)

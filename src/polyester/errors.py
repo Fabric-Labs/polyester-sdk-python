@@ -22,6 +22,11 @@ AUTH_TEMPORARILY_UNAVAILABLE = "AUTH_TEMPORARILY_UNAVAILABLE"
 # A member call targeted the sub-account's owner: the owner cannot be invited,
 # re-roled or removed. The request changed nothing.
 AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED = "AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED"
+# An API key scoped to a sub-account a trading bot held, after the bot's
+# access ended (while the bot holds it the refusal is AUTH_STRATEGY_BOT_MANAGED).
+# Connect ``failed_precondition``, HTTP 412. Final, not retryable: act with a
+# key of the main account instead.
+AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED = "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED"
 
 # A session-only method refused an account API key (or a session token that
 # carries one): call it with an interactive session token.
@@ -156,6 +161,13 @@ STATEMENT_HISTORY_UNAVAILABLE = "ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE"
 # Final for that key, not retryable: submit the batch under a new idempotency
 # key.
 IDEMPOTENCY_KEY_ABANDONED = "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED"
+
+# transfer.v1.ErrorCode of ``internal_transfers.abandon_batch_matching`` when
+# the batch stored under the idempotency key came from another create request
+# than the legs given (39; ConnectRPC ``failed_precondition``). The key and the
+# funds are unchanged. Final for that request, not retryable: check which legs
+# the key was created with.
+BATCH_REQUEST_HASH_MISMATCH = "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH"
 
 # chain.withdraw.v1.ErrorCode of a withdrawal, or an auto-withdraw destination,
 # whose destination address is a deposit address issued for a Quick Swap (51;
@@ -758,6 +770,14 @@ def is_idempotency_key_abandoned(err: BaseException) -> bool:
     idempotency key was abandoned (:data:`IDEMPOTENCY_KEY_ABANDONED`). Nothing
     moved under the key; final: submit the batch under a new key."""
     return isinstance(err, PolyesterApiError) and err.code == IDEMPOTENCY_KEY_ABANDONED
+
+
+def is_batch_request_hash_mismatch(err: BaseException) -> bool:
+    """Whether ``err`` refuses ``internal_transfers.abandon_batch_matching``
+    because the batch stored under the key came from another request
+    (:data:`BATCH_REQUEST_HASH_MISMATCH`). The key and the funds are
+    unchanged; final, not retryable."""
+    return isinstance(err, PolyesterApiError) and err.code == BATCH_REQUEST_HASH_MISMATCH
 
 
 def is_destination_swap_deposit_address(err: BaseException) -> bool:

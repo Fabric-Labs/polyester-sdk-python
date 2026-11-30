@@ -686,6 +686,15 @@ def cancel_all_orders_request_id(request_id: object) -> str:
     return check_correlation_id(request_id, "request_id", REQUEST_ID_MAX_LEN)
 
 
+def modify_result_request_id(request_id: object) -> str:
+    """The ``request_id`` of a modification whose result is read, exactly as
+    given: one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty or padded
+    one included, is refused before sending, never trimmed."""
+    if not isinstance(request_id, str):
+        raise PolyesterValidationError("request_id must be a string")
+    return check_correlation_id(request_id, "request_id", REQUEST_ID_MAX_LEN)
+
+
 def cancel_all_orders_to_proto(
     *,
     sub_account_id: str | int | None = None,

@@ -81,6 +81,16 @@ def contract_string_pattern(message: Any, name: str) -> str:
     return str(rules.pattern)
 
 
+def contract_string_in(message: Any, name: str) -> tuple[str, ...]:
+    """The values the contract's ``in`` rule allows on a string field, exactly
+    as spelled there."""
+    # ``in`` is a Python keyword, so the generated field is read by name.
+    allowed = getattr(_rules(message, name).string, "in")
+    if not allowed:
+        raise LookupError(f"{message.DESCRIPTOR.full_name}.{name} has no in rule")
+    return tuple(str(value) for value in allowed)
+
+
 def contract_repeated_items(message: Any, name: str) -> tuple[int, int]:
     """The ``min_items`` and ``max_items`` the contract sets on a repeated field."""
     rules = _rules(message, name).repeated

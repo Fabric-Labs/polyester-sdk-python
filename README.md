@@ -2970,11 +2970,16 @@ With `on_error`, setup and iteration failures are delivered to it once. Without
 call, returning no handle.
 
 When `on_event` raises, or the stream fails or ends, delivery stops and the SDK
-closes the stream at once, as `close()` would: it buffers nothing more, and the
-stream and the updates left in it are released. With `on_error`, the exception
-is delivered to it once, and a later `close()` does nothing. Without `on_error`,
-the exception is the subscription's failure: the next `close()` from another
-thread, or `Polyester.close()`, raises it once.
+closes the stream at once, as `close()` would: it buffers nothing more, and its
+connection and the updates left in it are released. The handle, and a closed
+stream object that a kept error's traceback refers to, can stay reachable, but
+hold neither. With `on_error`, the exception is delivered to it once, and a
+later `close()` does nothing. Without `on_error`, the exception is the
+subscription's failure: the next `close()` from another thread, or
+`Polyester.close()`, raises it once. An `on_event` that raises
+`asyncio.CancelledError` ends delivery the same way, and nothing is reported. A
+reconnect that `take_resubscribed()` had not reported when the stream closed is
+still reported once.
 
 `on_event` and `on_error` run on the client's event loop. From a callback you
 can close a subscription, the callback's own included, with `close()` or

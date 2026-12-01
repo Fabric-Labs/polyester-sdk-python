@@ -5,6 +5,7 @@ import contextlib
 import secrets
 import threading
 import time
+import traceback
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
@@ -136,6 +137,28 @@ async def next_update(queue: asyncio.Queue[Any], close: asyncio.Event) -> Any:
     return item
 
 
+def _drop_finished_locals(error: BaseException) -> list[Any]:
+    """Clear the locals of the frames ``error``, and each error it was raised
+    from, propagated out of. Those frames have finished, so their tracebacks
+    still read as before; only the objects they held (a connection, a queue
+    and its updates) are let go. The frame that caught it may still be
+    running: its traceback is returned, to clear once it has finished."""
+    handlers: list[Any] = []
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [error]
+    while pending:
+        exc = pending.pop()
+        if exc is None or id(exc) in seen:
+            continue
+        seen.add(id(exc))
+        tb = exc.__traceback__
+        if tb is not None:
+            traceback.clear_frames(tb.tb_next)
+            handlers.append(tb)
+        pending.extend((exc.__cause__, exc.__context__))
+    return handlers
+
+
 def _post_end_marker(queue: asyncio.Queue[Any]) -> None:
     # Called right after a take, so the queue has room for it.
     with contextlib.suppress(asyncio.QueueFull):
@@ -163,6 +186,9 @@ class AsyncSubscription(Generic[T]):
         # loop marks it: one lock, so a reconnect is never taken twice or lost.
         self._resubscribed_lock = threading.Lock()
         self._on_closed: Callable[[AsyncSubscription[Any]], None] | None = None
+        # The tracebacks the terminal error was recorded with, from the
+        # handler that caught it down: cleared once the worker has finished.
+        self._failure_tracebacks: list[Any] = []
 
     @property
     def error(self) -> BaseException | None:
@@ -208,7 +234,31 @@ class AsyncSubscription(Generic[T]):
     def _set_error(self, exc: BaseException) -> None:
         if self._error is None:
             self._error = exc
+            self._failure_tracebacks = _drop_finished_locals(exc)
         self._notify_error(exc)
+
+    def _worker_done(self, _task: asyncio.Task[None]) -> None:
+        # The handler that recorded the failure has finished too: its locals,
+        # the stream's connection and queue among them, are no longer needed
+        # for the traceback to read as it does.
+        for tb in self._failure_tracebacks:
+            traceback.clear_frames(tb)
+        self._failure_tracebacks = []
+
+    def _release(self) -> None:
+        """Let go of what a closed subscription holds: its buffered updates, its
+        worker and its callbacks. A traceback that keeps the subscription keeps
+        only this closed shell; a later reader ends at once, or raises its
+        terminal error."""
+        with contextlib.suppress(asyncio.QueueEmpty):
+            while True:
+                self._queue.get_nowait()
+        self._queue = asyncio.Queue()
+        self._queue.put_nowait(None)
+        self._close.set()
+        self._task = None
+        self._on_error = None
+        self._on_closed = None
 
     def _notify_error(self, exc: BaseException) -> None:
         if self._on_error is not None:
@@ -236,11 +286,22 @@ class AsyncSubscription(Generic[T]):
             item: T = await next_update(self._queue, self._close)
         except StopAsyncIteration:
             if self._error is None:
+                await self._worker_finished()
+            if self._error is None:
                 raise
         else:
             return item
         # Raised outside the handler, so the error keeps its own cause.
         raise self._error
+
+    async def _worker_finished(self) -> None:
+        # A stream that fails on an overflow closes its queue before it records
+        # the failure: wait for its worker, so a reader that drained the queue
+        # raises the failure rather than ending as if the stream had. A
+        # cancelled reader stops waiting; the worker is not cancelled.
+        task = self._task
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            await asyncio.wait({task})
 
     async def aclose(self) -> None:
         self._close.set()
@@ -458,6 +519,9 @@ class AsyncRealtimeClient:
             signal_ready(None)
 
         async def runner() -> None:
+            # The queue is read through sub, not closed over: a traceback that
+            # keeps this function keeps no queue once the subscription let go
+            # of it.
             nonlocal resume
             try:
                 while not close.is_set():
@@ -465,7 +529,7 @@ class AsyncRealtimeClient:
                         await self._run_subscription_once(
                             channel=channel,
                             decode_batch=decode_batch,
-                            queue=queue,
+                            queue=sub._queue,
                             close=close,
                             on_ready=on_ready,
                             on_member_error=sub._notify_error,
@@ -562,10 +626,11 @@ class AsyncRealtimeClient:
                 # Closed first: the end marker may not fit a full queue.
                 close.set()
                 with contextlib.suppress(Exception):
-                    queue.put_nowait(None)
+                    sub._queue.put_nowait(None)
 
         task = asyncio.create_task(runner())
         sub._task = task
+        task.add_done_callback(sub._worker_done)
         self._track_sub(sub)
         try:
             await ready

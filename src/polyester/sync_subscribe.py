@@ -24,8 +24,8 @@ class SyncSubscription:
 
     When ``on_event`` raises, or the stream fails or ends, the SDK closes the
     subscription itself, as a ``close()`` from a callback would, and releases
-    the stream. A failure not given to ``on_error`` is raised by the next
-    ``close()``, as ``close()`` describes.
+    the stream's connection and buffered updates. A failure not given to
+    ``on_error`` is raised by the next ``close()``, as ``close()`` describes.
     """
 
     def __init__(
@@ -93,7 +93,14 @@ class SyncSubscription:
         from any thread, a client callback included. ``on_event`` is not
         called for a reconnect, so check this on a timer of its own: an idle
         stream may deliver nothing after the reconnect."""
-        sub = None if self._holder is None else self._holder.get("sub")
+        if self._holder is None:
+            return False
+        sub = self._holder.get("sub")
+        if sub is None:
+            # A closed stream is released; a reconnect it had not reported yet
+            # is kept for one take.
+            with self._lock:
+                return bool(self._holder.pop("resubscribe_pending", False))
         take = getattr(sub, "take_resubscribed", None)
         return bool(take()) if callable(take) else False
 
@@ -181,6 +188,14 @@ class SyncSubscriptions:
         return len(self._held)
 
 
+def _keep_signals(holder: dict[str, object | None], sub: object) -> None:
+    """Copy a closing stream's reconnect signals onto its handle's holder."""
+    holder["resubscribed"] = getattr(sub, "resubscribed", 0)
+    take = getattr(sub, "take_resubscribed", None)
+    if callable(take) and take():
+        holder["resubscribe_pending"] = True
+
+
 def subscribe_sync(
     loop: asyncio.AbstractEventLoop,
     subscribe: Callable[[], Awaitable[AsyncSubscription[T]]],
@@ -208,6 +223,11 @@ def subscribe_sync(
                     break
                 on_event(event)
         except asyncio.CancelledError:
+            sub = event = None
+            if not holder["closed"]:
+                # Not this subscription's close (on_event raised it, say):
+                # delivery is over all the same, so close the stream.
+                handle.close()
             raise
         except Exception as exc:
             # Delivery is over: close the stream at once, as close() would. A
@@ -233,19 +253,23 @@ def subscribe_sync(
                     await task
         finally:
             # An iteration failure raised above must not leave the stream open.
-            # The handle lets go of the stream and its queue at once, even when
-            # it is kept to report a failure.
+            # Once it is closed, the handle lets go of it, keeping only its
+            # reconnect count and a reconnect not yet taken, even when the
+            # handle is kept to report a failure.
+            holder["task"] = None
             sub = holder.get("sub")
-            holder["sub"] = holder["task"] = None
             if sub is not None:
-                holder["resubscribed"] = getattr(sub, "resubscribed", 0)
                 aclose = getattr(sub, "aclose", None)
-                sub = None
-                if callable(aclose):
-                    try:
+                try:
+                    if callable(aclose):
                         await aclose()
-                    finally:
-                        aclose = None
+                finally:
+                    _keep_signals(holder, sub)
+                    holder["sub"] = None
+                    release = getattr(sub, "_release", None)
+                    if callable(release):
+                        release()
+                    sub = aclose = release = None
 
     async def _start() -> None:
         sub = None

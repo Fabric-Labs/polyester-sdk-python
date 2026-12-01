@@ -65,6 +65,7 @@ from polyester.errors import (
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts_pb2
 from polyester.gen.auth.v1 import auth_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
+from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
@@ -87,6 +88,7 @@ _SERVICE_ERROR_ENUMS = {
     "chain.withdraw.v1.ErrorDetail": withdraw_pb2.ErrorCode,
     "transfer.v1.ErrorDetail": transfer_pb2.ErrorCode,
     "ledger.read.v1.ErrorDetail": ledger_read_pb2.ErrorCode,
+    "claims.v1.ErrorDetail": claims_pb2.ErrorCode,
 }
 
 
@@ -105,8 +107,18 @@ _DETAIL_MESSAGES: tuple[type[Message], ...] = (
     transfer_pb2.ErrorDetail,
     ledger_read_pb2.ErrorDetail,
     alerts_pb2.ErrorDetail,
+    claims_pb2.ErrorDetail,
     ratelimit_pb2.RateLimitDetail,
     request_error_pb2.RequestErrorDetail,
+)
+
+# claims.v1 codes answered unavailable whose outcome the contract states:
+# nothing is paid now. "The claim reward is temporarily unavailable. Please
+# try again later." and "Reward payouts for this campaign are paused. Today's
+# claim is kept and paid automatically once payouts resume." Refusals with a
+# known outcome, never server errors.
+_CLAIM_PAYOUT_DELAY_CODES = frozenset(
+    {"ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE", "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE"}
 )
 
 # alerts.v1 codes answered as server errors: PRICE_UNAVAILABLE changed nothing
@@ -209,8 +221,11 @@ _SERVICE_ERROR_CODE_NAMES = frozenset(
         withdraw_pb2.ErrorCode.DESCRIPTOR,
         transfer_pb2.ErrorCode.DESCRIPTOR,
         ledger_read_pb2.ErrorCode.DESCRIPTOR,
+        claims_pb2.ErrorCode.DESCRIPTOR,
     )
     for name in descriptor.values_by_name
+    # Every service's size refusal reads as REQUEST_TOO_LARGE.
+    if name != "ERROR_CODE_REQUEST_TOO_LARGE"
 )
 _AUTH_ERROR_CODE_NAMES = frozenset(auth_pb2.AuthErrorCode.DESCRIPTOR.values_by_name)
 
@@ -249,11 +264,13 @@ def _map_gateway_problem(exc: GatewayProblemError):
     message = exc.detail or exc.problem_code
     if exc.problem_code.endswith("_OUTCOME_UNKNOWN"):
         # The business outcome takes precedence over the HTTP failure code.
-        return PolyesterApiError(
+        unknown = PolyesterApiError(
             message,
             code=_error_code_from_rest(exc.problem_code),
             violations=_rest_violations(exc.violations),
         )
+        unknown.claim_id = exc.claim_id or None
+        return unknown
     if exc.http_status == 504 and exc.code.value == "deadline_exceeded":
         # A ConnectRPC deadline_exceeded at 504: the request's deadline.
         return PolyesterTimeoutError(message or "deadline exceeded")
@@ -306,6 +323,9 @@ def _map_gateway_problem(exc: GatewayProblemError):
             code=auth_error_code_from_rest(exc.problem_code) or order_code or code,
         )
     if exc.http_status == 503 and order_code == "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
+        return PolyesterApiError(message, code=order_code)
+    if order_code in _CLAIM_PAYOUT_DELAY_CODES:
+        # As its ConnectRPC detail reads: nothing is paid now.
         return PolyesterApiError(message, code=order_code)
     if exc.problem_code == AUTH_TEMPORARILY_UNAVAILABLE:
         # Authentication could not run, so nothing was processed: the same
@@ -519,10 +539,23 @@ def _map_connect_error(exc: ConnectError):
                     and not code_name.endswith("_OUTCOME_UNKNOWN")
                     and code_name != "ERROR_CODE_ACCOUNT_ROUTING_INVALID"
                     and code_name not in _FINAL_RESOURCE_CODES
+                    and code_name not in _CLAIM_PAYOUT_DELAY_CODES
                 ):
                     return PolyesterServerError(
                         error_message, code=code_name, status_code=503, raw=unpacked
                     )
+            if full_name == "claims.v1.ErrorDetail":
+                code_name = error_code_name(claims_pb2.ErrorCode, unpacked.code)
+                if code_name in ("ERROR_CODE_UNAUTHENTICATED", "ERROR_CODE_PERMISSION_DENIED"):
+                    return PolyesterAuthError(
+                        error_message, code=code_name, status_code=_auth_status(exc)
+                    )
+                if code_name == "ERROR_CODE_REQUEST_TOO_LARGE":
+                    return PolyesterApiError(error_message, code=REQUEST_TOO_LARGE, raw=unpacked)
+                claim_error = PolyesterApiError(error_message, code=code_name, raw=unpacked)
+                # Set only with ERROR_CODE_CLAIM_OUTCOME_UNKNOWN.
+                claim_error.claim_id = unpacked.claim_id or None
+                return claim_error
             if full_name == "auth.v1.AuthErrorDetail":
                 code_name = error_code_name(auth_pb2.AuthErrorCode, unpacked.code)
                 message = unpacked.message or error_message

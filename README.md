@@ -34,6 +34,7 @@ Requires **Python 3.11+**.
 | Spot fee rates | Yes |
 | Trading rate limits | Yes |
 | Profit and loss + trading statistics | Yes |
+| Daily rewards (status + claim) | Yes |
 | Product changelog (posts + changes) | Yes |
 | Server build version | Yes |
 | Price alerts (devnet) | Yes |
@@ -368,10 +369,12 @@ grants exactly its reads: `READ_API_KEYS` (`api_keys.list`, `api_keys.get`),
 (`social_verification.get`, link status only) and `READ_WITHDRAW_VALIDATION`
 (`trading_withdraws.validate_destination`). `READ_API_POLICIES`,
 `READ_SUBACCOUNT_POLICIES`, `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
-`READ_ACCOUNT_DIRECTORY`, `READ_DAILY_CLAIMS`, `CLAIM_DAILY_REWARD`,
-`READ_CHECKPOINTS`, `READ_REWARDS` and `READ_NOTIFICATIONS` (notification
-reads, on a key scoped to the main account) open calls this SDK does not wrap
-yet. `READ_ACCOUNT_ACTIVITY` opens `sub_accounts.list_account_activity` and
+`READ_ACCOUNT_DIRECTORY`, `READ_CHECKPOINTS`, `READ_REWARDS` and
+`READ_NOTIFICATIONS` (notification reads, on a key scoped to the main account)
+open calls this SDK does not wrap yet. `READ_DAILY_CLAIMS`
+(`daily_claims.get_status`) and `CLAIM_DAILY_REWARD` (`daily_claims.claim`) open
+the daily reward, on a key scoped to the main account (see
+[Daily rewards](#daily-rewards)). `READ_ACCOUNT_ACTIVITY` opens `sub_accounts.list_account_activity` and
 `iter_account_activity`, the activity feed of the main account and its
 sub-accounts; `READ_SUBACCOUNT_ACTIVITY` does not open it.
 Deposit addresses, sub-accounts and Guard Signer status need one too:
@@ -1171,6 +1174,74 @@ stats = await client.pnl.get_trading_statistics(window="30d")
 print(stats.return_pct, stats.max_drawdown_pct, stats.sharpe, stats.return_days)
 async for day in client.pnl.iter_daily(start=date(2026, 11, 1), end=date(2026, 12, 1)):
     print(day.day, day.pnl_usd, day.net_flow_usd)
+```
+
+## Daily rewards
+
+`client.daily_claims` reads and claims the daily reward: one claim per main
+account per UTC calendar day, every reward asset transferred together, to the
+main account or to a sub-account it owns. Both calls need an API key scoped to
+the main account; a sub-account key is refused. `get_status()` needs
+`READ_DAILY_CLAIMS` and `claim()` needs `CLAIM_DAILY_REWARD` on the key's policy.
+Without the permission a call raises `PolyesterApiError` whose
+`auth_error_code(err)` is `AUTH_API_KEY_ACCESS_DENIED` (HTTP 403), naming the
+permission. Neither call uses the client's default sub-account.
+
+- `daily_claims.get_status()` returns `DailyClaimStatus`: `state`, today's
+  `rewards` (each `asset_id`, `asset_code` and an exact `amount`, an
+  `AssetAmount` in 18-decimal units), `reset_at` (the start of the next UTC
+  day), `claim_id` (`""` until today's claim exists), `campaign`,
+  `sub_account_id` (the destination of today's claim, `None` for the main
+  account or before a claim) and `payout_delay_reason`. Future rewards are
+  never listed.
+- `daily_claims.claim(sub_account_id=None)` claims today's reward and returns
+  `DailyClaim`: `claim_id`, `state`, `claimed_at`, `rewards`, `transfers` (each
+  `asset_id` and `transfer_id`; empty while processing), `reset_at`,
+  `campaign` and the destination `sub_account_id`.
+
+`state` is `"available"`, `"processing"`, `"claimed"`, `"unavailable"` (no reward
+today) or `"payout_delayed"` (today's claim is recorded and is paid
+automatically; `payout_delay_reason` says why). The destination is fixed when
+today's claim is created: claiming again the same UTC day returns the same claim
+and destination, and pays nothing more. The claim is sent once and never
+retried for you, since the same-claim promise holds only within the UTC day.
+After a timeout, a server error or `ERROR_CODE_CLAIM_OUTCOME_UNKNOWN` (its
+`err.claim_id` names the claim), read `get_status()` first, as the example
+below does. Claiming again is safe only on the same UTC day: after the reset it
+claims the next day's reward.
+`ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE` ("The claim reward is temporarily
+unavailable. Please try again later.") and `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE`
+("Today's claim is kept and paid automatically once payouts resume.") raise
+`PolyesterApiError` with a known outcome: nothing was paid,
+`mutation_outcome_unknown(err)` is false, and neither is retryable. Other
+refusals keep their code, such as `ERROR_CODE_CLAIM_UNAVAILABLE`,
+`ERROR_CODE_SOCIAL_VERIFICATION_REQUIRED` or `ERROR_CODE_SUBACCOUNT_NOT_FOUND`.
+
+A daily job, run once a day after 00:00 UTC:
+
+```python
+import asyncio
+
+from polyester import AsyncPolyester, PolyesterError
+
+
+async def claim_daily_reward() -> None:
+    async with AsyncPolyester.from_env() as client:
+        status = await client.daily_claims.get_status()
+        if status.state != "available":
+            print("nothing to claim:", status.state, "next reset", status.reset_at)
+            return
+        try:
+            claim = await client.daily_claims.claim()
+        except PolyesterError as err:
+            # The outcome may be unknown: the status says whether it was claimed.
+            status = await client.daily_claims.get_status()
+            print("claim failed:", err, "state now", status.state, status.claim_id)
+            return
+        print(claim.state, claim.claim_id, [(r.asset_code, r.amount) for r in claim.rewards])
+
+
+asyncio.run(claim_daily_reward())
 ```
 
 ## Address book and social handles

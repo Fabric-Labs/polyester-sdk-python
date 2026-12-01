@@ -28,6 +28,7 @@ from polyester._sync_services import (
     SyncBalancesService,
     SyncChainAnalyticsService,
     SyncChangelogService,
+    SyncDailyClaimsService,
     SyncDepositService,
     SyncDustConversionsService,
     SyncFeeService,
@@ -92,6 +93,7 @@ from polyester.services import (
     AsyncBalancesService,
     AsyncChainAnalyticsService,
     AsyncChangelogService,
+    AsyncDailyClaimsService,
     AsyncDepositService,
     AsyncDustConversionsService,
     AsyncFeeService,
@@ -383,6 +385,7 @@ class AsyncPolyester:
         )
         self.rate_limits = AsyncRateLimitService(self._transport, default_sub_account_id)
         self.vip = AsyncVIPService(self._transport)
+        self.daily_claims = AsyncDailyClaimsService(self._transport)
         self.changelog = AsyncChangelogService(self._transport)
         self._system = AsyncSystemService(self._transport)
         self.alerts = AsyncAlertsService(
@@ -725,6 +728,7 @@ class Polyester:
         self.pnl = SyncProfitAndLossService(loop, client.pnl)
         self.rate_limits = SyncRateLimitService(loop, client.rate_limits)
         self.vip = SyncVIPService(loop, client.vip)
+        self.daily_claims = SyncDailyClaimsService(loop, client.daily_claims)
         self.changelog = SyncChangelogService(loop, client.changelog)
         self.alerts = SyncAlertsService(loop, client.alerts)
         self.withdraw = SyncWithdrawService(loop, client.withdraw)

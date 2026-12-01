@@ -5,6 +5,7 @@ from polyester.services.auth import AsyncAuthService
 from polyester.services.balances import AsyncBalancesService
 from polyester.services.chain_analytics import AsyncChainAnalyticsService
 from polyester.services.changelog import AsyncChangelogService
+from polyester.services.daily_claims import AsyncDailyClaimsService
 from polyester.services.deposit import AsyncDepositService
 from polyester.services.dust_conversions import AsyncDustConversionsService
 from polyester.services.fees import AsyncFeeService
@@ -39,6 +40,7 @@ __all__ = [
     "AsyncAuthService",
     "AsyncBalancesService",
     "AsyncChainAnalyticsService",
+    "AsyncDailyClaimsService",
     "AsyncDepositService",
     "AsyncDustConversionsService",
     "AsyncFeeService",

@@ -1119,8 +1119,8 @@ read). Order, fill, trigger, trading-limit and fee reads and order previews cost
 read limit of the account they read: reading one sub-account no longer uses another's
 budget, and a sub-account reads at its own read-limit override, else its VIP tier's limit,
 never its root account's override. Select the sub-account to see its read rule. In
-`api_key_rules` the read rule (third) is enforced on top of the account's: a read is refused
-when either is exhausted. Its placement and cancellation rules are informational only, since
+`api_key_rules` the read rule (third) is enforced on top of the account's: a read or preview
+is refused when either is exhausted. Its placement and cancellation rules are informational only, since
 orders are not limited per API key, so adding keys does not add capacity.
 
 ```python

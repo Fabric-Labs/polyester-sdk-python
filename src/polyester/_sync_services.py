@@ -54,7 +54,7 @@ from polyester.services import (
     AsyncWithdrawService,
     AsyncZipperService,
 )
-from polyester.sync_subscribe import SyncSubscription
+from polyester.sync_subscribe import SyncSubscription, SyncSubscriptions
 from polyester.sync_subscribe import subscribe_sync as _subscribe_sync_impl
 
 if TYPE_CHECKING:
@@ -217,7 +217,7 @@ class _SyncSubscribeService(_SyncService):
         self,
         loop: asyncio.AbstractEventLoop,
         service: object,
-        active_subscriptions: builtins.list[SyncSubscription],
+        active_subscriptions: SyncSubscriptions,
     ) -> None:
         super().__init__(loop, service)
         self._active_subscriptions = active_subscriptions
@@ -235,8 +235,9 @@ class _SyncSubscribeService(_SyncService):
             lambda: subscribe_fn(**kwargs),
             on_event=on_event,
             on_error=on_error,
+            on_closed=self._active_subscriptions.discard,
         )
-        self._active_subscriptions.append(handle)
+        self._active_subscriptions.add(handle)
         return handle
 
 

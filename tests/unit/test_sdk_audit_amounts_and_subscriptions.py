@@ -423,7 +423,7 @@ def test_sync_setup_failure_without_callback_raises_once_and_does_not_register(m
             client.orders.subscribe_sync(on_event=lambda _: pytest.fail("unexpected event"))
         assert raised.value is failure
         assert attempts == ["setup"]
-        assert client._active_sync_subscriptions == []
+        assert list(client._active_sync_subscriptions) == []
     finally:
         assert_clean_shutdown(client)
 
@@ -437,7 +437,7 @@ def test_sync_missing_credentials_without_callback_raises_once_and_does_not_regi
             client.orders.subscribe_sync(
                 account_id=format_id(42), on_event=lambda _: pytest.fail("unexpected event")
             )
-        assert client._active_sync_subscriptions == []
+        assert list(client._active_sync_subscriptions) == []
     finally:
         assert_clean_shutdown(client)
 
@@ -470,7 +470,7 @@ def test_sync_without_callback_returns_a_live_handle_after_setup(monkeypatch):
         handle = client.orders.subscribe_sync(on_event=on_event)
         assert delivered.wait(3), "event was never delivered"
         assert events == ["event-proof"]
-        assert client._active_sync_subscriptions == [handle]
+        assert list(client._active_sync_subscriptions) == [handle]
         handle.close()
         assert closed.is_set()
     finally:
@@ -504,7 +504,7 @@ def test_sync_setup_wait_ends_when_the_client_closes(monkeypatch):
     assert len(outcome) == 1
     assert isinstance(outcome[0], PolyesterRealtimeError)
     assert "closed during subscription setup" in str(outcome[0])
-    assert client._active_sync_subscriptions == []
+    assert list(client._active_sync_subscriptions) == []
 
 
 @pytest.mark.parametrize("nested_on_error", [None, lambda _: None])
@@ -541,7 +541,7 @@ def test_sync_subscribe_from_a_client_callback_is_refused(monkeypatch, nested_on
         assert len(outcome) == 1
         assert isinstance(outcome[0], PolyesterRealtimeError)
         assert "client callback" in str(outcome[0])
-        assert client._active_sync_subscriptions == [handle]
+        assert list(client._active_sync_subscriptions) == [handle]
     finally:
         client.close()
 
@@ -662,7 +662,7 @@ async def test_sync_setup_without_callback_times_out_when_heartbeats_never_confi
             assert "timed out" in str(raised.value)
             assert len(server.subscribes) == 1, "subscribe was never sent"
             assert server.heartbeats > 3, "the connection was not kept alive by heartbeats"
-            assert client._active_sync_subscriptions == []
+            assert list(client._active_sync_subscriptions) == []
             assert client._client.realtime._private_orders.active_accounts == 0
         finally:
             await asyncio.to_thread(assert_clean_shutdown, client)
@@ -725,7 +725,7 @@ async def test_sync_setup_waits_past_ten_seconds_for_a_slow_confirmation(monkeyp
         try:
             handle = await asyncio.to_thread(client.orders.subscribe_sync, on_event=lambda _: None)
             assert len(server.subscribes) == 1
-            assert client._active_sync_subscriptions == [handle]
+            assert list(client._active_sync_subscriptions) == [handle]
             await asyncio.to_thread(handle.close)
         finally:
             await asyncio.to_thread(assert_clean_shutdown, client)
@@ -803,7 +803,7 @@ def test_client_close_shuts_everything_down_when_a_handle_failed_without_callbac
         client.close()
 
     assert closed == ["failing", "quiet"], "every handle closes"
-    assert client._active_sync_subscriptions == []
+    assert list(client._active_sync_subscriptions) == []
     assert not client._loop_thread.is_alive(), "the client must have shut down"
 
 

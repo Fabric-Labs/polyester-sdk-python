@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from concurrent.futures import Future
 from typing import Any, TypeVar
 
@@ -29,10 +29,12 @@ class SyncSubscription:
         *,
         close_coro: Callable[[], Coroutine[Any, Any, None]],
         holder: dict[str, object | None] | None = None,
+        on_closed: Callable[[SyncSubscription], object] | None = None,
     ) -> None:
         self._loop = loop
         self._close_coro = close_coro
         self._holder = holder
+        self._on_closed = on_closed
         self._lock = threading.Lock()
         self._closing: Future[None] | None = None
         # Set once an off-loop caller has seen the close finish (and so its
@@ -113,6 +115,7 @@ class SyncSubscription:
                 closing = self._closing = asyncio.run_coroutine_threadsafe(
                     self._close_coro(), self._loop
                 )
+                closing.add_done_callback(self._close_done)
             if on_client_loop(self._loop) or self._finished:
                 return
         try:
@@ -121,6 +124,47 @@ class SyncSubscription:
             if closing.done():
                 with self._lock:
                     self._finished = True
+                self._release()
+
+    def _close_done(self, closing: Future[None]) -> None:
+        # A failed close is released once a caller has seen its failure, so
+        # Polyester.close() still reports one that nobody waited for.
+        if not closing.cancelled() and closing.exception() is None:
+            self._release()
+
+    def _release(self) -> None:
+        if self._on_closed is not None:
+            self._on_closed(self)
+
+
+class SyncSubscriptions:
+    """A sync client's subscriptions that are open or still closing, for its
+    own close to shut down. Each leaves once its close has finished, so a
+    long-lived client keeps no closed subscription."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held: dict[SyncSubscription, None] = {}
+
+    def add(self, handle: SyncSubscription) -> None:
+        with self._lock:
+            self._held[handle] = None
+
+    def discard(self, handle: SyncSubscription) -> None:
+        with self._lock:
+            self._held.pop(handle, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._held.clear()
+
+    def __iter__(self) -> Iterator[SyncSubscription]:
+        """The held subscriptions, in the order they were opened, as of now."""
+        with self._lock:
+            return iter(list(self._held))
+
+    def __len__(self) -> int:
+        return len(self._held)
 
 
 def subscribe_sync(
@@ -129,6 +173,7 @@ def subscribe_sync(
     *,
     on_event: Callable[[T], object],
     on_error: Callable[[Exception], object] | None = None,
+    on_closed: Callable[[SyncSubscription], object] | None = None,
 ) -> SyncSubscription:
     if on_client_loop(loop):
         # Waiting on the client loop from the client loop can never finish.
@@ -189,4 +234,4 @@ def subscribe_sync(
         closed_error=PolyesterRealtimeError,
         closed_during="client closed during subscription setup",
     )
-    return SyncSubscription(loop, close_coro=_close, holder=holder)
+    return SyncSubscription(loop, close_coro=_close, holder=holder, on_closed=on_closed)

@@ -1236,7 +1236,10 @@ async def claim_daily_reward() -> None:
         except PolyesterError as err:
             # The outcome may be unknown: the status says whether it was claimed.
             status = await client.daily_claims.get_status()
-            print("claim failed:", err, "state now", status.state, status.claim_id)
+            print(
+                "claim request returned an error:", err,
+                "state now", status.state, status.claim_id,
+            )
             return
         print(claim.state, claim.claim_id, [(r.asset_code, r.amount) for r in claim.rewards])
 

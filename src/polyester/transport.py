@@ -90,8 +90,11 @@ class GatewayProblemError(ConnectError):
         level_index: int | None = None,
         timestamp_window: object | None = None,
         history_available_from: object | None = None,
+        claim_id: str = "",
     ) -> None:
         super().__init__(code, problem_code)
+        # A CLAIM_OUTCOME_UNKNOWN problem's ``claim_id``, when sent.
+        self.claim_id = claim_id
         # A STATEMENT_HISTORY_UNAVAILABLE problem's ``historyAvailableFrom``,
         # as sent.
         self.history_available_from = history_available_from
@@ -444,6 +447,7 @@ def _raise_problem(
     violations = body.get("violations")
     cause_code = body.get("causeCode")
     level_index = body.get("levelIndex")
+    claim_id = body.get("claim_id")
     raise GatewayProblemError(
         connect_code,
         code,
@@ -462,6 +466,7 @@ def _raise_problem(
             else None
         ),
         detail=detail if isinstance(detail, str) else "",
+        claim_id=claim_id if isinstance(claim_id, str) else "",
         violations=(
             [item for item in violations if isinstance(item, dict)]
             if isinstance(violations, list)

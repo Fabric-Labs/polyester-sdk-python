@@ -27,6 +27,7 @@ from polyester.services import (
     AsyncBalancesService,
     AsyncChainAnalyticsService,
     AsyncChangelogService,
+    AsyncDailyClaimsService,
     AsyncDepositService,
     AsyncDustConversionsService,
     AsyncFeeService,
@@ -680,6 +681,13 @@ class SyncDustConversionsService(_SyncService):
     list = call(AsyncDustConversionsService.list)
     list_balances = call(AsyncDustConversionsService.list_balances)
     quote = call(AsyncDustConversionsService.quote)
+
+
+class SyncDailyClaimsService(_SyncService):
+    """``Polyester`` view of :class:`~polyester.services.AsyncDailyClaimsService`."""
+
+    claim = call(AsyncDailyClaimsService.claim)
+    get_status = call(AsyncDailyClaimsService.get_status)
 
 
 class SyncDepositService(_SyncService):

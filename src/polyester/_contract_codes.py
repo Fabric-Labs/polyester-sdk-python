@@ -7,6 +7,7 @@ from google.protobuf.message import DecodeError, Message
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts_pb2
 from polyester.gen.auth.v1 import auth_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
+from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
@@ -21,6 +22,7 @@ _ENUM_CODES = frozenset(
         withdraw_pb2.ErrorCode,
         transfer_pb2.ErrorCode,
         ledger_read_pb2.ErrorCode,
+        claims_pb2.ErrorCode,
     )
     for name in enum.DESCRIPTOR.values_by_name
 )
@@ -61,6 +63,7 @@ _CODED_DETAILS: dict[str, type[Message]] = {
     "transfer.v1.ErrorDetail": transfer_pb2.ErrorDetail,
     "ledger.read.v1.ErrorDetail": ledger_read_pb2.ErrorDetail,
     "alerts.v1.ErrorDetail": alerts_pb2.ErrorDetail,
+    "claims.v1.ErrorDetail": claims_pb2.ErrorDetail,
     "polyester.ratelimit.v1.RateLimitDetail": ratelimit_pb2.RateLimitDetail,
     "polyester.api.v1.RequestErrorDetail": request_error_pb2.RequestErrorDetail,
 }
@@ -114,13 +117,15 @@ def decode_coded_detail(detail_type: str, value: bytes) -> Message | None:
 
 
 def outcome_unknown_code(detail_type: str, value: bytes) -> str:
-    """The code of an encoded order detail whose code ends in ``_OUTCOME_UNKNOWN``, or ``""``."""
+    """The code of an encoded order or claim detail whose code ends in
+    ``_OUTCOME_UNKNOWN``, or ``""``."""
     detail = decode_coded_detail(detail_type, value)
-    if not isinstance(detail, orders_pb2.ErrorDetail):
+    if not isinstance(detail, (orders_pb2.ErrorDetail, claims_pb2.ErrorDetail)):
         return ""
-    if detail.code not in orders_pb2.ErrorCode.values():
+    names = detail.DESCRIPTOR.fields_by_name["code"].enum_type.values_by_number
+    if detail.code not in names:
         return ""
-    name = orders_pb2.ErrorCode.Name(detail.code)
+    name: str = names[detail.code].name
     return name if name.endswith("_OUTCOME_UNKNOWN") else ""
 
 

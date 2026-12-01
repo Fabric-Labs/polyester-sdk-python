@@ -72,6 +72,13 @@ from polyester.models.common import (
     SpotAssetConfig,
     SpotConfig,
 )
+from polyester.models.daily_claims import (
+    DailyClaim,
+    DailyClaimCampaign,
+    DailyClaimReward,
+    DailyClaimStatus,
+    DailyClaimTransfer,
+)
 from polyester.models.dust import (
     DustAssetPrice,
     DustBalance,
@@ -295,6 +302,11 @@ from polyester.models.zipper import (
 )
 
 __all__ = [
+    "DailyClaim",
+    "DailyClaimCampaign",
+    "DailyClaimReward",
+    "DailyClaimStatus",
+    "DailyClaimTransfer",
     "DustAssetPrice",
     "DustBalance",
     "DustBalances",

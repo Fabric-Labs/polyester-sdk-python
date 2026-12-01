@@ -521,6 +521,11 @@ class PolyesterApiError(PolyesterError):
     # ``REQUEST_TOO_LARGE`` was over, from its ``RequestErrorDetail``; ``None``
     # for every other error and for a REST refusal, which names no limit.
     limit_bytes: int | None = None
+    # The claim a daily reward claim refused with
+    # ``ERROR_CODE_CLAIM_OUTCOME_UNKNOWN`` concerns, from its
+    # ``claims.v1.ErrorDetail`` (or the REST problem's ``claim_id``); ``None``
+    # for every other error.
+    claim_id: str | None = None
 
     def __init__(
         self,

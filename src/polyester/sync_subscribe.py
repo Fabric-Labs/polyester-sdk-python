@@ -21,6 +21,11 @@ class SyncSubscription:
     ``close()`` (or ``unsubscribe()``) works from any thread and from a client
     callback, the subscription's own ``on_event`` included. Delivery stops at
     once either way: no ``on_event`` starts after ``close()`` returns.
+
+    When ``on_event`` raises, or the stream fails or ends, the SDK closes the
+    subscription itself, as a ``close()`` from a callback would, and releases
+    the stream. A failure not given to ``on_error`` is raised by the next
+    ``close()``, as ``close()`` describes.
     """
 
     def __init__(
@@ -35,6 +40,9 @@ class SyncSubscription:
         self._close_coro = close_coro
         self._holder = holder
         self._on_closed = on_closed
+        # Set once the client may let go of this handle; read by
+        # SyncSubscriptions.add, so a close that finished first is not added.
+        self._released = False
         self._lock = threading.Lock()
         self._closing: Future[None] | None = None
         # Set once an off-loop caller has seen the close finish (and so its
@@ -68,8 +76,11 @@ class SyncSubscription:
         subscription's ``resubscribed`` counts them; 0 before it is set up.
         A non-zero or increasing value means publications may have been
         missed while disconnected."""
-        sub = None if self._holder is None else self._holder.get("sub")
-        count = getattr(sub, "resubscribed", 0)
+        if self._holder is None:
+            return 0
+        sub = self._holder.get("sub")
+        # A closed stream is released; its count stays readable.
+        count = self._holder.get("resubscribed", 0) if sub is None else sub.resubscribed  # type: ignore[attr-defined]
         return count if isinstance(count, int) else 0
 
     def take_resubscribed(self) -> bool:
@@ -133,6 +144,7 @@ class SyncSubscription:
             self._release()
 
     def _release(self) -> None:
+        self._released = True
         if self._on_closed is not None:
             self._on_closed(self)
 
@@ -147,8 +159,10 @@ class SyncSubscriptions:
         self._held: dict[SyncSubscription, None] = {}
 
     def add(self, handle: SyncSubscription) -> None:
+        """Hold ``handle``, unless its close has already finished."""
         with self._lock:
-            self._held[handle] = None
+            if not handle._released:
+                self._held[handle] = None
 
     def discard(self, handle: SyncSubscription) -> None:
         with self._lock:
@@ -182,6 +196,7 @@ def subscribe_sync(
     holder: dict[str, object | None] = {"sub": None, "task": None, "closed": False}
 
     async def _consume(sub: AsyncSubscription[T] | None = None) -> None:
+        event: T | None = None
         try:
             if sub is None:
                 sub = await subscribe()
@@ -195,10 +210,19 @@ def subscribe_sync(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            # Delivery is over: close the stream at once, as close() would. A
+            # failure kept for the next close() must not keep the stream alive
+            # through this frame.
+            sub = event = None
+            handle.close()
             if on_error is not None:
                 on_error(exc)
             else:
                 raise
+        else:
+            sub = event = None
+            # The stream ended, or a close stopped delivery: nothing to stream.
+            handle.close()
 
     async def _close() -> None:
         try:
@@ -209,11 +233,19 @@ def subscribe_sync(
                     await task
         finally:
             # An iteration failure raised above must not leave the stream open.
+            # The handle lets go of the stream and its queue at once, even when
+            # it is kept to report a failure.
             sub = holder.get("sub")
+            holder["sub"] = holder["task"] = None
             if sub is not None:
+                holder["resubscribed"] = getattr(sub, "resubscribed", 0)
                 aclose = getattr(sub, "aclose", None)
+                sub = None
                 if callable(aclose):
-                    await aclose()
+                    try:
+                        await aclose()
+                    finally:
+                        aclose = None
 
     async def _start() -> None:
         sub = None
@@ -222,6 +254,10 @@ def subscribe_sync(
             sub = await subscribe()
             holder["sub"] = sub
         holder["task"] = asyncio.create_task(_consume(sub))
+
+    # Built first: the consumer closes it when delivery ends, possibly before
+    # this returns.
+    handle = SyncSubscription(loop, close_coro=_close, holder=holder, on_closed=on_closed)
 
     # Setup is bounded by its own transport timeouts, not a fixed deadline that
     # would fail slow but valid setups. It starts on the loop, so a setup the
@@ -234,4 +270,4 @@ def subscribe_sync(
         closed_error=PolyesterRealtimeError,
         closed_during="client closed during subscription setup",
     )
-    return SyncSubscription(loop, close_coro=_close, holder=holder, on_closed=on_closed)
+    return handle

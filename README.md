@@ -2969,6 +2969,13 @@ With `on_error`, setup and iteration failures are delivered to it once. Without
 `on_error`, `subscribe_sync` waits for setup and raises a setup failure from the
 call, returning no handle.
 
+When `on_event` raises, or the stream fails or ends, delivery stops and the SDK
+closes the stream at once, as `close()` would: it buffers nothing more, and the
+stream and the updates left in it are released. With `on_error`, the exception
+is delivered to it once, and a later `close()` does nothing. Without `on_error`,
+the exception is the subscription's failure: the next `close()` from another
+thread, or `Polyester.close()`, raises it once.
+
 `on_event` and `on_error` run on the client's event loop. From a callback you
 can close a subscription, the callback's own included, with `close()` or
 `unsubscribe()`: it stops delivery and returns at once, and the stream closes

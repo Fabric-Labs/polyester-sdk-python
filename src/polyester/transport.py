@@ -345,6 +345,7 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             outcome or rest_code or _future_code(details),
             Code.DEADLINE_EXCEEDED if deadline else Code.UNAVAILABLE,
             retry_after,
+            claim_id=_typed_claim_id(details),
         )
     if has_connect_code:
         # These say nothing a 401 or 403 doesn't already say better.
@@ -387,6 +388,17 @@ def _outcome_unknown_name(code: object, body: object, details: list[AnyMessage])
         name = outcome_unknown_code(d.type_url.removeprefix(_TYPE_URL_PREFIX), d.value)
         if name:
             return name
+    return ""
+
+
+def _typed_claim_id(details: list[AnyMessage]) -> str:
+    """The claim a typed ``claims.v1.ErrorDetail`` names, or ``""``."""
+    for item in details:
+        detail = decode_coded_detail(item.type_url.removeprefix(_TYPE_URL_PREFIX), item.value)
+        if detail is not None and detail.DESCRIPTOR.full_name == "claims.v1.ErrorDetail":
+            claim_id = getattr(detail, "claim_id", "")
+            if claim_id:
+                return str(claim_id)
     return ""
 
 
@@ -440,6 +452,8 @@ def _raise_problem(
     code: str,
     connect_code: Code,
     retry_after: float | None,
+    *,
+    claim_id: str = "",
 ) -> NoReturn:
     if not isinstance(body, dict):
         body = {}
@@ -447,7 +461,10 @@ def _raise_problem(
     violations = body.get("violations")
     cause_code = body.get("causeCode")
     level_index = body.get("levelIndex")
-    claim_id = body.get("claim_id")
+    # A REST problem's claim_id, else the one a typed claims detail names.
+    rest_claim_id = body.get("claim_id")
+    if isinstance(rest_claim_id, str) and rest_claim_id:
+        claim_id = rest_claim_id
     raise GatewayProblemError(
         connect_code,
         code,
@@ -466,7 +483,7 @@ def _raise_problem(
             else None
         ),
         detail=detail if isinstance(detail, str) else "",
-        claim_id=claim_id if isinstance(claim_id, str) else "",
+        claim_id=claim_id,
         violations=(
             [item for item in violations if isinstance(item, dict)]
             if isinstance(violations, list)

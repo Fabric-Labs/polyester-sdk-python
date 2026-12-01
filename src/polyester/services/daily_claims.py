@@ -46,8 +46,9 @@ class AsyncDailyClaimsService(BaseService):
         The claim is sent once and never retried for you: the contract
         promises retries return the same claim only within the UTC day.
         After ``ERROR_CODE_CLAIM_OUTCOME_UNKNOWN`` (``err.claim_id`` names the
-        claim), a timeout or a server error, call :meth:`get_status` or claim
-        again.
+        claim), a timeout or a server error, read :meth:`get_status` first.
+        Claim again only on the same UTC day: after the reset a claim is the
+        next day's.
         """
         request = claims_pb2.ClaimDailyRewardRequest()
         parsed = parse_optional_subaccount_id(sub_account_id)

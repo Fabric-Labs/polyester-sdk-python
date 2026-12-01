@@ -1206,7 +1206,14 @@ today's claim is created: claiming again the same UTC day returns the same claim
 and destination, and pays nothing more. The claim is sent once and never
 retried for you, since the same-claim promise holds only within the UTC day.
 After a timeout, a server error or `ERROR_CODE_CLAIM_OUTCOME_UNKNOWN` (its
-`err.claim_id` names the claim), read `get_status()` or claim again. Other
+`err.claim_id` names the claim), read `get_status()` first, as the example
+below does. Claiming again is safe only on the same UTC day: after the reset it
+claims the next day's reward.
+`ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE` ("The claim reward is temporarily
+unavailable. Please try again later.") and `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE`
+("Today's claim is kept and paid automatically once payouts resume.") raise
+`PolyesterApiError` with a known outcome: nothing was paid,
+`mutation_outcome_unknown(err)` is false, and neither is retryable. Other
 refusals keep their code, such as `ERROR_CODE_CLAIM_UNAVAILABLE`,
 `ERROR_CODE_SOCIAL_VERIFICATION_REQUIRED` or `ERROR_CODE_SUBACCOUNT_NOT_FOUND`.
 

@@ -112,6 +112,15 @@ _DETAIL_MESSAGES: tuple[type[Message], ...] = (
     request_error_pb2.RequestErrorDetail,
 )
 
+# claims.v1 codes answered unavailable whose outcome the contract states:
+# nothing is paid now. "The claim reward is temporarily unavailable. Please
+# try again later." and "Reward payouts for this campaign are paused. Today's
+# claim is kept and paid automatically once payouts resume." Refusals with a
+# known outcome, never server errors.
+_CLAIM_PAYOUT_DELAY_CODES = frozenset(
+    {"ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE", "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE"}
+)
+
 # alerts.v1 codes answered as server errors: PRICE_UNAVAILABLE changed nothing
 # and is retryable; SERVICE_UNAVAILABLE leaves a mutation's outcome unknown.
 _UNAVAILABLE_ALERT_CODES = frozenset({"PRICE_UNAVAILABLE", "SERVICE_UNAVAILABLE"})
@@ -314,6 +323,9 @@ def _map_gateway_problem(exc: GatewayProblemError):
             code=auth_error_code_from_rest(exc.problem_code) or order_code or code,
         )
     if exc.http_status == 503 and order_code == "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
+        return PolyesterApiError(message, code=order_code)
+    if order_code in _CLAIM_PAYOUT_DELAY_CODES:
+        # As its ConnectRPC detail reads: nothing is paid now.
         return PolyesterApiError(message, code=order_code)
     if exc.problem_code == AUTH_TEMPORARILY_UNAVAILABLE:
         # Authentication could not run, so nothing was processed: the same
@@ -527,6 +539,7 @@ def _map_connect_error(exc: ConnectError):
                     and not code_name.endswith("_OUTCOME_UNKNOWN")
                     and code_name != "ERROR_CODE_ACCOUNT_ROUTING_INVALID"
                     and code_name not in _FINAL_RESOURCE_CODES
+                    and code_name not in _CLAIM_PAYOUT_DELAY_CODES
                 ):
                     return PolyesterServerError(
                         error_message, code=code_name, status_code=503, raw=unpacked

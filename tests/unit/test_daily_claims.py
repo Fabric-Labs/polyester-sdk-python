@@ -294,6 +294,57 @@ async def test_unavailable_claim_is_sent_once(httpserver: HTTPServer) -> None:
     assert caught.value.code == "ERROR_CODE_SERVICE_UNAVAILABLE"
 
 
+PAYOUT_DELAY_CODES = [
+    claims_pb2.ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE,
+    claims_pb2.ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE,
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", PAYOUT_DELAY_CODES)
+async def test_payout_delay_refusal_has_a_known_outcome(httpserver: HTTPServer, code: int) -> None:
+    # Answered unavailable, but the contract states the outcome: nothing is
+    # paid now. A refusal, not a server error, sent once and not retryable.
+    detail = claims_pb2.ErrorDetail(code=code)  # type: ignore[arg-type]
+    recorder = _Recorder(
+        claims_pb2.ClaimDailyRewardRequest, _connect_error("unavailable", "refused", detail)
+    )
+    httpserver.expect_request(CLAIM_PATH, method="POST").respond_with_handler(recorder)
+
+    async with _client(httpserver) as client:
+        with pytest.raises(PolyesterApiError) as caught:
+            await client.daily_claims.claim()
+
+    assert len(recorder.requests) == 1
+    assert not isinstance(caught.value, PolyesterServerError)
+    assert caught.value.code == claims_pb2.ErrorCode.Name(code)
+    assert caught.value.claim_id is None
+    assert not mutation_outcome_unknown(caught.value)
+    assert not is_retryable_error(caught.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", PAYOUT_DELAY_CODES)
+async def test_rest_payout_delay_refusal_has_a_known_outcome(
+    httpserver: HTTPServer, code: int
+) -> None:
+    name = claims_pb2.ErrorCode.Name(code)
+    httpserver.expect_request(CLAIM_PATH, method="POST").respond_with_data(
+        json.dumps({"status": 503, "detail": "refused", "code": name.removeprefix("ERROR_CODE_")}),
+        status=503,
+        content_type="application/problem+json",
+    )
+
+    async with _client(httpserver) as client:
+        with pytest.raises(PolyesterApiError) as caught:
+            await client.daily_claims.claim()
+
+    assert not isinstance(caught.value, PolyesterServerError)
+    assert caught.value.code == name
+    assert not mutation_outcome_unknown(caught.value)
+    assert not is_retryable_error(caught.value)
+
+
 @pytest.mark.asyncio
 async def test_claim_refusal_keeps_its_service_code(httpserver: HTTPServer) -> None:
     detail = claims_pb2.ErrorDetail(code=claims_pb2.ERROR_CODE_SOCIAL_VERIFICATION_REQUIRED)
@@ -368,3 +419,73 @@ def test_sync_client_reads_and_claims(httpserver: HTTPServer) -> None:
     ) as client:
         assert client.daily_claims.get_status().state == "available"
         assert client.daily_claims.claim().claim_id == "clm_1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", ["ERROR_CODE_CLAIM_OUTCOME_UNKNOWN", "CLAIM_OUTCOME_UNKNOWN"])
+async def test_code_only_message_keeps_the_typed_claim(
+    httpserver: HTTPServer, message: str
+) -> None:
+    detail = claims_pb2.ErrorDetail(
+        code=claims_pb2.ERROR_CODE_CLAIM_OUTCOME_UNKNOWN, claim_id="clm_1"
+    )
+    httpserver.expect_request(CLAIM_PATH, method="POST").respond_with_response(
+        _connect_error("unavailable", message, detail)
+    )
+
+    async with _client(httpserver) as client:
+        with pytest.raises(PolyesterApiError) as caught:
+            await client.daily_claims.claim()
+
+    assert caught.value.code == "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN"
+    assert caught.value.claim_id == "clm_1"
+    assert mutation_outcome_unknown(caught.value)
+    assert not is_retryable_error(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_rest_outcome_unknown_at_504_names_the_claim(httpserver: HTTPServer) -> None:
+    httpserver.expect_request(CLAIM_PATH, method="POST").respond_with_data(
+        json.dumps(
+            {
+                "status": 503,
+                "detail": "claim payout result is not confirmed yet",
+                "code": "CLAIM_OUTCOME_UNKNOWN",
+                "claim_id": "clm_1",
+            }
+        ),
+        status=504,
+        content_type="application/problem+json",
+    )
+
+    async with _client(httpserver) as client:
+        with pytest.raises(PolyesterApiError) as caught:
+            await client.daily_claims.claim()
+
+    assert caught.value.code == "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN"
+    assert caught.value.claim_id == "clm_1"
+    assert mutation_outcome_unknown(caught.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message", ["claim payout result is not confirmed yet", "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN"]
+)
+async def test_typed_outcome_unknown_at_504_keeps_its_claim(
+    httpserver: HTTPServer, message: str
+) -> None:
+    detail = claims_pb2.ErrorDetail(
+        code=claims_pb2.ERROR_CODE_CLAIM_OUTCOME_UNKNOWN, claim_id="clm_1"
+    )
+    response = _connect_error("unavailable", message, detail)
+    response.status_code = 504
+    httpserver.expect_request(CLAIM_PATH, method="POST").respond_with_response(response)
+
+    async with _client(httpserver) as client:
+        with pytest.raises(PolyesterApiError) as caught:
+            await client.daily_claims.claim()
+
+    assert caught.value.code == "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN"
+    assert caught.value.claim_id == "clm_1"
+    assert mutation_outcome_unknown(caught.value)
+    assert not is_retryable_error(caught.value)

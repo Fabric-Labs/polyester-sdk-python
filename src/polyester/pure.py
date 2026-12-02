@@ -775,11 +775,13 @@ def polyester(
       if values[name] is not None:
         raise _err(f"{name} is assigned by the host; leave it out")
 
+  # The value of a field given in snake_case, camelCase or both: both must agree.
   def _first(data, *names):
-    for name in names:
-      if name in data and data[name] is not None:
-        return data[name]
-    return None
+    keys = [key for name in names for key in (name, _camel(name)) if data.get(key) is not None]
+    for key in keys[1:]:
+      if data[key] != data[keys[0]]:
+        raise _err(f"{keys[0]} and {key} differ; pass one")
+    return data[keys[0]] if keys else None
 
   def _has(data, *names):
     return len([name for name in names if name in data]) > 0
@@ -1006,7 +1008,7 @@ def polyester(
     if "reference" not in value:
       raise _err("peg requires reference ('best_bid' or 'best_ask')")
     reference = value["reference"]
-    offset = _first(value, "offset_ticks", "offsetTicks")
+    offset = _first(value, "offset_ticks")
     offset = 0 if offset is None else offset
     key = reference.strip().lower() if isinstance(reference, str) else ""
     if key not in _PEG_REFERENCES:
@@ -1066,11 +1068,11 @@ def polyester(
     if has_market and _has(child, "limit_gtc", "limitGtc"):
       raise _err(f"{field}.child must set exactly one of market_ioc or limit_gtc")
     if _has(child, "limit_gtc", "limitGtc"):
-      limit = _first(child, "limit_gtc", "limitGtc")
+      limit = _first(child, "limit_gtc")
       if not isinstance(limit, dict):
         raise _err(f"{field}.child.limit_gtc must be an object")
       _reject_unknown(limit, ("price_ticks", "priceTicks", "price"), f"{field}.child.limit_gtc")
-      price, ticks = _first(limit, "price"), _first(limit, "price_ticks", "priceTicks")
+      price, ticks = _first(limit, "price"), _first(limit, "price_ticks")
       if price is not None and ticks is not None:
         raise _err(f"{field}.child.limit_gtc accepts price or price_ticks, not both")
       if price is not None:
@@ -1088,7 +1090,7 @@ def polyester(
         raise _err(f"{field} LIMIT child requires limit_price", price_code)
       return {"limitGtc": {"priceTicks": str(ticks)}}
     if has_market:
-      market = _first(child, "market_ioc", "marketIoc")
+      market = _first(child, "market_ioc")
       if market is not None and market != {}:
         if not isinstance(market, dict):
           raise _err(f"{field}.child.market_ioc must be an object")
@@ -1099,10 +1101,10 @@ def polyester(
     if not isinstance(data, dict):
       raise _err(f"{field} must be an object")
     _reject_unknown(data, _RISK_LEG_KEYS, field)
-    source = _price_source(_first(data, "trigger_price_source", "triggerPriceSource"), f"{field}.trigger_price_source")
+    source = _price_source(_first(data, "trigger_price_source"), f"{field}.trigger_price_source")
     path = f"{risk_field}.{field}"
-    trigger_price = _first(data, "trigger_price", "triggerPrice")
-    ticks = _first(data, "trigger_price_ticks", "triggerPriceTicks")
+    trigger_price = _first(data, "trigger_price")
+    ticks = _first(data, "trigger_price_ticks")
     if trigger_price is not None and ticks is not None:
       raise _err(f"{field} accepts trigger_price or trigger_price_ticks, not both")
     if trigger_price is not None:
@@ -1118,8 +1120,8 @@ def polyester(
       ticks = _coded(trigger_code, _tick_count, ticks, f"{field}.trigger_price_ticks")
     else:
       raise _err(f"{field} requires trigger_price")
-    order_type = _first(data, "order_type", "orderType")
-    limit_price = _first(data, "limit_price", "limitPrice")
+    order_type = _first(data, "order_type")
+    limit_price = _first(data, "limit_price")
     child = data.get("child")
     if child is not None and (order_type is not None or limit_price is not None):
       raise _err(f"{field} accepts friendly order_type/limit_price or child, not both")
@@ -1143,8 +1145,8 @@ def polyester(
         "attached trailing_stop takes no order_type: its child is a limit IOC at "
         "limit_price when the order sells, and a market order when it buys"
       )
-    dist_ticks = _first(data, "trailing_distance_ticks", "trailingDistanceTicks", "distance_ticks")
-    dist_bps = _first(data, "trailing_distance_bps", "trailingDistanceBps", "distance_bps")
+    dist_ticks = _first(data, "trailing_distance_ticks", "distance_ticks")
+    dist_bps = _first(data, "trailing_distance_bps", "distance_bps")
     if dist_ticks is None and dist_bps is None:
       raise _err("trailing_stop requires trailing_distance_ticks or trailing_distance_bps")
     if dist_ticks is not None and dist_bps is not None:
@@ -1152,7 +1154,7 @@ def polyester(
     stop = _put(
       {},
       "triggerPriceSource",
-      _price_source(_first(data, "trigger_price_source", "triggerPriceSource"), f"{field}.trigger_price_source"),
+      _price_source(_first(data, "trigger_price_source"), f"{field}.trigger_price_source"),
     )
     # A refused value carries the code a standalone trailing stop answers.
     if dist_ticks is not None:
@@ -1161,16 +1163,16 @@ def polyester(
       )
     else:
       stop["trailingDistanceBps"] = _coded(_TRAILING_DISTANCE_INVALID, _bps, dist_bps, "trailing_distance_bps")
-    slip_ticks = _first(data, "max_slippage_ticks", "maxSlippageTicks")
-    slip_bps = _first(data, "max_slippage_bps", "maxSlippageBps")
+    slip_ticks = _first(data, "max_slippage_ticks")
+    slip_bps = _first(data, "max_slippage_bps")
     if slip_ticks is not None and slip_bps is not None:
       raise _err("trailing_stop allows at most one of max_slippage_ticks or max_slippage_bps")
     if slip_ticks is not None:
       stop["maxSlippageTicks"] = str(_coded(_SLIPPAGE_TICKS_INVALID, _tick_count, slip_ticks, "max_slippage_ticks"))
     if slip_bps is not None:
       stop["maxSlippageBps"] = _slippage_bps(slip_bps, _MAX_SELL_BPS)
-    activation = _first(data, "activation_price", "activationPrice")
-    active = _first(data, "activation_price_ticks", "activationPriceTicks")
+    activation = _first(data, "activation_price")
+    active = _first(data, "activation_price_ticks")
     if activation is not None and active is not None:
       raise _err("trailing_stop accepts activation_price or activation_price_ticks, not both")
     if activation is not None:
@@ -1188,8 +1190,8 @@ def polyester(
     _put(stop, "activationPriceTicks", str(active) if active else "")
     # The most a buy-back exit pays per unit; the order's side decides
     # whether it is required.
-    limit = _first(data, "limit_price", "limitPrice")
-    most = _first(data, "limit_price_ticks", "limitPriceTicks")
+    limit = _first(data, "limit_price")
+    most = _first(data, "limit_price_ticks")
     if limit is not None and most is not None:
       raise _err("trailing_stop accepts limit_price or limit_price_ticks, not both")
     if limit is not None:
@@ -1229,9 +1231,9 @@ def polyester(
         message += "; to remove the order's attached risk, pass clear_attached_risk=True"
       raise _err(message)
     _reject_unknown(data, _RISK_POLICY_KEYS, "attached_risk")
-    take_profit = _first(data, "take_profit", "takeProfit")
-    stop_loss = _first(data, "stop_loss", "stopLoss")
-    trailing = _first(data, "trailing_stop", "trailingStop")
+    take_profit = _first(data, "take_profit")
+    stop_loss = _first(data, "stop_loss")
+    trailing = _first(data, "trailing_stop")
     if stop_loss is not None and trailing is not None:
       raise _err("attached_risk allows at most one of stop_loss or trailing_stop")
     if take_profit is None and stop_loss is None and trailing is None:

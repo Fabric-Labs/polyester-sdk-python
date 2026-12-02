@@ -11,14 +11,23 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 from typing import Any
 
 import pytest
 from websockets.asyncio.client import ClientConnection
+from websockets.asyncio.server import serve
 
-from polyester.errors import PolyesterRealtimeOverflowError
-from polyester.realtime.client import AsyncRealtimeClient
-from tests.unit.test_server_unsubscribe import CentrifugoServer, publication
+from polyester.errors import PolyesterRealtimeError, PolyesterRealtimeOverflowError
+from polyester.realtime.client import CENTRIFUGO_PROTOBUF_SUBPROTOCOL, AsyncRealtimeClient
+from polyester.realtime.protocol import Publication
+from tests.unit.test_realtime_batch_publications import publication_frame
+from tests.unit.test_server_unsubscribe import (
+    ACK_CONNECT,
+    ACK_SUBSCRIBE,
+    CentrifugoServer,
+    publication,
+)
 
 CHANNEL = "public:spot:trades:1:proto"
 
@@ -202,3 +211,108 @@ async def test_a_failed_worker_leaves_other_coroutines_frames(
             gate.set()
             await coordinator.aclose()
             await realtime.aclose()
+
+
+def _client_connections_alive() -> int:
+    return sum(1 for o in gc.get_objects() if issubclass(type(o), ClientConnection))
+
+
+def _marked_alive(marker: bytes) -> int:
+    """Objects anything still references that carry ``marker``: publications,
+    frames and buffers holding it."""
+    alive = 0
+    for holder in gc.get_objects():
+        for item in gc.get_referents(holder):
+            data = item.data if isinstance(item, Publication) else item
+            if not isinstance(data, bytes | bytearray | memoryview):
+                continue
+            # The marker itself is the test's own constant; a payload is longer.
+            raw = bytes(data)
+            if marker in raw and raw != marker:
+                alive += 1
+    return alive
+
+
+async def test_a_read_timeout_keeps_no_partial_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from polyester.realtime import client as realtime_client
+
+    monkeypatch.setattr(realtime_client, "CENTRIFUGO_READ_TIMEOUT", 0.3)
+    marker = b"PARTIAL-MESSAGE-MARKER"
+    stalled = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def handler(ws: Any) -> None:
+        for ack in (ACK_CONNECT, ACK_SUBSCRIBE):
+            await ws.recv()
+            await ws.send(ack)
+
+        async def fragments() -> Any:
+            # The first fragment of a message whose rest never comes.
+            yield marker * 512
+            stalled.set()
+            await finish.wait()
+
+        with contextlib.suppress(Exception):
+            await ws.send(fragments())
+
+    async with serve(
+        handler, "127.0.0.1", 0, subprotocols=[CENTRIFUGO_PROTOBUF_SUBPROTOCOL]
+    ) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        realtime = AsyncRealtimeClient(f"ws://127.0.0.1:{port}")
+        sub = await realtime.subscribe_proto(
+            CHANNEL, decode=lambda data: data, auto_reconnect=False
+        )
+        await asyncio.wait_for(stalled.wait(), 5)
+        with pytest.raises(PolyesterRealtimeError, match="read timeout"):
+            async with asyncio.timeout(5):
+                async for _ in sub:
+                    pass
+        kept = sub.error
+        await realtime.aclose()
+        del sub
+        # Let the server's handler end, so the server can close.
+        finish.set()
+    # The caller keeps the error; nothing of the stream is left behind it.
+    assert kept is not None and kept.__traceback__ is not None
+    for _ in range(20):
+        gc.collect()
+        if _client_connections_alive() == 0 and _marked_alive(marker) == 0:
+            break
+        await asyncio.sleep(0.02)
+    assert _client_connections_alive() == 0, "the timed-out connection is still held"
+    assert _marked_alive(marker) == 0, "the partial message is still held"
+
+
+async def test_an_overflow_during_setup_keeps_no_held_back_publication() -> None:
+    marker = b"SETUP-PUBLICATION-MARKER"
+
+    async def handler(ws: Any) -> None:
+        await ws.recv()
+        await ws.send(ACK_CONNECT)
+        await ws.recv()
+        # Publications before the subscribe reply are held back during setup:
+        # more than setup holds.
+        await ws.send(b"".join(publication_frame(marker + b"%d" % n) for n in range(210)))
+        with contextlib.suppress(Exception):
+            await ws.wait_closed()
+
+    async with serve(
+        handler, "127.0.0.1", 0, subprotocols=[CENTRIFUGO_PROTOBUF_SUBPROTOCOL]
+    ) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        realtime = AsyncRealtimeClient(f"ws://127.0.0.1:{port}")
+        with pytest.raises(PolyesterRealtimeOverflowError, match="setup buffer full") as raised:
+            await asyncio.wait_for(realtime.subscribe_proto(CHANNEL, decode=lambda data: data), 5)
+        kept = raised.value
+        await realtime.aclose()
+    assert kept.__traceback__ is not None
+    for _ in range(20):
+        gc.collect()
+        if _client_connections_alive() == 0 and _marked_alive(marker) == 0:
+            break
+        await asyncio.sleep(0.02)
+    assert _marked_alive(marker) == 0, "the held-back publications are still held"
+    assert _client_connections_alive() == 0, "the connection is still held"

@@ -754,7 +754,10 @@ class AsyncRealtimeClient:
                         await renewer.stop()
         finally:
             # A traceback that keeps this frame keeps none of the stream: its
-            # connection, queue, buffered messages and token renewer.
+            # connection, queue, buffered messages and token renewer. The
+            # messages setup held back are dropped wherever the deque is kept.
+            if pending is not None:
+                pending.clear()
             ws = queue = pending = renewer = None  # type: ignore[assignment]
 
     async def _read_subscription(
@@ -815,10 +818,11 @@ class AsyncRealtimeClient:
         self, ws: ClientConnection
     ) -> list[Ping | Publication | Reply | Unsubscribe]:
         try:
+            timed_out = False
             try:
                 raw = await asyncio.wait_for(ws.recv(), timeout=CENTRIFUGO_READ_TIMEOUT)
-            except TimeoutError as exc:
-                raise PolyesterRealtimeError("realtime read timeout") from exc
+            except TimeoutError:
+                timed_out = True
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -827,6 +831,11 @@ class AsyncRealtimeClient:
                         f"realtime message exceeds {WS_MAX_MESSAGE_BYTES} bytes"
                     ) from exc
                 raise PolyesterRealtimeError(str(exc)) from exc
+            if timed_out:
+                # Raised outside the handler: the error chains no cancelled
+                # receive, whose frames would keep the connection, and a
+                # message it had partly received, alive.
+                raise PolyesterRealtimeError("realtime read timeout")
             if not isinstance(raw, bytes):
                 raise _TerminalRealtimeError("received JSON text frame on protobuf websocket")
             try:
@@ -868,8 +877,13 @@ class AsyncRealtimeClient:
         token: str | None = None,
         pending: deque[Ping | Publication | Reply | Unsubscribe] | None = None,
     ) -> Reply:
-        await ws.send(connect_command(1, token))
-        return await self._read_centrifugo_reply(ws, expected_id=1, pending=pending)
+        try:
+            await ws.send(connect_command(1, token))
+            return await self._read_centrifugo_reply(ws, expected_id=1, pending=pending)
+        finally:
+            # A traceback that keeps this frame keeps neither the connection
+            # nor what setup held back.
+            ws = pending = None  # type: ignore[assignment]
 
     async def _centrifugo_subscribe(
         self,
@@ -879,8 +893,13 @@ class AsyncRealtimeClient:
         token: str | None = None,
         pending: deque[Ping | Publication | Reply | Unsubscribe] | None = None,
     ) -> Reply:
-        await ws.send(subscribe_command(2, channel, token))
-        return await self._read_centrifugo_reply(ws, expected_id=2, pending=pending)
+        try:
+            await ws.send(subscribe_command(2, channel, token))
+            return await self._read_centrifugo_reply(ws, expected_id=2, pending=pending)
+        finally:
+            # A traceback that keeps this frame keeps neither the connection
+            # nor what setup held back.
+            ws = pending = None  # type: ignore[assignment]
 
     async def _read_centrifugo_reply(
         self,
@@ -890,26 +909,39 @@ class AsyncRealtimeClient:
         pending: deque[Ping | Publication | Reply | Unsubscribe] | None = None,
     ) -> Reply:
         """Return the reply to ``expected_id``, holding back anything that arrives first."""
-        deadline = time.monotonic() + CENTRIFUGO_REPLY_DEADLINE
-        while True:
-            remaining = deadline - time.monotonic()
-            raw = await asyncio.wait_for(ws.recv(), timeout=min(10, remaining))
-            if not isinstance(raw, bytes):
-                raise PolyesterRealtimeError("received JSON text reply on protobuf websocket")
-            matched: Reply | None = None
-            for incoming in decode_replies(raw):
-                if isinstance(incoming, Ping):
-                    await ws.send(pong_command())
-                elif isinstance(incoming, Reply) and incoming.id == expected_id:
-                    if incoming.error is not None:
-                        raise self._protocol_error(incoming)
-                    matched = incoming
-                elif pending is not None:
-                    if len(pending) >= 200:
-                        raise PolyesterRealtimeOverflowError("realtime setup buffer full")
-                    pending.append(incoming)
-            if matched is not None:
-                return matched
+        try:
+            deadline = time.monotonic() + CENTRIFUGO_REPLY_DEADLINE
+            while True:
+                remaining = deadline - time.monotonic()
+                timed_out = False
+                try:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=min(10, remaining))
+                except TimeoutError:
+                    timed_out = True
+                if timed_out:
+                    # Raised outside the handler: the error chains no cancelled
+                    # receive, whose frames would keep the connection alive.
+                    raise TimeoutError("realtime setup reply timed out")
+                if not isinstance(raw, bytes):
+                    raise PolyesterRealtimeError("received JSON text reply on protobuf websocket")
+                matched: Reply | None = None
+                for incoming in decode_replies(raw):
+                    if isinstance(incoming, Ping):
+                        await ws.send(pong_command())
+                    elif isinstance(incoming, Reply) and incoming.id == expected_id:
+                        if incoming.error is not None:
+                            raise self._protocol_error(incoming)
+                        matched = incoming
+                    elif pending is not None:
+                        if len(pending) >= 200:
+                            raise PolyesterRealtimeOverflowError("realtime setup buffer full")
+                        pending.append(incoming)
+                if matched is not None:
+                    return matched
+        finally:
+            # A traceback that keeps this frame keeps neither the connection
+            # nor the frame read and what setup held back.
+            ws = pending = raw = incoming = matched = None  # type: ignore[assignment]
 
     @staticmethod
     def _protocol_error(reply: Reply) -> PolyesterRealtimeError:

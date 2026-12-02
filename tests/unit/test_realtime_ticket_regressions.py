@@ -74,6 +74,8 @@ class BookHarness:
         self.queue = asyncio.Queue()
         self.transport_sub = AsyncSubscription(queue=self.queue, close=asyncio.Event())
         self.rt = MagicMock()
+        # An open client: a MagicMock attribute would read as closed.
+        self.rt._closed = False
         self.rt.subscribe_proto = AsyncMock(return_value=self.transport_sub)
         self.fetch = AsyncMock(
             return_value=orderbook_pb2.GetOrderBookResponse(

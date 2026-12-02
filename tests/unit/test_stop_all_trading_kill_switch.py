@@ -19,7 +19,7 @@ from werkzeug import Request, Response
 from polyester.auth import ApiKeyCredentials
 from polyester.catalogs import CatalogManager
 from polyester.codecs.scalars import format_id
-from polyester.errors import PolyesterAuthError
+from polyester.errors import PolyesterAuthError, PolyesterError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.services.orders import AsyncOrdersService
@@ -44,6 +44,7 @@ class _Exchange:
         list_refused: bool = False,
         created_after_listing: int = 0,
         cancel_all_refused: bool = False,
+        answer: orders_pb2.CancelAllOrdersResponse | None = None,
     ) -> None:
         self.open_orders = {1, 2}
         self.live = {11}
@@ -51,6 +52,8 @@ class _Exchange:
         # A trigger the account creates once a listing has answered.
         self.created_after_listing = created_after_listing
         self.cancel_all_refused = cancel_all_refused
+        # When set, the CancelAllOrders answer, whatever was matched.
+        self.answer = answer
         self.paths: list[str] = []
         self.cancel_alls: list[orders_pb2.CancelAllOrdersRequest] = []
 
@@ -83,6 +86,8 @@ class _Exchange:
         if request.path == CANCEL_ALL_PATH:
             req = orders_pb2.CancelAllOrdersRequest.FromString(request.get_data())
             self.cancel_alls.append(req)
+            if self.answer is not None:
+                return _proto(self.answer)
             if self.cancel_all_refused:
                 return Response(
                     json.dumps({"code": "permission_denied", "message": "refused"}),
@@ -163,3 +168,37 @@ async def test_a_cancel_all_error_is_raised(httpserver: HTTPServer) -> None:
     exchange = _Exchange(cancel_all_refused=True)
     with pytest.raises(PolyesterAuthError):
         await _stop_all(httpserver, exchange)
+
+
+# A cancel-all that could not submit every matched order for cancellation, or
+# that was not submitted at all, is not a successful stop: it is raised with
+# what was left, saying to call it again.
+@pytest.mark.parametrize(
+    ("answer", "named"),
+    [
+        (
+            orders_pb2.CancelAllOrdersResponse(
+                status=orders_pb2.CancelAllOrdersResponse.SUBMITTED,
+                matched_orders=3,
+                submitted_cancels=1,
+                failed_cancels=2,
+                matched_triggers=4,
+            ),
+            "2",
+        ),
+        (
+            orders_pb2.CancelAllOrdersResponse(
+                status=orders_pb2.CancelAllOrdersResponse.DRY_RUN, matched_orders=3
+            ),
+            "dry_run",
+        ),
+    ],
+    ids=["failed-cancels", "dry-run"],
+)
+async def test_an_incomplete_cancel_all_is_raised(
+    httpserver: HTTPServer, answer: orders_pb2.CancelAllOrdersResponse, named: str
+) -> None:
+    exchange = _Exchange(answer=answer)
+    with pytest.raises(PolyesterError, match="call it again") as info:
+        await _stop_all(httpserver, exchange)
+    assert named in str(info.value)

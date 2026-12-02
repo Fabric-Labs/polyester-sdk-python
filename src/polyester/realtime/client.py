@@ -112,14 +112,18 @@ def enqueue_or_overflow(
     cannot lose it."""
     try:
         queue.put_nowait(item)
-    except asyncio.QueueFull as exc:
-        error = PolyesterRealtimeOverflowError(message)
-        if record is not None:
-            record(error)
-        close.set()
-        with contextlib.suppress(asyncio.QueueFull):
-            queue.put_nowait(None)
-        raise error from exc
+        return
+    except asyncio.QueueFull:
+        pass
+    # Raised outside the handler: the error carries no QueueFull, whose
+    # traceback would keep the full queue and its updates alive.
+    error = PolyesterRealtimeOverflowError(message)
+    if record is not None:
+        record(error)
+    close.set()
+    with contextlib.suppress(asyncio.QueueFull):
+        queue.put_nowait(None)
+    raise error
 
 
 async def next_update(queue: asyncio.Queue[Any], close: asyncio.Event) -> Any:
@@ -161,31 +165,19 @@ def _owned_code_dirs() -> tuple[str, ...]:
 _OWNED_CODE_DIRS = _owned_code_dirs()
 
 
-def _clear_owned_frames(error: BaseException, worker_tb: Any) -> None:
-    """Clear the locals of the SDK's frames the finished worker left in
-    ``error``'s traceback, from ``worker_tb`` on, and in the errors it was
-    raised from.
+def _clear_owned_frames(worker_tb: Any) -> None:
+    """Clear the locals of the SDK's frames in ``worker_tb``, the part of a
+    terminal error's traceback the finished worker made.
 
-    ``worker_tb`` is the part of the traceback the worker made: a caller that
-    raised the error since, such as a subscribe awaiting its handshake, put
-    its own frames in front of it, and those may still run, so they are not
-    touched. The traceback still reads as before, every file, line and
+    Only the worker's own frames are touched: a caller that raised the error
+    since, such as a subscribe awaiting its handshake, put its frames in
+    front of ``worker_tb``, and the errors it was raised from (its cause and
+    context) may hold frames of other tasks still running, so both are left
+    alone. The traceback still reads as before, every file, line and
     function; only the objects those frames held (a connection, a queue and
     its updates) are let go. Frames of the application's own code, such as a
     decoder it passed in, keep their locals."""
-    seen: set[int] = {id(error)}
-    _clear_owned(worker_tb)
-    pending: list[BaseException | None] = [error.__cause__, error.__context__]
-    while pending:
-        exc = pending.pop()
-        if exc is None or id(exc) in seen:
-            continue
-        seen.add(id(exc))
-        _clear_owned(exc.__traceback__)
-        pending.extend((exc.__cause__, exc.__context__))
-
-
-def _clear_owned(tb: Any) -> None:
+    tb = worker_tb
     while tb is not None:
         frame = tb.tb_frame
         if frame.f_code.co_filename.startswith(_OWNED_CODE_DIRS):
@@ -300,7 +292,7 @@ class AsyncSubscription(Generic[T]):
         # was raised only by the worker: readers wait for it to finish.
         worker_tb = self._worker_tb if self._worker_tb is not None else error.__traceback__
         self._worker_tb = None
-        _clear_owned_frames(error, worker_tb)
+        _clear_owned_frames(worker_tb)
         if not self._error_reported:
             self._error_reported = True
             self._notify_error(error)

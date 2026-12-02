@@ -106,3 +106,88 @@ async def test_a_terminal_error_keeps_the_application_decoders_locals() -> None:
             with contextlib.suppress(Exception):
                 await sub.aclose()
             await realtime.aclose()
+
+
+async def test_clearing_a_failed_worker_leaves_other_coroutines_frames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import inspect
+
+    from polyester.realtime.client import AsyncSubscription
+    from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
+
+    reported: list[Exception] = []
+    gate = asyncio.Event()
+    holding = asyncio.Event()
+    held: dict[str, Any] = {}
+    close = AsyncSubscription.aclose
+
+    async def held_aclose(self: Any) -> None:
+        # The coordinator closes its failed raw stream: hold it there, its
+        # loop suspended with its frame in the error it reported.
+        if self is held.get("raw") and not gate.is_set():
+            holding.set()
+            await gate.wait()
+        await close(self)
+
+    monkeypatch.setattr(AsyncSubscription, "aclose", held_aclose)
+    first, second = "public:first:proto", "public:second:proto"
+    async with CentrifugoServer() as server:
+        realtime = AsyncRealtimeClient(server.url)
+
+        async def snapshot() -> str:
+            return "snapshot"
+
+        coordinator: AsyncSnapshotThenStreamSubscription[str, bytes] = (
+            AsyncSnapshotThenStreamSubscription(
+                realtime=realtime,
+                channel=first,
+                decode=lambda data: data,
+                fetch_snapshot=snapshot,
+                read_publication=lambda item: [item],
+                apply_snapshot=lambda _snapshot, _buffered: None,
+                apply_live_publications=lambda _items: None,
+                on_error=reported.append,
+            )
+        )
+        try:
+            await coordinator.start()
+            held["raw"] = coordinator._ws_sub
+            await server.wait_subscribed(first)
+            # The raw stream fails: the coordinator reports it, then closes the
+            # raw stream, and is held there.
+            await server.conns[first][-1].close()
+            await asyncio.wait_for(holding.wait(), 5)
+            assert reported, "the coordinator reported nothing"
+            runner = coordinator._runner_task.get_coro()
+            assert inspect.getcoroutinestate(runner) == inspect.CORO_SUSPENDED
+
+            def decode_batch(payload: bytes) -> list[bytes]:
+                raise ValueError("second-proof") from reported[0]
+
+            sub = await realtime.subscribe_proto_batch(
+                second, decode_batch=decode_batch, auto_reconnect=False
+            )
+            await server.wait_subscribed(second)
+            await server.push(second, publication(b"boom"))
+            with pytest.raises(ValueError, match="second-proof"):
+                async with asyncio.timeout(5):
+                    async for _ in sub:
+                        pass
+            await asyncio.sleep(0)
+            # The second worker has finished and cleared what it owns; the
+            # coordinator's loop is still the suspended coroutine it was.
+            assert inspect.getcoroutinestate(runner) == inspect.CORO_SUSPENDED, (
+                "clearing the second worker's error closed the coordinator's loop"
+            )
+            gate.set()
+            await asyncio.sleep(0.05)
+            assert inspect.getcoroutinestate(runner) != inspect.CORO_CLOSED or (
+                coordinator._runner_task.done()
+                and not coordinator._runner_task.cancelled()
+                and coordinator._runner_task.exception() is None
+            )
+        finally:
+            gate.set()
+            await coordinator.aclose()
+            await realtime.aclose()

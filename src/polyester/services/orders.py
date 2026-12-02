@@ -867,7 +867,6 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
         symbol: str | None = None,
-        request_id: str | None = None,
     ) -> StopAllTradingResult:
         """Cancel every live trigger, then every open order.
 
@@ -893,17 +892,22 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         other reason is recorded in ``trigger_failures`` with its error (each
         listed leg of an OCO whose cancel failed); the other triggers are
         still canceled and the cancel-all still runs. An error from the
-        cancel-all itself is raised. A blank ``symbol``, or a ``request_id``
-        that :meth:`cancel_all` would refuse, is refused before anything is
-        listed or canceled.
+        cancel-all itself is raised. A blank ``symbol`` is refused before
+        anything is listed or canceled.
+
+        It takes no ``request_id``: every call, a retry included, cancels
+        fresh, so it stops every trigger and open order live when it runs.
+        The trigger cancels carry no request ID, and the cancel-all is sent
+        with a request ID generated for that call alone. A reused cancel-all
+        ``request_id`` would replay the first answer and leave working every
+        order admitted since. After a timeout or an unknown outcome, call it
+        again.
         """
         if self._triggers is None:
             raise PolyesterValidationError("stop_all_trading needs the client's triggers service")
-        # The final cancel_all refuses a blank symbol or a request_id it would
-        # not send as given: refuse it here, before any trigger is canceled.
+        # The final cancel_all refuses a blank symbol: refuse it here, before
+        # any trigger is canceled.
         _cancel_all_symbol(symbol)
-        if request_id is not None:
-            cancel_all_orders_request_id(request_id)
         scope = self._resolve_sub_account_id(sub_account_id, account=account)
         # The resolved account, named explicitly so each step acts on it
         # whatever the client's default is: "main" for the main account.
@@ -958,11 +962,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     )
                 continue
             canceled.extend(legs)
-        cancel_all = await self.cancel_all(
-            **explicit_scope,
-            symbol=symbol,
-            request_id=request_id,
-        )
+        # No request_id: the SDK generates a fresh one, so a retried stop
+        # never replays an earlier cancel-all.
+        cancel_all = await self.cancel_all(**explicit_scope, symbol=symbol)
         return StopAllTradingResult(
             canceled_trigger_ids=canceled,
             trigger_failures=failures,

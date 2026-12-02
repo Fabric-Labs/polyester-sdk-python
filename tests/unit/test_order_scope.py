@@ -129,7 +129,7 @@ WRITE_HELPERS = {
     ),
     "orders.stop_all_trading": (
         lambda c, scope: c.orders.stop_all_trading(**scope),
-        ["ListTriggers", "CancelTrigger", "CancelAllOrders"],
+        ["CancelAllOrders"],
     ),
     "triggers.create": (
         lambda c, scope: c.triggers.create(

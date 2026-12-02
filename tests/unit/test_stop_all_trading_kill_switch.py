@@ -11,15 +11,18 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
 from polyester.auth import ApiKeyCredentials
+from polyester.catalogs import CatalogManager
+from polyester.codecs.scalars import format_id
+from polyester.errors import PolyesterAuthError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.services.orders import AsyncOrdersService
-from polyester.services.triggers import AsyncTriggersService
 from polyester.transport import TransportConfig, TransportFactory
 
 LIST_PATH = "/triggers.v1.TriggersService/ListTriggers"
@@ -35,15 +38,24 @@ class _Exchange:
     """Open orders and live triggers. ``CancelAllOrders`` cancels the orders,
     and with ``include_triggers`` the triggers too, as the API does."""
 
-    def __init__(self, *, list_refused: bool = False, created_after_listing: int = 0) -> None:
+    def __init__(
+        self,
+        *,
+        list_refused: bool = False,
+        created_after_listing: int = 0,
+        cancel_all_refused: bool = False,
+    ) -> None:
         self.open_orders = {1, 2}
         self.live = {11}
         self.list_refused = list_refused
         # A trigger the account creates once a listing has answered.
         self.created_after_listing = created_after_listing
+        self.cancel_all_refused = cancel_all_refused
+        self.paths: list[str] = []
         self.cancel_alls: list[orders_pb2.CancelAllOrdersRequest] = []
 
     def __call__(self, request: Request) -> Response:
+        self.paths.append(request.path)
         if request.path == LIST_PATH:
             if self.list_refused:
                 return Response(
@@ -71,6 +83,12 @@ class _Exchange:
         if request.path == CANCEL_ALL_PATH:
             req = orders_pb2.CancelAllOrdersRequest.FromString(request.get_data())
             self.cancel_alls.append(req)
+            if self.cancel_all_refused:
+                return Response(
+                    json.dumps({"code": "permission_denied", "message": "refused"}),
+                    status=403,
+                    content_type="application/json",
+                )
             canceled, stopped = len(self.open_orders), len(self.live)
             self.open_orders.clear()
             if req.include_triggers:
@@ -87,7 +105,7 @@ class _Exchange:
         return Response("unexpected", status=500)
 
 
-async def _stop_all(httpserver: HTTPServer, exchange: _Exchange):
+async def _stop_all(httpserver: HTTPServer, exchange: _Exchange, **kwargs):
     for path in (LIST_PATH, CANCEL_TRIGGER_PATH, CANCEL_ALL_PATH):
         httpserver.expect_request(path, method="POST").respond_with_handler(exchange)
     private = Ed25519PrivateKey.generate()
@@ -95,10 +113,13 @@ async def _stop_all(httpserver: HTTPServer, exchange: _Exchange):
         TransportConfig(api_url=httpserver.url_for("").rstrip("/")),
         credentials=ApiKeyCredentials(key_id="ak_test", private_key=private.private_bytes_raw()),
     )
-    triggers = AsyncTriggersService(transport, None, None)  # type: ignore[arg-type]
-    orders = AsyncOrdersService(transport, None, None, triggers=triggers)  # type: ignore[arg-type]
+    catalogs = CatalogManager()
+    catalogs.hydrate_spot_config(
+        {"pairs": [{"symbol": "BTC-USDT", "symbol_id": 5, "base_quantity_scale": 8}]}
+    )
+    orders = AsyncOrdersService(transport, catalogs, None)
     try:
-        return await orders.stop_all_trading()
+        return await orders.stop_all_trading(**kwargs)
     finally:
         await transport.aclose()
 
@@ -123,3 +144,22 @@ async def test_a_trigger_created_while_it_runs_is_stopped(httpserver: HTTPServer
     [cancel_all] = exchange.cancel_alls
     assert cancel_all.include_triggers, "the cancel-all must stop the triggers too"
     assert result.cancel_all is not None and result.cancel_all.matched_triggers >= 1
+
+
+async def test_one_cancel_all_stops_triggers_and_orders_in_scope(httpserver: HTTPServer) -> None:
+    exchange = _Exchange()
+    await _stop_all(httpserver, exchange, sub_account_id=format_id(2), symbol="BTC-USDT")
+
+    assert exchange.paths == [CANCEL_ALL_PATH], "one request, with no listing first"
+    [cancel_all] = exchange.cancel_alls
+    assert cancel_all.include_triggers
+    assert list(cancel_all.symbol_ids) == [5]
+    assert cancel_all.subaccount_id == 2
+    assert cancel_all.request_id, "a request ID generated for this call"
+    assert not cancel_all.dry_run
+
+
+async def test_a_cancel_all_error_is_raised(httpserver: HTTPServer) -> None:
+    exchange = _Exchange(cancel_all_refused=True)
+    with pytest.raises(PolyesterAuthError):
+        await _stop_all(httpserver, exchange)

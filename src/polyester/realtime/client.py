@@ -5,7 +5,6 @@ import contextlib
 import secrets
 import threading
 import time
-import traceback
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
@@ -104,15 +103,23 @@ def enqueue_or_overflow(
     *,
     close: asyncio.Event,
     message: str = "realtime subscription queue full; consumer too slow",
+    record: Callable[[BaseException], None] | None = None,
 ) -> None:
-    """Put an item or fail the subscription on overflow (never silent drop)."""
+    """Put an item or fail the subscription on overflow (never silent drop).
+
+    ``record`` takes the overflow error as it is detected, before the queue
+    closes and before any cleanup can yield: a close during that cleanup
+    cannot lose it."""
     try:
         queue.put_nowait(item)
     except asyncio.QueueFull as exc:
+        error = PolyesterRealtimeOverflowError(message)
+        if record is not None:
+            record(error)
         close.set()
         with contextlib.suppress(asyncio.QueueFull):
             queue.put_nowait(None)
-        raise PolyesterRealtimeOverflowError(message) from exc
+        raise error from exc
 
 
 async def next_update(queue: asyncio.Queue[Any], close: asyncio.Event) -> Any:
@@ -137,26 +144,54 @@ async def next_update(queue: asyncio.Queue[Any], close: asyncio.Event) -> Any:
     return item
 
 
-def _drop_finished_locals(error: BaseException) -> list[Any]:
-    """Clear the locals of the frames ``error``, and each error it was raised
-    from, propagated out of. Those frames have finished, so their tracebacks
-    still read as before; only the objects they held (a connection, a queue
-    and its updates) are let go. The frame that caught it may still be
-    running: its traceback is returned, to clear once it has finished."""
-    handlers: list[Any] = []
-    seen: set[int] = set()
-    pending: list[BaseException | None] = [error]
+def _owned_code_dirs() -> tuple[str, ...]:
+    """The directories of the code whose frames a finished worker leaves in an
+    error's traceback: the SDK's, and the libraries it drives."""
+    import os
+
+    import polyester
+
+    return tuple(
+        os.path.dirname(os.path.abspath(module.__file__)) + os.sep
+        for module in (polyester, asyncio, websockets)
+        if module.__file__ is not None
+    )
+
+
+_OWNED_CODE_DIRS = _owned_code_dirs()
+
+
+def _clear_owned_frames(error: BaseException, worker_tb: Any) -> None:
+    """Clear the locals of the SDK's frames the finished worker left in
+    ``error``'s traceback, from ``worker_tb`` on, and in the errors it was
+    raised from.
+
+    ``worker_tb`` is the part of the traceback the worker made: a caller that
+    raised the error since, such as a subscribe awaiting its handshake, put
+    its own frames in front of it, and those may still run, so they are not
+    touched. The traceback still reads as before, every file, line and
+    function; only the objects those frames held (a connection, a queue and
+    its updates) are let go. Frames of the application's own code, such as a
+    decoder it passed in, keep their locals."""
+    seen: set[int] = {id(error)}
+    _clear_owned(worker_tb)
+    pending: list[BaseException | None] = [error.__cause__, error.__context__]
     while pending:
         exc = pending.pop()
         if exc is None or id(exc) in seen:
             continue
         seen.add(id(exc))
-        tb = exc.__traceback__
-        if tb is not None:
-            traceback.clear_frames(tb.tb_next)
-            handlers.append(tb)
+        _clear_owned(exc.__traceback__)
         pending.extend((exc.__cause__, exc.__context__))
-    return handlers
+
+
+def _clear_owned(tb: Any) -> None:
+    while tb is not None:
+        frame = tb.tb_frame
+        if frame.f_code.co_filename.startswith(_OWNED_CODE_DIRS):
+            with contextlib.suppress(RuntimeError):
+                frame.clear()
+        tb = tb.tb_next
 
 
 def _post_end_marker(queue: asyncio.Queue[Any]) -> None:
@@ -186,9 +221,10 @@ class AsyncSubscription(Generic[T]):
         # loop marks it: one lock, so a reconnect is never taken twice or lost.
         self._resubscribed_lock = threading.Lock()
         self._on_closed: Callable[[AsyncSubscription[Any]], None] | None = None
-        # The tracebacks the terminal error was recorded with, from the
-        # handler that caught it down: cleared once the worker has finished.
-        self._failure_tracebacks: list[Any] = []
+        # Whether the terminal error has been passed to the on_error callback.
+        self._error_reported = False
+        # The traceback the terminal error had when the worker caught it.
+        self._worker_tb: Any = None
 
     @property
     def error(self) -> BaseException | None:
@@ -231,19 +267,43 @@ class AsyncSubscription(Generic[T]):
             self._resubscribed += 1
             self._resubscribed_pending = True
 
+    def _record_error(self, exc: BaseException) -> None:
+        """Record the terminal error as it is detected; it is reported, to
+        the on_error callback, once the worker has caught it or finished."""
+        if self._error is None:
+            self._error = exc
+
     def _set_error(self, exc: BaseException) -> None:
         if self._error is None:
             self._error = exc
-            self._failure_tracebacks = _drop_finished_locals(exc)
-        self._notify_error(exc)
+        if exc is not self._error:
+            self._notify_error(exc)
+            return
+        if self._worker_tb is None:
+            # Caught by the worker: this part of its traceback is the
+            # worker's own, whoever raises the error afterwards.
+            self._worker_tb = exc.__traceback__
+        if not self._error_reported:
+            self._error_reported = True
+            self._notify_error(exc)
 
     def _worker_done(self, _task: asyncio.Task[None]) -> None:
-        # The handler that recorded the failure has finished too: its locals,
-        # the stream's connection and queue among them, are no longer needed
-        # for the traceback to read as it does.
-        for tb in self._failure_tracebacks:
-            traceback.clear_frames(tb)
-        self._failure_tracebacks = []
+        # Readers raise the terminal error only once the worker has finished,
+        # so every SDK frame in its traceback has finished too: clear their
+        # locals, the stream's connection and queue among them. An error the
+        # worker recorded but did not get to catch, its cleanup cancelled by
+        # a close, is reported here.
+        error = self._error
+        if error is None:
+            return
+        # An error recorded but never caught (a close cancelled the cleanup)
+        # was raised only by the worker: readers wait for it to finish.
+        worker_tb = self._worker_tb if self._worker_tb is not None else error.__traceback__
+        self._worker_tb = None
+        _clear_owned_frames(error, worker_tb)
+        if not self._error_reported:
+            self._error_reported = True
+            self._notify_error(error)
 
     def _release(self) -> None:
         """Let go of what a closed subscription holds: its buffered updates, its
@@ -273,6 +333,7 @@ class AsyncSubscription(Generic[T]):
         """
         self._on_error = callback
         if callback is not None and self._error is not None:
+            self._error_reported = True
             with contextlib.suppress(BaseException):
                 callback(self._error)
 
@@ -281,12 +342,12 @@ class AsyncSubscription(Generic[T]):
 
     async def __anext__(self) -> T:
         if self._error is not None and self._queue.empty():
+            await self._worker_finished()
             raise self._error
         try:
             item: T = await next_update(self._queue, self._close)
         except StopAsyncIteration:
-            if self._error is None:
-                await self._worker_finished()
+            await self._worker_finished()
             if self._error is None:
                 raise
         else:
@@ -295,10 +356,11 @@ class AsyncSubscription(Generic[T]):
         raise self._error
 
     async def _worker_finished(self) -> None:
-        # A stream that fails on an overflow closes its queue before it records
-        # the failure: wait for its worker, so a reader that drained the queue
-        # raises the failure rather than ending as if the stream had. A
-        # cancelled reader stops waiting; the worker is not cancelled.
+        # The queue can close before the worker has recorded why, and an error
+        # recorded early is still propagating through the worker: wait for it,
+        # so a reader that drained the queue raises the failure rather than
+        # ending as if the stream had, and never raises it mid-propagation.
+        # A cancelled reader stops waiting; the worker is not cancelled.
         task = self._task
         if task is not None and not task.done() and task is not asyncio.current_task():
             await asyncio.wait({task})
@@ -534,6 +596,7 @@ class AsyncRealtimeClient:
                             on_ready=on_ready,
                             on_member_error=sub._notify_error,
                             on_renewal_error=sub._notify_error,
+                            on_overflow=sub._record_error,
                         )
                     except asyncio.CancelledError:
                         if not ready.done():
@@ -659,6 +722,7 @@ class AsyncRealtimeClient:
         on_ready: Callable[[], None] | None = None,
         on_member_error: Callable[[BaseException], None] | None = None,
         on_renewal_error: Callable[[BaseException], None] | None = None,
+        on_overflow: Callable[[BaseException], None] | None = None,
     ) -> None:
         # A private channel sends its tokens once the handshake succeeds: never
         # follow a handshake redirect for one.
@@ -735,6 +799,7 @@ class AsyncRealtimeClient:
                     renewer=renewer,
                     on_ready=on_ready,
                     on_member_error=on_member_error,
+                    on_overflow=on_overflow,
                 )
             finally:
                 if renewer is not None:
@@ -752,6 +817,7 @@ class AsyncRealtimeClient:
         renewer: TokenRenewer | None,
         on_ready: Callable[[], None] | None,
         on_member_error: Callable[[BaseException], None] | None,
+        on_overflow: Callable[[BaseException], None] | None = None,
     ) -> None:
         if on_ready is not None:
             on_ready()
@@ -777,7 +843,7 @@ class AsyncRealtimeClient:
                             if on_member_error is not None:
                                 on_member_error(member)
                             continue
-                        enqueue_or_overflow(queue, member, close=close)
+                        enqueue_or_overflow(queue, member, close=close, record=on_overflow)
                 elif isinstance(incoming, Unsubscribe):
                     if incoming.channel in ("", channel):
                         raise ServerUnsubscribedError(incoming.code, incoming.reason)

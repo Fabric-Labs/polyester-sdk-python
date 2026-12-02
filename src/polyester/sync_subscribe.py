@@ -95,14 +95,16 @@ class SyncSubscription:
         stream may deliver nothing after the reconnect."""
         if self._holder is None:
             return False
-        sub = self._holder.get("sub")
-        if sub is None:
-            # A closed stream is released; a reconnect it had not reported yet
-            # is kept for one take.
-            with self._lock:
+        # Under the lock the close hands the stream's reconnect over with: a
+        # take sees it on the stream or on the handle, never in between.
+        with self._lock:
+            sub = self._holder.get("sub")
+            if sub is None:
+                # A closed stream is released; a reconnect it had not
+                # reported yet is kept for one take.
                 return bool(self._holder.pop("resubscribe_pending", False))
-        take = getattr(sub, "take_resubscribed", None)
-        return bool(take()) if callable(take) else False
+            take = getattr(sub, "take_resubscribed", None)
+            return bool(take()) if callable(take) else False
 
     def unsubscribe(self) -> None:
         self.close()
@@ -264,8 +266,9 @@ def subscribe_sync(
                     if callable(aclose):
                         await aclose()
                 finally:
-                    _keep_signals(holder, sub)
-                    holder["sub"] = None
+                    with handle._lock:
+                        _keep_signals(holder, sub)
+                        holder["sub"] = None
                     release = getattr(sub, "_release", None)
                     if callable(release):
                         release()

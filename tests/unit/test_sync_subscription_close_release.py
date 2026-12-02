@@ -244,3 +244,54 @@ def test_an_on_event_raising_cancelled_error_closes_the_stream(
         assert errors == []
     finally:
         client.close()
+
+
+def test_a_reconnect_taken_while_the_close_hands_it_over_is_not_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    in_handover = threading.Event()
+    took = threading.Event()
+
+    class Stream:
+        resubscribed = 1
+
+        def __init__(self) -> None:
+            self.pending = True
+
+        def __aiter__(self) -> Stream:
+            return self
+
+        async def __anext__(self) -> Any:
+            await asyncio.Event().wait()
+
+        async def aclose(self) -> None:
+            pass
+
+        def take_resubscribed(self) -> bool:
+            if not self.pending:
+                return False
+            self.pending = False
+            # The close is taking the reconnect from the stream: hold it here
+            # while another thread asks for it.
+            in_handover.set()
+            took.wait(2)
+            return True
+
+    _serve(monkeypatch, Stream)
+    client = Polyester(hydrate_catalogs=False)
+    try:
+        handle = client.orders.subscribe_sync(on_event=lambda _: None)
+        closer = threading.Thread(target=handle.close, daemon=True)
+        closer.start()
+        assert in_handover.wait(5)
+        result: list[bool] = []
+        taker = threading.Thread(target=lambda: result.append(handle.take_resubscribed()))
+        taker.start()
+        taker.join(0.3)
+        took.set()
+        taker.join(5)
+        closer.join(5)
+        assert result == [True], "a reconnect taken during the close was lost"
+        assert handle.take_resubscribed() is False
+    finally:
+        client.close()

@@ -788,7 +788,7 @@ def polyester(
   # synonym, objects field by field.
   def _norm(v):
     if isinstance(v, dict):
-      return {k.replace("_", "").lower(): _norm(v[k]) for k in v if v[k] is not None}
+      return {str(k).replace("_", "").lower(): _norm(v[k]) for k in v if v[k] is not None}
     v = v.as_decimal() if _is(v, "price") else v
     if isinstance(v, str):
       v = v.strip().lower()

@@ -1009,6 +1009,10 @@ recorded and the run goes on: the other triggers are still canceled and the
 cancel-all always runs; an error from the cancel-all itself is raised. The result has `canceled_trigger_ids`,
 `trigger_failures` (each a `StopAllTradingTriggerFailure` with `trigger_id`
 and `error`: check them, such a trigger may still be live) and `cancel_all`.
+It takes no `request_id`: every call, a retry included, cancels the triggers
+and orders live when it runs, with a cancel-all request ID generated for that
+call, so a retry never replays an earlier cancel-all and leaves an order
+placed since working. After a timeout or an unknown outcome, call it again.
 
 `triggers.cancel_all(...)` cancels, in one request, every trigger that matches
 `symbol`, `symbols` or `symbol_ids` (up to 100 pairs), `side` and

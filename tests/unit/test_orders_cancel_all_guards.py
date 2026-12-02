@@ -149,10 +149,6 @@ async def test_orders_cancel_all_refuses_a_blank_or_malformed_filter_before_send
     [
         {"symbol": ""},
         {"symbol": "  "},
-        {"request_id": " stop-1"},
-        {"request_id": ""},
-        {"request_id": "bad!key"},
-        {"request_id": "r" * 65},
     ],
     ids=repr,
 )

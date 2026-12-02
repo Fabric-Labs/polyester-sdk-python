@@ -41,7 +41,12 @@ from polyester._redact import (
 from polyester._redirects import carries_api_key, redirect_refusal
 from polyester.auth import ApiKeyCredentials, validate_recv_window_ms
 from polyester.auth_interceptor import ApiKeyAuthUnaryInterceptor, UserAgentUnaryInterceptor
-from polyester.errors import PolyesterAuthError, PolyesterRedirectError, PolyesterTransportError
+from polyester.errors import (
+    PolyesterAuthError,
+    PolyesterError,
+    PolyesterRedirectError,
+    PolyesterTransportError,
+)
 from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
 
 WireFormat = Literal["binary", "json"]
@@ -714,6 +719,24 @@ class _CancellationUnaryInterceptor(UnaryInterceptor):
         return response
 
 
+class _ClosedClientGuard:
+    """Refuse every call once the transport is closed, before it is signed or sent.
+
+    A connectrpc metadata interceptor, so it runs for every kind of RPC, ahead
+    of every other interceptor, on clients made before the close too.
+    """
+
+    def __init__(self, factory: TransportFactory) -> None:
+        self._factory = factory
+
+    async def on_start(self, ctx: RequestContext) -> None:
+        if self._factory.closed:
+            raise PolyesterError("the client is closed")
+
+    async def on_end(self, token: None, ctx: RequestContext, error: Exception | None) -> None:
+        return None
+
+
 def codec_for_config(config: TransportConfig):
     if config.wire_format == "json":
         return _PROTO_JSON_CODEC
@@ -752,6 +775,7 @@ class TransportFactory:
     ) -> None:
         self.config = config
         self.credentials = credentials
+        self.closed = False
         # Client-held secrets never reach an error's text (see _redact), until
         # aclose forgets them.
         secrets = url_secrets(config.api_url)
@@ -767,12 +791,15 @@ class TransportFactory:
         self._connect_http = _ConnectHTTPClient()
         # Builds the transport of a fresh connection; see fresh_public_client.
         self._new_http_transport: Callable[[], pyqwest.HTTPTransport] = _new_http_transport
-        # Outermost, so no other interceptor sees a cancellation as an error.
-        self._public_interceptors: list[UnaryInterceptor] = [
+        # The closed guard first, so a call on a closed client is neither signed
+        # nor sent; then the cancellation interceptor, so no other interceptor
+        # sees a cancellation as an error.
+        self._public_interceptors: list[Any] = [
+            _ClosedClientGuard(self),
             _CancellationUnaryInterceptor(),
             UserAgentUnaryInterceptor(),
         ]
-        self._auth_interceptors: list[UnaryInterceptor] = list(self._public_interceptors)
+        self._auth_interceptors: list[Any] = list(self._public_interceptors)
         if credentials is not None:
             self._auth_interceptors.append(
                 ApiKeyAuthUnaryInterceptor(
@@ -832,7 +859,14 @@ class TransportFactory:
             **self._client_kwargs(),
         )
 
+    def refuse_calls(self) -> None:
+        """Refuse every call from now on with :class:`PolyesterError`; see ``aclose``."""
+        self.closed = True
+
     async def aclose(self) -> None:
+        """Close the transport. Every later call, on any client it made, raises
+        :class:`PolyesterError` before it is signed or sent. Idempotent."""
+        self.refuse_calls()
         self._release_secrets()
         await self.public_http.aclose()
 

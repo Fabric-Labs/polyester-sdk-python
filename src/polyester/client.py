@@ -548,6 +548,10 @@ class AsyncPolyester:
         await self.aclose()
 
     async def aclose(self) -> None:
+        """Close the client. From the moment it starts, every call on every
+        service raises :class:`~polyester.errors.PolyesterError` saying the
+        client is closed, before anything is signed or sent. Idempotent."""
+        self._transport.refuse_calls()
         for task in (self._catalog_task, self._funding_task):
             if task is not None and not task.done():
                 task.cancel()

@@ -324,7 +324,6 @@ class AsyncPolyester:
             default_account_id=default_account_id,
             realtime=self.realtime,
             wait_for_catalogs=catalog_wait,
-            triggers=self.triggers,
         )
         self.trades = AsyncTradesService(
             self._transport,

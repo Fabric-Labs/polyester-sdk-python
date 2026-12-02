@@ -996,19 +996,19 @@ any other; a ladder stops once its levels are canceled. An attached stop-loss,
 take-profit or trailing leg whose exit order is canceled ends, and so do the
 parent's other legs when `oco` is set, so the position loses that protection;
 other attached legs keep protecting the parent's filled quantity. To stop all automated
-trading, `orders.stop_all_trading()` lists the live triggers (`created`,
-`armed`, `running`, `paused`, attached legs included) page by page, cancels
-each, and only then cancels all orders, so an order a trigger places before
-its cancel is still canceled; `symbol=` limits it to one market. The two legs
-of an OCO are canceled once, together, by their `order_list_id`. An error
-while listing the triggers is raised before anything is canceled. A trigger or
-OCO that has ended since the listing (its cancel is refused
-`ERROR_CODE_TRIGGER_STATUS_INVALID` or `ERROR_CODE_TRIGGER_NOT_FOUND`) is
-stopped, not failed. A trigger whose cancel fails for any other reason is
-recorded and the run goes on: the other triggers are still canceled and the
-cancel-all always runs; an error from the cancel-all itself is raised. The result has `canceled_trigger_ids`,
-`trigger_failures` (each a `StopAllTradingTriggerFailure` with `trigger_id`
-and `error`: check them, such a trigger may still be live) and `cancel_all`.
+trading, call `orders.stop_all_trading()`: one `cancel_all` with
+`include_triggers=True`. It stops every trigger created before the request is
+accepted (attached legs and both legs of an OCO included) and requests the
+cancellation of every open order, those triggers placed included; none of
+those triggers places an order after the answer. `symbol=` limits it to one
+market. A matched order the server could not submit for cancellation
+(`failed_cancels` above 0), or an answer other than `"submitted"`, raises
+`PolyesterStopAllTradingIncompleteError`, which carries the result and says to
+call it again; the triggers are still stopped whenever the request is accepted
+and is not a dry run, as `failed_cancels` counts orders only. It lists no
+triggers first, so no listing can fail before the orders are canceled, and a
+trigger created while it runs is stopped too. The result's `cancel_all` counts
+the stopped triggers in `matched_triggers` and the orders in `matched_orders`.
 It takes no `request_id`: every call, a retry included, cancels the triggers
 and orders live when it runs, with a cancel-all request ID generated for that
 call, so a retry never replays an earlier cancel-all and leaves an order

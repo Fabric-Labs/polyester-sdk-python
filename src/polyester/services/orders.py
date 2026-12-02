@@ -4,7 +4,7 @@ import asyncio
 import functools
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Unpack, overload
+from typing import Any, Unpack, overload
 
 import msgspec
 
@@ -53,10 +53,10 @@ from polyester.errors import (
     PolyesterRateLimitError,
     PolyesterResponseContractError,
     PolyesterServerError,
+    PolyesterStopAllTradingIncompleteError,
     PolyesterTransportError,
     PolyesterValidationError,
     is_not_found,
-    is_trigger_already_ended,
 )
 from polyester.gen.orders.v1.orders_connect import OrdersServiceClient
 from polyester.gen.orders.v1.orders_pb2 import CancelOrderRequest
@@ -92,7 +92,6 @@ from polyester.models import (
     OrderTransfer,
     PreviewOrderResult,
     StopAllTradingResult,
-    StopAllTradingTriggerFailure,
 )
 from polyester.models.private_orders import PrivateOrdersEvent
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
@@ -111,22 +110,6 @@ from polyester.services._symbols import (
 )
 from polyester.services._validation import validate_limit, validate_time_range
 from polyester.types import Quantity
-
-if TYPE_CHECKING:
-    from polyester.services.triggers import AsyncTriggersService
-
-# Trigger statuses a trigger can still fire from; stop_all_trading cancels them.
-LIVE_TRIGGER_STATUSES = ("created", "armed", "running", "paused")
-_STOP_ALL_TRIGGERS_PAGE = 1000
-_TRIGGER_NOT_FOUND = "ERROR_CODE_TRIGGER_NOT_FOUND"
-
-
-def _stop_all_already_ended(exc: Exception) -> bool:
-    """A cancel refused because the trigger or OCO, listed as live, has ended."""
-    return is_trigger_already_ended(exc) or (
-        isinstance(exc, PolyesterApiError) and exc.code == _TRIGGER_NOT_FOUND
-    )
-
 
 # GetBatchReplaceStatus keeps a batch's status this long from acceptance.
 BATCH_REPLACE_STATUS_WINDOW_SECONDS = 60.0
@@ -231,7 +214,6 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         default_account_id: str | int | None = None,
         realtime: AsyncRealtimeClient | None = None,
         wait_for_catalogs: CatalogWait | None = None,
-        triggers: AsyncTriggersService | None = None,
     ) -> None:
         super().__init__(transport)
         self._catalogs = catalogs
@@ -239,7 +221,6 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         self._default_account_id = default_account_id
         self._realtime = realtime
         self._wait_for_catalogs = wait_for_catalogs
-        self._triggers = triggers
 
     def _order_scales(self, symbol_id: int) -> tuple[int | None, int | None]:
         """The pair's (base, quote) quantity scales the loaded catalogs know.
@@ -868,108 +849,49 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         sub_account_id: str | int | None = None,
         symbol: str | None = None,
     ) -> StopAllTradingResult:
-        """Cancel every live trigger, then every open order.
+        """Stop all automated and resting trading: every trigger and open order.
 
-        Without ``include_triggers``, cancel-all and the dead-man switch cancel
-        open orders only: an armed stop still fires later. One
-        :meth:`cancel_all` with ``include_triggers=True`` stops both in one
-        request, and ``triggers.cancel_all`` cancels triggers alone. This lists
-        the live
-        triggers (``created``, ``armed``, ``running``, ``paused``; attached legs
-        included) page by page, cancels each, and only then calls
-        :meth:`cancel_all`, so an order a trigger places before its cancel is
-        still canceled. ``symbol`` limits both steps to one market. The two
-        legs of an OCO are canceled together, once, with
-        ``triggers.cancel_oco`` by their ``order_list_id``, since canceling
-        one leg ends the other.
+        One :meth:`cancel_all` with ``include_triggers=True``. It stops every
+        matching trigger created before the request is accepted, attached
+        legs and both legs of an OCO included, and requests the cancellation
+        of every matching open order, those triggers placed included. None of
+        those triggers places an order after the answer. ``symbol`` limits it
+        to one market. ``result.cancel_all.matched_triggers`` counts the
+        triggers it stopped, and ``matched_orders`` the orders. The result
+        confirms admission, not completion. A blank ``symbol`` is refused
+        before anything is sent.
 
-        An error while listing the triggers is raised before anything is
-        canceled. A trigger or OCO whose cancel is refused because it has
-        ended since the listing (``ERROR_CODE_TRIGGER_STATUS_INVALID``, see
-        :func:`~polyester.errors.is_trigger_already_ended`, or
-        ``ERROR_CODE_TRIGGER_NOT_FOUND``), after a fill or an expiry for
-        example, is stopped, not failed. A trigger whose cancel fails for any
-        other reason is recorded in ``trigger_failures`` with its error (each
-        listed leg of an OCO whose cancel failed); the other triggers are
-        still canceled and the cancel-all still runs. An error from the
-        cancel-all itself is raised. A blank ``symbol`` is refused before
-        anything is listed or canceled.
+        A matched order the server could not submit for cancellation is not
+        canceled: when ``failed_cancels`` is above 0, or the answer is not
+        ``"submitted"``, it raises
+        :class:`~polyester.errors.PolyesterStopAllTradingIncompleteError`,
+        which carries the result and says to call it again. Per the public
+        contract, every matched trigger is still stopped whenever the request
+        is accepted and is not a dry run, even when some order cancels fail:
+        ``failed_cancels`` counts orders only.
+
+        It lists no triggers first, so no listing can fail before the orders
+        are canceled, and a trigger created while it runs is stopped too.
 
         It takes no ``request_id``: every call, a retry included, cancels
-        fresh, so it stops every trigger and open order live when it runs.
-        The trigger cancels carry no request ID, and the cancel-all is sent
-        with a request ID generated for that call alone. A reused cancel-all
+        fresh, with a request ID generated for that call alone, so it stops
+        every trigger and open order live when it runs. A reused cancel-all
         ``request_id`` would replay the first answer and leave working every
         order admitted since. After a timeout or an unknown outcome, call it
         again.
         """
-        if self._triggers is None:
-            raise PolyesterValidationError("stop_all_trading needs the client's triggers service")
-        # The final cancel_all refuses a blank symbol: refuse it here, before
-        # any trigger is canceled.
-        _cancel_all_symbol(symbol)
-        scope = self._resolve_sub_account_id(sub_account_id, account=account)
-        # The resolved account, named explicitly so each step acts on it
-        # whatever the client's default is: "main" for the main account.
-        explicit_scope: dict[str, Any] = (
-            {"sub_account_id": scope} if scope is not None else {"account": "main"}
+        # No request_id: the cancel-all generates a fresh one, so a retried
+        # stop never replays an earlier cancel-all.
+        cancel_all = await self.cancel_all(
+            account=account,
+            sub_account_id=sub_account_id,
+            symbol=symbol,
+            include_triggers=True,
         )
-        # Each cancel to send, in listing order: a trigger, keyed by its ID,
-        # or an OCO, keyed by its order_list_id, with the legs listed.
-        targets: dict[tuple[str, str], list[str]] = {}
-        seen_triggers: set[str] = set()
-        seen_tokens: set[str] = set()
-        page_token: str | None = None
-        while True:
-            page = await self._triggers.list(
-                **explicit_scope,
-                symbol=symbol,
-                status=LIVE_TRIGGER_STATUSES,
-                limit=_STOP_ALL_TRIGGERS_PAGE,
-                page_token=page_token,
-            )
-            for trigger in page.triggers:
-                if not trigger.trigger_id or trigger.trigger_id in seen_triggers:
-                    continue
-                seen_triggers.add(trigger.trigger_id)
-                if trigger.order_list_id:
-                    key = ("oco", trigger.order_list_id)
-                else:
-                    key = ("trigger", trigger.trigger_id)
-                targets.setdefault(key, []).append(trigger.trigger_id)
-            if not page.next_page_token:
-                break
-            if page.next_page_token in seen_tokens:
-                raise PolyesterResponseContractError(
-                    "ListTriggers", "next_page_token repeats an earlier page"
-                )
-            seen_tokens.add(page.next_page_token)
-            page_token = page.next_page_token
-        canceled: list[str] = []
-        failures: list[StopAllTradingTriggerFailure] = []
-        for (kind, target_id), legs in targets.items():
-            try:
-                if kind == "oco":
-                    await self._triggers.cancel_oco(
-                        order_list_id=target_id, **explicit_scope
-                    )
-                else:
-                    await self._triggers.cancel(trigger_id=target_id, **explicit_scope)
-            except Exception as exc:
-                if not _stop_all_already_ended(exc):
-                    failures.extend(
-                        StopAllTradingTriggerFailure(trigger_id=leg, error=exc) for leg in legs
-                    )
-                continue
-            canceled.extend(legs)
-        # No request_id: the SDK generates a fresh one, so a retried stop
-        # never replays an earlier cancel-all.
-        cancel_all = await self.cancel_all(**explicit_scope, symbol=symbol)
-        return StopAllTradingResult(
-            canceled_trigger_ids=canceled,
-            trigger_failures=failures,
-            cancel_all=cancel_all,
-        )
+        result = StopAllTradingResult(cancel_all=cancel_all)
+        if cancel_all.status != "submitted" or cancel_all.failed_cancels:
+            raise PolyesterStopAllTradingIncompleteError(result)
+        return result
 
     async def batch_replace(
         self,

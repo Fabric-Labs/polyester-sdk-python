@@ -20,7 +20,6 @@ from polyester.auth import ApiKeyCredentials
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.services.orders import AsyncOrdersService
-from polyester.services.triggers import AsyncTriggersService
 from polyester.transport import TransportConfig, TransportFactory
 
 LIST_PATH = "/triggers.v1.TriggersService/ListTriggers"
@@ -63,10 +62,13 @@ class _ReplayingExchange:
             req = orders_pb2.CancelAllOrdersRequest.FromString(request.get_data())
             self.cancel_all_request_ids.append(req.request_id)
             if req.request_id not in self._replies:
-                # A first request covers every order admitted before it; a
-                # replay returns this answer and covers nothing new.
+                # A first request covers every order admitted before it, and
+                # with include_triggers every trigger; a replay returns this
+                # answer and covers nothing new.
                 canceled = len(self.open_orders)
                 self.open_orders.clear()
+                if req.include_triggers:
+                    self.live_triggers.clear()
                 self._replies[req.request_id] = orders_pb2.CancelAllOrdersResponse(
                     status=orders_pb2.CancelAllOrdersResponse.SUBMITTED,
                     matched_orders=canceled,
@@ -92,8 +94,7 @@ async def test_a_retry_cancels_orders_and_triggers_placed_since_the_first_call(
     transport = TransportFactory(
         TransportConfig(api_url=httpserver.url_for("").rstrip("/")), credentials=_credentials()
     )
-    triggers = AsyncTriggersService(transport, None, None)  # type: ignore[arg-type]
-    orders = AsyncOrdersService(transport, None, None, triggers=triggers)  # type: ignore[arg-type]
+    orders = AsyncOrdersService(transport, None, None)  # type: ignore[arg-type]
     try:
         exchange.open_orders = {1, 2}
         exchange.live_triggers = {11}
@@ -111,7 +112,6 @@ async def test_a_retry_cancels_orders_and_triggers_placed_since_the_first_call(
 
     assert exchange.open_orders == set(), "the retry left an order working"
     assert exchange.live_triggers == set()
-    assert len(retry.canceled_trigger_ids) == 1
     assert retry.cancel_all is not None and retry.cancel_all.total_cancelled == 1
     first_id, retry_id = exchange.cancel_all_request_ids
     assert first_id and retry_id and first_id != retry_id

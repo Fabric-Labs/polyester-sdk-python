@@ -8,7 +8,7 @@ from polyester._problem import HTTPProblem
 
 if TYPE_CHECKING:
     from polyester.models.system import ServerTime
-    from polyester.models.trading import OrderFieldViolation
+    from polyester.models.trading import OrderFieldViolation, StopAllTradingResult
 
 # Stable auth.v1.AuthErrorDetail codes used for MFA control flow.
 # Prefer these over ConnectError message text.
@@ -958,6 +958,38 @@ class PolyesterSubscriptionEndedError(PolyesterRealtimeError):
         self.server_reason = server_reason
         self.reason = reason
         self.__cause__ = cause
+
+
+class PolyesterStopAllTradingIncompleteError(PolyesterError):
+    """Raised by ``orders.stop_all_trading`` when the server accepted its
+    cancel-all but it did not cancel every matched order.
+
+    ``failed_cancels`` matched orders could not be submitted for cancellation
+    and may still be open, or the answer's ``status`` was not ``"submitted"``
+    (a ``"dry_run"`` canceled nothing). ``result`` is the stop's result. The
+    outcome is known, so :func:`mutation_outcome_unknown` reports ``False``.
+    Call ``stop_all_trading`` again: each call cancels fresh, so a second call
+    covers the orders this one left.
+    """
+
+    _outcome_known = True
+
+    def __init__(self, result: StopAllTradingResult) -> None:
+        cancel_all = result.cancel_all
+        self.result = result
+        self.status = cancel_all.status if cancel_all is not None else None
+        self.failed_cancels = cancel_all.failed_cancels if cancel_all is not None else 0
+        if self.status != "submitted":
+            message = (
+                f"stop all trading was answered {self.status}, not submitted, and canceled "
+                "nothing; call it again"
+            )
+        else:
+            message = (
+                f"stop all trading could not submit {self.failed_cancels} matched orders for "
+                "cancellation, which may still be open; call it again"
+            )
+        super().__init__(message)
 
 
 def _is_outcome_unknown_api_error(err: BaseException) -> bool:

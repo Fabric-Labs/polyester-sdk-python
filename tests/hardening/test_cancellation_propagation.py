@@ -12,6 +12,7 @@ The interleaving tests draw cancellation and server timing from one seed. Set
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -92,6 +93,26 @@ async def _cancel_once_arrived(
     return task
 
 
+@asynccontextmanager
+async def _timeout_once_arrived(arrived: asyncio.Event) -> AsyncIterator[None]:
+    """``asyncio.timeout`` around the body that expires once ``arrived`` is
+    set: the read it cuts short is in flight, however long the call took to
+    get there. Not a deadline that also has to cover getting there."""
+    async with asyncio.timeout(None) as deadline:
+
+        async def expire() -> None:
+            # Bounded only so a call that never gets there fails, not hangs.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(arrived.wait(), 30.0)
+            deadline.reschedule(asyncio.get_running_loop().time())
+
+        expiry = asyncio.create_task(expire())
+        try:
+            yield
+        finally:
+            expiry.cancel()
+
+
 def _supply(client: AsyncPolyester) -> Callable[[], Awaitable[object]]:
     return lambda: client.chain_analytics.get_zipped_asset_supply(zipped_asset_id=1, range="1d")
 
@@ -170,8 +191,9 @@ async def test_retried_read_under_asyncio_timeout_raises_timeout_error() -> None
     api = _HangingApi(before_hang=[UNAVAILABLE])
     async with _client(api.handle) as client:
         with pytest.raises(TimeoutError):
-            async with asyncio.timeout(0.3):
+            async with _timeout_once_arrived(api.arrived):
                 await client.triggers.get(trigger_id=1)
+        assert api.arrived.is_set(), "the retry never started"
         await asyncio.sleep(0.2)
     assert api.paths == [TRIGGER_PATH] * 2
 
@@ -226,7 +248,7 @@ async def test_realtime_snapshot_setup_under_asyncio_timeout_raises_timeout_erro
     try:
         async with _client(api.handle, ws_url=ws.ws_url()) as client:
             with pytest.raises(TimeoutError):
-                async with asyncio.timeout(0.5):
+                async with _timeout_once_arrived(api.arrived):
                     await client.market_overview.create_subscription(on_error=errors.append)
             assert api.arrived.is_set(), "the snapshot read never started"
             await wait_until(lambda: ws.active == 0, 2.0)

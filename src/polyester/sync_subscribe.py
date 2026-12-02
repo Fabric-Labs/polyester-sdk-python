@@ -55,14 +55,17 @@ class SyncSubscription:
         An invalid bucket raises :class:`PolyesterValidationError` here, in the caller,
         and keeps the current bucket.
         """
-        if self._holder is None:
+        holder = self._holder
+        if holder is None:
             return
-        sub = self._holder.get("sub")
-        if sub is not None and hasattr(sub, "set_bucket"):
-            parse_bucket_ticks(bucket)
-            # Once the client has closed there is no stream left to change.
-            with contextlib.suppress(RuntimeError):
-                self._loop.call_soon_threadsafe(sub.set_bucket, bucket)
+        if not holder.get("buckets") and not hasattr(holder.get("sub"), "set_bucket"):
+            return
+        parse_bucket_ticks(bucket)
+        # Applied on the client loop: before the stream is set up, the latest
+        # bucket asked for is applied once it is. Once the client has closed
+        # there is no stream left to change.
+        with contextlib.suppress(RuntimeError):
+            self._loop.call_soon_threadsafe(_apply_bucket, holder, bucket)
 
     def since_last_publication(self) -> float | None:
         """An order book's ``since_last_publication``; ``None`` for other streams."""
@@ -190,6 +193,24 @@ class SyncSubscriptions:
         return len(self._held)
 
 
+def _apply_bucket(holder: dict[str, object | None], bucket: str | None) -> None:
+    """On the client loop: change the stream's bucket, or keep it for the
+    stream until it is set up."""
+    sub = holder.get("sub")
+    if sub is None:
+        holder["bucket"] = bucket
+        holder["bucket_pending"] = True
+    else:
+        sub.set_bucket(bucket)  # type: ignore[attr-defined]
+
+
+def _bind(holder: dict[str, object | None], sub: object) -> None:
+    """Make ``sub`` the handle's stream, with the bucket asked for before."""
+    holder["sub"] = sub
+    if holder.pop("bucket_pending", False):
+        sub.set_bucket(holder.pop("bucket", None))  # type: ignore[attr-defined]
+
+
 def _keep_signals(holder: dict[str, object | None], sub: object) -> None:
     """Copy a closing stream's reconnect signals onto its handle's holder."""
     holder["resubscribed"] = getattr(sub, "resubscribed", 0)
@@ -205,19 +226,25 @@ def subscribe_sync(
     on_event: Callable[[T], object],
     on_error: Callable[[Exception], object] | None = None,
     on_closed: Callable[[SyncSubscription], object] | None = None,
+    buckets: bool = False,
 ) -> SyncSubscription:
     if on_client_loop(loop):
         # Waiting on the client loop from the client loop can never finish.
         raise PolyesterRealtimeError("subscribe_sync cannot be called from a client callback")
 
-    holder: dict[str, object | None] = {"sub": None, "task": None, "closed": False}
+    holder: dict[str, object | None] = {
+        "sub": None,
+        "task": None,
+        "closed": False,
+        "buckets": buckets,
+    }
 
     async def _consume(sub: AsyncSubscription[T] | None = None) -> None:
         event: T | None = None
         try:
             if sub is None:
                 sub = await subscribe()
-            holder["sub"] = sub
+            _bind(holder, sub)
             async for event in sub:
                 # A close from a callback returns before the stream stops, and
                 # events can be ready without a suspension point: stop here.
@@ -242,9 +269,17 @@ def subscribe_sync(
             else:
                 raise
         else:
+            # A managed stream ends, without raising, on a failure it keeps:
+            # report it as one, unless this handle's close stopped delivery.
+            failure = None if holder["closed"] else getattr(sub, "_terminal_error", None)
             sub = event = None
             # The stream ended, or a close stopped delivery: nothing to stream.
             handle.close()
+            if failure is not None:
+                if on_error is not None:
+                    on_error(failure)
+                else:
+                    raise failure
 
     async def _close() -> None:
         try:
@@ -279,7 +314,7 @@ def subscribe_sync(
         if on_error is None:
             # With no callback to report to, a setup failure must reach the caller.
             sub = await subscribe()
-            holder["sub"] = sub
+            _bind(holder, sub)
         holder["task"] = asyncio.create_task(_consume(sub))
 
     # Built first: the consumer closes it when delivery ends, possibly before

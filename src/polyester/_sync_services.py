@@ -227,6 +227,7 @@ class _SyncSubscribeService(_SyncService):
         async_attr: str,
         on_event: Callable[[Any], object],
         on_error: Callable[[Exception], object] | None,
+        buckets: bool = False,
         **kwargs: Any,
     ) -> SyncSubscription:
         subscribe_fn = getattr(self._service, async_attr)
@@ -236,6 +237,7 @@ class _SyncSubscribeService(_SyncService):
             on_event=on_event,
             on_error=on_error,
             on_closed=self._active_subscriptions.discard,
+            buckets=buckets,
         )
         self._active_subscriptions.add(handle)
         return handle
@@ -480,6 +482,7 @@ class SyncOrderbookService(_SyncSubscribeService):
             "create_subscription",
             on_event,
             on_error,
+            buckets=True,
             symbol=symbol,
             symbol_id=symbol_id,
             depth=depth,

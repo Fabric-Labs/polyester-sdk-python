@@ -25,6 +25,12 @@ class MarketOverviewSubscription:
         self._start_task = start_task
 
     @property
+    def _terminal_error(self) -> BaseException | None:
+        """The failure that closed the subscription, for the sync client to
+        report; ``None`` while it runs and after a close."""
+        return getattr(self._stream, "terminal_error", None)
+
+    @property
     def last_error(self) -> BaseException | None:
         stream = self._stream
         return getattr(stream, "last_error", None)

@@ -111,4 +111,9 @@ def test_sync_set_bucket_refuses_invalid_bucket_in_the_caller() -> None:
         sync.set_bucket("abc")
     loop.call_soon_threadsafe.assert_not_called()
     sync.set_bucket("0.01")
-    loop.call_soon_threadsafe.assert_called_once_with(target.set_bucket, "0.01")
+    # Applied on the client loop, to the stream bound then.
+    loop.call_soon_threadsafe.assert_called_once()
+    callback, *args = loop.call_soon_threadsafe.call_args.args
+    target.set_bucket.assert_not_called()
+    callback(*args)
+    target.set_bucket.assert_called_once_with("0.01")

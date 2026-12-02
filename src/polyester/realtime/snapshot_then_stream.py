@@ -91,6 +91,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._request_refresh_task: asyncio.Task[None] | None = None
         self._refresh_requested = False
         self._last_error: BaseException | None = None
+        # The failure that closed the subscription, if one did.
+        self._failure: BaseException | None = None
         self._initial_handshake: asyncio.Future[None] | None = None
 
     @property
@@ -101,9 +103,17 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
     def err(self) -> BaseException | None:
         return self._last_error
 
+    @property
+    def terminal_error(self) -> BaseException | None:
+        """The failure that closed the subscription; ``None`` while it runs and
+        after a close."""
+        return self._failure
+
     async def start(self) -> None:
         if self._runner_task is not None:
             return
+        # Closed with the client: a closed client starts none.
+        self._realtime._track_managed(self)
         self._initial_handshake = asyncio.get_running_loop().create_future()
         self._runner_task = asyncio.create_task(self._run_ws_loop())
         try:
@@ -187,6 +197,24 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 await asyncio.wait_for(self._runner_task, timeout=2.0)
         if self._ws_sub is not None:
             await self._ws_sub.aclose()
+        self._realtime._untrack_managed(self)
+
+    async def _close_for_client(self) -> None:
+        """Close as the client closes: end the readers and stop, reporting
+        nothing."""
+        self._stop_quietly()
+        await self.aclose()
+
+    def _stop_quietly(self) -> None:
+        if self._disposed:
+            return
+        self._disposed = True
+        self._generation += 1
+        with self._state_lock:
+            self._ready = False
+            self._pending.clear()
+        self._notify(self._on_terminal)
+        self._realtime._untrack_managed(self)
 
     def _take_pending(self) -> list[TPublication]:
         with self._state_lock:
@@ -337,6 +365,10 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     self._handle_publication(message)
                     if self._disposed:
                         break
+                if self._realtime._closed:
+                    # The client closed: nothing will reconnect.
+                    self._stop_quietly()
+                    break
                 if isinstance(sub.error, _TERMINAL_STREAM_ERRORS):
                     self._fail_closed(sub.error)
                 elif sub.error is not None:
@@ -349,6 +381,13 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             except _TERMINAL_STREAM_ERRORS as exc:
                 self._fail_closed(exc)
             except Exception as exc:
+                if self._realtime._closed and not self._disposed:
+                    # "Realtime client is closed" ends the loop: no retry.
+                    handshake = self._initial_handshake
+                    if handshake is not None and not handshake.done():
+                        handshake.set_exception(exc)
+                    self._stop_quietly()
+                    break
                 if not self._disposed:
                     self._last_error = exc
                     if (
@@ -384,7 +423,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         if self._disposed:
             return
         self._last_error = error
+        self._failure = error
         self._disposed = True
+        self._realtime._untrack_managed(self)
         handshake = self._initial_handshake
         if handshake is not None and not handshake.done():
             handshake.set_exception(error)

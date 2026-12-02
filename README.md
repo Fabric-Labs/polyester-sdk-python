@@ -998,9 +998,14 @@ parent's other legs when `oco` is set, so the position loses that protection;
 other attached legs keep protecting the parent's filled quantity. To stop all automated
 trading, call `orders.stop_all_trading()`: one `cancel_all` with
 `include_triggers=True`. It stops every trigger created before the request is
-accepted (attached legs and both legs of an OCO included) and cancels every
-open order, those triggers placed included; none of those triggers places an
-order after the answer. `symbol=` limits it to one market. It lists no
+accepted (attached legs and both legs of an OCO included) and requests the
+cancellation of every open order, those triggers placed included; none of
+those triggers places an order after the answer. `symbol=` limits it to one
+market. A matched order the server could not submit for cancellation
+(`failed_cancels` above 0), or an answer other than `"submitted"`, raises
+`PolyesterStopAllTradingIncompleteError`, which carries the result and says to
+call it again; the triggers are still stopped whenever the request is accepted
+and is not a dry run, as `failed_cancels` counts orders only. It lists no
 triggers first, so no listing can fail before the orders are canceled, and a
 trigger created while it runs is stopped too. The result's `cancel_all` counts
 the stopped triggers in `matched_triggers` and the orders in `matched_orders`.

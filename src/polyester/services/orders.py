@@ -53,6 +53,7 @@ from polyester.errors import (
     PolyesterRateLimitError,
     PolyesterResponseContractError,
     PolyesterServerError,
+    PolyesterStopAllTradingIncompleteError,
     PolyesterTransportError,
     PolyesterValidationError,
     is_not_found,
@@ -852,12 +853,22 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
 
         One :meth:`cancel_all` with ``include_triggers=True``. It stops every
         matching trigger created before the request is accepted, attached
-        legs and both legs of an OCO included, and cancels every matching open
-        order, those triggers placed included. None of those triggers places
-        an order after the answer. ``symbol`` limits it to one market.
-        ``result.cancel_all.matched_triggers`` counts the triggers it stopped,
-        and ``matched_orders`` the orders. The result confirms admission, not
-        completion. A blank ``symbol`` is refused before anything is sent.
+        legs and both legs of an OCO included, and requests the cancellation
+        of every matching open order, those triggers placed included. None of
+        those triggers places an order after the answer. ``symbol`` limits it
+        to one market. ``result.cancel_all.matched_triggers`` counts the
+        triggers it stopped, and ``matched_orders`` the orders. The result
+        confirms admission, not completion. A blank ``symbol`` is refused
+        before anything is sent.
+
+        A matched order the server could not submit for cancellation is not
+        canceled: when ``failed_cancels`` is above 0, or the answer is not
+        ``"submitted"``, it raises
+        :class:`~polyester.errors.PolyesterStopAllTradingIncompleteError`,
+        which carries the result and says to call it again. Per the public
+        contract, every matched trigger is still stopped whenever the request
+        is accepted and is not a dry run, even when some order cancels fail:
+        ``failed_cancels`` counts orders only.
 
         It lists no triggers first, so no listing can fail before the orders
         are canceled, and a trigger created while it runs is stopped too.
@@ -877,7 +888,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             symbol=symbol,
             include_triggers=True,
         )
-        return StopAllTradingResult(cancel_all=cancel_all)
+        result = StopAllTradingResult(cancel_all=cancel_all)
+        if cancel_all.status != "submitted" or cancel_all.failed_cancels:
+            raise PolyesterStopAllTradingIncompleteError(result)
+        return result
 
     async def batch_replace(
         self,

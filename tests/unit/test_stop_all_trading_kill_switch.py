@@ -16,10 +16,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
+from polyester import Polyester
 from polyester.auth import ApiKeyCredentials
 from polyester.catalogs import CatalogManager
 from polyester.codecs.scalars import format_id
-from polyester.errors import PolyesterAuthError, PolyesterError
+from polyester.errors import (
+    PolyesterAuthError,
+    PolyesterError,
+    PolyesterStopAllTradingIncompleteError,
+    mutation_outcome_unknown,
+)
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.services.orders import AsyncOrdersService
@@ -202,3 +208,36 @@ async def test_an_incomplete_cancel_all_is_raised(
     with pytest.raises(PolyesterError, match="call it again") as info:
         await _stop_all(httpserver, exchange)
     assert named in str(info.value)
+    error = info.value
+    assert isinstance(error, PolyesterStopAllTradingIncompleteError)
+    assert error.result.cancel_all is not None
+    assert error.result.cancel_all.matched_orders == 3
+    assert error.failed_cancels == answer.failed_cancels
+    assert not mutation_outcome_unknown(error), "the outcome is known"
+
+
+def test_the_sync_client_raises_an_incomplete_cancel_all_too(httpserver: HTTPServer) -> None:
+    answer = orders_pb2.CancelAllOrdersResponse(
+        status=orders_pb2.CancelAllOrdersResponse.SUBMITTED,
+        matched_orders=3,
+        submitted_cancels=1,
+        failed_cancels=2,
+    )
+    exchange = _Exchange(answer=answer)
+    httpserver.expect_request(CANCEL_ALL_PATH, method="POST").respond_with_handler(exchange)
+    private = Ed25519PrivateKey.generate()
+    client = Polyester(
+        api_url=httpserver.url_for("").rstrip("/"),
+        ws_url="ws://127.0.0.1:9/unused",
+        api_key_id="ak_test",
+        api_private_key=private.private_bytes_raw(),
+        hydrate_catalogs=False,
+    )
+    try:
+        with pytest.raises(PolyesterStopAllTradingIncompleteError, match="call it again") as info:
+            client.orders.stop_all_trading()
+    finally:
+        client.close()
+    assert info.value.failed_cancels == 2
+    [cancel_all] = exchange.cancel_alls
+    assert cancel_all.include_triggers

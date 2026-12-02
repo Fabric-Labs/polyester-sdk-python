@@ -64,7 +64,9 @@ def create_oco_to_proto(
     ``/`` or ``-``) and is sent unchanged; otherwise ``PolyesterValidationError``.
     Each leg is encoded as an order's attached take-profit or stop-loss leg; a
     refused trigger price answers ``TRIGGER_PRICE_INVALID`` and a refused limit
-    price ``BAD_PRICE``, as the API answers them for an OCO.
+    price ``BAD_PRICE``, as the API answers them for an OCO. A leg given as a
+    dict follows :func:`~polyester.codecs.orders.risk_policy_from_dict`'s rule
+    for a field spelled twice.
     """
     built = call(
         pure._oco_request,

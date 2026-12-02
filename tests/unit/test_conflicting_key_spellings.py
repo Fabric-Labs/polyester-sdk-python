@@ -262,3 +262,19 @@ def test_a_spelling_set_to_none_counts_as_absent(leg, name) -> None:
 def test_spellings_that_encode_differently_are_still_refused(snake, camel, a, b) -> None:
     with pytest.raises(PolyesterValidationError, match=_both_keys(snake, camel)):
         _oco(_leg(snake, camel, a, b))
+
+
+# A nested object whose key is not a string is compared like any other, and
+# refused by the encoder as main refuses it: never a bare AttributeError.
+def test_a_non_string_key_in_a_nested_spelling_is_refused_by_the_encoder() -> None:
+    leg = {"trigger_price": "90", "trigger_price_source": {1: "x"}, "triggerPriceSource": {1: "x"}}
+    with pytest.raises(
+        PolyesterValidationError, match="trigger_price_source must be last or index"
+    ):
+        _oco(leg)
+
+
+def test_a_non_string_key_in_a_spelled_twice_leg_is_an_unsupported_field() -> None:
+    risk = {"take_profit": {1: "x"}, "takeProfit": {1: "x"}}
+    with pytest.raises(PolyesterValidationError, match="take_profit has unsupported fields: 1"):
+        risk_policy_from_dict(risk, symbol="BTC-USDT", side="buy")

@@ -667,6 +667,8 @@ class AsyncRealtimeClient:
         on_renewal_error: Callable[[BaseException], None] | None = None,
         on_overflow: Callable[[BaseException], None] | None = None,
     ) -> None:
+        # Made before anything can fail, so the cleanup below always has it.
+        pending: deque[Ping | Publication | Reply | Unsubscribe] = deque()
         try:
             # A private channel sends its tokens once the handshake succeeds: never
             # follow a handshake redirect for one.
@@ -684,7 +686,6 @@ class AsyncRealtimeClient:
                     raise PolyesterRealtimeError(
                         "server did not negotiate centrifuge-protobuf websocket subprotocol"
                     )
-                pending: deque[Ping | Publication | Reply | Unsubscribe] = deque()
                 renewer: TokenRenewer | None = None
                 if is_private_channel(channel):
                     http = self._require_http()

@@ -655,6 +655,20 @@ class AsyncRealtimeClient:
         task = asyncio.create_task(runner())
         sub._task = task
         task.add_done_callback(sub._worker_done)
+
+        def settle_ready(_task: asyncio.Task[None]) -> None:
+            # A worker cancelled before its first step, by a close racing this
+            # subscribe, never reaches its own handling: end the wait here.
+            if not ready.done():
+                ready.set_exception(
+                    PolyesterRealtimeError(
+                        "realtime client closed during subscription setup"
+                        if self._closed
+                        else "realtime subscription ended before handshake"
+                    )
+                )
+
+        task.add_done_callback(settle_ready)
         self._track_sub(sub)
         try:
             await ready

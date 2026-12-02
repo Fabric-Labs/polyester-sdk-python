@@ -775,16 +775,35 @@ def polyester(
       if values[name] is not None:
         raise _err(f"{name} is assigned by the host; leave it out")
 
-  # The value of a field given in snake_case, camelCase or both: both must agree.
+  # The value of a field given in snake_case, camelCase or both. A key set to
+  # None counts as absent; two spellings must encode alike (see _norm).
   def _first(data, *names):
     keys = [key for name in names for key in (name, _camel(name)) if data.get(key) is not None]
     for key in keys[1:]:
-      if data[key] != data[keys[0]]:
+      if _norm(data[key]) != _norm(data[keys[0]]):
         raise _err(f"{keys[0]} and {key} differ; pass one")
     return data[keys[0]] if keys else None
 
+  # A value as encoded: numbers and prices by value, names in any case or
+  # synonym, objects field by field.
+  def _norm(v):
+    if isinstance(v, dict):
+      return {k.replace("_", "").lower(): _norm(v[k]) for k in v if v[k] is not None}
+    v = v.as_decimal() if _is(v, "price") else v
+    if isinstance(v, str):
+      v = v.strip().lower()
+      v = _PRICE_SOURCES.get(v, {"market_ioc": "market", "limit_gtc": "limit"}.get(v, v))
+      try:
+        v = _Decimal(v)
+      except _InvalidOperation:
+        return v
+    return str(v) if isinstance(v, _Decimal) and not v.is_finite() else v
+
   def _has(data, *names):
-    return len([name for name in names if name in data]) > 0
+    return len([key for name in names for key in (name, _camel(name)) if key in data]) > 0
+
+  def _spellings(names):
+    return [key for name in names.split() for key in (name, _camel(name))]
 
   def _reject_unknown(data, allowed, field):
     unknown = [str(key) for key in data if key not in allowed]
@@ -1004,7 +1023,7 @@ def polyester(
       return None
     if not isinstance(value, dict):
       raise _err("peg must be an OrderPeg or a dict")
-    _reject_unknown(value, ("reference", "offset_ticks", "offsetTicks"), "peg")
+    _reject_unknown(value, _spellings("reference offset_ticks"), "peg")
     if "reference" not in value:
       raise _err("peg requires reference ('best_bid' or 'best_ask')")
     reference = value["reference"]
@@ -1019,21 +1038,26 @@ def polyester(
       raise _err("peg offset_ticks is outside int64 range")
     return _put({"reference": _PEG_REFERENCES[key]}, "offsetTicks", str(_int(offset)) if offset else "")
 
-  _RISK_POLICY_KEYS = "take_profit takeProfit stop_loss stopLoss trailing_stop trailingStop oco".split()
-  _RISK_LEG_KEYS = (
-    "trigger_price triggerPrice order_type orderType limit_price limitPrice trigger_price_source "
-    "triggerPriceSource trigger_price_ticks triggerPriceTicks child"
-  ).split()
+  _RISK_POLICY_KEYS = "take_profit stop_loss trailing_stop oco"
+  _RISK_LEG_KEYS = "trigger_price order_type limit_price trigger_price_source trigger_price_ticks child"
+  # distance_ticks and distance_bps have no camelCase spelling.
   _TRAILING_STOP_KEYS = (
-    "trailing_distance_ticks trailingDistanceTicks trailing_distance_bps trailingDistanceBps "
-    "distance_ticks distance_bps max_slippage_ticks maxSlippageTicks max_slippage_bps "
-    "maxSlippageBps activation_price activationPrice activation_price_ticks activationPriceTicks "
-    "limit_price limitPrice limit_price_ticks limitPriceTicks order_type orderType "
-    "trigger_price_source triggerPriceSource"
-  ).split()
+    "trailing_distance_ticks trailing_distance_bps max_slippage_ticks max_slippage_bps activation_price "
+    "activation_price_ticks limit_price limit_price_ticks order_type trigger_price_source"
+  )
 
   def _exit_price(value, field, symbol, path, positive=True):
     return _grid(_PRICE_TICK_SIZE, path, _resolve_price_ticks, value, field, symbol, positive)
+
+  # The ticks of a price given as name (a decimal) or name_ticks, not both; None
+  # when neither is given.
+  def _price_ticks(data, name, field, symbol, path, code):
+    price, ticks = _first(data, name), _first(data, name + "_ticks")
+    if price is not None and ticks is not None:
+      raise _err(f"{field} accepts {name} or {name}_ticks, not both")
+    if price is not None:
+      return _coded(code, _exit_price, price, f"{field}.{name}", symbol, f"{path}.{name}_ticks")
+    return None if ticks is None else _coded(code, _tick_count, ticks, f"{field}.{name}_ticks")
 
   def _risk_child_friendly(order_type, limit_price, field, symbol, path, price_code):
     label = str(order_type).strip().lower() if order_type is not None else "market"
@@ -1063,30 +1087,17 @@ def polyester(
         f"{field}.child.execution is not a wire field; set child.market_ioc "
         "or child.limit_gtc (limit_ioc and limit_fok are not attached-risk children)"
       )
-    _reject_unknown(child, ("market_ioc", "marketIoc", "limit_gtc", "limitGtc"), f"{field}.child")
-    has_market = _has(child, "market_ioc", "marketIoc")
-    if has_market and _has(child, "limit_gtc", "limitGtc"):
+    _reject_unknown(child, _spellings("market_ioc limit_gtc"), f"{field}.child")
+    has_market = _has(child, "market_ioc")
+    if has_market and _has(child, "limit_gtc"):
       raise _err(f"{field}.child must set exactly one of market_ioc or limit_gtc")
-    if _has(child, "limit_gtc", "limitGtc"):
+    if _has(child, "limit_gtc"):
       limit = _first(child, "limit_gtc")
       if not isinstance(limit, dict):
         raise _err(f"{field}.child.limit_gtc must be an object")
-      _reject_unknown(limit, ("price_ticks", "priceTicks", "price"), f"{field}.child.limit_gtc")
-      price, ticks = _first(limit, "price"), _first(limit, "price_ticks")
-      if price is not None and ticks is not None:
-        raise _err(f"{field}.child.limit_gtc accepts price or price_ticks, not both")
-      if price is not None:
-        ticks = _coded(
-          price_code,
-          _exit_price,
-          price,
-          f"{field}.child.limit_gtc.price",
-          symbol,
-          f"{path}.child.limit_gtc.price_ticks",
-        )
-      elif ticks is not None:
-        ticks = _coded(price_code, _tick_count, ticks, f"{field}.child.limit_gtc.price_ticks")
-      else:
+      _reject_unknown(limit, _spellings("price_ticks price"), f"{field}.child.limit_gtc")
+      ticks = _price_ticks(limit, "price", f"{field}.child.limit_gtc", symbol, f"{path}.child.limit_gtc", price_code)
+      if ticks is None:
         raise _err(f"{field} LIMIT child requires limit_price", price_code)
       return {"limitGtc": {"priceTicks": str(ticks)}}
     if has_market:
@@ -1100,25 +1111,11 @@ def polyester(
   def _risk_leg(data, field, symbol, risk_field, trigger_code, limit_code):
     if not isinstance(data, dict):
       raise _err(f"{field} must be an object")
-    _reject_unknown(data, _RISK_LEG_KEYS, field)
+    _reject_unknown(data, _spellings(_RISK_LEG_KEYS), field)
     source = _price_source(_first(data, "trigger_price_source"), f"{field}.trigger_price_source")
     path = f"{risk_field}.{field}"
-    trigger_price = _first(data, "trigger_price")
-    ticks = _first(data, "trigger_price_ticks")
-    if trigger_price is not None and ticks is not None:
-      raise _err(f"{field} accepts trigger_price or trigger_price_ticks, not both")
-    if trigger_price is not None:
-      ticks = _coded(
-        trigger_code,
-        _exit_price,
-        trigger_price,
-        f"{field}.trigger_price",
-        symbol,
-        f"{path}.trigger_price_ticks",
-      )
-    elif ticks is not None:
-      ticks = _coded(trigger_code, _tick_count, ticks, f"{field}.trigger_price_ticks")
-    else:
+    ticks = _price_ticks(data, "trigger_price", field, symbol, path, trigger_code)
+    if ticks is None:
       raise _err(f"{field} requires trigger_price")
     order_type = _first(data, "order_type")
     limit_price = _first(data, "limit_price")
@@ -1139,8 +1136,8 @@ def polyester(
     field = "attached_risk.trailing_stop"
     if not isinstance(data, dict):
       raise _err(f"{field} must be an object")
-    _reject_unknown(data, _TRAILING_STOP_KEYS, field)
-    if _has(data, "order_type", "orderType"):
+    _reject_unknown(data, _spellings(_TRAILING_STOP_KEYS) + ["distance_ticks", "distance_bps"], field)
+    if _has(data, "order_type"):
       raise _err(
         "attached trailing_stop takes no order_type: its child is a limit IOC at "
         "limit_price when the order sells, and a market order when it buys"
@@ -1230,7 +1227,7 @@ def polyester(
       if risk_field.endswith("new_attached_risk"):
         message += "; to remove the order's attached risk, pass clear_attached_risk=True"
       raise _err(message)
-    _reject_unknown(data, _RISK_POLICY_KEYS, "attached_risk")
+    _reject_unknown(data, _spellings(_RISK_POLICY_KEYS), "attached_risk")
     take_profit = _first(data, "take_profit")
     stop_loss = _first(data, "stop_loss")
     trailing = _first(data, "trailing_stop")

@@ -37,10 +37,17 @@ def _held(client: Polyester) -> list[Any]:
     return list(client._active_sync_subscriptions)
 
 
-def _collected(*refs: weakref.ref[Any]) -> bool:
-    for _ in range(3):
+def _collected(*refs: weakref.ref[Any], timeout: float = 5) -> bool:
+    # The realtime client may still be finishing a stream's unsubscribe on its
+    # loop: collect until the references are gone, within the timeout.
+    deadline = time.monotonic() + timeout
+    while True:
         gc.collect()
-    return all(ref() is None for ref in refs)
+        if all(ref() is None for ref in refs):
+            return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.01)
 
 
 class Stream:

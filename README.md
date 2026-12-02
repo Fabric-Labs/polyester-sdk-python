@@ -1123,8 +1123,8 @@ read). Order, fill, trigger, trading-limit and fee reads and order previews cost
 read limit of the account they read: reading one sub-account no longer uses another's
 budget, and a sub-account reads at its own read-limit override, else its VIP tier's limit,
 never its root account's override. Select the sub-account to see its read rule. In
-`api_key_rules` the read rule (third) is enforced on top of the account's: a read is refused
-when either is exhausted. Its placement and cancellation rules are informational only, since
+`api_key_rules` the read rule (third) is enforced on top of the account's: a read or preview
+is refused when either is exhausted. Its placement and cancellation rules are informational only, since
 orders are not limited per API key, so adding keys does not add capacity.
 
 ```python
@@ -2972,6 +2972,18 @@ a closed client raises `PolyesterError`.
 With `on_error`, setup and iteration failures are delivered to it once. Without
 `on_error`, `subscribe_sync` waits for setup and raises a setup failure from the
 call, returning no handle.
+
+When `on_event` raises, or the stream fails or ends, delivery stops and the SDK
+closes the stream at once, as `close()` would: it buffers nothing more, and its
+connection and the updates left in it are released. The handle, and a closed
+stream object that a kept error's traceback refers to, can stay reachable, but
+hold neither. With `on_error`, the exception is delivered to it once, and a
+later `close()` does nothing. Without `on_error`, the exception is the
+subscription's failure: the next `close()` from another thread, or
+`Polyester.close()`, raises it once. An `on_event` that raises
+`asyncio.CancelledError` ends delivery the same way, and nothing is reported. A
+reconnect that `take_resubscribed()` had not reported when the stream closed is
+still reported once.
 
 `on_event` and `on_error` run on the client's event loop. From a callback you
 can close a subscription, the callback's own included, with `close()` or

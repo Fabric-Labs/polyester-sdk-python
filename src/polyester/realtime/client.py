@@ -103,15 +103,30 @@ def enqueue_or_overflow(
     *,
     close: asyncio.Event,
     message: str = "realtime subscription queue full; consumer too slow",
+    record: Callable[[BaseException], None] | None = None,
 ) -> None:
-    """Put an item or fail the subscription on overflow (never silent drop)."""
+    """Put an item or fail the subscription on overflow (never silent drop).
+
+    ``record`` takes the overflow error as it is detected, before the queue
+    closes and before any cleanup can yield: a close during that cleanup
+    cannot lose it."""
     try:
         queue.put_nowait(item)
-    except asyncio.QueueFull as exc:
-        close.set()
-        with contextlib.suppress(asyncio.QueueFull):
-            queue.put_nowait(None)
-        raise PolyesterRealtimeOverflowError(message) from exc
+        return
+    except asyncio.QueueFull:
+        pass
+    # Raised outside the handler: the error carries no QueueFull, whose
+    # traceback would keep the full queue and its updates alive.
+    error = PolyesterRealtimeOverflowError(message)
+    if record is not None:
+        record(error)
+    close.set()
+    with contextlib.suppress(asyncio.QueueFull):
+        queue.put_nowait(None)
+    # This frame stays in the error's traceback: it keeps neither the update
+    # nor the queue.
+    item = queue = None  # type: ignore[assignment]
+    raise error
 
 
 async def next_update(queue: asyncio.Queue[Any], close: asyncio.Event) -> Any:
@@ -163,6 +178,8 @@ class AsyncSubscription(Generic[T]):
         # loop marks it: one lock, so a reconnect is never taken twice or lost.
         self._resubscribed_lock = threading.Lock()
         self._on_closed: Callable[[AsyncSubscription[Any]], None] | None = None
+        # Whether the terminal error has been passed to the on_error callback.
+        self._error_reported = False
 
     @property
     def error(self) -> BaseException | None:
@@ -205,10 +222,46 @@ class AsyncSubscription(Generic[T]):
             self._resubscribed += 1
             self._resubscribed_pending = True
 
+    def _record_error(self, exc: BaseException) -> None:
+        """Record the terminal error as it is detected; it is reported, to
+        the on_error callback, once the worker has caught it or finished."""
+        if self._error is None:
+            self._error = exc
+
     def _set_error(self, exc: BaseException) -> None:
         if self._error is None:
             self._error = exc
-        self._notify_error(exc)
+        if exc is not self._error:
+            self._notify_error(exc)
+            return
+        if not self._error_reported:
+            self._error_reported = True
+            self._notify_error(exc)
+
+    def _worker_done(self, _task: asyncio.Task[None]) -> None:
+        # An error the worker recorded but did not get to catch, its cleanup
+        # cancelled by a close, is reported here.
+        error = self._error
+        if error is None:
+            return
+        if not self._error_reported:
+            self._error_reported = True
+            self._notify_error(error)
+
+    def _release(self) -> None:
+        """Let go of what a closed subscription holds: its buffered updates, its
+        worker and its callbacks. A traceback that keeps the subscription keeps
+        only this closed shell; a later reader ends at once, or raises its
+        terminal error."""
+        with contextlib.suppress(asyncio.QueueEmpty):
+            while True:
+                self._queue.get_nowait()
+        self._queue = asyncio.Queue()
+        self._queue.put_nowait(None)
+        self._close.set()
+        self._task = None
+        self._on_error = None
+        self._on_closed = None
 
     def _notify_error(self, exc: BaseException) -> None:
         if self._on_error is not None:
@@ -223,6 +276,7 @@ class AsyncSubscription(Generic[T]):
         """
         self._on_error = callback
         if callback is not None and self._error is not None:
+            self._error_reported = True
             with contextlib.suppress(BaseException):
                 callback(self._error)
 
@@ -231,16 +285,28 @@ class AsyncSubscription(Generic[T]):
 
     async def __anext__(self) -> T:
         if self._error is not None and self._queue.empty():
+            await self._worker_finished()
             raise self._error
         try:
             item: T = await next_update(self._queue, self._close)
         except StopAsyncIteration:
+            await self._worker_finished()
             if self._error is None:
                 raise
         else:
             return item
         # Raised outside the handler, so the error keeps its own cause.
         raise self._error
+
+    async def _worker_finished(self) -> None:
+        # The queue can close before the worker has recorded why, and an error
+        # recorded early is still propagating through the worker: wait for it,
+        # so a reader that drained the queue raises the failure rather than
+        # ending as if the stream had, and never raises it mid-propagation.
+        # A cancelled reader stops waiting; the worker is not cancelled.
+        task = self._task
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            await asyncio.wait({task})
 
     async def aclose(self) -> None:
         self._close.set()
@@ -458,6 +524,9 @@ class AsyncRealtimeClient:
             signal_ready(None)
 
         async def runner() -> None:
+            # The queue is read through sub, not closed over: a traceback that
+            # keeps this function keeps no queue once the subscription let go
+            # of it.
             nonlocal resume
             try:
                 while not close.is_set():
@@ -465,11 +534,12 @@ class AsyncRealtimeClient:
                         await self._run_subscription_once(
                             channel=channel,
                             decode_batch=decode_batch,
-                            queue=queue,
+                            queue=sub._queue,
                             close=close,
                             on_ready=on_ready,
                             on_member_error=sub._notify_error,
                             on_renewal_error=sub._notify_error,
+                            on_overflow=sub._record_error,
                         )
                     except asyncio.CancelledError:
                         if not ready.done():
@@ -562,10 +632,11 @@ class AsyncRealtimeClient:
                 # Closed first: the end marker may not fit a full queue.
                 close.set()
                 with contextlib.suppress(Exception):
-                    queue.put_nowait(None)
+                    sub._queue.put_nowait(None)
 
         task = asyncio.create_task(runner())
         sub._task = task
+        task.add_done_callback(sub._worker_done)
         self._track_sub(sub)
         try:
             await ready
@@ -594,86 +665,101 @@ class AsyncRealtimeClient:
         on_ready: Callable[[], None] | None = None,
         on_member_error: Callable[[BaseException], None] | None = None,
         on_renewal_error: Callable[[BaseException], None] | None = None,
+        on_overflow: Callable[[BaseException], None] | None = None,
     ) -> None:
-        # A private channel sends its tokens once the handshake succeeds: never
-        # follow a handshake redirect for one.
-        connector = connect_without_redirects if is_private_channel(channel) else websockets.connect
-        async with connector(
-            checked_ws_uri(self._ws_url),
-            open_timeout=10,
-            max_size=WS_MAX_MESSAGE_BYTES,
-            subprotocols=[CENTRIFUGO_PROTOBUF_SUBPROTOCOL],
-            logger=WS_CLIENT_LOGGER,
-        ) as ws:
-            if ws.subprotocol != CENTRIFUGO_PROTOBUF_SUBPROTOCOL:
-                raise PolyesterRealtimeError(
-                    "server did not negotiate centrifuge-protobuf websocket subprotocol"
-                )
-            pending: deque[Ping | Publication | Reply | Unsubscribe] = deque()
-            renewer: TokenRenewer | None = None
-            if is_private_channel(channel):
-                http = self._require_http()
-                credentials = self._require_credentials()
-                api_url = self._require_api_url()
-                connection_token = await fetch_connection_token(
-                    http,
-                    credentials,
-                    api_url=api_url,
-                )
-                connected = await self._centrifugo_connect(
-                    ws, token=connection_token, pending=pending
-                )
-                # The connection token's TTL runs from here, through the rest of setup.
-                connected_at = time.monotonic()
-                subscription_token = await fetch_subscription_token(
-                    http,
-                    credentials,
-                    api_url=api_url,
-                    channel=channel,
-                )
-                subscribed = await self._centrifugo_subscribe(
-                    ws,
-                    channel,
-                    token=subscription_token,
-                    pending=pending,
-                )
-                subscribed_at = time.monotonic()
-
-                async def fetch_renewal_token(kind: RenewalKind) -> str:
-                    if kind == "connection":
-                        return await fetch_connection_token(http, credentials, api_url=api_url)
-                    return await fetch_subscription_token(
-                        http, credentials, api_url=api_url, channel=channel
+        # Made before anything can fail, so the cleanup below always has it.
+        pending: deque[Ping | Publication | Reply | Unsubscribe] = deque()
+        try:
+            # A private channel sends its tokens once the handshake succeeds: never
+            # follow a handshake redirect for one.
+            connector = (
+                connect_without_redirects if is_private_channel(channel) else websockets.connect
+            )
+            async with connector(
+                checked_ws_uri(self._ws_url),
+                open_timeout=10,
+                max_size=WS_MAX_MESSAGE_BYTES,
+                subprotocols=[CENTRIFUGO_PROTOBUF_SUBPROTOCOL],
+                logger=WS_CLIENT_LOGGER,
+            ) as ws:
+                if ws.subprotocol != CENTRIFUGO_PROTOBUF_SUBPROTOCOL:
+                    raise PolyesterRealtimeError(
+                        "server did not negotiate centrifuge-protobuf websocket subprotocol"
                     )
+                renewer: TokenRenewer | None = None
+                if is_private_channel(channel):
+                    http = self._require_http()
+                    credentials = self._require_credentials()
+                    api_url = self._require_api_url()
+                    connection_token = await fetch_connection_token(
+                        http,
+                        credentials,
+                        api_url=api_url,
+                    )
+                    connected = await self._centrifugo_connect(
+                        ws, token=connection_token, pending=pending
+                    )
+                    # The connection token's TTL runs from here, through the rest of setup.
+                    connected_at = time.monotonic()
+                    subscription_token = await fetch_subscription_token(
+                        http,
+                        credentials,
+                        api_url=api_url,
+                        channel=channel,
+                    )
+                    subscribed = await self._centrifugo_subscribe(
+                        ws,
+                        channel,
+                        token=subscription_token,
+                        pending=pending,
+                    )
+                    subscribed_at = time.monotonic()
 
-                renewer = TokenRenewer(
-                    ws,
-                    channel,
-                    unit=self._renewal_unit,
-                    first_id=3,
-                    fetch=fetch_renewal_token,
-                    report=on_renewal_error or (lambda _exc: None),
-                )
-                renewer.schedule("connection", connected_at, connected.expires, connected.ttl)
-                renewer.schedule("subscription", subscribed_at, subscribed.expires, subscribed.ttl)
-            else:
-                await self._centrifugo_connect(ws, pending=pending)
-                await self._centrifugo_subscribe(ws, channel, pending=pending)
-            try:
-                await self._read_subscription(
-                    ws,
-                    channel=channel,
-                    decode_batch=decode_batch,
-                    queue=queue,
-                    close=close,
-                    pending=pending,
-                    renewer=renewer,
-                    on_ready=on_ready,
-                    on_member_error=on_member_error,
-                )
-            finally:
-                if renewer is not None:
-                    await renewer.stop()
+                    async def fetch_renewal_token(kind: RenewalKind) -> str:
+                        if kind == "connection":
+                            return await fetch_connection_token(http, credentials, api_url=api_url)
+                        return await fetch_subscription_token(
+                            http, credentials, api_url=api_url, channel=channel
+                        )
+
+                    renewer = TokenRenewer(
+                        ws,
+                        channel,
+                        unit=self._renewal_unit,
+                        first_id=3,
+                        fetch=fetch_renewal_token,
+                        report=on_renewal_error or (lambda _exc: None),
+                    )
+                    renewer.schedule("connection", connected_at, connected.expires, connected.ttl)
+                    renewer.schedule(
+                        "subscription", subscribed_at, subscribed.expires, subscribed.ttl
+                    )
+                else:
+                    await self._centrifugo_connect(ws, pending=pending)
+                    await self._centrifugo_subscribe(ws, channel, pending=pending)
+                try:
+                    await self._read_subscription(
+                        ws,
+                        channel=channel,
+                        decode_batch=decode_batch,
+                        queue=queue,
+                        close=close,
+                        pending=pending,
+                        renewer=renewer,
+                        on_ready=on_ready,
+                        on_member_error=on_member_error,
+                        on_overflow=on_overflow,
+                    )
+                finally:
+                    if renewer is not None:
+                        await renewer.stop()
+        finally:
+            # A traceback that keeps this frame keeps none of the stream: its
+            # connection, queue, buffered messages and token renewer. The
+            # messages setup held back are dropped wherever the deque is kept.
+            if pending is not None:
+                pending.clear()
+            ws = queue = pending = renewer = None  # type: ignore[assignment]
 
     async def _read_subscription(
         self,
@@ -687,62 +773,80 @@ class AsyncRealtimeClient:
         renewer: TokenRenewer | None,
         on_ready: Callable[[], None] | None,
         on_member_error: Callable[[BaseException], None] | None,
+        on_overflow: Callable[[BaseException], None] | None = None,
     ) -> None:
-        if on_ready is not None:
-            on_ready()
-        subaccounts_channel = channel.startswith(SUBACCOUNTS_CHANNEL_PREFIX)
-        send = renewer.send if renewer is not None else ws.send
-        while not close.is_set():
-            if pending:
-                incoming_messages = list(pending)
-                pending.clear()
-            else:
-                incoming_messages = await self._read_live_frame(ws)
-            for incoming in incoming_messages:
-                if isinstance(incoming, Ping):
-                    await send(pong_command())
-                elif isinstance(incoming, Publication):
-                    if subaccounts_channel:
-                        self._access.note_update(incoming.data)
-                    members = decode_batch(incoming.data)
-                    if close.is_set():
-                        return
-                    for member in members:
-                        if isinstance(member, BaseException):
-                            if on_member_error is not None:
-                                on_member_error(member)
+        try:
+            if on_ready is not None:
+                on_ready()
+            subaccounts_channel = channel.startswith(SUBACCOUNTS_CHANNEL_PREFIX)
+            send = renewer.send if renewer is not None else ws.send
+            while not close.is_set():
+                if pending:
+                    incoming_messages = list(pending)
+                    pending.clear()
+                else:
+                    incoming_messages = await self._read_live_frame(ws)
+                for incoming in incoming_messages:
+                    if isinstance(incoming, Ping):
+                        await send(pong_command())
+                    elif isinstance(incoming, Publication):
+                        if subaccounts_channel:
+                            self._access.note_update(incoming.data)
+                        members = decode_batch(incoming.data)
+                        if close.is_set():
+                            return
+                        for member in members:
+                            if isinstance(member, BaseException):
+                                if on_member_error is not None:
+                                    on_member_error(member)
+                                continue
+                            enqueue_or_overflow(queue, member, close=close, record=on_overflow)
+                    elif isinstance(incoming, Unsubscribe):
+                        if incoming.channel in ("", channel):
+                            raise ServerUnsubscribedError(incoming.code, incoming.reason)
+                    elif isinstance(incoming, Reply):
+                        if renewer is not None and renewer.handle_reply(incoming):
                             continue
-                        enqueue_or_overflow(queue, member, close=close)
-                elif isinstance(incoming, Unsubscribe):
-                    if incoming.channel in ("", channel):
-                        raise ServerUnsubscribedError(incoming.code, incoming.reason)
-                elif isinstance(incoming, Reply):
-                    if renewer is not None and renewer.handle_reply(incoming):
-                        continue
-                    if incoming.error is not None:
-                        raise self._protocol_error(incoming)
+                        if incoming.error is not None:
+                            raise self._protocol_error(incoming)
+        finally:
+            # A traceback that keeps this frame keeps none of the stream: its
+            # connection, queue, buffered and decoded messages.
+            ws = queue = pending = renewer = send = None  # type: ignore[assignment]
+            incoming_messages = incoming = members = member = None  # type: ignore[assignment]
 
     async def _read_live_frame(
         self, ws: ClientConnection
     ) -> list[Ping | Publication | Reply | Unsubscribe]:
         try:
-            raw = await asyncio.wait_for(ws.recv(), timeout=CENTRIFUGO_READ_TIMEOUT)
-        except TimeoutError as exc:
-            raise PolyesterRealtimeError("realtime read timeout") from exc
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            if _is_oversized_websocket_error(exc):
-                raise _TerminalRealtimeError(
-                    f"realtime message exceeds {WS_MAX_MESSAGE_BYTES} bytes"
-                ) from exc
-            raise PolyesterRealtimeError(str(exc)) from exc
-        if not isinstance(raw, bytes):
-            raise _TerminalRealtimeError("received JSON text frame on protobuf websocket")
-        try:
-            return decode_replies(raw)
-        except Exception as exc:
-            raise _TerminalRealtimeError(f"invalid realtime protobuf frame: {exc}") from exc
+            timed_out = False
+            try:
+                raw = await asyncio.wait_for(ws.recv(), timeout=CENTRIFUGO_READ_TIMEOUT)
+            except TimeoutError:
+                timed_out = True
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if _is_oversized_websocket_error(exc):
+                    raise _TerminalRealtimeError(
+                        f"realtime message exceeds {WS_MAX_MESSAGE_BYTES} bytes"
+                    ) from exc
+                raise PolyesterRealtimeError(str(exc)) from exc
+            if timed_out:
+                # Raised outside the handler: the error chains no cancelled
+                # receive, whose frames would keep the connection, and a
+                # message it had partly received, alive.
+                raise PolyesterRealtimeError("realtime read timeout")
+            if not isinstance(raw, bytes):
+                raise _TerminalRealtimeError("received JSON text frame on protobuf websocket")
+            try:
+                return decode_replies(raw)
+            except Exception as exc:
+                raise _TerminalRealtimeError(f"invalid realtime protobuf frame: {exc}") from exc
+        finally:
+            # A traceback that keeps this frame keeps neither the connection
+            # nor the frame read.
+            ws = raw = None  # type: ignore[assignment]
 
     def _require_private_auth(self, channel: str) -> None:
         if self._credentials is None:
@@ -774,8 +878,13 @@ class AsyncRealtimeClient:
         token: str | None = None,
         pending: deque[Ping | Publication | Reply | Unsubscribe] | None = None,
     ) -> Reply:
-        await ws.send(connect_command(1, token))
-        return await self._read_centrifugo_reply(ws, expected_id=1, pending=pending)
+        try:
+            await ws.send(connect_command(1, token))
+            return await self._read_centrifugo_reply(ws, expected_id=1, pending=pending)
+        finally:
+            # A traceback that keeps this frame keeps neither the connection
+            # nor what setup held back.
+            ws = pending = None  # type: ignore[assignment]
 
     async def _centrifugo_subscribe(
         self,
@@ -785,8 +894,13 @@ class AsyncRealtimeClient:
         token: str | None = None,
         pending: deque[Ping | Publication | Reply | Unsubscribe] | None = None,
     ) -> Reply:
-        await ws.send(subscribe_command(2, channel, token))
-        return await self._read_centrifugo_reply(ws, expected_id=2, pending=pending)
+        try:
+            await ws.send(subscribe_command(2, channel, token))
+            return await self._read_centrifugo_reply(ws, expected_id=2, pending=pending)
+        finally:
+            # A traceback that keeps this frame keeps neither the connection
+            # nor what setup held back.
+            ws = pending = None  # type: ignore[assignment]
 
     async def _read_centrifugo_reply(
         self,
@@ -796,26 +910,39 @@ class AsyncRealtimeClient:
         pending: deque[Ping | Publication | Reply | Unsubscribe] | None = None,
     ) -> Reply:
         """Return the reply to ``expected_id``, holding back anything that arrives first."""
-        deadline = time.monotonic() + CENTRIFUGO_REPLY_DEADLINE
-        while True:
-            remaining = deadline - time.monotonic()
-            raw = await asyncio.wait_for(ws.recv(), timeout=min(10, remaining))
-            if not isinstance(raw, bytes):
-                raise PolyesterRealtimeError("received JSON text reply on protobuf websocket")
-            matched: Reply | None = None
-            for incoming in decode_replies(raw):
-                if isinstance(incoming, Ping):
-                    await ws.send(pong_command())
-                elif isinstance(incoming, Reply) and incoming.id == expected_id:
-                    if incoming.error is not None:
-                        raise self._protocol_error(incoming)
-                    matched = incoming
-                elif pending is not None:
-                    if len(pending) >= 200:
-                        raise PolyesterRealtimeOverflowError("realtime setup buffer full")
-                    pending.append(incoming)
-            if matched is not None:
-                return matched
+        try:
+            deadline = time.monotonic() + CENTRIFUGO_REPLY_DEADLINE
+            while True:
+                remaining = deadline - time.monotonic()
+                timed_out = False
+                try:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=min(10, remaining))
+                except TimeoutError:
+                    timed_out = True
+                if timed_out:
+                    # Raised outside the handler: the error chains no cancelled
+                    # receive, whose frames would keep the connection alive.
+                    raise TimeoutError("realtime setup reply timed out")
+                if not isinstance(raw, bytes):
+                    raise PolyesterRealtimeError("received JSON text reply on protobuf websocket")
+                matched: Reply | None = None
+                for incoming in decode_replies(raw):
+                    if isinstance(incoming, Ping):
+                        await ws.send(pong_command())
+                    elif isinstance(incoming, Reply) and incoming.id == expected_id:
+                        if incoming.error is not None:
+                            raise self._protocol_error(incoming)
+                        matched = incoming
+                    elif pending is not None:
+                        if len(pending) >= 200:
+                            raise PolyesterRealtimeOverflowError("realtime setup buffer full")
+                        pending.append(incoming)
+                if matched is not None:
+                    return matched
+        finally:
+            # A traceback that keeps this frame keeps neither the connection
+            # nor the frame read and what setup held back.
+            ws = pending = raw = incoming = matched = None  # type: ignore[assignment]
 
     @staticmethod
     def _protocol_error(reply: Reply) -> PolyesterRealtimeError:

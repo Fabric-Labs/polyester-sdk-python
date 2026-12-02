@@ -120,7 +120,7 @@ from polyester.services import (
 )
 from polyester.services._scope import default_sub_account_scope
 from polyester.services.system import AsyncSystemService
-from polyester.sync_subscribe import SyncSubscription
+from polyester.sync_subscribe import SyncSubscriptions
 from polyester.transport import TransportConfig, TransportFactory
 
 # How long the sync client's close waits for the async client to shut down, and
@@ -666,7 +666,7 @@ class Polyester:
             if not self._loop_thread.is_alive():
                 self._loop.close()
                 raise PolyesterError("the client's event loop did not start")
-        self._active_sync_subscriptions: list[SyncSubscription] = []
+        self._active_sync_subscriptions = SyncSubscriptions()
         self._close_lock = threading.Lock()
         self._closed = False
 
@@ -826,7 +826,7 @@ class Polyester:
             # starts once the close has begun, even while the loop finishes.
             close_admission(self._loop)
             first_failure: Exception | None = None
-            for subscription in list(self._active_sync_subscriptions):
+            for subscription in self._active_sync_subscriptions:
                 try:
                     subscription.close()
                 except Exception as exc:

@@ -6,6 +6,7 @@ accepted.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from polyester.codecs.orders import (
     risk_policy_from_dict,
 )
 from polyester.errors import PolyesterValidationError
+from polyester.types import Price
 
 # A risk leg field's two spellings, and two values that differ.
 LEG_CONFLICTS = [
@@ -178,3 +180,85 @@ def _order_with_peg(peg: dict[str, Any]):
         }
     )
     return create_order_to_proto(request, quantity_scale=8)
+
+
+# Two spellings whose values encode alike: accepted, and sent as the
+# snake_case spelling alone would be.
+ALIKE = [
+    ("trigger_price", "triggerPrice", "90", 90),
+    ("trigger_price", "triggerPrice", "90", Decimal("90")),
+    ("trigger_price", "triggerPrice", "90", "90.0"),
+    ("trigger_price", "triggerPrice", "90", Price.from_ticks(90_000_000_000)),
+    ("trigger_price_ticks", "triggerPriceTicks", 90_000_000_000, "90000000000"),
+    ("trigger_price_source", "triggerPriceSource", "last", "LAST"),
+    ("trigger_price_source", "triggerPriceSource", "index", " index_price"),
+    ("order_type", "orderType", "limit", "LIMIT"),
+    ("order_type", "orderType", "limit", "limit_gtc"),
+    ("limit_price", "limitPrice", "89", Decimal("89.00")),
+]
+
+
+@pytest.mark.parametrize(("snake", "camel", "a", "b"), ALIKE, ids=lambda v: repr(v))
+def test_spellings_that_encode_alike_are_accepted(snake, camel, a, b) -> None:
+    both = _leg(snake, camel, a, b)
+    single = {k: v for k, v in both.items() if k != camel}
+    assert _oco(both).oco.stop_loss == _oco(single).oco.stop_loss
+    attached = _order({"stop_loss": both}).order.attached_risk
+    assert attached == _order({"stop_loss": single}).order.attached_risk
+    assert attached.HasField("stop_loss")
+
+
+@pytest.mark.parametrize(
+    ("both", "single"),
+    [
+        (
+            {"take_profit": {"trigger_price": "110"}, "takeProfit": {"triggerPrice": "110.0"}},
+            {"take_profit": {"trigger_price": "110"}},
+        ),
+        (
+            {"trailing_stop": {"trailing_distance_bps": 50, "trailingDistanceBps": "50"}},
+            {"trailing_stop": {"trailing_distance_bps": 50}},
+        ),
+        (
+            {"trailing_stop": {"trailing_distance_ticks": 5, "distance_ticks": "5"}},
+            {"trailing_stop": {"trailing_distance_ticks": 5}},
+        ),
+    ],
+    ids=["take_profit", "trailing_distance_bps", "distance_ticks"],
+)
+def test_nested_and_other_spellings_that_encode_alike_are_accepted(both, single) -> None:
+    def encode(risk):
+        return risk_policy_from_dict(risk, symbol="BTC-USDT", side="buy")
+
+    assert encode(both) == encode(single)
+
+
+def test_a_peg_offset_spelled_twice_alike_is_accepted() -> None:
+    both = _order_with_peg({"reference": "best_bid", "offset_ticks": 1, "offsetTicks": 1})
+    assert both.order.peg == _order_with_peg({"reference": "best_bid", "offset_ticks": 1}).order.peg
+
+
+@pytest.mark.parametrize(
+    ("leg", "name"),
+    [
+        ({"trigger_price": "90", "triggerPrice": None}, "trigger_price"),
+        ({"trigger_price": None, "triggerPrice": "90"}, "triggerPrice"),
+    ],
+)
+def test_a_spelling_set_to_none_counts_as_absent(leg, name) -> None:
+    assert _oco(leg).oco.stop_loss == _oco({name: "90"}).oco.stop_loss
+
+
+@pytest.mark.parametrize(
+    ("snake", "camel", "a", "b"),
+    [
+        ("trigger_price", "triggerPrice", "90", "90.5"),
+        ("trigger_price", "triggerPrice", "90", Decimal("90.000000001")),
+        ("trigger_price_source", "triggerPriceSource", "last", "index_price"),
+        ("order_type", "orderType", "limit", "limit_ioc"),
+    ],
+    ids=lambda v: repr(v),
+)
+def test_spellings_that_encode_differently_are_still_refused(snake, camel, a, b) -> None:
+    with pytest.raises(PolyesterValidationError, match=_both_keys(snake, camel)):
+        _oco(_leg(snake, camel, a, b))

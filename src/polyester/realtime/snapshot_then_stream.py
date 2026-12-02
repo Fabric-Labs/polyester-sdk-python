@@ -91,7 +91,12 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._request_refresh_task: asyncio.Task[None] | None = None
         self._refresh_requested = False
         self._last_error: BaseException | None = None
+        # The failure that closed the subscription, if one did.
+        self._failure: BaseException | None = None
         self._initial_handshake: asyncio.Future[None] | None = None
+        # The first snapshot's fetch while start() waits for it; a close
+        # cancels it, so start() ends.
+        self._setup_refresh: asyncio.Future[bool] | None = None
 
     @property
     def last_error(self) -> BaseException | None:
@@ -101,22 +106,59 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
     def err(self) -> BaseException | None:
         return self._last_error
 
+    @property
+    def terminal_error(self) -> BaseException | None:
+        """The failure that closed the subscription; ``None`` while it runs and
+        after a close."""
+        return self._failure
+
     async def start(self) -> None:
         if self._runner_task is not None:
             return
+        # Closed with the client: a closed client starts none.
+        self._realtime._track_managed(self)
         self._initial_handshake = asyncio.get_running_loop().create_future()
         self._runner_task = asyncio.create_task(self._run_ws_loop())
+        # However the runner ends, cancelled by a close before or during its
+        # handshake included, start() stops waiting for that handshake.
+        self._runner_task.add_done_callback(self._settle_handshake)
         try:
             await self._initial_handshake
-            if not await self.refresh_snapshot():
+            self._setup_refresh = asyncio.ensure_future(self.refresh_snapshot())
+            try:
+                refreshed = await self._setup_refresh
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if self._disposed and task is not None and not task.cancelling():
+                    # The fetch was cancelled by a close, not this caller.
+                    raise self._setup_ended() from None
+                raise
+            finally:
+                self._setup_refresh = None
+            if not refreshed:
                 error = self._last_error or PolyesterRealtimeError("initial snapshot failed")
                 raise error
         except BaseException as exc:
-            if isinstance(exc, Exception) and self._last_error is not exc:
+            # The client's own close is not a failure of the subscription.
+            if (
+                isinstance(exc, Exception)
+                and self._last_error is not exc
+                and not self._realtime._closed
+            ):
                 self._last_error = exc
                 self._report_snapshot_error(exc)
             await self.aclose()
             raise
+
+    def _setup_ended(self) -> PolyesterRealtimeError:
+        if self._realtime._closed:
+            return PolyesterRealtimeError("realtime client closed during subscription setup")
+        return PolyesterRealtimeError("realtime subscription closed during setup")
+
+    def _settle_handshake(self, _task: asyncio.Task[None]) -> None:
+        handshake = self._initial_handshake
+        if handshake is not None and not handshake.done():
+            handshake.set_exception(self._setup_ended())
 
     def is_ready(self) -> bool:
         return self._ready
@@ -181,12 +223,32 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             self._pending.clear()
         if self._request_refresh_task is not None and not self._request_refresh_task.done():
             self._request_refresh_task.cancel()
+        if self._setup_refresh is not None and not self._setup_refresh.done():
+            self._setup_refresh.cancel()
         if self._runner_task is not None and not self._runner_task.done():
             self._runner_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await asyncio.wait_for(self._runner_task, timeout=2.0)
         if self._ws_sub is not None:
             await self._ws_sub.aclose()
+        self._realtime._untrack_managed(self)
+
+    async def _close_for_client(self) -> None:
+        """Close as the client closes: end the readers and stop, reporting
+        nothing."""
+        self._stop_quietly()
+        await self.aclose()
+
+    def _stop_quietly(self) -> None:
+        if self._disposed:
+            return
+        self._disposed = True
+        self._generation += 1
+        with self._state_lock:
+            self._ready = False
+            self._pending.clear()
+        self._notify(self._on_terminal)
+        self._realtime._untrack_managed(self)
 
     def _take_pending(self) -> list[TPublication]:
         with self._state_lock:
@@ -337,6 +399,10 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     self._handle_publication(message)
                     if self._disposed:
                         break
+                if self._realtime._closed:
+                    # The client closed: nothing will reconnect.
+                    self._stop_quietly()
+                    break
                 if isinstance(sub.error, _TERMINAL_STREAM_ERRORS):
                     self._fail_closed(sub.error)
                 elif sub.error is not None:
@@ -349,6 +415,13 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             except _TERMINAL_STREAM_ERRORS as exc:
                 self._fail_closed(exc)
             except Exception as exc:
+                if self._realtime._closed and not self._disposed:
+                    # "Realtime client is closed" ends the loop: no retry.
+                    handshake = self._initial_handshake
+                    if handshake is not None and not handshake.done():
+                        handshake.set_exception(exc)
+                    self._stop_quietly()
+                    break
                 if not self._disposed:
                     self._last_error = exc
                     if (
@@ -384,7 +457,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         if self._disposed:
             return
         self._last_error = error
+        self._failure = error
         self._disposed = True
+        self._realtime._untrack_managed(self)
         handshake = self._initial_handshake
         if handshake is not None and not handshake.done():
             handshake.set_exception(error)

@@ -348,15 +348,33 @@ class AsyncRealtimeClient:
         self._access = SubaccountAccess(self)
         self._max_queue_size = max_queue_size
         self._active_subs: set[AsyncSubscription[Any]] = set()
+        # Snapshot-then-stream subscriptions not yet closed; each leaves as it
+        # closes or fails.
+        self._managed: set[Any] = set()
         self._private_orders: PrivateOrderStream | None = None
         self._closed = False
         # Seconds per Centrifugo token TTL unit; tests shorten it.
         self._renewal_unit = 1.0
 
+    def _track_managed(self, stream: Any) -> None:
+        if self._closed:
+            raise PolyesterRealtimeError("realtime client is closed")
+        self._managed.add(stream)
+
+    def _untrack_managed(self, stream: Any) -> None:
+        self._managed.discard(stream)
+
     async def aclose(self) -> None:
         self._access.close()
         """Cancel all active subscriptions and await their tasks."""
         self._closed = True
+        # Managed subscriptions first: each ends its readers and stops its
+        # resubscribe loop, with no reconnect and nothing reported.
+        managed = list(self._managed)
+        self._managed.clear()
+        for stream in managed:
+            with contextlib.suppress(Exception):
+                await stream._close_for_client()
         subs = list(self._active_subs)
         self._active_subs.clear()
         for sub in subs:
@@ -637,6 +655,20 @@ class AsyncRealtimeClient:
         task = asyncio.create_task(runner())
         sub._task = task
         task.add_done_callback(sub._worker_done)
+
+        def settle_ready(_task: asyncio.Task[None]) -> None:
+            # A worker cancelled before its first step, by a close racing this
+            # subscribe, never reaches its own handling: end the wait here.
+            if not ready.done():
+                ready.set_exception(
+                    PolyesterRealtimeError(
+                        "realtime client closed during subscription setup"
+                        if self._closed
+                        else "realtime subscription ended before handshake"
+                    )
+                )
+
+        task.add_done_callback(settle_ready)
         self._track_sub(sub)
         try:
             await ready

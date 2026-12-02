@@ -30,6 +30,7 @@ from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2
 from polyester.models import OrderId
+from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
 from polyester.services.internal_transfers import AsyncInternalTransfersService
 from polyester.services.orders import AsyncOrdersService
@@ -242,7 +243,7 @@ async def test_post_take_publication_is_drained_before_ready() -> None:
         stream._handle_publication(b"after-take")
 
     stream = AsyncSnapshotThenStreamSubscription(
-        realtime=SimpleNamespace(),
+        realtime=AsyncRealtimeClient("wss://example.invalid"),
         channel="public:test",
         decode=lambda value: value,
         fetch_snapshot=lambda: asyncio.sleep(0, result="snapshot"),
@@ -267,7 +268,7 @@ async def test_requested_refresh_is_single_flight_and_coalesced() -> None:
         return "snapshot"
 
     stream = AsyncSnapshotThenStreamSubscription(
-        realtime=SimpleNamespace(),
+        realtime=AsyncRealtimeClient("wss://example.invalid"),
         channel="public:test",
         decode=lambda value: value,
         fetch_snapshot=fetch_snapshot,
@@ -303,7 +304,7 @@ async def test_requested_refresh_fails_closed_after_bounded_retries(
         raise RuntimeError("snapshot unavailable")
 
     stream = AsyncSnapshotThenStreamSubscription(
-        realtime=SimpleNamespace(),
+        realtime=AsyncRealtimeClient("wss://example.invalid"),
         channel="public:test",
         decode=lambda value: value,
         fetch_snapshot=fetch_snapshot,

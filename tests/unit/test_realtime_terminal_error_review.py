@@ -100,16 +100,19 @@ async def test_a_terminal_error_keeps_the_application_decoders_locals() -> None:
                 "the application's decoder lost its locals"
             )
             assert frames["decode_batch"].get("payload") == b"boom"
-            # The SDK's own frames let go of the connection and queue.
-            assert frames.get("_read_subscription", {}) == {}
+            # The SDK's own frames keep their locals too, but those no longer
+            # refer to the connection or the queue: the worker let go of them.
+            read = frames["_read_subscription"]
+            assert read.get("ws") is None and read.get("queue") is None, sorted(read)
         finally:
             with contextlib.suppress(Exception):
                 await sub.aclose()
             await realtime.aclose()
 
 
-async def test_clearing_a_failed_worker_leaves_other_coroutines_frames(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("reraise", [False, True], ids=["raise_from", "reraise"])
+async def test_a_failed_worker_leaves_other_coroutines_frames(
+    monkeypatch: pytest.MonkeyPatch, reraise: bool
 ) -> None:
     import inspect
 
@@ -163,6 +166,10 @@ async def test_clearing_a_failed_worker_leaves_other_coroutines_frames(
             assert inspect.getcoroutinestate(runner) == inspect.CORO_SUSPENDED
 
             def decode_batch(payload: bytes) -> list[bytes]:
+                # Re-raised, the reported error's own traceback, with the
+                # coordinator's frame in it, becomes the second worker's.
+                if reraise:
+                    raise reported[0]
                 raise ValueError("second-proof") from reported[0]
 
             sub = await realtime.subscribe_proto_batch(
@@ -170,15 +177,19 @@ async def test_clearing_a_failed_worker_leaves_other_coroutines_frames(
             )
             await server.wait_subscribed(second)
             await server.push(second, publication(b"boom"))
-            with pytest.raises(ValueError, match="second-proof"):
+            with pytest.raises(Exception) as raised:
                 async with asyncio.timeout(5):
                     async for _ in sub:
                         pass
+            if reraise:
+                assert raised.value is reported[0]
+            else:
+                assert "second-proof" in str(raised.value)
             await asyncio.sleep(0)
-            # The second worker has finished and cleared what it owns; the
-            # coordinator's loop is still the suspended coroutine it was.
+            # The second worker has finished; the coordinator's loop is still
+            # the suspended coroutine it was.
             assert inspect.getcoroutinestate(runner) == inspect.CORO_SUSPENDED, (
-                "clearing the second worker's error closed the coordinator's loop"
+                "the second worker's teardown closed the coordinator's loop"
             )
             gate.set()
             await asyncio.sleep(0.05)

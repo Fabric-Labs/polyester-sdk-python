@@ -7,7 +7,7 @@ from polyester.errors import PolyesterValidationError
 CLIENT_ID_MAX_LEN: int = pure._CLIENT_ID_MAX_LEN
 REQUEST_ID_MAX_LEN: int = pure._REQUEST_ID_MAX_LEN
 # The API names the orders a trigger places "trg:<n>:<child_seq>" and refuses
-# the prefix in a client order ID that names a new order.
+# the prefix in the client order ID of a new order.
 TRIGGER_CHILD_PREFIX = "trg:"
 
 
@@ -28,10 +28,13 @@ def optional_client_id(value: str | None, field: str = "client_order_id") -> str
 def refuse_trigger_child_prefix(value: str | None, field: str) -> str | None:
     """``value`` unchanged, unless it starts with ``trg:`` (case-sensitive).
 
-    Applies where a client order ID names a new order: a create's, or a
-    modify's or batch replace's new one. A lookup by client order ID takes a
-    trigger's child by its ``trg:`` name. The refusal carries
-    ``ERROR_CODE_INVALID_CLIENT_ORDER_ID``, the code the API answers.
+    Applies only where a new order is created: the order intent of a create,
+    a preview or a batch create. A modify's or batch replace's new client
+    order ID is sent as given, since an order a trigger placed may keep its
+    own ``trg:`` name and only the API knows whether it is that order's own;
+    a lookup by client order ID takes a trigger's child by its ``trg:`` name.
+    The refusal carries ``ERROR_CODE_INVALID_CLIENT_ORDER_ID``, the code the
+    API answers.
     """
     if value is not None and value.startswith(TRIGGER_CHILD_PREFIX):
         raise PolyesterValidationError(

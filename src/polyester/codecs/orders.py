@@ -455,7 +455,7 @@ def batch_replace_item_to_proto(
         "new_client_order_id",
         trim=False,
     )
-    if refuse_trigger_child_prefix(new_client_order_id, "new_client_order_id") is not None:
+    if new_client_order_id is not None:
         proto.new_client_order_id = new_client_order_id
     risk = replacement_risk_policy(
         new_attached_risk, clear_attached_risk, symbol=symbol, risk_field=risk_field
@@ -680,7 +680,6 @@ def modify_order_to_proto(
         quantity_scale,
         clear_attached_risk,
     )
-    refuse_trigger_child_prefix(built.get("newClientOrderId"), "new_client_order_id")
     built.setdefault("requestId", f"mod-{uuid.uuid4().hex[:12]}")
     return message(built, orders_pb2.ModifyOrderRequest())
 

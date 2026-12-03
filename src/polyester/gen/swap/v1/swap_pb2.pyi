@@ -4,6 +4,7 @@ from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
+from polyester.gen.polyester.type.v1 import swap_purpose_pb2 as _swap_purpose_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
@@ -140,12 +141,14 @@ class MarketExecution(_message.Message):
     def __init__(self) -> None: ...
 
 class TwapExecution(_message.Message):
-    __slots__ = ("duration_ms", "slice_interval_ms")
+    __slots__ = ("duration_ms", "slice_interval_ms", "jitter_enabled")
     DURATION_MS_FIELD_NUMBER: _ClassVar[int]
     SLICE_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
+    JITTER_ENABLED_FIELD_NUMBER: _ClassVar[int]
     duration_ms: int
     slice_interval_ms: int
-    def __init__(self, duration_ms: _Optional[int] = ..., slice_interval_ms: _Optional[int] = ...) -> None: ...
+    jitter_enabled: bool
+    def __init__(self, duration_ms: _Optional[int] = ..., slice_interval_ms: _Optional[int] = ..., jitter_enabled: _Optional[bool] = ...) -> None: ...
 
 class Execution(_message.Message):
     __slots__ = ("market", "twap")
@@ -322,7 +325,7 @@ class SwapProgress(_message.Message):
     def __init__(self, completed_slices: _Optional[int] = ..., total_slices: _Optional[int] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deadline: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., slices: _Optional[_Iterable[_Union[SwapSlice, _Mapping]]] = ..., slices_truncated: _Optional[bool] = ...) -> None: ...
 
 class Swap(_message.Message):
-    __slots__ = ("swap_id", "idempotency_key", "subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "min_amount_out_e18", "status", "reason", "is_terminal", "executed_amount_e18", "unspent_amount_e18", "received_amount_e18", "orders", "created_at", "execution", "intermediate_asset_id", "intermediate_remainder_e18", "legs", "progress", "cancel_requested_at", "orders_truncated", "version")
+    __slots__ = ("swap_id", "idempotency_key", "subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "min_amount_out_e18", "status", "reason", "is_terminal", "executed_amount_e18", "unspent_amount_e18", "received_amount_e18", "orders", "created_at", "execution", "intermediate_asset_id", "intermediate_remainder_e18", "legs", "progress", "cancel_requested_at", "orders_truncated", "version", "purpose")
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -346,6 +349,7 @@ class Swap(_message.Message):
     CANCEL_REQUESTED_AT_FIELD_NUMBER: _ClassVar[int]
     ORDERS_TRUNCATED_FIELD_NUMBER: _ClassVar[int]
     VERSION_FIELD_NUMBER: _ClassVar[int]
+    PURPOSE_FIELD_NUMBER: _ClassVar[int]
     swap_id: int
     idempotency_key: str
     subaccount_id: int
@@ -369,7 +373,8 @@ class Swap(_message.Message):
     cancel_requested_at: _timestamp_pb2.Timestamp
     orders_truncated: bool
     version: int
-    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., source_asset_id: _Optional[int] = ..., destination_asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., status: _Optional[_Union[SwapStatus, str]] = ..., reason: _Optional[_Union[SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., unspent_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., received_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., orders: _Optional[_Iterable[_Union[SwapOrder, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., execution: _Optional[_Union[Execution, _Mapping]] = ..., intermediate_asset_id: _Optional[int] = ..., intermediate_remainder_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[SwapLeg, _Mapping]]] = ..., progress: _Optional[_Union[SwapProgress, _Mapping]] = ..., cancel_requested_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., orders_truncated: _Optional[bool] = ..., version: _Optional[int] = ...) -> None: ...
+    purpose: _swap_purpose_pb2.SwapPurpose
+    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., source_asset_id: _Optional[int] = ..., destination_asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., status: _Optional[_Union[SwapStatus, str]] = ..., reason: _Optional[_Union[SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., unspent_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., received_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., orders: _Optional[_Iterable[_Union[SwapOrder, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., execution: _Optional[_Union[Execution, _Mapping]] = ..., intermediate_asset_id: _Optional[int] = ..., intermediate_remainder_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[SwapLeg, _Mapping]]] = ..., progress: _Optional[_Union[SwapProgress, _Mapping]] = ..., cancel_requested_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., orders_truncated: _Optional[bool] = ..., version: _Optional[int] = ..., purpose: _Optional[_Union[_swap_purpose_pb2.SwapPurpose, str]] = ...) -> None: ...
 
 class QuoteSwapRequest(_message.Message):
     __slots__ = ("terms", "max_slippage_bps")

@@ -68,6 +68,14 @@ TWAP_SLICE_INTERVAL_MS_MIN, TWAP_SLICE_INTERVAL_MS_MAX = _contract_int_range(
 LADDER_LEVELS_MIN, LADDER_LEVELS_MAX = _contract_int_range(
     triggers_pb2.LadderTrigger, "levels", "int32", _INT32_MAX
 )
+# POV ranges, read from the contract's validation rules as well.
+POV_PARTICIPATION_RATE_BPS_MIN, POV_PARTICIPATION_RATE_BPS_MAX = _contract_int_range(
+    triggers_pb2.PovTrigger, "participation_rate_bps", "int32", _INT32_MAX
+)
+POV_DURATION_MS_MIN, POV_DURATION_MS_MAX = _contract_int_range(
+    triggers_pb2.PovTrigger, "duration_ms", "int64", INT64_MAX
+)
+
 
 def _trigger_type_key(trigger_type: object) -> str:
     return call(pure._trigger_type_key, trigger_type)
@@ -142,6 +150,8 @@ def create_trigger_to_proto(
     ladder_price_max: Any | None = None,
     ladder_levels: int | None = None,
     ladder_distribution: str | None = None,
+    pov_participation_rate_bps: int | None = None,
+    pov_duration_ms: int | None = None,
     quantity_scale: int,
 ) -> triggers_pb2.CreateTriggerRequest:
     """Encode a standalone trigger create; the rules are ``polyester.pure``'s.
@@ -178,6 +188,8 @@ def create_trigger_to_proto(
         ladder_price_max=ladder_price_max,
         ladder_levels=exact_index(ladder_levels),
         ladder_distribution=ladder_distribution,
+        pov_participation_rate_bps=exact_index(pov_participation_rate_bps),
+        pov_duration_ms=exact_index(pov_duration_ms),
     )
     if client_trigger_id is None:
         built["trigger"]["clientTriggerId"] = f"trg-{uuid.uuid4().hex[:12]}"
@@ -223,7 +235,9 @@ def modify_trigger_to_proto(
     the contract takes it: the patch does not say what it modifies, so the
     server decides by side and type (a buy stop-loss or take-profit with a
     market child accepts 10000; a sell or a trailing stop answers
-    ``MAX_SLIPPAGE_INVALID``). ``0`` clears it.
+    ``MAX_SLIPPAGE_INVALID``). ``0`` clears it. ``trailing_distance_bps`` is
+    1 to 10000 for the same reason: a SELL trailing stop takes at most 9999,
+    and the server answers ``TRAILING_DISTANCE_INVALID`` for its 10000.
     """
     built = call(
         pure._modify_trigger,

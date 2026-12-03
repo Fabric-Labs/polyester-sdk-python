@@ -80,6 +80,7 @@ class OrderTriggerType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TRAILING_STOP: _ClassVar[OrderTriggerType]
     TWAP: _ClassVar[OrderTriggerType]
     LADDER: _ClassVar[OrderTriggerType]
+    POV: _ClassVar[OrderTriggerType]
 ORDER_STATUS_UNSPECIFIED: OrderStatus
 PENDING: OrderStatus
 PENDING_CANCEL: OrderStatus
@@ -128,6 +129,7 @@ TAKE_PROFIT: OrderTriggerType
 TRAILING_STOP: OrderTriggerType
 TWAP: OrderTriggerType
 LADDER: OrderTriggerType
+POV: OrderTriggerType
 
 class OrderOrigin(_message.Message):
     __slots__ = ("scope", "trigger_type", "trigger_id", "parent_order_id", "child_seq")

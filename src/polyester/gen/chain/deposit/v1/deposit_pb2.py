@@ -28,7 +28,7 @@ from polyester.gen.google.api import annotations_pb2 as google_dot_api_dot_annot
 from polyester.gen.polyester.api import options_pb2 as polyester_dot_api_dot_options__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1e\x63hain/deposit/v1/deposit.proto\x12\x10\x63hain.deposit.v1\x1a\x1b\x62uf/validate/validate.proto\x1a$gnostic/openapi/v3/annotations.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bpolyester/api/options.proto\"T\n\x0e\x44\x65positAddress\x12\x19\n\x08\x63hain_id\x18\x01 \x01(\rR\x07\x63hainId\x12\'\n\x0f\x64\x65posit_address\x18\x02 \x01(\tR\x0e\x64\x65positAddress\"y\n\x1b\x43reateDepositAddressRequest\x12\x36\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x11\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01R\x0csubaccountId\x12\"\n\x08\x63hain_id\x18\x02 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x07\x63hainId\"i\n\x1c\x43reateDepositAddressResponse\x12I\n\x0f\x64\x65posit_address\x18\x01 \x01(\x0b\x32 .chain.deposit.v1.DepositAddressR\x0e\x64\x65positAddress\"|\n\x1bListDepositAddressesRequest\x12\x36\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x11\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01R\x0csubaccountId\x12%\n\x08\x63hain_id\x18\x02 \x01(\rB\n\xbaH\x07*\x02 \x00\xd8\x01\x01R\x07\x63hainId\"m\n\x1cListDepositAddressesResponse\x12M\n\x11\x64\x65posit_addresses\x18\x01 \x03(\x0b\x32 .chain.deposit.v1.DepositAddressR\x10\x64\x65positAddresses2\xbd\x06\n\x15\x44\x65positAddressService\x12\xd5\x03\n\x14\x43reateDepositAddress\x12-.chain.deposit.v1.CreateDepositAddressRequest\x1a..chain.deposit.v1.CreateDepositAddressResponse\"\xdd\x02\xbaG\xad\x02\n\x11\x44\x65posit Addresses\x12\x16\x43reate Deposit Address\x1a\xff\x01\x43reate or return the assigned deposit address for one account target and source chain. Requires the acting caller\'s root account to have accepted the current terms, including when using an API key. An API key needs CREATE_DEPOSIT_ADDRESS within its scope.\xa2\xb5\x18\x02\x01\x02\x82\xd3\xe4\x93\x02 \"\x1b/v1/chain/deposit-addresses:\x01*\x12\xc0\x02\n\x14ListDepositAddresses\x12-.chain.deposit.v1.ListDepositAddressesRequest\x1a..chain.deposit.v1.ListDepositAddressesResponse\"\xc8\x01\xbaG\x9b\x01\n\x11\x44\x65posit Addresses\x12\x16List Deposit Addresses\x1anList known deposit addresses for one account target. An API key needs READ_DEPOSIT_ADDRESSES within its scope.\xa2\xb5\x18\x02\x01\x02\x82\xd3\xe4\x93\x02\x1d\x12\x1b/v1/chain/deposit-addresses\x1a\t\x8a\xb5\x18\x05\x63hainB\xaf\x01ZKgithub.com/Fabric-Labs/polyester-sdk-go/gen/chain/deposit/v1;chaindepositv1\xbaG_:]\n\x11\x44\x65posit Addresses\x12HCreate and list deposit addresses for a Polyester account or subaccount.b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1e\x63hain/deposit/v1/deposit.proto\x12\x10\x63hain.deposit.v1\x1a\x1b\x62uf/validate/validate.proto\x1a$gnostic/openapi/v3/annotations.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bpolyester/api/options.proto\"T\n\x0e\x44\x65positAddress\x12\x19\n\x08\x63hain_id\x18\x01 \x01(\rR\x07\x63hainId\x12\'\n\x0f\x64\x65posit_address\x18\x02 \x01(\tR\x0e\x64\x65positAddress\"}\n\x1b\x43reateDepositAddressRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\x12\"\n\x08\x63hain_id\x18\x02 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x07\x63hainId\"i\n\x1c\x43reateDepositAddressResponse\x12I\n\x0f\x64\x65posit_address\x18\x01 \x01(\x0b\x32 .chain.deposit.v1.DepositAddressR\x0e\x64\x65positAddress\"\x80\x01\n\x1bListDepositAddressesRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\x12%\n\x08\x63hain_id\x18\x02 \x01(\rB\n\xbaH\x07*\x02 \x00\xd8\x01\x01R\x07\x63hainId\"m\n\x1cListDepositAddressesResponse\x12M\n\x11\x64\x65posit_addresses\x18\x01 \x03(\x0b\x32 .chain.deposit.v1.DepositAddressR\x10\x64\x65positAddresses2\xbd\x06\n\x15\x44\x65positAddressService\x12\xd5\x03\n\x14\x43reateDepositAddress\x12-.chain.deposit.v1.CreateDepositAddressRequest\x1a..chain.deposit.v1.CreateDepositAddressResponse\"\xdd\x02\xbaG\xad\x02\n\x11\x44\x65posit Addresses\x12\x16\x43reate Deposit Address\x1a\xff\x01\x43reate or return the assigned deposit address for one account target and source chain. Requires the acting caller\'s root account to have accepted the current terms, including when using an API key. An API key needs CREATE_DEPOSIT_ADDRESS within its scope.\xa2\xb5\x18\x02\x01\x02\x82\xd3\xe4\x93\x02 \"\x1b/v1/chain/deposit-addresses:\x01*\x12\xc0\x02\n\x14ListDepositAddresses\x12-.chain.deposit.v1.ListDepositAddressesRequest\x1a..chain.deposit.v1.ListDepositAddressesResponse\"\xc8\x01\xbaG\x9b\x01\n\x11\x44\x65posit Addresses\x12\x16List Deposit Addresses\x1anList known deposit addresses for one account target. An API key needs READ_DEPOSIT_ADDRESSES within its scope.\xa2\xb5\x18\x02\x01\x02\x82\xd3\xe4\x93\x02\x1d\x12\x1b/v1/chain/deposit-addresses\x1a\t\x8a\xb5\x18\x05\x63hainB\xaf\x01ZKgithub.com/Fabric-Labs/polyester-sdk-go/gen/chain/deposit/v1;chaindepositv1\xbaG_:]\n\x11\x44\x65posit Addresses\x12HCreate and list deposit addresses for a Polyester account or subaccount.b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -37,11 +37,11 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'ZKgithub.com/Fabric-Labs/polyester-sdk-go/gen/chain/deposit/v1;chaindepositv1\272G_:]\n\021Deposit Addresses\022HCreate and list deposit addresses for a Polyester account or subaccount.'
   _globals['_CREATEDEPOSITADDRESSREQUEST'].fields_by_name['subaccount_id']._loaded_options = None
-  _globals['_CREATEDEPOSITADDRESSREQUEST'].fields_by_name['subaccount_id']._serialized_options = b'\272H\016R\t!\000\000\000\000\000\000\000\000\330\001\001'
+  _globals['_CREATEDEPOSITADDRESSREQUEST'].fields_by_name['subaccount_id']._serialized_options = b'\272H\016R\t!\000\000\000\000\000\000\000\000\330\001\001\210\265\030\001'
   _globals['_CREATEDEPOSITADDRESSREQUEST'].fields_by_name['chain_id']._loaded_options = None
   _globals['_CREATEDEPOSITADDRESSREQUEST'].fields_by_name['chain_id']._serialized_options = b'\272H\004*\002 \000'
   _globals['_LISTDEPOSITADDRESSESREQUEST'].fields_by_name['subaccount_id']._loaded_options = None
-  _globals['_LISTDEPOSITADDRESSESREQUEST'].fields_by_name['subaccount_id']._serialized_options = b'\272H\016R\t!\000\000\000\000\000\000\000\000\330\001\001'
+  _globals['_LISTDEPOSITADDRESSESREQUEST'].fields_by_name['subaccount_id']._serialized_options = b'\272H\016R\t!\000\000\000\000\000\000\000\000\330\001\001\210\265\030\001'
   _globals['_LISTDEPOSITADDRESSESREQUEST'].fields_by_name['chain_id']._loaded_options = None
   _globals['_LISTDEPOSITADDRESSESREQUEST'].fields_by_name['chain_id']._serialized_options = b'\272H\007*\002 \000\330\001\001'
   _globals['_DEPOSITADDRESSSERVICE']._loaded_options = None
@@ -53,13 +53,13 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_DEPOSITADDRESS']._serialized_start=178
   _globals['_DEPOSITADDRESS']._serialized_end=262
   _globals['_CREATEDEPOSITADDRESSREQUEST']._serialized_start=264
-  _globals['_CREATEDEPOSITADDRESSREQUEST']._serialized_end=385
-  _globals['_CREATEDEPOSITADDRESSRESPONSE']._serialized_start=387
-  _globals['_CREATEDEPOSITADDRESSRESPONSE']._serialized_end=492
-  _globals['_LISTDEPOSITADDRESSESREQUEST']._serialized_start=494
-  _globals['_LISTDEPOSITADDRESSESREQUEST']._serialized_end=618
-  _globals['_LISTDEPOSITADDRESSESRESPONSE']._serialized_start=620
-  _globals['_LISTDEPOSITADDRESSESRESPONSE']._serialized_end=729
-  _globals['_DEPOSITADDRESSSERVICE']._serialized_start=732
-  _globals['_DEPOSITADDRESSSERVICE']._serialized_end=1561
+  _globals['_CREATEDEPOSITADDRESSREQUEST']._serialized_end=389
+  _globals['_CREATEDEPOSITADDRESSRESPONSE']._serialized_start=391
+  _globals['_CREATEDEPOSITADDRESSRESPONSE']._serialized_end=496
+  _globals['_LISTDEPOSITADDRESSESREQUEST']._serialized_start=499
+  _globals['_LISTDEPOSITADDRESSESREQUEST']._serialized_end=627
+  _globals['_LISTDEPOSITADDRESSESRESPONSE']._serialized_start=629
+  _globals['_LISTDEPOSITADDRESSESRESPONSE']._serialized_end=738
+  _globals['_DEPOSITADDRESSSERVICE']._serialized_start=741
+  _globals['_DEPOSITADDRESSSERVICE']._serialized_end=1570
 # @@protoc_insertion_point(module_scope)

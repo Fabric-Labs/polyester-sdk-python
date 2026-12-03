@@ -41,6 +41,15 @@ SPEC = {
 }
 OTHER_SYMBOL_ID = 99
 
+# A POV trigger's details are the SDK's alone: pure_models.py, at its size
+# budget, reads a POV's flat fields (type, side, limit IOC child, limit price)
+# but not its progress or details. The matrix leaves its progress out, the
+# equivalence compares the SDK's decode without POV details, and leaves out
+# the SDK-only models and fields they decode into.
+SDK_ONLY_TRIGGER_FIELDS = ("pov_state",)
+SDK_ONLY_MODELS = frozenset({"TriggerPovDetails"})
+SDK_ONLY_MODEL_FIELDS = {"TriggerDetails": frozenset({"pov"})}
+
 _U64 = 2**64 - 1
 _I64 = 2**63 - 1
 # Years 1 to 9999, as a Timestamp holds them.
@@ -118,6 +127,9 @@ def generate(message_type: type[Message], seed: int, *, negative: float = 0.02) 
     rng = random.Random(seed)
     message = message_type()
     _fill(message, rng, 0, negative)
+    if isinstance(message, triggers_pb2.Trigger):
+        for name in SDK_ONLY_TRIGGER_FIELDS:
+            message.ClearField(name)
     # Most messages name the market the tests bind; some no pair, some another.
     message.symbol_id = rng.choice([SYMBOL_ID] * 6 + [0, OTHER_SYMBOL_ID])  # type: ignore[attr-defined]
     return message
@@ -136,6 +148,11 @@ def field_paths(descriptor: Descriptor, prefix: str = "") -> list[tuple[str, Fie
         ):
             paths.extend(field_paths(message, f"{path}."))
     return paths
+
+
+def sdk_only(message_type: type[Message], path: str) -> bool:
+    """Whether a field path is one only the SDK decodes (see ``SDK_ONLY_TRIGGER_FIELDS``)."""
+    return message_type is triggers_pb2.Trigger and path.split(".")[0] in SDK_ONLY_TRIGGER_FIELDS
 
 
 def set_paths(message: Message, prefix: str = "") -> set[str]:
@@ -159,7 +176,8 @@ def canon(value: Any) -> Any:
     values: a SDK model and the file's model compare equal only when every
     field has the same name, type and value."""
     if isinstance(value, msgspec.Struct):
-        names: tuple[str, ...] = value.__struct_fields__
+        sdk_only = SDK_ONLY_MODEL_FIELDS.get(type(value).__name__, frozenset())
+        names = tuple(name for name in value.__struct_fields__ if name not in sdk_only)
         return (type(value).__name__, tuple((name, canon(getattr(value, name))) for name in names))
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         kind = type(value).__name__
@@ -198,7 +216,10 @@ def sdk_decode(message: Message, bound: bool) -> Any:
     try:
         if isinstance(message, orders_read_pb2.Order):
             return canon(scaled_order_from_proto(message, scales, symbols))
-        return canon(scaled_trigger_from_proto(message, scales, symbols))
+        trigger = scaled_trigger_from_proto(message, scales, symbols)
+        if trigger.details is not None and trigger.details.case == "pov":
+            trigger = msgspec.structs.replace(trigger, details=None)
+        return canon(trigger)
     except Exception as exc:  # noqa: BLE001 - the error is the result compared
         return ("error", str(exc))
 

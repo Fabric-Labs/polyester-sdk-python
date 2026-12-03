@@ -12,8 +12,9 @@ from polyester.catalogs import CatalogManager
 from polyester.codecs.correlation_id import (
     REQUEST_ID_MAX_LEN,
     check_correlation_id,
-    optional_client_id,
+    new_order_client_id,
     optional_request_id,
+    refuse_trigger_child_prefix,
 )
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.scalars import (
@@ -197,7 +198,7 @@ def create_order_to_wire(
         ),
         # Checked above: only None leaves it out.
         "sub_account_id": request.sub_account_id,
-        "client_order_id": optional_client_id(request.client_order_id),
+        "client_order_id": new_order_client_id(request.client_order_id),
     }
     return omit_none(payload)
 
@@ -221,6 +222,7 @@ def order_intent_from_request(
         quote_quantity_scale,
         datetime.now(UTC),
     )
+    refuse_trigger_child_prefix(built.get("clientOrderId"), "client_order_id")
     return message(built, orders_pb2.OrderIntent())
 
 

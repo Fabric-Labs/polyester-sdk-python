@@ -31,6 +31,15 @@ REFUSALS = [
         ledger_read_pb2, "ledger.read.v1.ErrorDetail", "INVALID_SUBACCOUNT_ID", id="ledger"
     ),
     pytest.param(orders_pb2, "orders.v1.ErrorDetail", "QTY_STEP_SIZE", id="orders"),
+    *[
+        pytest.param(orders_pb2, "orders.v1.ErrorDetail", name, id=name.lower())
+        for name in (
+            "TWAP_DURATION_INVALID",
+            "POV_RATE_INVALID",
+            "POV_DURATION_INVALID",
+            "POV_LIMIT_PRICE_REQUIRED",
+        )
+    ],
 ]
 
 

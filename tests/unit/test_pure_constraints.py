@@ -24,7 +24,7 @@ import polyester
 from polyester import pure
 
 SOURCE = Path(pure.__file__).read_text(encoding="utf-8")
-MAX_BYTES = 80 * 1024
+MAX_BYTES = 83 * 1024
 
 ALLOWED_MODULES = {
     "bisect",
@@ -485,6 +485,11 @@ def test_contract_limits_are_the_contracts() -> None:
         triggers.TWAP_SLICE_INTERVAL_MS_MAX,
     )
     assert impl._LADDER_LEVELS == (triggers.LADDER_LEVELS_MIN, triggers.LADDER_LEVELS_MAX)
+    assert impl._POV_RATE_BPS == (
+        triggers.POV_PARTICIPATION_RATE_BPS_MIN,
+        triggers.POV_PARTICIPATION_RATE_BPS_MAX,
+    )
+    assert impl._POV_DURATION_MS == (triggers.POV_DURATION_MS_MIN, triggers.POV_DURATION_MS_MAX)
     assert impl._CLIENT_TRIGGER_ID_MAX_BYTES == triggers.CLIENT_TRIGGER_ID_MAX_BYTES
     assert impl._CLIENT_LIST_ID_MAX_LEN == oco.CLIENT_LIST_ID_MAX_LEN
     fields = {field.name for field in msgspec.structs.fields(CreateOrderRequest)}

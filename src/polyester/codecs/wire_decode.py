@@ -819,7 +819,11 @@ def decode_trigger(data: dict[str, Any]) -> Trigger:
     # This read carries no runtime details, but a negative executed quantity
     # in them breaks the contract all the same: refuse it as the protobuf
     # decode does, which reads them before the trigger's own quantity.
-    for camel, snake in (("twapState", "twap_state"), ("ladderState", "ladder_state")):
+    for camel, snake in (
+        ("twapState", "twap_state"),
+        ("ladderState", "ladder_state"),
+        ("povState", "pov_state"),
+    ):
         state = _field(data, camel, snake)
         if isinstance(state, dict):
             qty_scaled_from_response(

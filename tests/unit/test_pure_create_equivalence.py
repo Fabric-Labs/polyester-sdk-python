@@ -375,6 +375,17 @@ TRIGGER_BASES: dict[str, dict[str, Any]] = {
         twap_duration_ms=10_000,
         twap_slice_interval_ms=1_000,
     ),
+    "trailing_sell_bps": dict(
+        trigger_type="trailing_stop", side="sell", qty="0.5", trailing_distance_bps=50
+    ),
+    "pov": dict(
+        trigger_type="pov",
+        side="buy",
+        qty="2",
+        limit_price="99",
+        pov_participation_rate_bps=1000,
+        pov_duration_ms=3_600_000,
+    ),
     "ladder": dict(
         trigger_type="ladder",
         side="buy",
@@ -386,7 +397,7 @@ TRIGGER_BASES: dict[str, dict[str, Any]] = {
 }
 
 TRIGGER_MUTATIONS: list[tuple[str, Any]] = [
-    *[("trigger_type", v) for v in ("stop_loss", "take-profit", "TWAP", "ladder", "oco", 1)],
+    *[("trigger_type", v) for v in ("stop_loss", "take-profit", "TWAP", "ladder", "POV", "oco", 1)],
     *[("side", v) for v in ("buy", "SELL", "hold", 1)],
     *[
         ("qty", v)
@@ -420,14 +431,33 @@ TRIGGER_MUTATIONS: list[tuple[str, Any]] = [
         )
     ],
     *[("order_type", v) for v in ("limit", "market", "LIMIT", "stop", 1, None)],
-    *[("limit_price", v) for v in ("50", "0", "1.0000000001", P(3), 2.5, None)],
+    *[
+        ("limit_price", v)
+        for v in (
+            "50",
+            "0",
+            "1.0000000001",
+            P(3),
+            2.5,
+            None,
+            "-1",
+            " -2.5",
+            "--1",
+            "-",
+            "- 1",
+            "-\t1",
+            "-1e3",
+            "\u22121",
+            Decimal("-3"),
+        )
+    ],
     *[("trigger_price_source", v) for v in ("last", "index_price", "mark", "x", "", 1, None)],
     *[("tif", v) for v in ("gtc", "ioc", "fok", "gtd", "GTC", 1, None)],
     *[("post_only", v) for v in (True, False)],
     *[("fee_asset", v) for v in ("quote", "BASE", "x")],
     *[("self_trade_prevention_mode", v) for v in ("decrement", "x")],
     *[("trailing_distance_ticks", v) for v in (5, 0, "7", True, None)],
-    *[("trailing_distance_bps", v) for v in (1, 10000, 10001, 0, None)],
+    *[("trailing_distance_bps", v) for v in (1, 9999, 10000, "10000", 10001, 0, None)],
     *[("activation_price", v) for v in ("100", "130", "0", P(1), None)],
     *[("max_slippage_ticks", v) for v in (5, 0, "3", -2)],
     *[("max_slippage_bps", v) for v in (1, 9999, 10000, 10001, 0, "x")],
@@ -436,6 +466,11 @@ TRIGGER_MUTATIONS: list[tuple[str, Any]] = [
         for v in (1000, 999, "60000", 60_000.0, True, 2**63, None, WeirdInt(9000))
     ],
     *[("twap_slice_interval_ms", v) for v in (100, 99, 120_000, "5000", None)],
+    *[
+        ("pov_participation_rate_bps", v)
+        for v in (100, 5000, 99, 5001, "1000", 1000.0, True, None, WeirdInt(200))
+    ],
+    *[("pov_duration_ms", v) for v in (60_000, 86_400_000, 59_999, 86_400_001, "60000", None)],
     *[("ladder_price_min", v) for v in ("95", "100", "0", P(1), None)],
     *[("ladder_price_max", v) for v in ("200", "90", "0", None)],
     *[("ladder_levels", v) for v in (2, 100, 1, 101, "5", 5.0, None, WeirdInt(5))],

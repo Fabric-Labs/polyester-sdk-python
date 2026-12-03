@@ -154,8 +154,22 @@ class Section(_message.Message):
     surface: Surface
     def __init__(self, heading: _Optional[str] = ..., summary: _Optional[str] = ..., changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., surface: _Optional[_Union[Surface, str]] = ...) -> None: ...
 
+class PostArtwork(_message.Message):
+    __slots__ = ("preset_id", "seed", "document_json", "image_url", "og_image_url")
+    PRESET_ID_FIELD_NUMBER: _ClassVar[int]
+    SEED_FIELD_NUMBER: _ClassVar[int]
+    DOCUMENT_JSON_FIELD_NUMBER: _ClassVar[int]
+    IMAGE_URL_FIELD_NUMBER: _ClassVar[int]
+    OG_IMAGE_URL_FIELD_NUMBER: _ClassVar[int]
+    preset_id: str
+    seed: str
+    document_json: str
+    image_url: str
+    og_image_url: str
+    def __init__(self, preset_id: _Optional[str] = ..., seed: _Optional[str] = ..., document_json: _Optional[str] = ..., image_url: _Optional[str] = ..., og_image_url: _Optional[str] = ...) -> None: ...
+
 class PostSummary(_message.Message):
-    __slots__ = ("slug", "title", "introduction", "published_at", "coverage_cutoff", "change_count", "breaking_change_count", "action_required_count", "new_feature_count", "improvement_count", "bug_fix_count", "updated_at", "revision", "release_version", "environments", "deployment_group_slug")
+    __slots__ = ("slug", "title", "introduction", "published_at", "coverage_cutoff", "change_count", "breaking_change_count", "action_required_count", "new_feature_count", "improvement_count", "bug_fix_count", "updated_at", "revision", "release_version", "environments", "deployment_group_slug", "artwork")
     SLUG_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     INTRODUCTION_FIELD_NUMBER: _ClassVar[int]
@@ -172,6 +186,7 @@ class PostSummary(_message.Message):
     RELEASE_VERSION_FIELD_NUMBER: _ClassVar[int]
     ENVIRONMENTS_FIELD_NUMBER: _ClassVar[int]
     DEPLOYMENT_GROUP_SLUG_FIELD_NUMBER: _ClassVar[int]
+    ARTWORK_FIELD_NUMBER: _ClassVar[int]
     slug: str
     title: str
     introduction: str
@@ -188,7 +203,8 @@ class PostSummary(_message.Message):
     release_version: str
     environments: _containers.RepeatedCompositeFieldContainer[EnvironmentStatus]
     deployment_group_slug: str
-    def __init__(self, slug: _Optional[str] = ..., title: _Optional[str] = ..., introduction: _Optional[str] = ..., published_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., coverage_cutoff: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., change_count: _Optional[int] = ..., breaking_change_count: _Optional[int] = ..., action_required_count: _Optional[int] = ..., new_feature_count: _Optional[int] = ..., improvement_count: _Optional[int] = ..., bug_fix_count: _Optional[int] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., revision: _Optional[int] = ..., release_version: _Optional[str] = ..., environments: _Optional[_Iterable[_Union[EnvironmentStatus, _Mapping]]] = ..., deployment_group_slug: _Optional[str] = ...) -> None: ...
+    artwork: PostArtwork
+    def __init__(self, slug: _Optional[str] = ..., title: _Optional[str] = ..., introduction: _Optional[str] = ..., published_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., coverage_cutoff: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., change_count: _Optional[int] = ..., breaking_change_count: _Optional[int] = ..., action_required_count: _Optional[int] = ..., new_feature_count: _Optional[int] = ..., improvement_count: _Optional[int] = ..., bug_fix_count: _Optional[int] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., revision: _Optional[int] = ..., release_version: _Optional[str] = ..., environments: _Optional[_Iterable[_Union[EnvironmentStatus, _Mapping]]] = ..., deployment_group_slug: _Optional[str] = ..., artwork: _Optional[_Union[PostArtwork, _Mapping]] = ...) -> None: ...
 
 class Post(_message.Message):
     __slots__ = ("summary", "sections")

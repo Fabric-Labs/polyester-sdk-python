@@ -582,6 +582,10 @@ def polyester_models(
       ladder = data["ladder"]
       child("ladder", "limit", "gtc", None)
       config.update(side=_label(ladder.get("side", 0)), post_only=bool(ladder.get("postOnly", False)))
+    elif "pov" in data:
+      pov = data["pov"]
+      child("pov", "limit", "ioc", None)
+      config.update(side=_label(pov.get("side", 0)), limit_price=_price(pov, "limitPriceTicks", symbol))
     return config
 
   def _trigger(data, market=None):

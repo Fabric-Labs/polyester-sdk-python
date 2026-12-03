@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime
+from typing import Any
 
 import msgspec
 
@@ -96,6 +99,52 @@ class ChangelogSection(msgspec.Struct, kw_only=True, omit_defaults=True):
     changes: list[ChangelogChange] = msgspec.field(default_factory=list)
 
 
+_U32_MAX = 2**32 - 1
+_DECIMAL = re.compile(r"[0-9]+")
+
+
+class ChangelogPostArtwork(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """A release post's banner artwork.
+
+    Draw ``document_json`` when it is set and can be drawn, otherwise the
+    preset ``preset_id`` with ``seed``; show ``image_url``, when set, until the
+    artwork is drawn or when it cannot be, and use ``og_image_url``, when set,
+    as the post's link-preview image. ``seed`` is the published decimal string
+    (0 to 4294967295): :meth:`seed_u32` reads it as an integer.
+    ``document_json`` is the artwork's scene document, a JSON object kept as
+    the published text, its keys and numbers exactly as sent: :meth:`document`
+    parses it. Each optional part is ``None`` when the post has none.
+    """
+
+    preset_id: str = ""
+    seed: str = ""
+    document_json: str | None = None
+    image_url: str | None = None
+    og_image_url: str | None = None
+
+    def seed_u32(self) -> int:
+        """``seed`` as an unsigned 32-bit integer.
+
+        Raises ``ValueError`` for a seed that is not ASCII decimal digits
+        alone (no sign, space or separator) or is past 4294967295.
+        """
+        seed = self.seed
+        # Bounded before int(): a longer string of digits is out of range anyway.
+        if len(seed) > 32 or _DECIMAL.fullmatch(seed) is None:
+            raise ValueError(f"artwork seed {seed[:32]!r} is not an unsigned decimal integer")
+        value = int(seed)
+        if value > _U32_MAX:
+            raise ValueError(f"artwork seed {seed!r} is past {_U32_MAX}")
+        return value
+
+    def document(self) -> Any:
+        """``document_json`` parsed (``json.loads``), or ``None`` when the post
+        sends none. Raises ``ValueError`` when it is not JSON."""
+        if self.document_json is None:
+            return None
+        return json.loads(self.document_json)
+
+
 class ChangelogPostSummary(msgspec.Struct, kw_only=True, omit_defaults=True):
     """A changelog post without its sections, with change counts by kind.
 
@@ -133,6 +182,11 @@ class ChangelogPostSummary(msgspec.Struct, kw_only=True, omit_defaults=True):
     it is ``None`` while the release is pending here. For any other post
     ``release_version`` and ``deployment_group_slug`` are ``None`` and
     ``environments`` is empty.
+
+    ``artwork`` is a release post's banner (:class:`ChangelogPostArtwork`),
+    on lists and single-post reads alike; ``None`` when the post has none. It
+    can be set, replaced or removed without a new ``revision``: to follow it,
+    compare the post's ``artwork``.
     """
 
     slug: str = ""
@@ -151,6 +205,7 @@ class ChangelogPostSummary(msgspec.Struct, kw_only=True, omit_defaults=True):
     release_version: str | None = None
     environments: list[ChangelogEnvironmentStatus] = msgspec.field(default_factory=list)
     deployment_group_slug: str | None = None
+    artwork: ChangelogPostArtwork | None = None
 
 
 class ChangelogPost(msgspec.Struct, kw_only=True, omit_defaults=True):

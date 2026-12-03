@@ -19,6 +19,7 @@ from polyester.codecs.decode.orders import order_from_proto
 from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.gen.privatews.v1 import private_ws_pb2 as pb
+from polyester.gen.swap.v1 import swap_pb2
 from polyester.models import (
     Order,
     PrivateOrderCommandOutcome,
@@ -396,6 +397,40 @@ async def test_unknown_frame_kind_is_skipped_but_counts_in_seq(
     await settle()
     assert conn.ops("subscribe") and len(conn.ops("subscribe")) == 1
     assert conn.ops("unsubscribe") == []
+
+
+async def test_swaps_in_a_page_or_a_unit_leave_the_orders_unchanged(
+    server: FakePrivateWsServer, stream: PrivateOrderStream
+) -> None:
+    """The SDK does not wrap the SWAPS channel: swaps a server adds to an
+    ORDERS frame are ignored, and the orders around them apply as before."""
+    swap = swap_pb2.Swap(swap_id=77, idempotency_key="k", status=1)
+    sub, conn = await open_stream(server, stream)
+    await conn.send("s1", 1, snapshot_begin=pb.SnapshotBegin(epoch=1))
+    await conn.send("s1", 2, snapshot_page=pb.SnapshotPage(orders=[order(1)], swaps=[swap]))
+    await conn.send("s1", 3, snapshot_page=pb.SnapshotPage(swaps=[swap]))
+    await conn.send("s1", 4, snapshot_end=pb.SnapshotEnd(cursor="c1", count=1))
+    snapshot = await next_event(sub)
+    assert isinstance(snapshot, PrivateOrdersSnapshot)
+    assert [o.order_id for o in snapshot.orders] == [format_id(1)]
+
+    await conn.send(
+        "s1",
+        5,
+        unit=pb.Unit(
+            prev_cursor="c1",
+            next_cursor="c2",
+            orders=[order(2)],
+            swaps=[swap],
+            removed_swap_ids=[77],
+        ),
+    )
+    unit = await next_event(sub)
+    assert isinstance(unit, PrivateOrdersUnit)
+    assert [o.order_id for o in unit.orders] == [format_id(2)]
+    assert unit.removed_order_ids == []
+    await settle()
+    assert len(conn.ops("subscribe")) == 1
 
 
 async def test_resync_required_replaces_state_with_the_next_snapshot(

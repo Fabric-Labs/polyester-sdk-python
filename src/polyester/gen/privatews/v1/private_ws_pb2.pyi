@@ -1,6 +1,8 @@
+from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.orders.v1 import orders_pb2 as _orders_pb2
 from polyester.gen.orders.v1 import orders_read_pb2 as _orders_read_pb2
+from polyester.gen.swap.v1 import swap_pb2 as _swap_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -14,6 +16,7 @@ class Channel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     CHANNEL_UNSPECIFIED: _ClassVar[Channel]
     ORDERS: _ClassVar[Channel]
+    SWAPS: _ClassVar[Channel]
 
 class UnavailableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -25,6 +28,7 @@ class UnavailableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ORDER_UNAVAILABLE: _ClassVar[UnavailableReason]
 CHANNEL_UNSPECIFIED: Channel
 ORDERS: Channel
+SWAPS: Channel
 UNAVAILABLE_REASON_UNSPECIFIED: UnavailableReason
 VIEW_BEHIND: UnavailableReason
 NOT_READY: UnavailableReason
@@ -205,10 +209,12 @@ class SnapshotBegin(_message.Message):
     def __init__(self, epoch: _Optional[int] = ...) -> None: ...
 
 class SnapshotPage(_message.Message):
-    __slots__ = ("orders",)
+    __slots__ = ("orders", "swaps")
     ORDERS_FIELD_NUMBER: _ClassVar[int]
+    SWAPS_FIELD_NUMBER: _ClassVar[int]
     orders: _containers.RepeatedCompositeFieldContainer[_orders_read_pb2.Order]
-    def __init__(self, orders: _Optional[_Iterable[_Union[_orders_read_pb2.Order, _Mapping]]] = ...) -> None: ...
+    swaps: _containers.RepeatedCompositeFieldContainer[_swap_pb2.Swap]
+    def __init__(self, orders: _Optional[_Iterable[_Union[_orders_read_pb2.Order, _Mapping]]] = ..., swaps: _Optional[_Iterable[_Union[_swap_pb2.Swap, _Mapping]]] = ...) -> None: ...
 
 class SnapshotEnd(_message.Message):
     __slots__ = ("cursor", "count", "digest")
@@ -221,18 +227,22 @@ class SnapshotEnd(_message.Message):
     def __init__(self, cursor: _Optional[str] = ..., count: _Optional[int] = ..., digest: _Optional[int] = ...) -> None: ...
 
 class Unit(_message.Message):
-    __slots__ = ("prev_cursor", "next_cursor", "orders", "removed_order_ids", "events")
+    __slots__ = ("prev_cursor", "next_cursor", "orders", "removed_order_ids", "events", "swaps", "removed_swap_ids")
     PREV_CURSOR_FIELD_NUMBER: _ClassVar[int]
     NEXT_CURSOR_FIELD_NUMBER: _ClassVar[int]
     ORDERS_FIELD_NUMBER: _ClassVar[int]
     REMOVED_ORDER_IDS_FIELD_NUMBER: _ClassVar[int]
     EVENTS_FIELD_NUMBER: _ClassVar[int]
+    SWAPS_FIELD_NUMBER: _ClassVar[int]
+    REMOVED_SWAP_IDS_FIELD_NUMBER: _ClassVar[int]
     prev_cursor: str
     next_cursor: str
     orders: _containers.RepeatedCompositeFieldContainer[_orders_read_pb2.Order]
     removed_order_ids: _containers.RepeatedScalarFieldContainer[int]
     events: _containers.RepeatedCompositeFieldContainer[UnitEvent]
-    def __init__(self, prev_cursor: _Optional[str] = ..., next_cursor: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[_orders_read_pb2.Order, _Mapping]]] = ..., removed_order_ids: _Optional[_Iterable[int]] = ..., events: _Optional[_Iterable[_Union[UnitEvent, _Mapping]]] = ...) -> None: ...
+    swaps: _containers.RepeatedCompositeFieldContainer[_swap_pb2.Swap]
+    removed_swap_ids: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, prev_cursor: _Optional[str] = ..., next_cursor: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[_orders_read_pb2.Order, _Mapping]]] = ..., removed_order_ids: _Optional[_Iterable[int]] = ..., events: _Optional[_Iterable[_Union[UnitEvent, _Mapping]]] = ..., swaps: _Optional[_Iterable[_Union[_swap_pb2.Swap, _Mapping]]] = ..., removed_swap_ids: _Optional[_Iterable[int]] = ...) -> None: ...
 
 class Covered(_message.Message):
     __slots__ = ("cursor",)

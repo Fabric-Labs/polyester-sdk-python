@@ -549,21 +549,32 @@ class AsyncPolyester:
     async def aclose(self) -> None:
         """Close the client. From the moment it starts, every call on every
         service raises :class:`~polyester.errors.PolyesterError` saying the
-        client is closed, before anything is signed or sent. Idempotent."""
+        client is closed, before anything is signed or sent. Idempotent.
+        Cancelling it raises :class:`asyncio.CancelledError` in its caller, as
+        cancelling any await does; the client is closed all the same.
+        The client's API (Connect) connections are pooled per process and
+        shared by every client: an idle one may stay open after this, for
+        another client to reuse, until the pool reaps it. Its own HTTP client,
+        its WebSockets and the one-off connection a catalog retry opens are
+        closed."""
         self._transport.refuse_calls()
         tasks = [task for task in (self._catalog_task, self._funding_task) if task is not None]
         # Cancel every startup task before awaiting any: an await yields, and a
-        # task not yet cancelled could run against the closed transport. Then
-        # settle each one, a finished one included, so its outcome is always
-        # retrieved and never reported as an unretrieved task exception.
+        # task not yet cancelled could run against the closed transport. Each
+        # one's outcome is retrieved when it ends, even after this close was
+        # cancelled, so none is reported as an unretrieved task exception.
         for task in tasks:
             task.cancel()
-        for task in tasks:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
-        await self.realtime.aclose()
-        await self._transport.aclose()
-        self._release_ws_secrets()
+            task.add_done_callback(_retrieve_outcome)
+        try:
+            if tasks:
+                # Raises only when this close is itself cancelled: the loads'
+                # own cancellations and failures are theirs, not the caller's.
+                await asyncio.wait(tasks)
+        finally:
+            await self.realtime.aclose()
+            await self._transport.aclose()
+            self._release_ws_secrets()
 
 
 def _refuse_query_or_fragment(field: str, url: str) -> None:
@@ -590,6 +601,13 @@ def _catalog_timeout(catalog_timeout: object, timeout: float) -> float:
             "catalog_timeout must be a positive, finite number of seconds"
         )
     return float(catalog_timeout)
+
+
+def _retrieve_outcome(task: asyncio.Task[None]) -> None:
+    """Mark an ended startup task's outcome as seen: a cancelled close no
+    longer waits for it, and its failure has already been recorded."""
+    if not task.cancelled():
+        task.exception()
 
 
 async def _catalog_task_settled(task: asyncio.Task[None]) -> None:

@@ -487,7 +487,16 @@ single create, `BatchCreateResultItem.existing_order_id` on a batch create
 item and `BatchReplaceAdmissionItem.existing_order_id` on a batch replace item
 whose new client order ID is held (empty otherwise).
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
-`-`. Batch create accepts at most 20 items; batch cancel and replace accept at
+`-`. The prefix `trg:` (lower case, exactly) is reserved for the orders a
+trigger places (`trg:<n>:<child_seq>`, an opaque name): `create`, `preview`
+and `batch_create` refuse a client order ID that starts with it with
+`PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, the code
+the API answers) before sending; `TRG:1` or `xtrg:1` are not refused. A
+modify's or batch replace's `new_client_order_id` is sent as given and left to
+the API, since an order a trigger placed may keep its own `trg:` name when it
+is modified. Get, cancel or modify a trigger's child by its `trg:` name as by
+any client order ID, but join it to its trigger with `origin.trigger_id` and
+`origin.child_seq`: the name carries no trigger ID. Batch create accepts at most 20 items; batch cancel and replace accept at
 most 50, and refuse an item field they don't support. `batch_create`
 admits or rejects each item on its own: a batch is never all-or-nothing, so
 one rejected item does not stop the others from being placed. Read each item's
@@ -1016,8 +1025,8 @@ placed since working. After a timeout or an unknown outcome, call it again.
 
 `triggers.cancel_all(...)` cancels, in one request, every trigger that matches
 `symbol`, `symbols` or `symbol_ids` (up to 100 pairs), `side` and
-`trigger_types` (up to 5 of `stop_loss`, `take_profit`, `trailing_stop`, `twap`
-and `ladder`), and cancels no order; leave a filter out to match everything. A
+`trigger_types` (up to 5 of `stop_loss`, `take_profit`, `trailing_stop`, `twap`,
+`ladder` and `pov`), and cancels no order; leave a filter out to match everything. A
 blank `symbol`, a blank entry in `symbols`, or a string, bytes or mapping
 passed where a list belongs, is refused before sending rather than read as every
 pair; an empty list does match every pair.
@@ -1311,6 +1320,16 @@ needs no API key, and the server rate-limits it per client address.
   is the post's coverage cutoff date, `YYYY-MM-DD`; a second or third post on
   the same day gets `-2` or `-3`. An unknown slug raises `PolyesterApiError`
   with code `not_found` (`is_not_found(err)` is true).
+- A release post's summary, listed or read whole, carries its banner as
+  `artwork` (`ChangelogPostArtwork`, `None` when it has none): `preset_id`,
+  `seed` (the published decimal string; `seed_u32()` reads it as an `int`,
+  0 to 4294967295, and raises `ValueError` otherwise), `document_json` (the
+  scene document, kept as the published JSON text; `document()` parses it with
+  `json.loads`), `image_url` and `og_image_url` (each `None` when not sent).
+  Draw `document_json` when it is set and can be drawn, otherwise the preset
+  with its seed; show `image_url` until then or when it can't be drawn; use
+  `og_image_url` as the link-preview image. Artwork can change without a new
+  `revision`: compare `artwork` to follow it.
 - `list_changes(...)` returns one page of changes across posts, each with its
   post slug, `published_at` and section heading. It filters by
   `categories`, `action_required`, `surfaces`, `audiences`, `start_time`
@@ -1592,7 +1611,7 @@ result = await client.alerts.update(
 `created`, `armed`, `running`, `completed`, `canceled`, `failed`, `paused`
 
 `triggers.list(trigger_type=...)` keeps one strategy (`stop_loss`,
-`take_profit`, `trailing_stop`, `twap` or `ladder`, the labels
+`take_profit`, `trailing_stop`, `twap`, `ladder` or `pov`, the labels
 `triggers.create` takes), and `triggers.list(parent_order_id=...)` keeps the
 attached take-profit, stop-loss and trailing-stop triggers of one order. An
 unknown trigger type, or a parent order ID that is zero or not an order ID,
@@ -1723,7 +1742,12 @@ It requires `limit_price`, its maximum price: the most its child pays per
 unit (a 9-decimal string or `Decimal`, or `Price.from_ticks` for ticks),
 fixed at create, and at least `activation_price` when that is set. A sell
 trailing stop takes no `limit_price`. Every trailing stop, standalone or
-attached to an order, takes `max_slippage_bps` from 1 to 9999.
+attached to an order, takes `max_slippage_bps` from 1 to 9999. A standalone
+trailing stop's `trailing_distance_bps` is 1 to 10000 to buy and 1 to 9999 to
+sell (at 100% a sell's trigger price would be zero): `triggers.create` refuses
+a sell's 10000 before sending with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
+`triggers.modify` sends 1 to 10000, since its patch carries no side, and the
+API answers `ERROR_CODE_TRAILING_DISTANCE_INVALID` for a sell's 10000.
 
 ```python
 await client.triggers.create(
@@ -1761,6 +1785,53 @@ await client.triggers.create(
 
 Trigger reads decode the distance back to quote units (`details.trailing.trailing_distance`,
 a `Price`).
+
+A percent-of-volume (POV) order (`trigger_type="pov"`) buys or sells `qty` by
+trading a share of the market's traded volume, `pov_participation_rate_bps`
+(100 to 5000, 1% to 50%), never at a price worse than its `limit_price`, until
+it is filled, canceled or `pov_duration_ms` (60000 to 86400000, one minute to a
+day) ends. All three are required. Its slices are limit IOC orders at the
+limit price: it takes `order_type="limit"` or none, `tif="ioc"` or none, and no
+trigger price, trigger price source, `post_only` or slippage cap. Refused
+before sending, in this order: the side, a limit price left out, zero or
+negative (`ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`; one that does not parse keeps
+`ERROR_CODE_BAD_PRICE`), the rate (`ERROR_CODE_POV_RATE_INVALID`) and the
+duration (`ERROR_CODE_POV_DURATION_INVALID`). A POV is running from its
+creation and supports only cancel: modify, pause and resume answer
+`ERROR_CODE_TRIGGER_NOT_MODIFIABLE`, as for a TWAP.
+
+```python
+# Buy 1 BTC as 10% of the market's volume for an hour, never above 65000.
+created = await client.triggers.create(
+    symbol="BTC-USDT",
+    trigger_type="pov",
+    side="buy",
+    qty="1",
+    limit_price="65000",
+    pov_participation_rate_bps=1000,
+    pov_duration_ms=3_600_000,
+)
+
+trigger = await client.triggers.get(trigger_id=created.trigger_id)
+if trigger is not None and trigger.details is not None and trigger.details.pov is not None:
+    pov = trigger.details.pov  # trigger.details.case == "pov"
+    print(pov.executed_qty, pov.eligible_volume_scaled, pov.slices_placed, pov.expires_at)
+    print(trigger.details.participation())  # executed / (executed + eligible), or None
+```
+
+A POV reads back with `trigger_type="pov"`, its `side`, `order_type="limit"`,
+`time_in_force="ioc"` and `limit_price`. Its `details` (case `"pov"`) carry
+its `pov_participation_rate_bps` and `pov_duration_ms`, and its progress:
+`executed_qty` (`None` before a fill), `eligible_volume_scaled` (the market
+volume it could have taken part in, base units scaled by the pair's base
+quantity scale, a decimal string exact past 64 bits like
+`Order.cum_notional_scaled`), `slices_placed`, `beyond_limit` (the market
+trades beyond its limit) and `expires_at`. No target quantity is published:
+`details.participation()` (also `details.pov.participation()`) is executed /
+(executed + eligible) as a `float`, `None` before both are nonzero and for
+other details. A POV that ends with its duration is canceled with reason
+`expired`, one whose market was disabled `pair_drain_pov`. Its slice orders
+carry `origin.trigger_type == "pov"`.
 
 A trailing stop attached to an order that sells buys back, so it requires
 `limit_price` too: the most its exit pays per unit, at least
@@ -1858,7 +1929,7 @@ it ended, a repeat of a cancel that succeeded included;
 and read the trigger for how it ended. After that window the server may
 answer `ERROR_CODE_TRIGGER_NOT_FOUND`, which also names an ID that is none of
 the account's triggers: treat it as ended only for a trigger you know you
-created. An ended ladder or TWAP answers the same; a running one still
+created. An ended ladder, TWAP or POV answers the same; a running one still
 answers `ERROR_CODE_TRIGGER_NOT_MODIFIABLE` to anything but a cancel.
 
 For `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`, a cancel is safe to send
@@ -2894,6 +2965,14 @@ request = pure.orders.create(
 `Price` and `Quantity` do in the SDK: a price or quantity bound to another pair
 is refused.
 
+The file is at its size budget, so two trigger rules of the 0.94.1 contract are
+the SDK's alone. Percent-of-volume orders: `triggers.create` refuses
+`trigger_type="pov"` as a type it does not know (the SDK builds them with
+`polyester/pure_pov.py`, from this file's helpers, but that file imports the
+SDK). And a SELL trailing stop's 100% distance: the file builds
+`trailing_distance_bps=10000` for a sell, which the API refuses with
+`ERROR_CODE_TRAILING_DISTANCE_INVALID`.
+
 ## Order and trigger decoders for restricted runtimes
 
 `polyester/pure_models.py` decodes an order or a trigger in canonical
@@ -2939,6 +3018,12 @@ def on_order(data):
 The models are `polyester_models.Order`, `Trigger` and the nested types, named
 as in `polyester.models`. They hold fields only: the SDK's helper methods,
 such as `Order.cum_quote()`, are not part of the file.
+
+The file is at its size budget and predates percent-of-volume (POV) orders: it
+reads a POV trigger's shared fields as the SDK does, and its configuration and
+progress as a strategy it does not know (`trigger_type` `""`, no `details`),
+where the SDK reads `trigger_type="pov"` and `details.pov`
+(`TriggerPovDetails`).
 
 ## Sync client
 

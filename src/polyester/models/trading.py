@@ -295,11 +295,14 @@ class OrderOrigin(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``scope`` is ``direct``, ``attached_risk``, ``standalone_trigger`` or
     ``system`` (a scope newer than this SDK reads as its number).
     ``trigger_type`` names the trigger strategy that placed the order
-    (``stop_loss``, ``take_profit``, ``trailing_stop``, ``twap`` or
-    ``ladder``) and is empty for a direct order. ``trigger_id`` is that
+    (``stop_loss``, ``take_profit``, ``trailing_stop``, ``twap``, ``ladder``
+    or ``pov``) and is empty for a direct order. ``trigger_id`` is that
     trigger, ``parent_order_id`` the parent order of an attached-risk child,
     and ``child_seq`` the child's sequence number in a multi-child strategy
-    such as a TWAP; each is empty or 0 when it does not apply.
+    such as a TWAP; each is empty or 0 when it does not apply. Join a
+    trigger's child to its trigger with ``trigger_id`` and ``child_seq``: the
+    child's client order ID (``trg:<n>:<child_seq>``) is an opaque name whose
+    middle part is not the trigger ID.
     """
 
     scope: str = ""

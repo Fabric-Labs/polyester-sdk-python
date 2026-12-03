@@ -2918,7 +2918,7 @@ async with subscription:
 `triggers.create_oco`, `triggers.cancel` and `triggers.modify`, with the SDK's
 client-side checks and messages, for a restricted Python runtime with no C
 extensions. It is one self-contained file: standard library only, no I/O, no
-clock and no entropy, under 84 KB. The SDK builds the same requests with it, so
+clock and no entropy, under 83 KB. The SDK builds the same requests with it, so
 a bot that uses it and the SDK refuse and send alike.
 
 A host copies the file from the installed wheel, where it is

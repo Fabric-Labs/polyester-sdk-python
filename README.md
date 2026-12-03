@@ -1793,8 +1793,10 @@ it is filled, canceled or `pov_duration_ms` (60000 to 86400000, one minute to a
 day) ends. All three are required. Its slices are limit IOC orders at the
 limit price: it takes `order_type="limit"` or none, `tif="ioc"` or none, and no
 trigger price, trigger price source, `post_only` or slippage cap. Refused
-before sending, in this order: the side, a limit price left out, zero or
-negative (`ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`; one that does not parse keeps
+before sending, in this order: the side; an option a POV does not take (those
+above, or another strategy's); then, after the quantity and fee asset checks
+every trigger makes, a limit price left out, zero or negative
+(`ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`; one that does not parse keeps
 `ERROR_CODE_BAD_PRICE`), the rate (`ERROR_CODE_POV_RATE_INVALID`) and the
 duration (`ERROR_CODE_POV_DURATION_INVALID`). A POV is running from its
 creation and supports only cancel: modify, pause and resume answer

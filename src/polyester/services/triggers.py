@@ -358,7 +358,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         Its slices are limit IOC orders at the limit price: it takes ``limit``
         or no ``order_type``, ``ioc`` or no ``tif``, and no trigger price,
         trigger price source, ``post_only`` or slippage cap. Refused before
-        sending, in this order: the side, a limit price left out, zero or
+        sending, in this order: the side; an option a POV does not take
+        (those, or another strategy's); then, after the quantity and fee
+        asset checks every trigger makes, a limit price left out, zero or
         negative (``ERROR_CODE_POV_LIMIT_PRICE_REQUIRED``; one that does not
         parse is ``ERROR_CODE_BAD_PRICE``), the rate
         (``ERROR_CODE_POV_RATE_INVALID``) and the duration

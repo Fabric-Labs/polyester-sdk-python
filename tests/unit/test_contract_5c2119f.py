@@ -5,6 +5,7 @@ and REST answers a temporary failure with 503."""
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pytest
@@ -495,7 +496,8 @@ async def test_503_keeps_its_code_and_retry_after() -> None:
     assert type(error) is PolyesterServerError and error.retry_after is None, repr(error)
 
 
-async def test_read_retry_waits_for_retry_after_or_gives_up(retry_clock) -> None:
+async def test_read_retry_waits_for_retry_after_or_gives_up(retry_clock_real_waits) -> None:
+    retry_clock = retry_clock_real_waits
     body = json.dumps({"code": "UPSTREAM_ERROR", "status": 503})
     # Past the 2-second budget: no retry and no wait, the delay is on the error.
     error, calls = await _call(
@@ -504,13 +506,15 @@ async def test_read_retry_waits_for_retry_after_or_gives_up(retry_clock) -> None
     assert retry_clock.waits == []
     assert type(error) is PolyesterServerError and error.retry_after == 30, repr(error)
     assert calls == 1
-    # Within the budget: the retry waits that long.
+    # Within the budget: the retry waits that long, really.
+    started = time.monotonic()
     error, calls = await _call(
         "read", 503, PROBLEM, body, fail_for=1, headers={"Retry-After": "0.4"}
     )
     assert error is None, repr(error)
     assert calls == 2
     assert retry_clock.waits == [0.4]
+    assert time.monotonic() - started >= 0.4
 
 
 # --- round 3: status first, and Retry-After on every answer -------------------------------------
@@ -608,19 +612,22 @@ async def test_round3_retry_after_on_every_answer(
         {"code": "AUTH_TEMPORARILY_UNAVAILABLE", "status": 503},
     ],
 )
-async def test_round3_read_retry_waits_for_retry_after(retry_clock, body: dict) -> None:
+async def test_round3_read_retry_waits_for_retry_after(retry_clock_real_waits, body: dict) -> None:
+    retry_clock = retry_clock_real_waits
     error, calls = await _call(
         "read", 503, PROBLEM, json.dumps(body), fail_for=1, headers={"Retry-After": "30"}
     )
     assert retry_clock.waits == []
     assert calls == 1
     assert error is not None and getattr(error, "retry_after", None) == 30, repr(error)
+    started = time.monotonic()
     error, calls = await _call(
         "read", 503, PROBLEM, json.dumps(body), fail_for=1, headers={"Retry-After": "0.4"}
     )
     assert error is None, repr(error)
     assert calls == 2
     assert retry_clock.waits == [0.4]
+    assert time.monotonic() - started >= 0.4
 
 
 def test_round3_retry_delay_reads_every_errors_retry_after() -> None:
@@ -702,8 +709,16 @@ async def test_round4_every_answer_carries_its_metadata(
 @pytest.mark.parametrize(("name", "status", "content_type", "body", "retried"), _ROUND4_ANSWERS)
 @pytest.mark.parametrize("delay", ["30", "0.4"])
 async def test_round4_read_retry_honours_every_answers_delay(
-    retry_clock, name: str, status: int, content_type: str, body: str, retried: bool, delay: str
+    retry_clock_real_waits,
+    name: str,
+    status: int,
+    content_type: str,
+    body: str,
+    retried: bool,
+    delay: str,
 ) -> None:
+    retry_clock = retry_clock_real_waits
+    started = time.monotonic()
     error, calls = await _call(
         "read", status, content_type, body, fail_for=1, headers={"Retry-After": delay}
     )
@@ -719,6 +734,7 @@ async def test_round4_read_retry_honours_every_answers_delay(
         assert error is None, (name, repr(error))
         assert calls == 2, (name, calls)
         assert retry_clock.waits == [0.4], (name, retry_clock.waits)
+        assert time.monotonic() - started >= 0.4, name
 
 
 async def test_round4_no_answer_carries_no_metadata() -> None:

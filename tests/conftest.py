@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 import pytest
@@ -30,9 +31,10 @@ if load_dotenv is not None:
 
 @dataclass
 class RetryClock:
-    """The read-retry clock of ``retry_clock``: ``now`` in seconds, and every
-    backoff wait so far, in order."""
+    """The read-retry clock of ``retry_clock``: ``now`` in seconds, every
+    backoff wait so far, in order, and the SDK's own ``_retry._sleep``."""
 
+    real_sleep: Callable[[float], Awaitable[None]]
     now: float = 0.0
     waits: list[float] = field(default_factory=list)
 
@@ -50,7 +52,7 @@ def retry_clock(monkeypatch: pytest.MonkeyPatch) -> RetryClock:
     """
     from polyester.services import _retry
 
-    clock = RetryClock()
+    clock = RetryClock(real_sleep=_retry._sleep)
 
     async def sleep(delay: float) -> None:
         clock.waits.append(delay)
@@ -64,15 +66,16 @@ def retry_clock(monkeypatch: pytest.MonkeyPatch) -> RetryClock:
 
 @pytest.fixture
 def retry_clock_real_waits(retry_clock: RetryClock, monkeypatch: pytest.MonkeyPatch) -> RetryClock:
-    """``retry_clock``, with each backoff wait also slept in real time, for a
-    test that races a cancellation or a timeout against the waits. The budget
+    """``retry_clock``, with each backoff wait also slept by the SDK's own
+    ``_retry._sleep``, for a test that races a cancellation or a timeout
+    against the waits, or that checks a wait is really slept. The budget
     still counts the waits alone."""
     from polyester.services import _retry
 
     async def sleep(delay: float) -> None:
         retry_clock.waits.append(delay)
         retry_clock.now += delay
-        await asyncio.sleep(delay)
+        await retry_clock.real_sleep(delay)
 
     monkeypatch.setattr(_retry, "_sleep", sleep)
     return retry_clock

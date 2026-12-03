@@ -2918,7 +2918,7 @@ async with subscription:
 `triggers.create_oco`, `triggers.cancel` and `triggers.modify`, with the SDK's
 client-side checks and messages, for a restricted Python runtime with no C
 extensions. It is one self-contained file: standard library only, no I/O, no
-clock and no entropy, under 80 KB. The SDK builds the same requests with it, so
+clock and no entropy, under 84 KB. The SDK builds the same requests with it, so
 a bot that uses it and the SDK refuse and send alike.
 
 A host copies the file from the installed wheel, where it is
@@ -2964,14 +2964,6 @@ request = pure.orders.create(
 `market.price(...)` and `market.qty(...)` bind a value to the pair, as
 `Price` and `Quantity` do in the SDK: a price or quantity bound to another pair
 is refused.
-
-The file is at its size budget, so two trigger rules of the 0.94.1 contract are
-the SDK's alone. Percent-of-volume orders: `triggers.create` refuses
-`trigger_type="pov"` as a type it does not know (the SDK builds them with
-`polyester/pure_pov.py`, from this file's helpers, but that file imports the
-SDK). And a SELL trailing stop's 100% distance: the file builds
-`trailing_distance_bps=10000` for a sell, which the API refuses with
-`ERROR_CODE_TRAILING_DISTANCE_INVALID`.
 
 ## Order and trigger decoders for restricted runtimes
 

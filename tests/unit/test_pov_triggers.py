@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 from google.protobuf.json_format import MessageToDict
 
-from polyester import pure_pov
 from polyester.codecs import triggers as codec
 from polyester.codecs.refusal_codes import (
     BAD_PRICE,
@@ -130,9 +129,6 @@ def test_ranges_are_the_contract_published_values() -> None:
         5000,
     )
     assert (codec.POV_DURATION_MS_MIN, codec.POV_DURATION_MS_MAX) == (60_000, 86_400_000)
-    # The rules the SDK checks with are those.
-    assert pure_pov.POV_PARTICIPATION_RATE_BPS == (100, 5000)
-    assert pure_pov.POV_DURATION_MS == (60_000, 86_400_000)
 
 
 @pytest.mark.parametrize("rate", [100, 5000, 2500])

@@ -51,13 +51,13 @@ async def test_the_side_s_largest_distance_is_sent(side: str, bps: int) -> None:
     assert intent.trailing_stop.trailing_distance_bps == bps
 
 
-@pytest.mark.parametrize("side", ["sell", "buy"])
-async def test_past_10000_is_refused_as_before(side: str) -> None:
+@pytest.mark.parametrize(("side", "most"), [("sell", 9999), ("buy", 10000)])
+async def test_past_the_sides_largest_distance_is_refused(side: str, most: int) -> None:
     async with capture_transport() as (transport, requests):
         with pytest.raises(PolyesterValidationError) as error:
             await triggers(transport).create(**_trailing(side, 10_001))
     assert requests == []
-    assert str(error.value) == "trailing_distance_bps must be between 1 and 10000"
+    assert str(error.value) == f"trailing_distance_bps must be between 1 and {most}"
     assert error.value.code == TRAILING_DISTANCE_INVALID
 
 
@@ -68,11 +68,19 @@ async def test_a_modify_sends_10000_for_the_api_to_judge_by_side() -> None:
     assert request.trailing_distance_bps == 10_000
 
 
-def test_pure_py_leaves_the_sell_cap_to_the_api() -> None:
-    """pure.py, at its size budget, predates the cap: it builds a SELL's
-    10000, which the API refuses with TRAILING_DISTANCE_INVALID."""
+def test_pure_py_refuses_it_as_the_sdk_does() -> None:
+    """The SDK builds its triggers with pure.py: a bot that uses the file
+    refuses the same sell before sending, with the same code."""
     pair = {"symbol": "BTC-USDT", "symbolId": 1, "baseQuantityScale": 8}
     args = _trailing("sell", 10_000)
     del args["symbol"]
-    request = pure.triggers.create(pair, **args)
-    assert request["trigger"]["trailingStop"]["trailingDistanceBps"] == 10_000
+    with pytest.raises(
+        ValueError, match="^trailing_distance_bps must be between 1 and 9999$"
+    ) as error:
+        pure.triggers.create(pair, **args)
+    assert getattr(error.value, "code", None) == TRAILING_DISTANCE_INVALID
+    args["trailing_distance_bps"] = 9_999
+    assert (
+        pure.triggers.create(pair, **args)["trigger"]["trailingStop"]["trailingDistanceBps"]
+        == 9_999
+    )

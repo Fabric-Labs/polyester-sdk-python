@@ -1,5 +1,5 @@
 # Every field of the request and reply messages public contracts 1945423c,
-# 5c2119f, c35662b, 6c18dd0, ebfc83b and da1aa89 added or changed, and of the messages nested in their new replies,
+# 5c2119f, c35662b, 6c18dd0, ebfc83b, da1aa89 and 72d5cf6 added or changed, and of the messages nested in their new replies,
 # and of the lifecycle flow views every flow read and update decodes. A guard
 # test walks these messages and fails when a field is missing here or listed
 # but gone, or when a covered name is not an attribute of the named model, so
@@ -353,3 +353,17 @@ triggers.v1.LadderDetails.outcome	covered	TriggerLadderDetails.outcome
 triggers.v1.LadderDetails.placed_levels	covered	TriggerLadderDetails.placed_levels
 triggers.v1.LadderDetails.rejected_levels	covered	TriggerLadderDetails.rejected_levels
 triggers.v1.LadderDetails.requested_levels	covered	TriggerLadderDetails.requested_levels
+triggers.v1.PovTrigger.side	covered	triggers.create side, Trigger.side
+triggers.v1.PovTrigger.limit_price_ticks	covered	triggers.create limit_price, Trigger.limit_price
+triggers.v1.PovTrigger.participation_rate_bps	covered	triggers.create pov_participation_rate_bps, TriggerPovDetails.pov_participation_rate_bps
+triggers.v1.PovTrigger.duration_ms	covered	triggers.create pov_duration_ms, TriggerPovDetails.pov_duration_ms
+triggers.v1.PovDetails.executed_qty_scaled	covered	TriggerPovDetails.executed_qty
+triggers.v1.PovDetails.eligible_volume_scaled	covered	TriggerPovDetails.eligible_volume_scaled (a decimal string, exact past 64 bits)
+triggers.v1.PovDetails.slices_placed	covered	TriggerPovDetails.slices_placed
+triggers.v1.PovDetails.beyond_limit	covered	TriggerPovDetails.beyond_limit
+triggers.v1.PovDetails.expires_at	covered	TriggerPovDetails.expires_at
+changelog.v1.PostArtwork.preset_id	covered	ChangelogPostArtwork.preset_id
+changelog.v1.PostArtwork.seed	covered	ChangelogPostArtwork.seed (the published decimal string; seed_u32 reads it as an int)
+changelog.v1.PostArtwork.document_json	covered	ChangelogPostArtwork.document_json (kept verbatim; document parses it)
+changelog.v1.PostArtwork.image_url	covered	ChangelogPostArtwork.image_url
+changelog.v1.PostArtwork.og_image_url	covered	ChangelogPostArtwork.og_image_url

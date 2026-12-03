@@ -433,7 +433,21 @@ TRIGGER_MUTATIONS: list[tuple[str, Any]] = [
     *[("order_type", v) for v in ("limit", "market", "LIMIT", "stop", 1, None)],
     *[
         ("limit_price", v)
-        for v in ("50", "0", "1.0000000001", P(3), 2.5, None, "-1", " -2.5", "--1", Decimal("-3"))
+        for v in (
+            "50",
+            "0",
+            "1.0000000001",
+            P(3),
+            2.5,
+            None,
+            "-1",
+            " -2.5",
+            "--1",
+            "-",
+            "- 1",
+            "-\t1",
+            Decimal("-3"),
+        )
     ],
     *[("trigger_price_source", v) for v in ("last", "index_price", "mark", "x", "", 1, None)],
     *[("tif", v) for v in ("gtc", "ioc", "fok", "gtd", "GTC", 1, None)],

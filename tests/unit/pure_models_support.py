@@ -41,6 +41,14 @@ SPEC = {
 }
 OTHER_SYMBOL_ID = 99
 
+# A POV trigger's strategy is the SDK's alone: pure_models.py is at its size
+# budget and predates POV, so it reads the configuration and progress as a
+# strategy it does not know. The matrix leaves them out, and the equivalence
+# tests the SDK-only models and fields they decode into.
+SDK_ONLY_TRIGGER_FIELDS = ("pov", "pov_state")
+SDK_ONLY_MODELS = frozenset({"TriggerPovDetails"})
+SDK_ONLY_MODEL_FIELDS = {"TriggerDetails": frozenset({"pov"})}
+
 _U64 = 2**64 - 1
 _I64 = 2**63 - 1
 # Years 1 to 9999, as a Timestamp holds them.
@@ -118,6 +126,9 @@ def generate(message_type: type[Message], seed: int, *, negative: float = 0.02) 
     rng = random.Random(seed)
     message = message_type()
     _fill(message, rng, 0, negative)
+    if isinstance(message, triggers_pb2.Trigger):
+        for name in SDK_ONLY_TRIGGER_FIELDS:
+            message.ClearField(name)
     # Most messages name the market the tests bind; some no pair, some another.
     message.symbol_id = rng.choice([SYMBOL_ID] * 6 + [0, OTHER_SYMBOL_ID])  # type: ignore[attr-defined]
     return message
@@ -136,6 +147,11 @@ def field_paths(descriptor: Descriptor, prefix: str = "") -> list[tuple[str, Fie
         ):
             paths.extend(field_paths(message, f"{path}."))
     return paths
+
+
+def sdk_only(message_type: type[Message], path: str) -> bool:
+    """Whether a field path is one only the SDK decodes (see ``SDK_ONLY_TRIGGER_FIELDS``)."""
+    return message_type is triggers_pb2.Trigger and path.split(".")[0] in SDK_ONLY_TRIGGER_FIELDS
 
 
 def set_paths(message: Message, prefix: str = "") -> set[str]:

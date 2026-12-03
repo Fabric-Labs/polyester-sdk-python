@@ -76,7 +76,11 @@ def test_the_matrix_is_broad() -> None:
         for message in MATRIX:
             if isinstance(message, message_type):
                 set_paths |= support.set_paths(message)
-        paths = {path for path, _ in support.field_paths(message_type.DESCRIPTOR)}
+        paths = {
+            path
+            for path, _ in support.field_paths(message_type.DESCRIPTOR)
+            if not support.sdk_only(message_type, path)
+        }
         assert paths - set_paths == set()
     results = [sdk_decode(message, support.binds(message))[0] for message in MATRIX]
     assert {"Order", "Trigger", "error"} <= set(results)
@@ -100,7 +104,7 @@ def _enum_cases() -> list[tuple[str, Message, int]]:
             and sdk_decode(message, support.binds(message))[0] != "error"
         ]
         for path, field in support.field_paths(message_type.DESCRIPTOR):
-            if field.type != FieldDescriptor.TYPE_ENUM:
+            if field.type != FieldDescriptor.TYPE_ENUM or support.sdk_only(message_type, path):
                 continue
             base = next(message for message in bases if path in support.set_paths(message))
             for number in [value.number for value in field.enum_type.values] + [999]:
@@ -139,9 +143,11 @@ def _sdk_class(name: str) -> type[msgspec.Struct]:
 def test_model_fields_are_the_sdks(name: str) -> None:
     """Same field names, in the same order, with the same defaults."""
     ours = [(item.name, item.default) for item in dataclasses.fields(getattr(MODELS, name))]
+    sdk_only = support.SDK_ONLY_MODEL_FIELDS.get(name, frozenset())
     theirs = [
         (item.name, dataclasses.MISSING if item.default is msgspec.NODEFAULT else item.default)
         for item in msgspec.structs.fields(_sdk_class(name))
+        if item.name not in sdk_only
     ]
     assert ours == theirs
 
@@ -161,7 +167,26 @@ def test_every_model_the_sdk_nests_is_mirrored() -> None:
 
     walk(sdk_models.Order)
     walk(sdk_models.Trigger)
-    assert sorted(seen) == sorted(MODEL_NAMES)
+    assert sorted(seen - support.SDK_ONLY_MODELS) == sorted(MODEL_NAMES)
+
+
+def test_a_pov_triggers_strategy_is_the_sdks_alone() -> None:
+    """The file predates POV: it reads a POV trigger's shared fields as the
+    SDK does, and its configuration and progress as a strategy it does not
+    know (no type, no details), where the SDK reads ``pov``."""
+    message = triggers_pb2.Trigger(trigger_id=5, symbol_id=SYMBOL_ID, qty_scaled=100)
+    message.pov.side = 1
+    message.pov.limit_price_ticks = 7
+    message.pov_state.slices_placed = 2
+    sdk = sdk_decode(message, True)
+    have = file_decode(MODELS, message, True)
+    trigger = MODELS.trigger(support.to_dict(message), SPEC)
+    assert (trigger.trigger_type, trigger.side, trigger.details) == ("", "", None)
+    assert ("trigger_type", ("str", "pov")) in sdk[1]
+    shared = {"trigger_id", "symbol_id", "symbol", "qty", "status", "version"}
+    assert [item for item in sdk[1] if item[0] in shared] == [
+        item for item in have[1] if item[0] in shared
+    ]
 
 
 def test_missing_fields_read_as_the_sdks_defaults() -> None:

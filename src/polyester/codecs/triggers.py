@@ -22,8 +22,10 @@ from polyester.errors import PolyesterValidationError
 from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
+from polyester.pure_pov import TRIGGER_TYPES, trigger_request, trigger_type_key
 
-TRIGGER_TYPE_TO_PROTO: dict[str, str] = pure._TRIGGER_TYPES
+# The labels triggers.create takes, pov included (polyester.pure_pov).
+TRIGGER_TYPE_TO_PROTO: dict[str, str] = TRIGGER_TYPES
 TRIGGER_PRICE_SOURCE_TO_PROTO: dict[str, str] = pure._PRICE_SOURCES
 
 
@@ -68,9 +70,17 @@ TWAP_SLICE_INTERVAL_MS_MIN, TWAP_SLICE_INTERVAL_MS_MAX = _contract_int_range(
 LADDER_LEVELS_MIN, LADDER_LEVELS_MAX = _contract_int_range(
     triggers_pb2.LadderTrigger, "levels", "int32", _INT32_MAX
 )
+# POV ranges, read from the contract's validation rules as well.
+POV_PARTICIPATION_RATE_BPS_MIN, POV_PARTICIPATION_RATE_BPS_MAX = _contract_int_range(
+    triggers_pb2.PovTrigger, "participation_rate_bps", "int32", _INT32_MAX
+)
+POV_DURATION_MS_MIN, POV_DURATION_MS_MAX = _contract_int_range(
+    triggers_pb2.PovTrigger, "duration_ms", "int64", INT64_MAX
+)
+
 
 def _trigger_type_key(trigger_type: object) -> str:
-    return call(pure._trigger_type_key, trigger_type)
+    return call(trigger_type_key, trigger_type)
 
 
 def trigger_type_to_proto(trigger_type: str) -> triggers_pb2.TriggerType:
@@ -142,15 +152,18 @@ def create_trigger_to_proto(
     ladder_price_max: Any | None = None,
     ladder_levels: int | None = None,
     ladder_distribution: str | None = None,
+    pov_participation_rate_bps: int | None = None,
+    pov_duration_ms: int | None = None,
     quantity_scale: int,
 ) -> triggers_pb2.CreateTriggerRequest:
-    """Encode a standalone trigger create; the rules are ``polyester.pure``'s.
+    """Encode a standalone trigger create; the rules are ``polyester.pure``'s,
+    and a POV's ``polyester.pure_pov``'s.
 
     ``client_trigger_id`` left out (``None``) is generated; an explicit one,
     even empty, is checked and sent unchanged.
     """
     built = call(
-        pure._trigger_request,
+        trigger_request,
         symbol,
         symbol_id,
         trigger_type,
@@ -178,6 +191,8 @@ def create_trigger_to_proto(
         ladder_price_max=ladder_price_max,
         ladder_levels=exact_index(ladder_levels),
         ladder_distribution=ladder_distribution,
+        pov_participation_rate_bps=exact_index(pov_participation_rate_bps),
+        pov_duration_ms=exact_index(pov_duration_ms),
     )
     if client_trigger_id is None:
         built["trigger"]["clientTriggerId"] = f"trg-{uuid.uuid4().hex[:12]}"

@@ -179,7 +179,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``PolyesterValidationError`` before sending.
 
         ``trigger_type`` keeps one strategy: ``stop_loss``, ``take_profit``,
-        ``trailing_stop``, ``twap`` or ``ladder``, the labels
+        ``trailing_stop``, ``twap``, ``ladder`` or ``pov``, the labels
         :meth:`create` takes. ``parent_order_id`` keeps the attached-risk
         triggers of one order (its base58 order ID, or the ID as an int).
         Either one that is not valid raises ``PolyesterValidationError``
@@ -334,19 +334,37 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ladder_price_max: str | None = None,
         ladder_levels: int | None = None,
         ladder_distribution: str | None = None,
+        pov_participation_rate_bps: int | None = None,
+        pov_duration_ms: int | None = None,
     ) -> TriggerMutationResult:
         """Create a standalone trigger.
 
         Options for another strategy or child execution raise
         ``PolyesterValidationError`` before sending. Trailing distances and
-        ``activation_price`` apply only to ``trailing_stop``; TWAP and ladder
-        settings apply only to their respective strategies.
+        ``activation_price`` apply only to ``trailing_stop``; TWAP, ladder and
+        POV settings apply only to their respective strategies.
 
         A TWAP requires ``twap_duration_ms`` (at least 1000) and
         ``twap_slice_interval_ms`` (at least 100, and no longer than the
         duration); a ladder requires ``ladder_levels`` (2 to 100). Each is an
         ``int``: a value outside the contract's range, a ``float`` or a
         ``bool`` raises ``PolyesterValidationError`` before sending.
+
+        A percent-of-volume order (``trigger_type="pov"``) buys or sells
+        ``qty`` by trading ``pov_participation_rate_bps`` (100 to 5000, 1% to
+        50%) of the market's traded volume, never at a price worse than its
+        ``limit_price``, until it is filled, canceled or ``pov_duration_ms``
+        (60000 to 86400000, one minute to a day) ends. All three are required.
+        Its slices are limit IOC orders at the limit price: it takes ``limit``
+        or no ``order_type``, ``ioc`` or no ``tif``, and no trigger price,
+        trigger price source, ``post_only`` or slippage cap. Refused before
+        sending, in this order: the side, a limit price left out, zero or
+        negative (``ERROR_CODE_POV_LIMIT_PRICE_REQUIRED``; one that does not
+        parse is ``ERROR_CODE_BAD_PRICE``), the rate
+        (``ERROR_CODE_POV_RATE_INVALID``) and the duration
+        (``ERROR_CODE_POV_DURATION_INVALID``). A POV supports only cancel:
+        modify, pause and resume answer ``ERROR_CODE_TRIGGER_NOT_MODIFIABLE``,
+        as for a TWAP.
 
         ``trailing_distance_ticks`` is a price delta in 1e-9 quote-unit ticks, the
         scale of every price tick: on BTC-USDT, 50 USDT is ``50_000_000_000`` and
@@ -355,20 +373,22 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
 
         ``order_type`` is ``market`` or ``limit``; left out, it is ``market``
         for a stop-loss, take-profit, trailing stop or TWAP. A ladder places
-        limit GTC orders only: it takes ``limit`` or no ``order_type``, and any
-        other value raises ``PolyesterValidationError`` before sending.
+        limit GTC orders only, and a POV limit IOC orders only: each takes
+        ``limit`` or no ``order_type``, and any other value raises
+        ``PolyesterValidationError`` before sending.
 
         ``limit_price`` is the child's limit price for a limit stop-loss or
-        take-profit. For ``trigger_type="trailing_stop"`` with ``side="buy"`` it
-        is the required maximum price, the most the child pays per unit (a
-        9-decimal string or ``Decimal``, or ``Price.from_ticks`` for ticks);
-        a sell trailing stop takes none. The maximum price is fixed at create.
+        take-profit, and a POV's required limit price. For
+        ``trigger_type="trailing_stop"`` with ``side="buy"`` it is the required
+        maximum price, the most the child pays per unit (a 9-decimal string or
+        ``Decimal``, or ``Price.from_ticks`` for ticks); a sell trailing stop
+        takes none. The maximum price is fixed at create.
 
         ``tif`` is the child's time in force. A limit stop-loss or take-profit
         child takes ``gtc`` (the default when unset), ``ioc`` or ``fok``; ladder
-        and TWAP limit slices take ``gtc``. A market child and a trailing stop
-        always execute IOC: they take ``ioc`` or no ``tif``, and ``gtc`` or
-        ``fok`` raises ``PolyesterValidationError`` before sending.
+        and TWAP limit slices take ``gtc``. A market child, a trailing stop and
+        a POV's slices always execute IOC: they take ``ioc`` or no ``tif``, and
+        ``gtc`` or ``fok`` raises ``PolyesterValidationError`` before sending.
 
         ``trigger_price_source`` (``last``, ``index`` or ``mark``) sets the
         price a stop-loss, take-profit or trailing stop watches; unset means
@@ -426,6 +446,8 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             ladder_price_max=ladder_price_max,
             ladder_levels=ladder_levels,
             ladder_distribution=ladder_distribution,
+            pov_participation_rate_bps=pov_participation_rate_bps,
+            pov_duration_ms=pov_duration_ms,
             quantity_scale=scale,
         )
         return await unary_auth_decoded(
@@ -443,7 +465,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         trigger_id: str | int,
         sub_account_id: str | int | None = None,
     ) -> TriggerMutationResult:
-        """Cancel a trigger (a TWAP's or ladder's open child orders with it).
+        """Cancel a trigger (a TWAP's, ladder's or POV's open child orders with it).
 
         A trigger that has ended (completed, canceled or failed) is refused
         ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 60
@@ -674,8 +696,8 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         out to cancel on every pair. ``side`` is ``buy`` or ``sell`` (none matches
         both: a trigger matches the side its orders trade on);
         ``trigger_types`` takes up to 5 of ``stop_loss``, ``take_profit``,
-        ``trailing_stop``, ``twap`` and ``ladder``, as :meth:`list` reports
-        them (none matches every type).
+        ``trailing_stop``, ``twap``, ``ladder`` and ``pov``, as :meth:`list`
+        reports them (none matches every type).
 
         What it cancels is fixed when its ``request_id`` is first accepted:
         triggers created later keep running. A retry with the same
@@ -772,8 +794,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         :func:`~polyester.errors.is_trigger_already_ended` tells the first
         apart; ``TRIGGER_NOT_FOUND`` also names an ID that is none of the
         account's triggers, so the helper leaves it out.
-        An ended ladder or TWAP answers the same; a running one still answers
-        ``ERROR_CODE_TRIGGER_NOT_MODIFIABLE``, since it supports only cancel.
+        An ended ladder, TWAP or POV answers the same; a running one still
+        answers ``ERROR_CODE_TRIGGER_NOT_MODIFIABLE``, since it supports only
+        cancel.
         """
         resolved_symbol_id = await self._optional_control_symbol_id(
             symbol=symbol, symbol_id=symbol_id, label="triggers.modify"
@@ -871,7 +894,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         a trailing stop ``"armed"``, or ``"created"`` while its activation
         price has not activated it; an attached leg ``"running"`` once its
         parent order has a settled fill, else ``"created"``; an OCO leg
-        ``"running"``. A TWAP or ladder cannot be paused or resumed.
+        ``"running"``. A TWAP, ladder or POV cannot be paused or resumed.
         """
         request = ResumeTriggerRequest(
             trigger_id=id_to_int(trigger_id, "trigger_id"),

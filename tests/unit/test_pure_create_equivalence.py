@@ -453,6 +453,13 @@ def _trigger_cases() -> list[tuple[str, dict[str, Any]]]:
     return cases
 
 
+# POV triggers are the SDK's alone: pure.py is at its size budget, so the SDK
+# checks and builds them with polyester/pure_pov.py, from pure.py's helpers.
+# pure.py refuses "pov" as a type it does not know, and names the types it takes.
+PURE_TYPES = "trigger_type must be stop_loss, take_profit, trailing_stop, twap, or ladder"
+SDK_TYPES = "trigger_type must be stop_loss, take_profit, trailing_stop, twap, ladder, or pov"
+
+
 @pytest.mark.parametrize(
     ("name", "args"), _trigger_cases(), ids=lambda v: v if isinstance(v, str) else ""
 )
@@ -464,4 +471,26 @@ async def test_triggers_create_matches_the_sdk(
     built = pure_outcome(
         lambda: pure.triggers.create(MARKET, **materialize(args, sdk=False, now=now))
     )
+    if sdk.error is not None and str(sdk.error) == SDK_TYPES:
+        assert str(built.error) == PURE_TYPES
+        return
     assert_same(sdk, built, generated=(("trigger.client_trigger_id", "trg-"),))
+
+
+async def test_a_pov_is_the_sdks_alone(client: AsyncPolyester) -> None:
+    args = dict(
+        symbol=SYMBOL,
+        trigger_type="pov",
+        side="buy",
+        qty="1",
+        limit_price="100",
+        pov_participation_rate_bps=1000,
+        pov_duration_ms=3_600_000,
+    )
+    sdk = await sdk_outcome(lambda: client.triggers.create(**args))
+    assert sdk.error is None
+    assert sdk.request.trigger.WhichOneof("strategy") == "pov"
+    pov_options = ("pov_participation_rate_bps", "pov_duration_ms")
+    plain = {key: value for key, value in args.items() if key not in pov_options}
+    with pytest.raises(ValueError, match=f"^{PURE_TYPES}$"):
+        pure.triggers.create(MARKET, **plain)

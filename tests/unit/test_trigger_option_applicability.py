@@ -7,6 +7,8 @@ from polyester.gen.triggers.v1 import triggers_pb2
 from tests.unit.test_request_builder_regressions import capture_transport, triggers
 
 TYPES = ["stop_loss", "take_profit", "trailing_stop", "twap", "ladder"]
+# A POV takes no execution options at all: it is in the option matrix only.
+MATRIX_TYPES = [*TYPES, "pov"]
 # option, value, supported types, wire field (relative to the strategy)
 OPTIONS = [
     ("trailing_distance_ticks", 5, ["trailing_stop"], "trailing_distance_ticks"),
@@ -18,6 +20,8 @@ OPTIONS = [
     ("ladder_price_max", "110", ["ladder"], "price_max_ticks"),
     ("ladder_levels", 4, ["ladder"], "levels"),
     ("ladder_distribution", "linear", ["ladder"], "levels"),
+    ("pov_participation_rate_bps", 2500, ["pov"], "participation_rate_bps"),
+    ("pov_duration_ms", 600_000, ["pov"], "duration_ms"),
     ("trigger_price", "100", ["stop_loss", "take_profit"], "trigger_price_ticks"),
     (
         "trigger_price_source",
@@ -36,12 +40,14 @@ def base_options(kind):
         kwargs["trailing_distance_bps"] = 50
     elif kind == "twap":
         kwargs.update(twap_duration_ms=60000, twap_slice_interval_ms=10000)
+    elif kind == "pov":
+        kwargs.update(limit_price="90", pov_participation_rate_bps=1000, pov_duration_ms=60_000)
     else:
         kwargs.update(ladder_price_min="90", ladder_price_max="110", ladder_levels=4)
     return kwargs
 
 
-@pytest.mark.parametrize("kind", TYPES)
+@pytest.mark.parametrize("kind", MATRIX_TYPES)
 @pytest.mark.parametrize("option,value,allowed,wire", OPTIONS)
 async def test_trigger_type_option_matrix(kind, option, value, allowed, wire):
     kwargs = base_options(kind)
@@ -55,6 +61,8 @@ async def test_trigger_type_option_matrix(kind, option, value, allowed, wire):
             assert len(requests) == 0
             if option in ("trailing_distance_ticks", "trailing_distance_bps", "activation_price"):
                 assert "applies only to trailing_stop" in str(error.value)
+            if option.startswith("pov_"):
+                assert str(error.value) == f"{option} applies only to pov"
         else:
             await triggers(transport).create(**kwargs)
             assert len(requests) == 1

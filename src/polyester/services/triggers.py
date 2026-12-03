@@ -369,7 +369,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``trailing_distance_ticks`` is a price delta in 1e-9 quote-unit ticks, the
         scale of every price tick: on BTC-USDT, 50 USDT is ``50_000_000_000`` and
         0.5 USDT is ``500_000_000`` (``int(Decimal("0.5").scaleb(9))``). It is not a
-        count of the pair's tick size. ``trailing_distance_bps`` is 1 to 10000.
+        count of the pair's tick size. ``trailing_distance_bps`` is 1 to 10000
+        for a buy and 1 to 9999 for a sell (at 100% a sell's trigger price
+        would be zero): a sell's 10000 raises ``PolyesterValidationError`` with
+        code ``ERROR_CODE_TRAILING_DISTANCE_INVALID`` before sending.
 
         ``order_type`` is ``market`` or ``limit``; left out, it is ``market``
         for a stop-loss, take-profit, trailing stop or TWAP. A ladder places
@@ -783,7 +786,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         (``MAX_SLIPPAGE_INVALID``). ``0`` clears a cap (ticks or bps) and a
         market child falls back to the pair's default slippage.
         ``trailing_distance_ticks`` is a price delta in 1e-9 quote-unit ticks, as on
-        ``create`` (``500_000_000`` is 0.5 quote units).
+        ``create`` (``500_000_000`` is 0.5 quote units). ``trailing_distance_bps``
+        is 1 to 10000: the patch carries no side, so it is sent, but a SELL
+        trailing stop takes at most 9999 and the server answers
+        ``ERROR_CODE_TRAILING_DISTANCE_INVALID`` for its 10000.
 
         A trigger that has ended (completed, canceled or failed) is refused
         ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 60

@@ -12,6 +12,7 @@ from polyester.codecs.correlation_id import (
     optional_request_id,
 )
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
+from polyester.codecs.refusal_codes import TRAILING_DISTANCE_INVALID
 from polyester.codecs.scalars import (
     INT64_MAX,
     id_to_int,
@@ -194,9 +195,27 @@ def create_trigger_to_proto(
         pov_participation_rate_bps=exact_index(pov_participation_rate_bps),
         pov_duration_ms=exact_index(pov_duration_ms),
     )
+    _refuse_sell_trailing_distance_of_100_percent(built["trigger"].get("trailingStop"))
     if client_trigger_id is None:
         built["trigger"]["clientTriggerId"] = f"trg-{uuid.uuid4().hex[:12]}"
     return message(built, triggers_pb2.CreateTriggerRequest())
+
+
+# The most a standalone SELL trailing stop trails by: at 10000 bps (100%) its
+# trigger price would be zero. A BUY takes the contract's 10000.
+SELL_TRAILING_DISTANCE_BPS_MAX = 9999
+
+
+def _refuse_sell_trailing_distance_of_100_percent(trailing: dict[str, Any] | None) -> None:
+    """A built SELL trailing stop's ``trailingDistanceBps`` past 9999 is refused
+    with ``ERROR_CODE_TRAILING_DISTANCE_INVALID``, the code the API answers."""
+    if trailing is None or trailing.get("side") != "SELL":
+        return
+    if int(trailing.get("trailingDistanceBps", 0)) > SELL_TRAILING_DISTANCE_BPS_MAX:
+        raise PolyesterValidationError(
+            f"trailing_distance_bps must be between 1 and {SELL_TRAILING_DISTANCE_BPS_MAX}",
+            code=TRAILING_DISTANCE_INVALID,
+        )
 
 
 def quantity_scale_for_symbol(catalogs: CatalogManager | None, symbol: str | None) -> int:
@@ -238,7 +257,9 @@ def modify_trigger_to_proto(
     the contract takes it: the patch does not say what it modifies, so the
     server decides by side and type (a buy stop-loss or take-profit with a
     market child accepts 10000; a sell or a trailing stop answers
-    ``MAX_SLIPPAGE_INVALID``). ``0`` clears it.
+    ``MAX_SLIPPAGE_INVALID``). ``0`` clears it. ``trailing_distance_bps`` is
+    1 to 10000 for the same reason: a SELL trailing stop takes at most 9999,
+    and the server answers ``TRAILING_DISTANCE_INVALID`` for its 10000.
     """
     built = call(
         pure._modify_trigger,

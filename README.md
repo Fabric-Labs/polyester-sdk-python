@@ -3019,11 +3019,11 @@ The models are `polyester_models.Order`, `Trigger` and the nested types, named
 as in `polyester.models`. They hold fields only: the SDK's helper methods,
 such as `Order.cum_quote()`, are not part of the file.
 
-The file is at its size budget and predates percent-of-volume (POV) orders: it
-reads a POV trigger's shared fields as the SDK does, and its configuration and
-progress as a strategy it does not know (`trigger_type` `""`, no `details`),
-where the SDK reads `trigger_type="pov"` and `details.pov`
-(`TriggerPovDetails`).
+A percent-of-volume (POV) trigger reads as in the SDK on its flat fields:
+`trigger_type="pov"`, its `side`, `order_type="limit"`, `time_in_force="ioc"`
+and `limit_price`. The file is at its size budget, so a POV's details (its rate,
+duration and progress, the SDK's `details.pov`, a `TriggerPovDetails`) are the
+SDK's alone: the file reads `details` as `None`.
 
 ## Sync client
 

@@ -13,29 +13,33 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class ConnectedAppClient(_message.Message):
-    __slots__ = ("client_id", "name")
+    __slots__ = ("client_id", "name", "client_id_host")
     CLIENT_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_ID_HOST_FIELD_NUMBER: _ClassVar[int]
     client_id: str
     name: str
-    def __init__(self, client_id: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
+    client_id_host: str
+    def __init__(self, client_id: _Optional[str] = ..., name: _Optional[str] = ..., client_id_host: _Optional[str] = ...) -> None: ...
 
 class AppConnectionRequest(_message.Message):
-    __slots__ = ("client", "scopes", "resource", "redirect_host", "expires_at")
+    __slots__ = ("client", "scopes", "resource", "redirect_host", "expires_at", "redirect_loopback")
     CLIENT_FIELD_NUMBER: _ClassVar[int]
     SCOPES_FIELD_NUMBER: _ClassVar[int]
     RESOURCE_FIELD_NUMBER: _ClassVar[int]
     REDIRECT_HOST_FIELD_NUMBER: _ClassVar[int]
     EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
+    REDIRECT_LOOPBACK_FIELD_NUMBER: _ClassVar[int]
     client: ConnectedAppClient
     scopes: _containers.RepeatedScalarFieldContainer[str]
     resource: str
     redirect_host: str
     expires_at: _timestamp_pb2.Timestamp
-    def __init__(self, client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., redirect_host: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    redirect_loopback: bool
+    def __init__(self, client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., redirect_host: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., redirect_loopback: _Optional[bool] = ...) -> None: ...
 
 class ConnectedApp(_message.Message):
-    __slots__ = ("connected_app_id", "client", "scopes", "resource", "connected_at", "last_used_at", "expires_at")
+    __slots__ = ("connected_app_id", "client", "scopes", "resource", "connected_at", "last_used_at", "expires_at", "redirect_host", "redirect_loopback")
     CONNECTED_APP_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_FIELD_NUMBER: _ClassVar[int]
     SCOPES_FIELD_NUMBER: _ClassVar[int]
@@ -43,6 +47,8 @@ class ConnectedApp(_message.Message):
     CONNECTED_AT_FIELD_NUMBER: _ClassVar[int]
     LAST_USED_AT_FIELD_NUMBER: _ClassVar[int]
     EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
+    REDIRECT_HOST_FIELD_NUMBER: _ClassVar[int]
+    REDIRECT_LOOPBACK_FIELD_NUMBER: _ClassVar[int]
     connected_app_id: int
     client: ConnectedAppClient
     scopes: _containers.RepeatedScalarFieldContainer[str]
@@ -50,7 +56,9 @@ class ConnectedApp(_message.Message):
     connected_at: _timestamp_pb2.Timestamp
     last_used_at: _timestamp_pb2.Timestamp
     expires_at: _timestamp_pb2.Timestamp
-    def __init__(self, connected_app_id: _Optional[int] = ..., client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., connected_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., last_used_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    redirect_host: str
+    redirect_loopback: bool
+    def __init__(self, connected_app_id: _Optional[int] = ..., client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., connected_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., last_used_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., redirect_host: _Optional[str] = ..., redirect_loopback: _Optional[bool] = ...) -> None: ...
 
 class GetAppConnectionRequestRequest(_message.Message):
     __slots__ = ("request_id",)

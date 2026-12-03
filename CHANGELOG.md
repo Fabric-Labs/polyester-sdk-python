@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `wait_for_catalogs()` and `wait_for_funding_catalog()`, and every call that waits for a catalog, now raise `PolyesterCatalogHydrationError` (`failure` `"error"`, the error as its `__cause__`) when the load ended with an error it does not name. They returned as if the catalog had loaded, so a call that names a market then refused the symbol instead of naming the failed load.
 - A cancelled `AsyncPolyester.aclose()` (or `async with` exit) now raises `asyncio.CancelledError` in its caller. It swallowed its own cancellation while it waited for the startup catalog loads to stop, so a cancelled caller went on as if nothing had happened. The client is still closed: calls are refused, the realtime client and the transport are closed, and each startup load's outcome is retrieved when it ends.
 - `AsyncPolyester.aclose()` (and leaving `async with AsyncPolyester(...)`) right after the client is created no longer leaves "Task exception was never retrieved" for its funding catalog load in the log. `aclose()` cancels both startup catalog loads before it waits for either, then settles each one, a load that already ended included.
 - `polyester/pure.py`'s size budget is raised from 81,920 to 84,992 bytes (83 KiB), so the one file a restricted runtime loads carries POV triggers and the SELL trailing-distance cap, as the SDK applies them. The file is 84,147 bytes.

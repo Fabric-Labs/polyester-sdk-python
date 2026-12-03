@@ -535,10 +535,10 @@ class AsyncPolyester:
         that needs the catalogs names why they are missing rather than refusing
         the symbol as unknown.
         """
-        await _settled_or_raise(self._catalog_task, lambda: self._spot_failure, SPOT_CONFIG)
+        await _settled_or_raise(self._catalog_task, lambda: self._spot_failure, "spot config")
 
     async def _await_funding_hydration(self) -> None:
-        await _settled_or_raise(self._funding_task, lambda: self._funding_failure, FUNDING_CONFIG)
+        await _settled_or_raise(self._funding_task, lambda: self._funding_failure, "funding config")
 
     async def __aenter__(self) -> AsyncPolyester:
         return self
@@ -623,12 +623,11 @@ async def _catalog_task_settled(task: asyncio.Task[None]) -> None:
 async def _settled_or_raise(
     task: asyncio.Task[None] | None,
     failure: Any,
-    source: CatalogSource,
+    name: str,
 ) -> None:
     """Wait for a catalog load and raise a fresh copy of its failure, if any.
 
     A copy, so each caller gets a traceback of its own, with the same cause.
-    A load that ended with an error it does not name failed all the same.
     """
     if task is None:
         return
@@ -638,17 +637,8 @@ async def _settled_or_raise(
         _raise_copy(error)
     if task.cancelled():
         raise PolyesterCatalogHydrationError(
-            f"catalog hydration failed: the client was closed before the {source.name} loaded"
+            f"catalog hydration failed: the client was closed before the {name} loaded"
         )
-    unexpected = task.exception()
-    if unexpected is not None:
-        raise PolyesterCatalogHydrationError(
-            f"catalog hydration failed: {source.name} ({source.operation}) ended with an "
-            f"unexpected {type(unexpected).__name__}",
-            catalog=source.catalog,
-            operation=source.operation,
-            failure="error",
-        ) from unexpected
 
 
 def _raise_copy(error: PolyesterCatalogHydrationError) -> NoReturn:

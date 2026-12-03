@@ -551,11 +551,16 @@ class AsyncPolyester:
         service raises :class:`~polyester.errors.PolyesterError` saying the
         client is closed, before anything is signed or sent. Idempotent."""
         self._transport.refuse_calls()
-        for task in (self._catalog_task, self._funding_task):
-            if task is not None and not task.done():
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
+        tasks = [task for task in (self._catalog_task, self._funding_task) if task is not None]
+        # Cancel every startup task before awaiting any: an await yields, and a
+        # task not yet cancelled could run against the closed transport. Then
+        # settle each one, a finished one included, so its outcome is always
+        # retrieved and never reported as an unretrieved task exception.
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
         await self.realtime.aclose()
         await self._transport.aclose()
         self._release_ws_secrets()

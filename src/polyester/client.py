@@ -551,7 +551,10 @@ class AsyncPolyester:
         service raises :class:`~polyester.errors.PolyesterError` saying the
         client is closed, before anything is signed or sent. Idempotent.
         Cancelling it raises :class:`asyncio.CancelledError` in its caller, as
-        cancelling any await does; the client is closed all the same."""
+        cancelling any await does; the client is closed all the same.
+        Connections are pooled per process and shared by every client, so an
+        idle one may stay open after this, for another client to reuse, until
+        the pool's idle timeout closes it."""
         self._transport.refuse_calls()
         tasks = [task for task in (self._catalog_task, self._funding_task) if task is not None]
         # Cancel every startup task before awaiting any: an await yields, and a

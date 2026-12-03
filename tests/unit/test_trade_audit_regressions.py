@@ -329,8 +329,20 @@ def test_attached_trailing_distance_bps_validates_before_proto(value: int) -> No
 
 @pytest.mark.parametrize("value", [0, 10_001, 10**12])
 def test_standalone_create_distance_bps_is_capped(value: int) -> None:
-    with pytest.raises(PolyesterValidationError, match="trailing_distance_bps.*1.*10000"):
+    # A sell trails by 1 to 9999 bps (at 100% its trigger price is 0), a buy 1 to 10000.
+    with pytest.raises(PolyesterValidationError, match="trailing_distance_bps.*1.*9999$"):
         _create_trailing(trailing_distance_bps=value)
+    with pytest.raises(PolyesterValidationError, match="trailing_distance_bps.*1.*10000$"):
+        create_trigger_to_proto(
+            symbol="BTC-USDT",
+            symbol_id=1,
+            trigger_type="trailing_stop",
+            side="buy",
+            qty="0.1",
+            limit_price="100",
+            quantity_scale=8,
+            trailing_distance_bps=value,
+        )
 
 
 @pytest.mark.parametrize("value", [0, 10_001, 10**12])

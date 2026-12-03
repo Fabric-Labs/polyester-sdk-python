@@ -170,23 +170,25 @@ def test_every_model_the_sdk_nests_is_mirrored() -> None:
     assert sorted(seen - support.SDK_ONLY_MODELS) == sorted(MODEL_NAMES)
 
 
-def test_a_pov_triggers_strategy_is_the_sdks_alone() -> None:
-    """The file predates POV: it reads a POV trigger's shared fields as the
-    SDK does, and its configuration and progress as a strategy it does not
-    know (no type, no details), where the SDK reads ``pov``."""
+def test_a_pov_trigger_reads_as_a_pov_without_its_details() -> None:
+    """The file reads a POV trigger's flat fields as the SDK does: its type,
+    side, limit IOC child and limit price. Its details (configuration and
+    progress, ``details.pov``) are the SDK's alone: the file reads none."""
     message = triggers_pb2.Trigger(trigger_id=5, symbol_id=SYMBOL_ID, qty_scaled=100)
     message.pov.side = 1
-    message.pov.limit_price_ticks = 7
+    message.pov.limit_price_ticks = 65_000_000_000_000
+    message.pov.participation_rate_bps = 1000
     message.pov_state.slices_placed = 2
-    sdk = sdk_decode(message, True)
-    have = file_decode(MODELS, message, True)
     trigger = MODELS.trigger(support.to_dict(message), SPEC)
-    assert (trigger.trigger_type, trigger.side, trigger.details) == ("", "", None)
-    assert ("trigger_type", ("str", "pov")) in sdk[1]
-    shared = {"trigger_id", "symbol_id", "symbol", "qty", "status", "version"}
-    assert [item for item in sdk[1] if item[0] in shared] == [
-        item for item in have[1] if item[0] in shared
-    ]
+    assert (trigger.trigger_type, trigger.side) == ("pov", "buy")
+    assert (trigger.order_type, trigger.time_in_force, trigger.post_only) == ("limit", "ioc", False)
+    assert trigger.limit_price == PURE.market(SPEC).price("65000")
+    assert trigger.details is None
+    # The SDK reads the same, and its details besides.
+    sdk = sdk_decode(message, True)
+    assert sdk == file_decode(MODELS, message, True)
+    full = support.scaled_trigger_from_proto(message, lambda _: (8, 6), lambda _: "BTC-USDT")
+    assert full.details is not None and full.details.case == "pov"
 
 
 def test_missing_fields_read_as_the_sdks_defaults() -> None:

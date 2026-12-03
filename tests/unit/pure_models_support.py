@@ -41,11 +41,12 @@ SPEC = {
 }
 OTHER_SYMBOL_ID = 99
 
-# A POV trigger's strategy is the SDK's alone: pure_models.py is at its size
-# budget and predates POV, so it reads the configuration and progress as a
-# strategy it does not know. The matrix leaves them out, and the equivalence
-# tests the SDK-only models and fields they decode into.
-SDK_ONLY_TRIGGER_FIELDS = ("pov", "pov_state")
+# A POV trigger's details are the SDK's alone: pure_models.py, at its size
+# budget, reads a POV's flat fields (type, side, limit IOC child, limit price)
+# but not its progress or details. The matrix leaves its progress out, the
+# equivalence compares the SDK's decode without POV details, and leaves out
+# the SDK-only models and fields they decode into.
+SDK_ONLY_TRIGGER_FIELDS = ("pov_state",)
 SDK_ONLY_MODELS = frozenset({"TriggerPovDetails"})
 SDK_ONLY_MODEL_FIELDS = {"TriggerDetails": frozenset({"pov"})}
 
@@ -215,7 +216,10 @@ def sdk_decode(message: Message, bound: bool) -> Any:
     try:
         if isinstance(message, orders_read_pb2.Order):
             return canon(scaled_order_from_proto(message, scales, symbols))
-        return canon(scaled_trigger_from_proto(message, scales, symbols))
+        trigger = scaled_trigger_from_proto(message, scales, symbols)
+        if trigger.details is not None and trigger.details.case == "pov":
+            trigger = msgspec.structs.replace(trigger, details=None)
+        return canon(trigger)
     except Exception as exc:  # noqa: BLE001 - the error is the result compared
         return ("error", str(exc))
 

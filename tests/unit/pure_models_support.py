@@ -175,7 +175,8 @@ def canon(value: Any) -> Any:
     values: a SDK model and the file's model compare equal only when every
     field has the same name, type and value."""
     if isinstance(value, msgspec.Struct):
-        names: tuple[str, ...] = value.__struct_fields__
+        sdk_only = SDK_ONLY_MODEL_FIELDS.get(type(value).__name__, frozenset())
+        names = tuple(name for name in value.__struct_fields__ if name not in sdk_only)
         return (type(value).__name__, tuple((name, canon(getattr(value, name))) for name in names))
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         kind = type(value).__name__

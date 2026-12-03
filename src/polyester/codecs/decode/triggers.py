@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from polyester.codecs.decode.balances import u128_from_proto
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.invariants import (
     paired_ts_ns,
@@ -36,6 +37,7 @@ from polyester.models import (
     TriggerEventsList,
     TriggerLadderDetails,
     TriggerMutationResult,
+    TriggerPovDetails,
     TriggersList,
     TriggerStopDetails,
     TriggerTrailingDetails,
@@ -150,8 +152,10 @@ def _trigger_details(
     msg: triggers_pb2.Trigger, *, quantity_scale: int | None = None, symbol: str | None
 ) -> TriggerDetails | None:
     """Project runtime execution state (``stop``/``trailing``/``twap_state``/
-    ``ladder_state``) onto the discriminated ``TriggerDetails`` payload, its
-    prices and quantities bound to ``symbol``, the trigger's pair."""
+    ``ladder_state``/``pov_state``) onto the discriminated ``TriggerDetails``
+    payload, its prices and quantities bound to ``symbol``, the trigger's pair.
+    A POV's details also carry its configuration, and are read from the
+    configuration alone when no progress is sent."""
     symbol = symbol or None
     symbol_id = int(msg.symbol_id)
     if has_field(msg, "stop"):
@@ -242,7 +246,43 @@ def _trigger_details(
                 ),
             ),
         )
+    if has_field(msg, "pov_state") or has_field(msg, "pov"):
+        return TriggerDetails(case="pov", pov=_pov_details(msg, quantity_scale, symbol))
     return None
+
+
+def _pov_details(
+    msg: triggers_pb2.Trigger, quantity_scale: int | None, symbol: str | None
+) -> TriggerPovDetails:
+    """A POV's configuration (``Trigger.pov``) and progress (``Trigger.pov_state``);
+    either one left out reads as zeros."""
+    config, state = msg.pov, msg.pov_state
+    executed_scaled = int(state.executed_qty_scaled)
+    return TriggerPovDetails(
+        pov_participation_rate_bps=int(config.participation_rate_bps),
+        pov_duration_ms=int(config.duration_ms),
+        # As a TWAP's: only surface the executed quantity when the wire value is set.
+        executed_qty=(
+            Quantity.from_scaled(
+                qty_scaled_from_response(
+                    executed_scaled, field="Trigger.pov_state.executed_qty_scaled"
+                ),
+                scale=quantity_scale,
+                symbol=symbol,
+                symbol_id=int(msg.symbol_id),
+            )
+            if executed_scaled
+            else None
+        ),
+        eligible_volume_scaled=(
+            u128_from_proto(state.eligible_volume_scaled)
+            if has_field(state, "eligible_volume_scaled")
+            else "0"
+        ),
+        slices_placed=int(state.slices_placed),
+        beyond_limit=bool(state.beyond_limit),
+        expires_at=_timestamp(state.expires_at) if has_field(state, "expires_at") else None,
+    )
 
 
 class _TriggerConfig:
@@ -362,6 +402,14 @@ def _trigger_config(msg: triggers_pb2.Trigger, *, symbol: str | None) -> _Trigge
         cfg.order_type = "limit"
         cfg.time_in_force = "gtc"
         cfg.post_only = bool(ladder.post_only)
+    elif has_field(msg, "pov"):
+        # A POV's slices are limit IOC orders at its limit price; no slippage cap.
+        pov = msg.pov
+        cfg.trigger_type = "pov"
+        cfg.side = proto_enum_name(orders_pb2.Side, pov.side)
+        cfg.order_type = "limit"
+        cfg.time_in_force = "ioc"
+        cfg.limit_price = _price(pov.limit_price_ticks, symbol=symbol)
     return cfg
 
 

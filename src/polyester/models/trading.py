@@ -883,14 +883,54 @@ class TriggerLadderDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
     outcome: str = ""
 
 
+class TriggerPovDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """A percent-of-volume (POV) trigger's configuration and progress.
+
+    ``pov_participation_rate_bps`` (100 to 5000) and ``pov_duration_ms`` are
+    the configuration it was created with. ``executed_qty`` is the base
+    quantity its slices have filled (``None`` before any fill), and
+    ``eligible_volume_scaled`` the market volume it could have taken part in
+    since, as a decimal string of base units scaled by the pair's base
+    quantity scale (``"0"`` when none; exact past 64 bits, as
+    ``Order.cum_notional_scaled`` is). ``slices_placed`` counts its slice
+    orders, ``beyond_limit`` is true while the market trades beyond its limit
+    price, and ``expires_at`` is when its duration ends (``None`` if not
+    sent). No target quantity is published: :meth:`participation` is the share
+    it has traded so far.
+    """
+
+    pov_participation_rate_bps: int = 0
+    pov_duration_ms: int = 0
+    executed_qty: Quantity | None = None
+    eligible_volume_scaled: str = "0"
+    slices_placed: int = 0
+    beyond_limit: bool = False
+    expires_at: datetime | None = None
+
+    def participation(self) -> float | None:
+        """executed / (executed + eligible), from the exact integers; ``None``
+        while both are 0. Compare it with ``pov_participation_rate_bps / 10000``."""
+        executed = self.executed_qty.scaled if self.executed_qty is not None else 0
+        total = executed + int(self.eligible_volume_scaled or 0)
+        return executed / total if total else None
+
+
 class TriggerDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """Discriminated trigger strategy payload. ``case`` is stop|trailing|twap|ladder."""
+    """Discriminated trigger strategy payload. ``case`` is stop|trailing|twap|ladder|pov."""
 
     case: str
     stop: TriggerStopDetails | None = None
     trailing: TriggerTrailingDetails | None = None
     twap: TriggerTwapDetails | None = None
     ladder: TriggerLadderDetails | None = None
+    pov: TriggerPovDetails | None = None
+
+    def participation(self) -> float | None:
+        """A POV's :meth:`TriggerPovDetails.participation`; ``None`` for other
+        details, and while the POV's executed and eligible volume are both 0."""
+        if self.case != "pov" or self.pov is None:
+            return None
+        return self.pov.participation()
 
 
 class Trigger(msgspec.Struct, kw_only=True, omit_defaults=True):

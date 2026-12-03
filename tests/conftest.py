@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 
 import pytest
@@ -24,6 +25,30 @@ except ImportError:
 
 if load_dotenv is not None:
     load_dotenv()
+
+
+@pytest.fixture
+def retry_clock(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
+    """Time the SDK's read-retry budget by its own backoff waits alone.
+
+    A read retries ``unavailable`` for about 2 seconds after its first
+    attempt, on the real clock. A test that checks *whether* a read retries
+    must not depend on how fast the runner answers: on a busy runner the real
+    attempts alone can spend the budget, and the read then gives up as
+    designed. With this fixture each backoff wait advances a fake clock
+    instantly, and the attempts take no time on it.
+    """
+    from polyester.services import _retry
+
+    clock = {"now": 0.0}
+
+    async def sleep(delay: float) -> None:
+        clock["now"] += delay
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(_retry, "_sleep", sleep)
+    monkeypatch.setattr(_retry, "_monotonic", lambda: clock["now"])
+    return clock
 
 
 @pytest.fixture(scope="session")

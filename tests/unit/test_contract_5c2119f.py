@@ -352,6 +352,7 @@ async def test_insufficient_funds_rest_problem_is_unchanged() -> None:
 # --- REST answers a temporary failure with 503 ---------------------------------------------------
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize(
     "code", ["SERVICE_UNAVAILABLE", "UPSTREAM_ERROR", "WALLET_RESOLUTION_UNAVAILABLE"]
 )
@@ -408,6 +409,7 @@ async def test_504_is_an_unknown_outcome_never_resent(content_type: str, body: s
     assert calls == 1
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize("status", [502, 504])
 async def test_edge_plain_text_failure_retries_a_read(status: int) -> None:
     error, calls = await _call("read", status, "text/plain", "error code: 502", fail_for=2)
@@ -431,6 +433,7 @@ _RETRYABLE_AT_504 = [
 ]
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize(("content_type", "body"), _RETRYABLE_AT_504)
 async def test_504_with_a_retryable_code_stays_unknown(content_type: str, body: dict) -> None:
     error, calls = await _call(

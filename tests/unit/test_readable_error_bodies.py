@@ -71,6 +71,9 @@ UNRECOGNISED = (PROBLEM, '{"code":"NOPE_NOT_A_CODE","detail":"d"}')
 INTERNAL_STATUSES = [400, 402, 405, 409, 410, 412, 413, 418, 422, 431, 500, 501, 505, 520, 599]
 UNAVAILABLE_STATUSES = [429, 502, 503, 504]
 
+# Whether a read retries is checked here, not the runner's speed (see retry_clock).
+pytestmark = pytest.mark.usefixtures("retry_clock")
+
 
 async def _call(
     op: str,

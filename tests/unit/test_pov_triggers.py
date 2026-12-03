@@ -171,7 +171,20 @@ def test_a_limit_price_missing_or_not_positive_is_refused(price: Any) -> None:
 # whitespace or anything malformed, does not parse.
 @pytest.mark.parametrize(
     "price",
-    ["abc", "1.0000000001", "-1.0000000001", "--1", "-", "- 1", "-\t1", "-+1", 65000.5, "1e3"],
+    [
+        "abc",
+        "1.0000000001",
+        "-1.0000000001",
+        "--1",
+        "-",
+        "- 1",
+        "-\t1",
+        "-+1",
+        65000.5,
+        "1e3",
+        "-1e3",
+        "\u22121",
+    ],
 )
 def test_a_malformed_limit_price_keeps_the_price_parse_code(price: Any) -> None:
     error = _refused(limit_price=price)

@@ -446,6 +446,8 @@ TRIGGER_MUTATIONS: list[tuple[str, Any]] = [
             "-",
             "- 1",
             "-\t1",
+            "-1e3",
+            "\u22121",
             Decimal("-3"),
         )
     ],

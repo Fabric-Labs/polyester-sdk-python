@@ -43,5 +43,17 @@ async def test_a_load_ended_by_an_unnamed_error_fails_the_wait(
             with pytest.raises(PolyesterCatalogHydrationError) as info:
                 await getattr(client, wait)()
             assert isinstance(info.value.__cause__, Unexpected), repr(info.value.__cause__)
+            assert info.value.failure == "error"
+            assert info.value.attempts == 1
+        # The catalog's state says so too: it is unusable, with the reason,
+        # and the spot config's failure is the client's last catalog error.
+        name = "spot config" if source == "SPOT_CONFIG" else "funding config"
+        assert client.catalogs.is_unusable
+        assert name in (client.catalogs.unusable_reason or ""), client.catalogs.unusable_reason
+        last = client.catalogs_last_error
+        if source == "SPOT_CONFIG":
+            assert isinstance(last, Unexpected), repr(last)
+        else:
+            assert last is None, repr(last)
     finally:
         await client.aclose()

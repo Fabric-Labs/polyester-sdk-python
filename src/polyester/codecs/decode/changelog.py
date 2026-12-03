@@ -20,6 +20,7 @@ from polyester.models.changelog import (
     ChangelogDeploymentGroupSummary,
     ChangelogEnvironmentStatus,
     ChangelogPost,
+    ChangelogPostArtwork,
     ChangelogPostsPage,
     ChangelogPostSummary,
     ChangelogSection,
@@ -68,6 +69,19 @@ def changelog_change_from_proto(msg: changelog_pb2.Change) -> ChangelogChange:
     )
 
 
+def _artwork(msg: changelog_pb2.PostSummary) -> ChangelogPostArtwork | None:
+    if not has_field(msg, "artwork"):
+        return None
+    artwork = msg.artwork
+    return ChangelogPostArtwork(
+        preset_id=artwork.preset_id,
+        seed=artwork.seed,
+        document_json=_optional_string(artwork, "document_json"),
+        image_url=_optional_string(artwork, "image_url"),
+        og_image_url=_optional_string(artwork, "og_image_url"),
+    )
+
+
 def changelog_post_summary_from_proto(msg: changelog_pb2.PostSummary) -> ChangelogPostSummary:
     return ChangelogPostSummary(
         slug=msg.slug,
@@ -94,6 +108,7 @@ def changelog_post_summary_from_proto(msg: changelog_pb2.PostSummary) -> Changel
             for item in msg.environments
         ],
         deployment_group_slug=_optional_string(msg, "deployment_group_slug"),
+        artwork=_artwork(msg),
     )
 
 

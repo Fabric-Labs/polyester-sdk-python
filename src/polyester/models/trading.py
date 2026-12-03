@@ -395,7 +395,7 @@ class OrderPeg(msgspec.Struct, kw_only=True, omit_defaults=True):
     """A static entry peg: a limit order's price, chosen once at entry.
 
     ``reference`` is ``"best_bid"`` or ``"best_ask"`` (any case): the highest
-    live bid or lowest live ask when the order arrives. ``offset_ticks`` is a
+    live bid or lowest live ask when the order arrives. ``offset_increments`` is a
     signed count of the pair's price increments (its tick size) added to that
     reference: ``-2`` is two tick-size increments below it. It is not a count
     of 1e-9 price ticks, and it does not select occupied book levels. The
@@ -408,7 +408,7 @@ class OrderPeg(msgspec.Struct, kw_only=True, omit_defaults=True):
     """
 
     reference: str
-    offset_ticks: int = 0
+    offset_increments: int = 0
 
 
 class AttachedRisk(msgspec.Struct, kw_only=True, omit_defaults=True):

@@ -165,9 +165,9 @@ def test_display_qty_float_is_refused() -> None:
     ("peg", "reference", "offset"),
     [
         (OrderPeg(reference="best_bid"), orders_pb2.BEST_BID, 0),
-        (OrderPeg(reference="BEST_ASK", offset_ticks=-2), orders_pb2.BEST_ASK, -2),
-        ({"reference": "Best_Bid", "offset_ticks": 3}, orders_pb2.BEST_BID, 3),
-        ({"reference": "best_ask", "offsetTicks": -1}, orders_pb2.BEST_ASK, -1),
+        (OrderPeg(reference="BEST_ASK", offset_increments=-2), orders_pb2.BEST_ASK, -2),
+        ({"reference": "Best_Bid", "offset_increments": 3}, orders_pb2.BEST_BID, 3),
+        ({"reference": "best_ask", "offsetIncrements": -1}, orders_pb2.BEST_ASK, -1),
         ({"reference": "best_ask"}, orders_pb2.BEST_ASK, 0),
     ],
 )
@@ -177,7 +177,7 @@ def test_peg_is_sent_with_its_signed_offset_as_given(peg: Any, reference: int, o
     assert intent.HasField("peg")
     assert intent.peg.reference == reference
     # A count of the pair's tick-size increments, never rescaled.
-    assert intent.peg.offset_ticks == offset
+    assert intent.peg.offset_increments == offset
     # The limit price stays: the BUY cap.
     assert intent.limit_gtc.price_ticks == 61_000_000_000_000
 
@@ -194,11 +194,20 @@ def test_peg_works_with_every_limit_execution(tif: str) -> None:
     [
         ({"reference": "mid"}, "peg reference must be 'best_bid' or 'best_ask'"),
         ({"reference": ""}, "peg reference must be"),
-        ({"offset_ticks": 1}, "peg requires reference"),
-        ({"reference": "best_bid", "offset_ticks": 1.5}, "offset_ticks must be an integer"),
-        ({"reference": "best_bid", "offset_ticks": True}, "offset_ticks must be an integer"),
-        ({"reference": "best_bid", "offset_ticks": 1 << 63}, "outside int64"),
+        ({"offset_increments": 1}, "peg requires reference"),
+        (
+            {"reference": "best_bid", "offset_increments": 1.5},
+            "offset_increments must be an integer",
+        ),
+        (
+            {"reference": "best_bid", "offset_increments": True},
+            "offset_increments must be an integer",
+        ),
+        ({"reference": "best_bid", "offset_increments": 1 << 63}, "outside int64"),
         ({"reference": "best_bid", "levels": 1}, "peg has unsupported fields: levels"),
+        # The field was offset_ticks before it became offset_increments.
+        ({"reference": "best_bid", "offset_ticks": 1}, "peg has unsupported fields: offset_ticks"),
+        ({"reference": "best_bid", "offsetTicks": 1}, "peg has unsupported fields: offsetTicks"),
         ("best_bid", "peg must be an OrderPeg or a dict"),
     ],
 )
@@ -392,7 +401,7 @@ def test_batch_create_items_take_the_new_keys() -> None:
                 "qty": "1",
                 "price": "61000",
                 "display_qty": "0.1",
-                "peg": {"reference": "best_bid", "offset_ticks": -1},
+                "peg": {"reference": "best_bid", "offset_increments": -1},
                 "self_trade_prevention_mode": "decrement",
             },
             {"symbol_id": 1, "side": "sell", "order_type": "market", "quote_proceeds": "250"},
@@ -401,7 +410,7 @@ def test_batch_create_items_take_the_new_keys() -> None:
     )
     first, second = proto.items
     assert first.limit_gtc.display_qty_scaled == 10_000_000
-    assert (first.peg.reference, first.peg.offset_ticks) == (orders_pb2.BEST_BID, -1)
+    assert (first.peg.reference, first.peg.offset_increments) == (orders_pb2.BEST_BID, -1)
     assert first.self_trade_prevention_mode == orders_pb2.DECREMENT
     assert second.quote_proceeds_scaled == 250_000_000
 
@@ -505,14 +514,14 @@ async def test_create_and_preview_send_display_and_peg(order_client) -> None:
         qty="1",
         price="61000",
         display_qty=Decimal("0.2"),
-        peg=OrderPeg(reference="best_bid", offset_ticks=-3),
+        peg=OrderPeg(reference="best_bid", offset_increments=-3),
     )
     await client.orders.create(request)
     await client.orders.preview(request)
 
     for sent in seen:
         assert sent.order.limit_gtc.display_qty_scaled == 20_000_000
-        assert sent.order.peg.offset_ticks == -3
+        assert sent.order.peg.offset_increments == -3
 
 
 async def test_create_refuses_a_quote_proceeds_quantity_of_another_scale(order_client) -> None:

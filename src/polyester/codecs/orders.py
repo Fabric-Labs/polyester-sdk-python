@@ -150,7 +150,7 @@ def _create_fields(request: CreateOrderRequest) -> dict[str, Any]:
     fields["attached_risk"] = _risk_input(fields["attached_risk"])
     peg = fields["peg"]
     if isinstance(peg, OrderPeg):
-        fields["peg"] = {"reference": peg.reference, "offset_ticks": peg.offset_ticks}
+        fields["peg"] = {"reference": peg.reference, "offset_increments": peg.offset_increments}
     elif isinstance(peg, Mapping) and not isinstance(peg, dict):
         fields["peg"] = dict(peg)
     return fields

@@ -1685,7 +1685,7 @@ def polyester(
     neg = isinstance(price, _Decimal) and price.is_finite() and price < 0
     if neg:
       price = -price
-    elif isinstance(price, str) and price.isascii() and price.strip()[:1] == "-":
+    elif isinstance(price, str) and price.isascii() and _re.match(r"-[0-9]", price.strip()):
       price, neg = price.strip()[1:], True
     ticks = _coded(_BAD_PRICE, _resolve_price_ticks, price, "limit_price", symbol)
     if neg or ticks <= 0:

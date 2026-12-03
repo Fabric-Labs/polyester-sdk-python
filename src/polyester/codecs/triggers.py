@@ -12,7 +12,6 @@ from polyester.codecs.correlation_id import (
     optional_request_id,
 )
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
-from polyester.codecs.refusal_codes import TRAILING_DISTANCE_INVALID
 from polyester.codecs.scalars import (
     INT64_MAX,
     id_to_int,
@@ -23,10 +22,8 @@ from polyester.errors import PolyesterValidationError
 from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
-from polyester.pure_pov import TRIGGER_TYPES, trigger_request, trigger_type_key
 
-# The labels triggers.create takes, pov included (polyester.pure_pov).
-TRIGGER_TYPE_TO_PROTO: dict[str, str] = TRIGGER_TYPES
+TRIGGER_TYPE_TO_PROTO: dict[str, str] = pure._TRIGGER_TYPES
 TRIGGER_PRICE_SOURCE_TO_PROTO: dict[str, str] = pure._PRICE_SOURCES
 
 
@@ -81,7 +78,7 @@ POV_DURATION_MS_MIN, POV_DURATION_MS_MAX = _contract_int_range(
 
 
 def _trigger_type_key(trigger_type: object) -> str:
-    return call(trigger_type_key, trigger_type)
+    return call(pure._trigger_type_key, trigger_type)
 
 
 def trigger_type_to_proto(trigger_type: str) -> triggers_pb2.TriggerType:
@@ -157,14 +154,13 @@ def create_trigger_to_proto(
     pov_duration_ms: int | None = None,
     quantity_scale: int,
 ) -> triggers_pb2.CreateTriggerRequest:
-    """Encode a standalone trigger create; the rules are ``polyester.pure``'s,
-    and a POV's ``polyester.pure_pov``'s.
+    """Encode a standalone trigger create; the rules are ``polyester.pure``'s.
 
     ``client_trigger_id`` left out (``None``) is generated; an explicit one,
     even empty, is checked and sent unchanged.
     """
     built = call(
-        trigger_request,
+        pure._trigger_request,
         symbol,
         symbol_id,
         trigger_type,
@@ -195,27 +191,9 @@ def create_trigger_to_proto(
         pov_participation_rate_bps=exact_index(pov_participation_rate_bps),
         pov_duration_ms=exact_index(pov_duration_ms),
     )
-    _refuse_sell_trailing_distance_of_100_percent(built["trigger"].get("trailingStop"))
     if client_trigger_id is None:
         built["trigger"]["clientTriggerId"] = f"trg-{uuid.uuid4().hex[:12]}"
     return message(built, triggers_pb2.CreateTriggerRequest())
-
-
-# The most a standalone SELL trailing stop trails by: at 10000 bps (100%) its
-# trigger price would be zero. A BUY takes the contract's 10000.
-SELL_TRAILING_DISTANCE_BPS_MAX = 9999
-
-
-def _refuse_sell_trailing_distance_of_100_percent(trailing: dict[str, Any] | None) -> None:
-    """A built SELL trailing stop's ``trailingDistanceBps`` past 9999 is refused
-    with ``ERROR_CODE_TRAILING_DISTANCE_INVALID``, the code the API answers."""
-    if trailing is None or trailing.get("side") != "SELL":
-        return
-    if int(trailing.get("trailingDistanceBps", 0)) > SELL_TRAILING_DISTANCE_BPS_MAX:
-        raise PolyesterValidationError(
-            f"trailing_distance_bps must be between 1 and {SELL_TRAILING_DISTANCE_BPS_MAX}",
-            code=TRAILING_DISTANCE_INVALID,
-        )
 
 
 def quantity_scale_for_symbol(catalogs: CatalogManager | None, symbol: str | None) -> int:

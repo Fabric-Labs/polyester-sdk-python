@@ -60,6 +60,8 @@ def polyester(
   _TWAP_DURATION_MS = (1000, _INT64_MAX)
   _TWAP_SLICE_INTERVAL_MS = (100, _INT64_MAX)
   _LADDER_LEVELS = (2, 100)
+  _POV_RATE_BPS = (100, 5000)
+  _POV_DURATION_MS = (60000, 86400000)
 
   _STRICT_DECIMAL = _re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
   _DECIMAL_INTEGER = _re.compile(r"[0-9]+")
@@ -81,6 +83,9 @@ def polyester(
   _TRIGGER_QTY_INVALID = "ERROR_CODE_TRIGGER_QTY_INVALID"
   _TWAP_DURATION_INVALID = "ERROR_CODE_TWAP_DURATION_INVALID"
   _TWAP_INTERVAL_INVALID = "ERROR_CODE_TWAP_INTERVAL_INVALID"
+  _POV_RATE_INVALID = "ERROR_CODE_POV_RATE_INVALID"
+  _POV_DURATION_INVALID = "ERROR_CODE_POV_DURATION_INVALID"
+  _POV_PRICE_REQUIRED = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED"
   _BUY_REQUIRES_LIMIT = "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"
   _QTY_STEP_SIZE = "ERROR_CODE_QTY_STEP_SIZE"
   _PRICE_TICK_SIZE = "ERROR_CODE_PRICE_TICK_SIZE"
@@ -118,6 +123,7 @@ def polyester(
     "trailing_stop": "TRAILING_STOP",
     "twap": "TWAP",
     "ladder": "LADDER",
+    "pov": "POV",
   }
 
   def _err(message, code=None, violations=None, fractional=False):
@@ -1398,7 +1404,7 @@ def polyester(
   def _trigger_type_key(trigger_type):
     key = trigger_type.lower().replace("-", "_") if isinstance(trigger_type, str) else ""
     if key not in _TRIGGER_TYPES:
-      raise _err("trigger_type must be stop_loss, take_profit, trailing_stop, twap, or ladder")
+      raise _err("trigger_type must be stop_loss, take_profit, trailing_stop, twap, ladder, or pov")
     return key
 
   def _market_slippage(slip_ticks, slip_bps, max_bps):
@@ -1463,6 +1469,8 @@ def polyester(
     ladder_price_max=None,
     ladder_levels=None,
     ladder_distribution=None,
+    pov_participation_rate_bps=None,
+    pov_duration_ms=None,
   ):
     if symbol_id <= 0:
       raise _err("create trigger requires a resolved symbol_id")
@@ -1472,12 +1480,12 @@ def polyester(
       raise _err("side must be buy or sell")
     if order_type is not None and not isinstance(order_type, str):
       raise _err("order_type must be limit or market")
-    if kind == "ladder":
-      # A ladder places limit GTC orders only: any other type is refused.
+    if kind in ("ladder", "pov"):
+      # A ladder places limit GTC orders only, a pov limit IOC: any other type is refused.
       if order_type is not None and order_type.lower() != "limit":
         raise _err(
-          f"order_type={order_type!r} does not apply to a ladder: a ladder places "
-          "limit GTC orders only; pass order_type='limit' or leave it out"
+          f"order_type={order_type!r} does not apply to a {kind}: a {kind} places "
+          f"limit {'IOC' if kind == 'pov' else 'GTC'} orders only; pass order_type='limit' or leave it out"
         )
       child_type = "limit"
     else:
@@ -1496,22 +1504,27 @@ def polyester(
       ("ladder_price_max", ladder_price_max, ("ladder",)),
       ("ladder_levels", ladder_levels, ("ladder",)),
       ("ladder_distribution", ladder_distribution, ("ladder",)),
+      ("pov_participation_rate_bps", pov_participation_rate_bps, ("pov",)),
+      ("pov_duration_ms", pov_duration_ms, ("pov",)),
       ("trigger_price", trigger_price, ("stop_loss", "take_profit")),
     ):
       if value is not None and kind not in supported:
         raise _err(f"{option} applies only to {' or '.join(supported)}")
-    if post_only and kind in ("trailing_stop", "twap"):
+    if post_only and kind in ("trailing_stop", "twap", "pov"):
       raise _err("post_only applies only to limit GTC stops or ladder")
     if limit_price is not None and (kind == "ladder" or (kind != "trailing_stop" and child_type == "market")):
       raise _err("limit_price applies only to limit children or a buy trailing_stop")
-    sliced = kind == "ladder" or (kind == "twap" and child_type == "limit")
+    sliced = kind in ("ladder", "pov") or (kind == "twap" and child_type == "limit")
     if sliced and (max_slippage_ticks is not None or max_slippage_bps is not None):
       raise _err("max_slippage_ticks and max_slippage_bps apply only to market children or trailing_stop")
     if tif is not None and (not isinstance(tif, str) or tif.lower() not in ("gtc", "ioc", "fok")):
       raise _err("tif must be one of 'gtc', 'ioc', or 'fok'")
     tif = tif.lower() if tif is not None else None
     # A market child and a trailing stop execute IOC: they take ioc or no tif.
-    if sliced:
+    if kind == "pov":
+      if tif not in (None, "ioc"):
+        raise _err("tif must be ioc for pov slices")
+    elif sliced:
       if tif not in (None, "gtc"):
         raise _err("tif must be gtc for ladder or twap limit slices")
     elif (kind == "trailing_stop" or child_type == "market") and tif not in (None, "ioc"):
@@ -1533,7 +1546,7 @@ def polyester(
     if self_trade_prevention_mode is not None:
       intent["selfTradePreventionMode"] = _stp_mode(self_trade_prevention_mode)
     source = _price_source(trigger_price_source)
-    if source and kind in ("twap", "ladder"):
+    if source and kind in ("twap", "ladder", "pov"):
       raise _err("trigger_price_source applies to stop_loss, take_profit and trailing_stop only")
     if kind in ("stop_loss", "take_profit"):
       # Left out, it is 0 on the wire, which the contract refuses.
@@ -1577,6 +1590,8 @@ def polyester(
         max_slippage_ticks,
         max_slippage_bps,
       )
+    elif kind == "pov":
+      strategy = _pov(wire_side, symbol, limit_price, pov_participation_rate_bps, pov_duration_ms)
     else:
       strategy = _ladder(
         wire_side,
@@ -1617,7 +1632,10 @@ def polyester(
         _coded(_TRAILING_DISTANCE_INVALID, _tick_count, dist_ticks, "trailing_distance_ticks")
       )
     if dist_bps is not None:
-      stop["trailingDistanceBps"] = _coded(_TRAILING_DISTANCE_INVALID, _bps, dist_bps, "trailing_distance_bps")
+      # At 100% a sell's trigger price is 0: a sell trails by at most 9999.
+      stop["trailingDistanceBps"] = _coded(
+        _TRAILING_DISTANCE_INVALID, _bps, dist_bps, "trailing_distance_bps", False, _max_slippage_bps_for_side(side)
+      )
     if activation is not None:
       active = _coded(
         _ACTIVATION_PRICE_INVALID,
@@ -1658,6 +1676,31 @@ def polyester(
       raise _err("twap market_ioc allows at most one of max_slippage_ticks or max_slippage_bps")
     twap["marketIoc"] = _market_slippage(slip_ticks, slip_bps, _max_slippage_bps_for_side(side))
     return twap
+
+  def _pov(wire_side, symbol, price, rate, duration):
+    # Its slices are limit IOC orders at its limit price, which it requires.
+    if price is None:
+      raise _err("limit_price is required for a pov", _POV_PRICE_REQUIRED)
+    # A negative price is not positive; one that does not parse is BAD_PRICE.
+    neg = isinstance(price, _Decimal) and price.is_finite() and price < 0
+    if neg:
+      price = -price
+    elif isinstance(price, str) and price.isascii() and price.strip()[:1] == "-":
+      price, neg = price.strip()[1:], True
+    ticks = _coded(_BAD_PRICE, _resolve_price_ticks, price, "limit_price", symbol)
+    if neg or ticks <= 0:
+      raise _err("limit_price must be positive for a pov", _POV_PRICE_REQUIRED)
+    pov = {"side": wire_side, "limitPriceTicks": str(ticks)}
+    for name, key, value, code, bounds in (
+      ("pov_participation_rate_bps", "participationRateBps", rate, _POV_RATE_INVALID, _POV_RATE_BPS),
+      ("pov_duration_ms", "durationMs", duration, _POV_DURATION_INVALID, _POV_DURATION_MS),
+    ):
+      # Left out, it is 0 on the wire, which the contract refuses.
+      if value is None:
+        raise _err(f"{name} is required for a pov", code)
+      pov[key] = _coded(code, _exact_integer, value, name, *bounds)
+    pov["durationMs"] = str(pov["durationMs"])
+    return pov
 
   def _ladder(wire_side, symbol, price_min, price_max, levels, distribution, post_only):
     if distribution is not None and distribution.lower() != "linear":

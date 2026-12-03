@@ -7,6 +7,7 @@ one request, so a case that never reached the server fails.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import json
@@ -80,8 +81,12 @@ async def _call(
     fail_for: int | None = None,
     encoding: str | None = None,
     headers: dict[str, str] | None = None,
+    stall: float = 0.0,
 ) -> tuple[BaseException | None, int]:
-    """Answer one public call with this response and return its error and requests made."""
+    """Answer one public call with this response and return its error and requests made.
+
+    ``stall`` holds each failed answer back that many seconds, as a busy test
+    runner can."""
     path = READ_PATH if op == "read" else WRITE_PATH
     calls = 0
 
@@ -96,6 +101,8 @@ async def _call(
                     trigger=triggers.Trigger(trigger_id=9)
                 ).SerializeToString()
             )
+        if stall:
+            await asyncio.sleep(stall)
         raw = gzip.compress(body.encode()) if encoding == "gzip" else body.encode()
         answer = [("Content-Type", content_type), ("Content-Length", str(len(raw)))]
         if encoding:
@@ -327,6 +334,16 @@ async def test_placeholder_code_at_unavailable_statuses(code: str, status: int) 
     _assert_flags(error, retryable=False, unknown=True)
     assert calls == 1
     error, calls = await _call("read", status, PROBLEM, body, fail_for=2)
+    assert error is None, repr(error)
+    assert calls == 3
+
+
+# Whether a read retries is what these tests check, not how fast the runner
+# answers: a read that fails twice then succeeds does so even when each failed
+# answer is a second late, as on a busy CI runner.
+async def test_a_retried_read_does_not_depend_on_the_runner_speed() -> None:
+    body = json.dumps({"code": "AUTH_UNSPECIFIED"})
+    error, calls = await _call("read", 429, PROBLEM, body, fail_for=2, stall=1.0)
     assert error is None, repr(error)
     assert calls == 3
 

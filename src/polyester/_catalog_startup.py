@@ -22,7 +22,7 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from google.protobuf.message import Message
 
-from polyester._redact import redact_text
+from polyester._redact import redact_exception_chain, redact_text
 from polyester.errors import PolyesterCatalogHydrationError
 from polyester.services._retry import _is_real_unavailability, retry_delay
 from polyester.transport import TransportFactory, capture_response_refs
@@ -80,6 +80,10 @@ async def load_catalog(
                 response = await _read_once(transport, source, timeout_ms, fresh=attempt > 1)
             except ConnectError as exc:
                 failure = exc
+            except Exception as exc:
+                # Not an answer this load knows: the catalog failed all the
+                # same, and is reported like any other failed load.
+                raise _unexpected_failure(source, exc, attempts=attempt) from exc
             else:
                 break
         # Never sooner than the Retry-After the answer asked for.
@@ -118,6 +122,21 @@ async def _read_once(
         return await source.read(transport.create_public_client(source.client_cls), timeout_ms)
     async with transport.fresh_public_client(source.client_cls) as client:
         return await source.read(client, timeout_ms)
+
+
+def _unexpected_failure(
+    source: CatalogSource, exc: Exception, *, attempts: int
+) -> PolyesterCatalogHydrationError:
+    redact_exception_chain(exc)
+    noun = "attempt" if attempts == 1 else "attempts"
+    return PolyesterCatalogHydrationError(
+        f"catalog hydration failed: {source.name} ({source.operation}) failed with an "
+        f"unexpected {type(exc).__name__} after {attempts} {noun}: {redact_text(str(exc))}",
+        catalog=source.catalog,
+        operation=source.operation,
+        failure="error",
+        attempts=attempts,
+    )
 
 
 def _failure_kind(exc: ConnectError) -> str:

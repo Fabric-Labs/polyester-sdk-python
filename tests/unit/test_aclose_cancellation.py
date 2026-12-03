@@ -53,19 +53,17 @@ async def test_a_cancelled_aclose_raises_cancelled_error_and_still_closes(monkey
 def test_a_load_failing_after_a_cancelled_aclose_leaves_no_unretrieved_exception(
     monkeypatch,
 ) -> None:
-    async def fails_once_cancelled(_client, _timeout_ms):
-        # A spot read that, once cancelled, takes a moment and then fails
-        # with an error of its own: it ends after the cancelled close
-        # stopped waiting for it.
+    async def fails_once_cancelled(*_args, **_kwargs):
+        # A catalog load that, once cancelled, takes a moment and then fails
+        # with an error of its own, which the client's load does not catch:
+        # its task ends with it after the cancelled close stopped waiting.
         try:
             await asyncio.sleep(30)
         except asyncio.CancelledError:
             await asyncio.sleep(0.1)
             raise RuntimeError("stopped badly") from None
 
-    monkeypatch.setattr(
-        client_module, "SPOT_CONFIG", replace(client_module.SPOT_CONFIG, read=fails_once_cancelled)
-    )
+    monkeypatch.setattr(client_module, "load_catalog", fails_once_cancelled)
 
     async def body() -> None:
         client = AsyncPolyester(hydrate_catalogs=False)
@@ -78,6 +76,8 @@ def test_a_load_failing_after_a_cancelled_aclose_leaves_no_unretrieved_exception
             await closing
         await asyncio.wait((client._catalog_task,), timeout=1)
         assert client._catalog_task.done() and not client._catalog_task.cancelled()
+        # The load ended with its error, which only the done callback retrieves.
+        assert client._spot_failure is None
 
     seen: list[dict] = []
     loop = asyncio.new_event_loop()

@@ -178,6 +178,7 @@ async def test_server_canceled_answer_stays_an_sdk_error() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("retry_clock_real_waits")
 async def test_cancel_during_a_retried_read_raises_and_stops_retrying() -> None:
     api = _HangingApi(before_hang=[UNAVAILABLE, UNAVAILABLE])
     async with _client(api.handle) as client:
@@ -187,6 +188,7 @@ async def test_cancel_during_a_retried_read_raises_and_stops_retrying() -> None:
     assert api.paths == [TRIGGER_PATH] * 3
 
 
+@pytest.mark.usefixtures("retry_clock_real_waits")
 async def test_retried_read_under_asyncio_timeout_raises_timeout_error() -> None:
     api = _HangingApi(before_hang=[UNAVAILABLE])
     async with _client(api.handle) as client:
@@ -286,6 +288,7 @@ async def test_cancel_racing_a_unary_answer_is_an_answer_or_a_cancellation() -> 
                 raise AssertionError(f"seed={seed} run={i}: {exc!r}") from exc
 
 
+@pytest.mark.usefixtures("retry_clock_real_waits")
 async def test_timeout_racing_a_retried_read_is_always_a_timeout() -> None:
     seed = _seed()
     rng = random.Random(seed)

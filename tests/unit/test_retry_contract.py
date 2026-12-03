@@ -106,7 +106,7 @@ async def test_ambiguous_errors_never_retry(httpserver, status, body):
         (503, "application/json", '{"code":"unavailable"}'),
     ],
 )
-async def test_ambiguous_read_recovery(httpserver, operation, status, kind, body):
+async def test_ambiguous_read_recovery(retry_clock, httpserver, operation, status, kind, body):
     import asyncio
 
     from tests.unit.test_trigger_read_retry import (
@@ -249,6 +249,7 @@ async def test_unknown_outcome_takes_precedence_over_backoff(httpserver):
     assert not is_retryable_error(error)
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize("operation", ["trigger", "wait", "snapshot"])
 async def test_client_timeout_read_recovery(operation):
     import asyncio

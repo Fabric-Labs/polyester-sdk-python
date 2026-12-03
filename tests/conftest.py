@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import os
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 
 import pytest
 
@@ -24,6 +27,58 @@ except ImportError:
 
 if load_dotenv is not None:
     load_dotenv()
+
+
+@dataclass
+class RetryClock:
+    """The read-retry clock of ``retry_clock``: ``now`` in seconds, every
+    backoff wait so far, in order, and the SDK's own ``_retry._sleep``."""
+
+    real_sleep: Callable[[float], Awaitable[None]]
+    now: float = 0.0
+    waits: list[float] = field(default_factory=list)
+
+
+@pytest.fixture
+def retry_clock(monkeypatch: pytest.MonkeyPatch) -> RetryClock:
+    """Time the SDK's read-retry budget by its own backoff waits alone.
+
+    A read retries ``unavailable`` for about 2 seconds after its first
+    attempt, on the real clock. A test that checks *whether* a read retries
+    must not depend on how fast the runner answers: on a busy runner the real
+    attempts alone can spend the budget, and the read then gives up as
+    designed. With this fixture each backoff wait advances a fake clock
+    instantly, and the attempts take no time on it.
+    """
+    from polyester.services import _retry
+
+    clock = RetryClock(real_sleep=_retry._sleep)
+
+    async def sleep(delay: float) -> None:
+        clock.waits.append(delay)
+        clock.now += delay
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(_retry, "_sleep", sleep)
+    monkeypatch.setattr(_retry, "_monotonic", lambda: clock.now)
+    return clock
+
+
+@pytest.fixture
+def retry_clock_real_waits(retry_clock: RetryClock, monkeypatch: pytest.MonkeyPatch) -> RetryClock:
+    """``retry_clock``, with each backoff wait also slept by the SDK's own
+    ``_retry._sleep``, for a test that races a cancellation or a timeout
+    against the waits, or that checks a wait is really slept. The budget
+    still counts the waits alone."""
+    from polyester.services import _retry
+
+    async def sleep(delay: float) -> None:
+        retry_clock.waits.append(delay)
+        retry_clock.now += delay
+        await retry_clock.real_sleep(delay)
+
+    monkeypatch.setattr(_retry, "_sleep", sleep)
+    return retry_clock
 
 
 @pytest.fixture(scope="session")

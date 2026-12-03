@@ -352,6 +352,7 @@ async def test_insufficient_funds_rest_problem_is_unchanged() -> None:
 # --- REST answers a temporary failure with 503 ---------------------------------------------------
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize(
     "code", ["SERVICE_UNAVAILABLE", "UPSTREAM_ERROR", "WALLET_RESOLUTION_UNAVAILABLE"]
 )
@@ -408,6 +409,7 @@ async def test_504_is_an_unknown_outcome_never_resent(content_type: str, body: s
     assert calls == 1
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize("status", [502, 504])
 async def test_edge_plain_text_failure_retries_a_read(status: int) -> None:
     error, calls = await _call("read", status, "text/plain", "error code: 502", fail_for=2)
@@ -431,6 +433,7 @@ _RETRYABLE_AT_504 = [
 ]
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize(("content_type", "body"), _RETRYABLE_AT_504)
 async def test_504_with_a_retryable_code_stays_unknown(content_type: str, body: dict) -> None:
     error, calls = await _call(
@@ -493,23 +496,24 @@ async def test_503_keeps_its_code_and_retry_after() -> None:
     assert type(error) is PolyesterServerError and error.retry_after is None, repr(error)
 
 
-async def test_read_retry_waits_for_retry_after_or_gives_up() -> None:
+async def test_read_retry_waits_for_retry_after_or_gives_up(retry_clock_real_waits) -> None:
+    retry_clock = retry_clock_real_waits
     body = json.dumps({"code": "UPSTREAM_ERROR", "status": 503})
-    # Past the 2-second budget: no retry, the delay is on the error.
-    started = time.monotonic()
+    # Past the 2-second budget: no retry and no wait, the delay is on the error.
     error, calls = await _call(
         "read", 503, PROBLEM, body, fail_for=1, headers={"Retry-After": "30"}
     )
-    assert time.monotonic() - started < 1.5
+    assert retry_clock.waits == []
     assert type(error) is PolyesterServerError and error.retry_after == 30, repr(error)
     assert calls == 1
-    # Within the budget: the retry waits at least that long.
+    # Within the budget: the retry waits that long, really.
     started = time.monotonic()
     error, calls = await _call(
         "read", 503, PROBLEM, body, fail_for=1, headers={"Retry-After": "0.4"}
     )
     assert error is None, repr(error)
     assert calls == 2
+    assert retry_clock.waits == [0.4]
     assert time.monotonic() - started >= 0.4
 
 
@@ -547,6 +551,7 @@ def _round3_504_bodies() -> list[dict]:
     ]
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize("index", range(8))
 async def test_round3_504_connect_bodies_are_unknown(index: int) -> None:
     body = json.dumps(_round3_504_bodies()[index])
@@ -607,12 +612,12 @@ async def test_round3_retry_after_on_every_answer(
         {"code": "AUTH_TEMPORARILY_UNAVAILABLE", "status": 503},
     ],
 )
-async def test_round3_read_retry_waits_for_retry_after(body: dict) -> None:
-    started = time.monotonic()
+async def test_round3_read_retry_waits_for_retry_after(retry_clock_real_waits, body: dict) -> None:
+    retry_clock = retry_clock_real_waits
     error, calls = await _call(
         "read", 503, PROBLEM, json.dumps(body), fail_for=1, headers={"Retry-After": "30"}
     )
-    assert time.monotonic() - started < 1.5
+    assert retry_clock.waits == []
     assert calls == 1
     assert error is not None and getattr(error, "retry_after", None) == 30, repr(error)
     started = time.monotonic()
@@ -621,6 +626,7 @@ async def test_round3_read_retry_waits_for_retry_after(body: dict) -> None:
     )
     assert error is None, repr(error)
     assert calls == 2
+    assert retry_clock.waits == [0.4]
     assert time.monotonic() - started >= 0.4
 
 
@@ -636,6 +642,7 @@ def test_round3_retry_delay_reads_every_errors_retry_after() -> None:
     assert retry_delay(PolyesterRateLimitError("x", retry_after=1.5), 0.025) == 1.5
 
 
+@pytest.mark.usefixtures("retry_clock")
 @pytest.mark.parametrize("message", ["context deadline exceeded", "TIMESTAMP_SKEW"])
 async def test_round3_connect_deadline_at_504_is_the_deadline(message: str) -> None:
     # ConnectRPC answers a server-side deadline_exceeded with HTTP 504: the
@@ -702,17 +709,23 @@ async def test_round4_every_answer_carries_its_metadata(
 @pytest.mark.parametrize(("name", "status", "content_type", "body", "retried"), _ROUND4_ANSWERS)
 @pytest.mark.parametrize("delay", ["30", "0.4"])
 async def test_round4_read_retry_honours_every_answers_delay(
-    name: str, status: int, content_type: str, body: str, retried: bool, delay: str
+    retry_clock_real_waits,
+    name: str,
+    status: int,
+    content_type: str,
+    body: str,
+    retried: bool,
+    delay: str,
 ) -> None:
+    retry_clock = retry_clock_real_waits
     started = time.monotonic()
     error, calls = await _call(
         "read", status, content_type, body, fail_for=1, headers={"Retry-After": delay}
     )
-    elapsed = time.monotonic() - started
     if not retried or delay == "30":
         # A refusal is never retried; a delay past the budget returns at once.
         assert calls == 1, (name, calls)
-        assert elapsed < 1.5, (name, elapsed)
+        assert retry_clock.waits == [], (name, retry_clock.waits)
         assert error is not None and getattr(error, "retry_after", None) == float(delay), (
             name,
             repr(error),
@@ -720,7 +733,8 @@ async def test_round4_read_retry_honours_every_answers_delay(
     else:
         assert error is None, (name, repr(error))
         assert calls == 2, (name, calls)
-        assert elapsed >= 0.4, (name, elapsed)
+        assert retry_clock.waits == [0.4], (name, retry_clock.waits)
+        assert time.monotonic() - started >= 0.4, name
 
 
 async def test_round4_no_answer_carries_no_metadata() -> None:

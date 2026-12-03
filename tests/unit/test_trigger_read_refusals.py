@@ -23,6 +23,9 @@ from tests.hardening_support import (
     make_test_credentials,
 )
 
+# Whether a read retries is checked here, not the runner's speed (see retry_clock).
+pytestmark = pytest.mark.usefixtures("retry_clock")
+
 READS = {
     "get": (
         "/triggers.v1.TriggersService/GetTrigger",

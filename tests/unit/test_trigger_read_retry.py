@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
@@ -10,9 +12,14 @@ from polyester import PolyesterApiError, PolyesterServerError
 from polyester.auth import ApiKeyCredentials
 from polyester.codecs.scalars import format_id
 from polyester.gen.triggers.v1 import triggers_pb2
-from polyester.services import _retry
 from polyester.services.triggers import AsyncTriggersService
 from polyester.transport import TransportConfig, TransportFactory
+
+if TYPE_CHECKING:
+    from tests.conftest import RetryClock
+
+# Whether a read retries is checked here, not the runner's speed (see retry_clock).
+pytestmark = pytest.mark.usefixtures("retry_clock")
 
 GET_PATH = "/triggers.v1.TriggersService/GetTrigger"
 LIST_PATH = "/triggers.v1.TriggersService/ListTriggers"
@@ -100,17 +107,8 @@ async def test_list_triggers_retries_unavailable(httpserver: HTTPServer) -> None
 
 @pytest.mark.asyncio
 async def test_trigger_reads_give_up_after_about_two_seconds(
-    httpserver: HTTPServer, monkeypatch: pytest.MonkeyPatch
+    httpserver: HTTPServer, retry_clock: RetryClock
 ) -> None:
-    clock = {"now": 0.0}
-    sleeps: list[float] = []
-
-    async def fake_sleep(delay: float) -> None:
-        sleeps.append(delay)
-        clock["now"] += delay
-
-    monkeypatch.setattr(_retry, "_sleep", fake_sleep)
-    monkeypatch.setattr(_retry, "_monotonic", lambda: clock["now"])
     httpserver.expect_request(GET_PATH, method="POST").respond_with_json(
         {"code": "unavailable", "message": CATCHING_UP}, status=503
     )
@@ -121,9 +119,9 @@ async def test_trigger_reads_give_up_after_about_two_seconds(
     finally:
         await transport.aclose()
 
-    assert sleeps == [0.025, 0.05, 0.1, 0.2, 0.4, 0.5, 0.5]
-    assert sum(sleeps) <= 2.0
-    assert len(httpserver.log) == len(sleeps) + 1
+    assert retry_clock.waits == [0.025, 0.05, 0.1, 0.2, 0.4, 0.5, 0.5]
+    assert sum(retry_clock.waits) <= 2.0
+    assert len(httpserver.log) == len(retry_clock.waits) + 1
 
 
 @pytest.mark.asyncio

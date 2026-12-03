@@ -108,14 +108,6 @@ def _request(req: ParsedRequest, message_type):
     return message
 
 
-@pytest.fixture
-def no_sleep(monkeypatch):
-    async def instant(_delay: float) -> None:
-        return None
-
-    monkeypatch.setattr(_retry, "_sleep", instant)
-
-
 # --- GetBalances: the Trading position -------------------------------------------------------
 
 _EPOCH = 4_294_967_303
@@ -173,7 +165,7 @@ async def test_balances_list_returns_the_trading_position(wire_format) -> None:
     assert "trading_revision" not in AssetBalance.__struct_fields__
 
 
-async def test_balances_list_retries_unavailable_with_the_same_request(no_sleep) -> None:
+async def test_balances_list_retries_unavailable_with_the_same_request(retry_clock) -> None:
     answers = iter([_UNAVAILABLE, _UNAVAILABLE])
 
     def answer(req: ParsedRequest) -> HttpScript:
@@ -190,7 +182,7 @@ async def test_balances_list_retries_unavailable_with_the_same_request(no_sleep)
 
 
 async def test_balances_list_raises_unavailable_after_the_retry_budget(
-    no_sleep, monkeypatch
+    retry_clock, monkeypatch
 ) -> None:
     clock = iter(range(1000))
     monkeypatch.setattr(_retry, "_monotonic", lambda: float(next(clock)))
@@ -564,7 +556,7 @@ def _stats_reply() -> pnl_pb2.GetTradingStatisticsResponse:
     )
 
 
-async def test_pnl_trading_statistics_keep_unknown_ratios_unknown(no_sleep) -> None:
+async def test_pnl_trading_statistics_keep_unknown_ratios_unknown(retry_clock) -> None:
     answers = iter([_UNAVAILABLE])
 
     def answer(req: ParsedRequest) -> HttpScript:

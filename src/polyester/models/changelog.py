@@ -130,7 +130,7 @@ class ChangelogPostArtwork(msgspec.Struct, kw_only=True, omit_defaults=True):
         """
         seed = self.seed
         # Bounded before int(): a longer string of digits is out of range anyway.
-        if len(seed) > 32 or _DECIMAL.fullmatch(seed) is None or not seed.isascii():
+        if len(seed) > 32 or _DECIMAL.fullmatch(seed) is None:
             raise ValueError(f"artwork seed {seed[:32]!r} is not an unsigned decimal integer")
         value = int(seed)
         if value > _U32_MAX:

@@ -552,9 +552,11 @@ class AsyncPolyester:
         client is closed, before anything is signed or sent. Idempotent.
         Cancelling it raises :class:`asyncio.CancelledError` in its caller, as
         cancelling any await does; the client is closed all the same.
-        Connections are pooled per process and shared by every client, so an
-        idle one may stay open after this, for another client to reuse, until
-        the pool's idle timeout closes it."""
+        The client's API (Connect) connections are pooled per process and
+        shared by every client: an idle one may stay open after this, for
+        another client to reuse, until the pool reaps it. Its own HTTP client,
+        its WebSockets and the one-off connection a catalog retry opens are
+        closed."""
         self._transport.refuse_calls()
         tasks = [task for task in (self._catalog_task, self._funding_task) if task is not None]
         # Cancel every startup task before awaiting any: an await yields, and a
@@ -569,8 +571,6 @@ class AsyncPolyester:
                 # Raises only when this close is itself cancelled: the loads'
                 # own cancellations and failures are theirs, not the caller's.
                 await asyncio.wait(tasks)
-            for task in tasks:
-                _retrieve_outcome(task)
         finally:
             await self.realtime.aclose()
             await self._transport.aclose()
@@ -606,7 +606,7 @@ def _catalog_timeout(catalog_timeout: object, timeout: float) -> float:
 def _retrieve_outcome(task: asyncio.Task[None]) -> None:
     """Mark an ended startup task's outcome as seen: a cancelled close no
     longer waits for it, and its failure has already been recorded."""
-    if task.done() and not task.cancelled():
+    if not task.cancelled():
         task.exception()
 
 

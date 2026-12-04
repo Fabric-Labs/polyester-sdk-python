@@ -163,8 +163,9 @@ def test_every_dict_encoder_refuses_conflicting_spellings(risk, snake, camel) ->
 
 
 def test_a_peg_with_conflicting_offset_spellings_is_refused() -> None:
-    with pytest.raises(PolyesterValidationError, match=_both_keys("offset_ticks", "offsetTicks")):
-        _order_with_peg({"reference": "best_bid", "offset_ticks": 1, "offsetTicks": 2})
+    both = _both_keys("offset_increments", "offsetIncrements")
+    with pytest.raises(PolyesterValidationError, match=both):
+        _order_with_peg({"reference": "best_bid", "offset_increments": 1, "offsetIncrements": 2})
 
 
 def _order_with_peg(peg: dict[str, Any]):
@@ -234,8 +235,9 @@ def test_nested_and_other_spellings_that_encode_alike_are_accepted(both, single)
 
 
 def test_a_peg_offset_spelled_twice_alike_is_accepted() -> None:
-    both = _order_with_peg({"reference": "best_bid", "offset_ticks": 1, "offsetTicks": 1})
-    assert both.order.peg == _order_with_peg({"reference": "best_bid", "offset_ticks": 1}).order.peg
+    both = _order_with_peg({"reference": "best_bid", "offset_increments": 1, "offsetIncrements": 1})
+    single = _order_with_peg({"reference": "best_bid", "offset_increments": 1})
+    assert both.order.peg == single.order.peg
 
 
 @pytest.mark.parametrize(

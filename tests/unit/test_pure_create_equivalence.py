@@ -54,7 +54,7 @@ ORDER_BASES: dict[str, dict[str, Any]] = {
         order_type="limit",
         qty="1",
         price="90",
-        peg={"reference": "best_ask", "offset_ticks": -2},
+        peg={"reference": "best_ask", "offset_increments": -2},
     ),
     "risk_sell": dict(
         side="sell",
@@ -278,13 +278,13 @@ ORDER_MUTATIONS: list[tuple[str, Any]] = [
         ("peg", v)
         for v in (
             {"reference": "best_bid"},
-            {"reference": "BEST_ASK", "offsetTicks": 3},
+            {"reference": "BEST_ASK", "offsetIncrements": 3},
             {"reference": "mid"},
-            {"reference": "best_bid", "offset_ticks": 1.5},
-            {"reference": "best_bid", "offset_ticks": False},
-            {"reference": "best_bid", "offset_ticks": 2**63},
+            {"reference": "best_bid", "offset_increments": 1.5},
+            {"reference": "best_bid", "offset_increments": False},
+            {"reference": "best_bid", "offset_increments": 2**63},
             {"reference": "best_bid", "extra": 1},
-            {"offset_ticks": 1},
+            {"offset_increments": 1},
             {},
             "best_bid",
             None,

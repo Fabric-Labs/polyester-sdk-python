@@ -284,6 +284,7 @@ ORDER_MUTATIONS: list[tuple[str, Any]] = [
             {"reference": "best_bid", "offset_increments": False},
             {"reference": "best_bid", "offset_increments": 2**63},
             {"reference": "best_bid", "extra": 1},
+            {"reference": "best_bid", "offset_ticks": 1},
             {"offset_increments": 1},
             {},
             "best_bid",

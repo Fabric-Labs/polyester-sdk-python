@@ -34,17 +34,17 @@ def test_ledger_csv_reads_columns_by_header_name() -> None:
     text = (
         "side,flow_id,time,transfer_id,account,asset,type,amount,counterparty,balance,"
         "link_id,future_column\r\n"
-        "debit,,2026-10-03T08:12:45.123456Z,27419385013475392811,trading,USDT,trade_quote,"
+        "debit,,2026-10-03T08:12:45.123456Z,xfr_26eXRnDcxktA,trading,USDT,trade_quote,"
         '-100.5,trading_account,899.5,77,"x,y"\r\n'
-        "debit,,2026-10-03T08:12:45.123456Z,27419385013475392812,trading,USDT,taker_fee,"
+        "debit,,2026-10-03T08:12:45.123456Z,xfr_26eXRnDcxktB,trading,USDT,taker_fee,"
         "-0.1,fee_account,899.4,77,y\r\n"
-        "credit,flow_1,2026-10-04T00:00:00.000001Z,27419385013475392900,funding,BTC,deposit,"
+        "credit,flow_1,2026-10-04T00:00:00.000001Z,xfr_26eXRnDcxkuh,funding,BTC,deposit,"
         "0.25,,0.25,,z\r\n"
     )
     assert parse_ledger_csv(text) == [
         LedgerRow(
             time=TRADE,
-            transfer_id="27419385013475392811",
+            transfer_id="xfr_26eXRnDcxktA",
             account="trading",
             asset="USDT",
             type="trade_quote",
@@ -56,7 +56,7 @@ def test_ledger_csv_reads_columns_by_header_name() -> None:
         ),
         LedgerRow(
             time=TRADE,
-            transfer_id="27419385013475392812",
+            transfer_id="xfr_26eXRnDcxktB",
             account="trading",
             asset="USDT",
             type="taker_fee",
@@ -68,7 +68,7 @@ def test_ledger_csv_reads_columns_by_header_name() -> None:
         ),
         LedgerRow(
             time=datetime(2026, 10, 4, 0, 0, 0, 1, tzinfo=UTC),
-            transfer_id="27419385013475392900",
+            transfer_id="xfr_26eXRnDcxkuh",
             account="funding",
             asset="BTC",
             type="deposit",
@@ -92,10 +92,10 @@ def test_ledger_with_only_the_header_has_no_rows() -> None:
         "time,transfer_id,account,asset,type,side,amount,counterparty,balance,link_id\r\n",
         # An account statement is not a ledger.
         "time,entry_id,type,account,asset,amount,fee,balance,link_id,flow_id\r\n",
-        HEADER + "2026-10-03T08:12:45Z,1,trading\r\n",
-        HEADER + "yesterday,1,trading,BTC,deposit,credit,1,,1,,\r\n",
-        HEADER + "2026-10-03T08:12:45,1,trading,BTC,deposit,credit,1,,1,,\r\n",
-        HEADER + '2026-10-03T08:12:45Z,"1"x,trading,BTC,deposit,credit,1,,1,,\r\n',
+        HEADER + "2026-10-03T08:12:45Z,xfr_2,trading\r\n",
+        HEADER + "yesterday,xfr_2,trading,BTC,deposit,credit,1,,1,,\r\n",
+        HEADER + "2026-10-03T08:12:45,xfr_2,trading,BTC,deposit,credit,1,,1,,\r\n",
+        HEADER + '2026-10-03T08:12:45Z,"xfr_2"x,trading,BTC,deposit,credit,1,,1,,\r\n',
     ],
 )
 def test_ledger_csv_refuses_what_it_cannot_read(text: str) -> None:

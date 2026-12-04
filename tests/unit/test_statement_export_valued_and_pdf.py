@@ -136,9 +136,9 @@ async def test_a_format_or_currency_outside_the_contract_is_refused_before_sendi
 STATEMENT_VALUED = (
     "time,entry_id,type,account,asset,amount,fee,balance,link_id,flow_id,"
     "reporting_currency,price,value,fee_value,price_time\r\n"
-    "2026-11-02T10:00:00Z,1,deposit,funding,BTC,1.5,0,1.5,,,USD,"
+    "2026-11-02T10:00:00Z,xfr_2,deposit,funding,BTC,1.5,0,1.5,,,USD,"
     "61000.12,91500.18,0,2026-11-02T10:00:00Z\r\n"
-    "2026-11-02T11:00:00Z,2,deposit,funding,NEWCOIN,3,0,3,,,USD,,,,\r\n"
+    "2026-11-02T11:00:00Z,xfr_3,deposit,funding,NEWCOIN,3,0,3,,,USD,,,,\r\n"
 )
 
 
@@ -165,9 +165,9 @@ def test_a_valued_ledger_reads_its_prices_and_values() -> None:
     text = (
         "time,transfer_id,account,asset,type,side,amount,counterparty,balance,link_id,"
         "flow_id,reporting_currency,price,value,price_time\r\n"
-        "2026-11-02T10:00:00Z,7,funding,BTC,deposit,credit,1.5,external_address,1.5,,,USD,"
+        "2026-11-02T10:00:00Z,xfr_8,funding,BTC,deposit,credit,1.5,external_address,1.5,,,USD,"
         "61000.12,91500.18,2026-11-02T10:00:00Z\r\n"
-        "2026-11-02T11:00:00Z,8,funding,NEWCOIN,deposit,credit,3,external_address,3,,,USD,,,\r\n"
+        "2026-11-02T11:00:00Z,xfr_9,funding,NEWCOIN,deposit,credit,3,external_address,3,,,USD,,,\r\n"
     )
     priced, unpriced = parse_ledger_csv(text)
     assert (priced.reporting_currency, priced.price, priced.value) == (
@@ -220,7 +220,7 @@ def test_valued_balances_read_their_values_and_revaluation() -> None:
 def test_files_without_valued_columns_read_as_before() -> None:
     [row] = parse_statement_csv(
         "time,entry_id,type,account,asset,amount,fee,balance,link_id,flow_id\r\n"
-        "2026-11-02T10:00:00Z,1,deposit,funding,BTC,1.5,0,1.5,,\r\n"
+        "2026-11-02T10:00:00Z,xfr_2,deposit,funding,BTC,1.5,0,1.5,,\r\n"
     )
     assert (row.reporting_currency, row.price, row.value, row.fee_value, row.price_time) == (
         "",

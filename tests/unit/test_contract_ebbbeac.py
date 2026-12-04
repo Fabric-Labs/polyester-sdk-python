@@ -43,8 +43,8 @@ from tests.hardening_support import (
 START = datetime(2026, 10, 1, 0, 0, 0, 123456, tzinfo=UTC)
 END = datetime(2026, 11, 1, tzinfo=UTC)
 HEADER = "time,entry_id,type,account,asset,amount,fee,balance,link_id,flow_id\r\n"
-ROW_1 = "2026-10-02T14:03:11.000000Z,27419385013475392777,deposit,funding,USDT,100,0,100,,f1\r\n"
-ROW_2 = "2026-10-03T08:12:45.123456Z,27419385013475392811,trade,trading,BTC,0.1,0,1.1,77,\r\n"
+ROW_1 = "2026-10-02T14:03:11.000000Z,xfr_26eXRnDcxksa,deposit,funding,USDT,100,0,100,,f1\r\n"
+ROW_2 = "2026-10-03T08:12:45.123456Z,xfr_26eXRnDcxktA,trade,trading,BTC,0.1,0,1.1,77,\r\n"
 
 
 def _ts(value: datetime) -> Timestamp:
@@ -84,14 +84,14 @@ async def _server(respond: Responder, *, signed: bool = True):
 def test_statement_csv_reads_columns_by_header_name() -> None:
     text = (
         "asset,future_column,balance,fee,amount,account,type,entry_id,time,link_id\r\n"
-        'USDT,"x,y",4997.5,2.5,-5000,trading,trade,274,2026-10-03T08:12:45.123456Z,77\r\n'
+        'USDT,"x,y",4997.5,2.5,-5000,trading,trade,xfr_5j,2026-10-03T08:12:45.123456Z,77\r\n'
     )
     (row,) = parse_statement_csv(text)
     assert row.asset == "USDT"
     assert row.amount == "-5000"
     assert row.fee == "2.5"
     assert row.balance == "4997.5"
-    assert row.entry_id == "274"
+    assert row.entry_id == "xfr_5j"
     assert row.link_id == "77"
     # A statement without the flow_id column reads it as "".
     assert row.flow_id == ""
@@ -107,9 +107,9 @@ def test_statement_with_only_the_header_has_no_rows() -> None:
     "text",
     [
         "time,entry_id,type,account,asset,amount,fee,balance\r\n",
-        HEADER + "2026-10-03T08:12:45Z,1,trade\r\n",
-        HEADER + "yesterday,1,trade,trading,BTC,0.1,0,1.1,77,\r\n",
-        HEADER + "2026-10-03T08:12:45,1,trade,trading,BTC,0.1,0,1.1,77,\r\n",
+        HEADER + "2026-10-03T08:12:45Z,xfr_2,trade\r\n",
+        HEADER + "yesterday,xfr_2,trade,trading,BTC,0.1,0,1.1,77,\r\n",
+        HEADER + "2026-10-03T08:12:45,xfr_2,trade,trading,BTC,0.1,0,1.1,77,\r\n",
     ],
 )
 def test_statement_csv_refuses_what_it_cannot_read(text: str) -> None:
@@ -121,9 +121,9 @@ def test_statement_csv_refuses_what_it_cannot_read(text: str) -> None:
     "text",
     [
         # Content after a closing quote; a lenient reader reads 1000.
-        HEADER + '2026-10-03T08:12:45Z,1,trade,trading,BTC,"100"0,0,1.1,77,\r\n',
+        HEADER + '2026-10-03T08:12:45Z,xfr_2,trade,trading,BTC,"100"0,0,1.1,77,\r\n',
         # An unterminated quoted field; a lenient reader swallows the rest.
-        HEADER + '2026-10-03T08:12:45Z,1,trade,trading,BTC,"0.1,0,1.1,77,\r\n',
+        HEADER + '2026-10-03T08:12:45Z,xfr_2,trade,trading,BTC,"0.1,0,1.1,77,\r\n',
     ],
 )
 def test_statement_csv_refuses_malformed_quoting(text: str) -> None:
@@ -133,7 +133,7 @@ def test_statement_csv_refuses_malformed_quoting(text: str) -> None:
 
 def test_statement_csv_reads_an_escaped_quote() -> None:
     (row,) = parse_statement_csv(
-        HEADER + '2026-10-03T08:12:45Z,1,trade,trading,"B""TC",0.1,0,"1,1",77,\r\n'
+        HEADER + '2026-10-03T08:12:45Z,xfr_2,trade,trading,"B""TC",0.1,0,"1,1",77,\r\n'
     )
     assert row.asset == 'B"TC'
     assert row.balance == "1,1"
@@ -532,7 +532,7 @@ def test_route_status_survives_the_catalog_and_supply_updates() -> None:
 
 def test_offset_timestamps_are_read_in_utc() -> None:
     (row,) = parse_statement_csv(
-        HEADER + "2026-10-03T12:12:45.5+04:00,1,trade,trading,BTC,0.1,0,1.1,77,\r\n"
+        HEADER + "2026-10-03T12:12:45.5+04:00,xfr_2,trade,trading,BTC,0.1,0,1.1,77,\r\n"
     )
     assert row.time == datetime(2026, 10, 3, 8, 12, 45, 500000, tzinfo=UTC)
     assert row.time.tzinfo == UTC

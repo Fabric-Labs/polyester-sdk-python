@@ -1599,6 +1599,34 @@ returns: it needs no credentials and works for at most 60 seconds
 printing shows `[REDACTED]`; call `url.reveal()` to hand it on, and never share,
 store or log it.
 
+A statement's `entry_id` and a ledger's `transfer_id` are kept as the file
+writes them. A file generated from devnet 0.94.2 on names a transfer as REST
+does: `xfr_` and the base58 of its unsigned 128-bit transfer ID (`xfr_1` is 0).
+A file generated before that keeps the decimal, also when downloaded again.
+`transfers.list` and `LedgerTransfer.transfer_id` carry the decimal, so an
+`xfr_` row does not match a transfer as text. `parse_transfer_ref` turns
+`xfr_...` into the decimal and `format_transfer_ref` does the reverse (both in
+`polyester.models`); anything else raises `PolyesterValidationError`. A join
+that reads files of either kind converts only the `xfr_` rows:
+
+<!-- readme-setup
+from polyester.models import LedgerTransfer
+text = ""
+transfer = LedgerTransfer(transfer_id="0")
+-->
+```python
+from polyester.models import TRANSFER_REF_PREFIX, parse_ledger_csv, parse_transfer_ref
+
+
+def decimal_transfer_id(file_id: str) -> str:
+    # A file generated before devnet 0.94.2 already carries the decimal.
+    return parse_transfer_ref(file_id) if file_id.startswith(TRANSFER_REF_PREFIX) else file_id
+
+
+rows = {decimal_transfer_id(row.transfer_id): row for row in parse_ledger_csv(text)}
+row = rows.get(transfer.transfer_id)  # a LedgerTransfer from transfers.list
+```
+
 `create_export(..., reporting_currency="USD")` also values every row in USD: the
 file appends `reporting_currency` and price, value and price time columns after
 its type's own, and the parsers read them into each row's `price`, `value` and

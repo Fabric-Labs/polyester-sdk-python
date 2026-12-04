@@ -233,6 +233,80 @@ def parse_rest_account_id(value: object, label: str = "account_id") -> int:
     return id_to_int(value.removeprefix(REST_ACCOUNT_ID_PREFIX), label)
 
 
+# Statement and ledger files generated from devnet 0.94.2 on spell a transfer ID
+# as REST does: this prefix, then the base58 of its unsigned 128-bit value.
+TRANSFER_REF_PREFIX = "xfr_"
+_UINT128_MAX = (1 << 128) - 1
+_UINT128_MAX_DIGITS = len(str(_UINT128_MAX))
+
+
+def format_transfer_ref(transfer_id: str) -> str:
+    """A transfer ID as ConnectRPC carries it (``LedgerTransfer.transfer_id``
+    and ``transfers.list``: an unsigned 128-bit integer as a decimal string),
+    spelled as statement and ledger files generated from devnet 0.94.2 on
+    name it: ``xfr_`` and the base58 of the value. ``"0"`` is ``"xfr_1"``.
+
+    Anything but a string of ASCII decimal digits, a leading zero, and a value
+    above the largest 128-bit ID raise
+    :class:`~polyester.errors.PolyesterValidationError`.
+    """
+    if not isinstance(transfer_id, str) or not (
+        transfer_id.isascii()
+        and transfer_id.isdigit()
+        and (transfer_id == "0" or not transfer_id.startswith("0"))
+    ):
+        raise PolyesterValidationError(
+            f"transfer_id {_error_value(repr(transfer_id))} must be decimal digits "
+            "without a leading zero"
+        )
+    # Length first: int() refuses a string longer than the interpreter converts.
+    if len(transfer_id) > _UINT128_MAX_DIGITS or int(transfer_id) > _UINT128_MAX:
+        raise PolyesterValidationError(
+            f"transfer_id {_error_value(repr(transfer_id))} is above the largest "
+            "128-bit transfer ID"
+        )
+    return TRANSFER_REF_PREFIX + _encode_id(int(transfer_id))
+
+
+def parse_transfer_ref(reference: str) -> str:
+    """A transfer reference as statement and ledger files generated from
+    devnet 0.94.2 on write it (``xfr_`` and base58) as the decimal string
+    ConnectRPC uses, to join a file's row to ``LedgerTransfer.transfer_id``
+    or ``transfers.list``. ``"xfr_1"`` is ``"0"``. A file generated before
+    that already carries the decimal.
+
+    Another or no prefix (case matters), no digits, a character outside the
+    base58 alphabet, a leading ``1`` before other digits (not canonical) and a
+    value above the largest 128-bit ID raise
+    :class:`~polyester.errors.PolyesterValidationError`.
+    """
+    if not isinstance(reference, str) or not reference.startswith(TRANSFER_REF_PREFIX):
+        raise PolyesterValidationError(
+            f"transfer reference {_error_value(repr(reference))} must be {TRANSFER_REF_PREFIX} "
+            "and a base58 ID"
+        )
+    digits = reference.removeprefix(TRANSFER_REF_PREFIX)
+    if not digits or (digits.startswith("1") and len(digits) > 1):
+        raise PolyesterValidationError(
+            f"transfer reference {_error_value(repr(reference))} is not canonical base58"
+        )
+    value = 0
+    for char in digits:
+        digit = _BASE58_DIGITS.get(char)
+        if digit is None:
+            raise PolyesterValidationError(
+                f"transfer reference {_error_value(repr(reference))} has {char!r}, "
+                "which is not base58"
+            )
+        value = value * 58 + digit
+        if value > _UINT128_MAX:
+            raise PolyesterValidationError(
+                f"transfer reference {_error_value(repr(reference))} is above the largest "
+                "128-bit transfer ID"
+            )
+    return str(value)
+
+
 def parse_account_id(value: str | int, label: str) -> int:
     """Decode an account or sub-account ID as ``id_to_int`` does, which refuses 0.
 

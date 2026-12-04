@@ -100,13 +100,21 @@ class StatementRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     ledger entry on one account bucket in one asset.
 
     ``time`` is the entry time, an aware UTC datetime exact to the
-    microsecond. ``entry_id`` is the entry's unsigned 128-bit identifier as a
-    decimal string, the ``transfer_id`` of its first transfer leg on the
-    account within the export's period, the same whichever asset the export
-    keeps. A period boundary can fall between the legs of one entry: each
-    export then holds its own part of it, under the ``transfer_id`` of that
-    part's first leg, so do not join rows of different periods on
-    ``entry_id`` alone. ``type`` is ``"trade"`` for a trade's settlement and
+    microsecond. ``entry_id`` names the entry by the ``transfer_id`` of its
+    first transfer leg on the account within the export's period, the same
+    whichever asset the export keeps, as the file writes it. A file
+    generated from devnet 0.94.2 on writes a transfer reference, ``xfr_``
+    and the base58 of the unsigned 128-bit transfer ID (``"xfr_1"`` is 0); a
+    file generated before that, downloaded again or not, keeps the decimal.
+    ``transfers.list`` and ``LedgerTransfer.transfer_id`` carry the decimal,
+    so an ``xfr_`` row does not match them as text: convert it with
+    :func:`~polyester.models.parse_transfer_ref` (``xfr_`` to decimal), or
+    the transfer with :func:`~polyester.models.format_transfer_ref`
+    (decimal to ``xfr_``), and compare a decimal row as it is. A
+    period boundary can fall between the legs of one entry: each export then
+    holds its own part of it, under the ``transfer_id`` of that part's first
+    leg, so do not join rows of different periods on ``entry_id`` alone.
+    ``type`` is ``"trade"`` for a trade's settlement and
     its fees, otherwise the transfer reason (``"deposit"``, ``"withdraw"``,
     ``"internal_transfer"``, ...). ``account`` is the bucket, ``"funding"`` or
     ``"trading"``. ``amount`` (the signed balance change, fees in ``fee``
@@ -150,8 +158,15 @@ class LedgerRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     several rows, such as its base and quote legs and each fee.
 
     ``time`` is the transfer time, an aware UTC datetime exact to the
-    microsecond. ``transfer_id`` is the transfer's unsigned 128-bit
-    identifier as a decimal string; with ``account`` and ``side`` it
+    microsecond. ``transfer_id`` names the transfer as the file writes it: a
+    transfer reference, ``xfr_`` and the base58 of the unsigned 128-bit
+    transfer ID (``"xfr_1"`` is 0), in a file generated from devnet 0.94.2
+    on; the decimal in a file generated before that, downloaded again or
+    not. Join an ``xfr_`` row to ``transfers.list`` and
+    ``LedgerTransfer.transfer_id``, which carry the decimal, through
+    :func:`~polyester.models.parse_transfer_ref` or
+    :func:`~polyester.models.format_transfer_ref`, as for
+    :class:`StatementRow`'s ``entry_id``. With ``account`` and ``side`` it
     identifies the row. ``account`` is the bucket, ``"funding"`` or
     ``"trading"``. ``type`` is the transfer reason (``"trade_base"``,
     ``"trade_quote"``, ``"maker_fee"``, ``"taker_fee"``, ``"rebate"``,
@@ -237,8 +252,9 @@ def parse_statement_csv(text: str) -> list[StatementRow]:
     header row; :func:`parse_ledger_csv` reads a ledger.
 
     Columns are read by header name: their order does not matter, and columns
-    this SDK does not know are ignored. A statement without a ``flow_id``
-    column reads it as "". Fields are read strictly as RFC 4180: content after
+    this SDK does not know are ignored. ``entry_id`` is kept as the file
+    writes it, never converted. A statement without a ``flow_id`` column
+    reads it as "". Fields are read strictly as RFC 4180: content after
     a closing quote or an unterminated quoted field, a missing required column,
     a row whose field count differs from the header's, or an unreadable
     ``time`` raises :class:`~polyester.errors.PolyesterResponseContractError`.

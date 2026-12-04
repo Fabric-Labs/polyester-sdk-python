@@ -344,3 +344,41 @@ async def test_a_gap_during_the_first_fetch_discards_it_and_start_takes_the_gaps
             starting.cancel()
             fetch.release_all()
             await rt.aclose()
+
+
+async def test_a_refresh_snapshot_a_gap_superseded_returns_true_with_the_newer_snapshot() -> None:
+    # refresh_snapshot() fetched before the gap: its snapshot is discarded,
+    # and it returns True only once the gap's newer snapshot is applied.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={2, 3})
+        recorded = Recorded(rt, fetch)
+        await recorded.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        refreshing = asyncio.create_task(recorded.stream.refresh_snapshot())
+        try:
+            await fetch.called(2)
+            await server.drop(CHANNEL)
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                while "reconnect" not in recorded.log:
+                    await asyncio.sleep(0.005)
+            await server.publish(CHANNEL, b"x")
+            await recorded.buffered(1)
+            fetch.release(2)
+            # Its snapshot is discarded: it waits for the gap's.
+            await fetch.called(3)
+            await asyncio.sleep(0.2)
+            assert not refreshing.done(), "refresh_snapshot returned before the gap's snapshot"
+            fetch.release(3)
+
+            async with asyncio.timeout(10):
+                assert await refreshing is True
+            assert recorded.stream.is_ready()
+            assert recorded.stream.err() is None
+            assert recorded.applied()[:3] == ["snapshot 1", "snapshot 3", "x"]
+        finally:
+            refreshing.cancel()
+            fetch.release_all()
+            await rt.aclose()

@@ -173,6 +173,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     INVITE_VOID: _ClassVar[ErrorCode]
     SOURCE_WALLET_REJECTED: _ClassVar[ErrorCode]
     PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
+    PARTNER_APPLICATION_EXISTS: _ClassVar[ErrorCode]
 BASIS_UNSPECIFIED: QuoteBasis
 SOURCE_AMOUNT: QuoteBasis
 DESTINATION_AMOUNT: QuoteBasis
@@ -304,6 +305,7 @@ ROUTE_SUSPENDED: ErrorCode
 INVITE_VOID: ErrorCode
 SOURCE_WALLET_REJECTED: ErrorCode
 PAGE_TOKEN_INVALID: ErrorCode
+PARTNER_APPLICATION_EXISTS: ErrorCode
 
 class TokenAmount(_message.Message):
     __slots__ = ("base_units", "decimals")

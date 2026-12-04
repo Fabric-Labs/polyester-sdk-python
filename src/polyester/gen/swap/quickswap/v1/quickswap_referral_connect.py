@@ -21,6 +21,9 @@ class QuickSwapReferralService(Protocol):
     async def enroll_referral_partner(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def submit_partnership_application(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def get_referral_partner(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.GetReferralPartnerRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.GetReferralPartnerResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -57,6 +60,16 @@ class QuickSwapReferralServiceASGIApplication(ConnectASGIApplication[QuickSwapRe
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.enroll_referral_partner,
+                ),
+                "/swap.quickswap.v1.QuickSwapReferralService/SubmitPartnershipApplication": Endpoint.unary(
+                    method=MethodInfo(
+                        name="SubmitPartnershipApplication",
+                        service_name="swap.quickswap.v1.QuickSwapReferralService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.submit_partnership_application,
                 ),
                 "/swap.quickswap.v1.QuickSwapReferralService/GetReferralPartner": Endpoint.unary(
                     method=MethodInfo(
@@ -156,6 +169,26 @@ class QuickSwapReferralServiceClient(ConnectClient):
                 service_name="swap.quickswap.v1.QuickSwapReferralService",
                 input=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerRequest,
                 output=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def submit_partnership_application(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SubmitPartnershipApplication",
+                service_name="swap.quickswap.v1.QuickSwapReferralService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,
@@ -309,6 +342,8 @@ class QuickSwapReferralServiceClient(ConnectClient):
 class QuickSwapReferralServiceSync(Protocol):
     def enroll_referral_partner(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def submit_partnership_application(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_referral_partner(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.GetReferralPartnerRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.GetReferralPartnerResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def check_referral_code(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.CheckReferralCodeRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.CheckReferralCodeResponse:
@@ -338,6 +373,16 @@ class QuickSwapReferralServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.enroll_referral_partner,
+                ),
+                "/swap.quickswap.v1.QuickSwapReferralService/SubmitPartnershipApplication": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="SubmitPartnershipApplication",
+                        service_name="swap.quickswap.v1.QuickSwapReferralService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.submit_partnership_application,
                 ),
                 "/swap.quickswap.v1.QuickSwapReferralService/GetReferralPartner": EndpointSync.unary(
                     method=MethodInfo(
@@ -437,6 +482,26 @@ class QuickSwapReferralServiceClientSync(ConnectClientSync):
                 service_name="swap.quickswap.v1.QuickSwapReferralService",
                 input=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerRequest,
                 output=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.EnrollReferralPartnerResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def submit_partnership_application(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SubmitPartnershipApplication",
+                service_name="swap.quickswap.v1.QuickSwapReferralService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__referral__pb2.SubmitPartnershipApplicationResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

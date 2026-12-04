@@ -607,12 +607,12 @@ class LimitFok(_message.Message):
     def __init__(self, price_ticks: _Optional[int] = ...) -> None: ...
 
 class StaticPeg(_message.Message):
-    __slots__ = ("reference", "offset_ticks")
+    __slots__ = ("reference", "offset_increments")
     REFERENCE_FIELD_NUMBER: _ClassVar[int]
-    OFFSET_TICKS_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_INCREMENTS_FIELD_NUMBER: _ClassVar[int]
     reference: PegReference
-    offset_ticks: int
-    def __init__(self, reference: _Optional[_Union[PegReference, str]] = ..., offset_ticks: _Optional[int] = ...) -> None: ...
+    offset_increments: int
+    def __init__(self, reference: _Optional[_Union[PegReference, str]] = ..., offset_increments: _Optional[int] = ...) -> None: ...
 
 class OrderIntent(_message.Message):
     __slots__ = ("symbol_id", "side", "base_qty_scaled", "max_quote_debit_scaled", "quote_proceeds_scaled", "market_ioc", "limit_gtc", "limit_ioc", "limit_fok", "limit_gtd", "client_order_id", "fee_asset", "self_trade_prevention_mode", "attached_risk", "peg")

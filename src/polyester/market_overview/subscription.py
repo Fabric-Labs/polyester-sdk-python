@@ -58,7 +58,11 @@ class MarketOverviewSubscription:
 
         A gap the stream reports meanwhile discards the fetched snapshot,
         which predates it: this then waits for the gap's refresh and returns
-        True once the subscription is ready with that newer snapshot.
+        True once the subscription is ready with that newer snapshot. The
+        wait has no bound while gaps keep coming: wrap the call in
+        ``asyncio.timeout`` to bound it. Cancelled during its own fetch,
+        while that refresh is still the current one, it requests another
+        refresh, so the subscription does not stay unready.
         """
         return await self._stream.refresh_snapshot()
 

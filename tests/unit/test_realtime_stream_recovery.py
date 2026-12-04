@@ -23,6 +23,7 @@ from polyester.errors import PolyesterAuthError, PolyesterRealtimeError
 from polyester.realtime import Disconnected, Publication, Resumed
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
+from tests.unit.test_server_unsubscribe import unsubscribe
 
 CHANNEL = "public:spot:trades:1:proto"
 DISCONNECTED = "disconnected"
@@ -771,4 +772,142 @@ async def test_managed_stream_reports_a_drop_closed_once() -> None:
             while refused < 3:
                 await asyncio.sleep(0.01)
         assert (opened, closed) == (1, 1)
+        await rt.aclose()
+
+
+class LoggedStream:
+    """A managed stream that logs its open, close, reconnect and terminal
+    callbacks in order. Its second snapshot fetch waits for ``block_second``
+    when given."""
+
+    def __init__(
+        self,
+        rt: AsyncRealtimeClient,
+        channel: str,
+        *,
+        max_buffered: int = 8,
+        block_second: asyncio.Event | None = None,
+    ) -> None:
+        self.log: list[str] = []
+        self.fetches = 0
+
+        async def fetch() -> str:
+            self.fetches += 1
+            if self.fetches == 2 and block_second is not None:
+                await block_second.wait()
+            return "snapshot"
+
+        self.stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+            realtime=rt,
+            channel=channel,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+            max_buffered_publications=max_buffered,
+            on_open=lambda: self.log.append("open"),
+            on_close=lambda: self.log.append("close"),
+            on_reconnect=lambda: self.log.append("reconnect"),
+            on_terminal=lambda: self.log.append("terminal"),
+        )
+
+    async def logged(self, want: list[str]) -> None:
+        try:
+            async with asyncio.timeout(10):
+                while self.log != want:
+                    await asyncio.sleep(0.005)
+        except TimeoutError:
+            raise AssertionError(f"log {self.log}, want {want}") from None
+
+
+async def test_managed_stream_closes_again_after_a_recovered_resume() -> None:
+    # After a recovered resume the stream is open again, so the next drop
+    # closes it, also when the resubscribes after it are refused.
+    channel = "private:ledger:transfers:2305843009213693953:proto"
+    refusing = False
+    refused = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal refused
+        if request.url.path == "/v1/rt/subscribe" and refusing:
+            refused += 1
+            return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
+        return httpx.Response(200, json={"token": "t"})
+
+    credentials = ApiKeyCredentials(
+        key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
+    )
+    async with (
+        HistoryServer() as server,
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+    ):
+        server.keep_history(channel, "e1")
+        rt = AsyncRealtimeClient(
+            server.url, api_url="https://api.test", credentials=credentials, http=http
+        )
+        logged = LoggedStream(rt, channel)
+        await logged.stream.start()
+        await server.wait_subscribed(channel)
+        await server.drop(channel)
+        await logged.logged(["open", "close", "open", "reconnect"])
+        refusing = True
+        await server.drop(channel)
+        async with asyncio.timeout(10):
+            while refused < 3:
+                await asyncio.sleep(0.01)
+        assert logged.log == ["open", "close", "open", "reconnect", "close"]
+        await rt.aclose()
+
+
+async def test_managed_stream_closed_while_open_runs_on_close() -> None:
+    async with HistoryServer() as server:
+        rt = AsyncRealtimeClient(server.url)
+        logged = LoggedStream(rt, CHANNEL)
+        await logged.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        await logged.stream.aclose()
+        assert logged.log == ["open", "close"]
+        await rt.aclose()
+        assert logged.log == ["open", "close"]
+
+
+async def test_managed_stream_ended_by_its_client_runs_on_close_before_on_terminal() -> None:
+    async with HistoryServer() as server:
+        rt = AsyncRealtimeClient(server.url)
+        logged = LoggedStream(rt, CHANNEL)
+        await logged.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        await rt.aclose()
+        assert logged.log == ["open", "close", "terminal"]
+
+
+async def test_managed_stream_the_server_ends_runs_on_close_before_on_terminal() -> None:
+    async with HistoryServer() as server:
+        rt = AsyncRealtimeClient(server.url)
+        logged = LoggedStream(rt, CHANNEL)
+        await logged.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        await server.conns[CHANNEL].send(unsubscribe(CHANNEL))
+        await logged.logged(["open", "close", "terminal"])
+        await rt.aclose()
+
+
+async def test_managed_stream_that_overflows_runs_on_close_before_on_terminal() -> None:
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1")
+        rt = AsyncRealtimeClient(server.url)
+        release = asyncio.Event()
+        logged = LoggedStream(rt, CHANNEL, max_buffered=2, block_second=release)
+        await logged.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        # A requested refresh buffers what arrives meanwhile, past the limit.
+        logged.stream.request_refresh()
+        async with asyncio.timeout(10):
+            while logged.fetches < 2:
+                await asyncio.sleep(0.005)
+        for n in range(4):
+            await server.publish(CHANNEL, b"p%d" % n)
+        await logged.logged(["open", "close", "terminal"])
+        release.set()
         await rt.aclose()

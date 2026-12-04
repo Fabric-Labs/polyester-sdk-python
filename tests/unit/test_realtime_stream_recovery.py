@@ -1020,3 +1020,190 @@ async def test_managed_stream_whose_token_is_refused_during_its_first_fetch_fail
             starting.cancel()
             never.set()
             await rt.aclose()
+
+
+class HangingFetches:
+    """A snapshot fetch that answers the first call and hangs on every later
+    one until cancelled, noting each cancellation."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.cancelled = 0
+        self._never = asyncio.Event()
+
+    async def __call__(self) -> str:
+        self.calls += 1
+        if self.calls == 1:
+            return "snapshot"
+        try:
+            await self._never.wait()
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        return "snapshot"
+
+    async def called(self, times: int) -> None:
+        async with asyncio.timeout(10):
+            while self.calls < times:
+                await asyncio.sleep(0.005)
+
+
+def _token_api(state: dict[str, int]) -> httpx.MockTransport:
+    """A token API whose subscription token answer is ``state["status"]``:
+    200 with a token, 403 refused or 307 redirected."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/rt/subscribe":
+            if state["status"] == 403:
+                return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
+            if state["status"] == 307:
+                return httpx.Response(
+                    307, headers={"Location": "https://elsewhere.invalid/v1/rt/subscribe"}
+                )
+        return httpx.Response(200, json={"token": "t"})
+
+    return httpx.MockTransport(respond)
+
+
+PRIVATE_CHANNEL = "private:ledger:transfers:2305843009213693953:proto"
+
+
+def _private_client(server: HistoryServer, http: httpx.AsyncClient) -> AsyncRealtimeClient:
+    credentials = ApiKeyCredentials(
+        key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
+    )
+    return AsyncRealtimeClient(
+        server.url, api_url="https://api.test", credentials=credentials, http=http
+    )
+
+
+async def test_managed_stream_whose_token_is_redirected_during_its_first_fetch_fails_start() -> (
+    None
+):
+    state = {"status": 200}
+    async with (
+        HistoryServer() as server,
+        httpx.AsyncClient(transport=_token_api(state)) as http,
+    ):
+        server.keep_history(PRIVATE_CHANNEL, "e1")
+        rt = _private_client(server, http)
+        fetching = asyncio.Event()
+        never = asyncio.Event()
+
+        async def fetch() -> str:
+            fetching.set()
+            await never.wait()
+            return "snapshot"
+
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+            realtime=rt,
+            channel=PRIVATE_CHANNEL,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+        )
+        starting = asyncio.create_task(stream.start())
+        try:
+            await server.wait_subscribed(PRIVATE_CHANNEL)
+            async with asyncio.timeout(10):
+                await fetching.wait()
+            state["status"] = 307
+            await server.drop(PRIVATE_CHANNEL)
+            async with asyncio.timeout(10):
+                with pytest.raises(PolyesterRedirectError) as raised:
+                    await starting
+            assert stream.terminal_error is raised.value
+        finally:
+            starting.cancel()
+            never.set()
+            await rt.aclose()
+
+
+async def test_managed_stream_refused_during_a_gap_refresh_ends() -> None:
+    # The gap's refresh fetch never returns: the refusal ends the stream
+    # without waiting for it, and nothing is applied after it.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = HangingFetches()
+        log: list[str] = []
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+            realtime=rt,
+            channel=CHANNEL,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+            on_snapshot_refresh=lambda: log.append("refresh"),
+            on_terminal=lambda: log.append("terminal"),
+        )
+        await stream.start()
+        await server.wait_subscribed(CHANNEL)
+        await server.drop(CHANNEL)
+        await fetch.called(2)
+
+        server.refuse = lambda _channel: 103
+        await server.drop(CHANNEL)
+
+        async with asyncio.timeout(10):
+            while not stream.is_disposed():
+                await asyncio.sleep(0.005)
+        assert "103" in str(stream.terminal_error)
+        # The fetch sees its cancel on its task's next step.
+        async with asyncio.timeout(10):
+            while fetch.cancelled == 0:
+                await asyncio.sleep(0.005)
+        assert fetch.cancelled == 1
+        assert log == ["refresh", "terminal"]
+        await rt.aclose()
+
+
+@pytest.mark.parametrize("status", [403, 307])
+async def test_managed_stream_whose_first_subscribe_token_is_refused_ends_as_terminal(
+    status: int,
+) -> None:
+    # As a channel Centrifugo refuses on the first subscribe does.
+    state = {"status": status}
+    async with (
+        HistoryServer() as server,
+        httpx.AsyncClient(transport=_token_api(state)) as http,
+    ):
+        rt = _private_client(server, http)
+        logged = LoggedStream(rt, PRIVATE_CHANNEL)
+        with pytest.raises((PolyesterAuthError, PolyesterRedirectError)) as raised:
+            await logged.stream.start()
+        assert logged.log == ["terminal"]
+        assert logged.stream.terminal_error is raised.value
+        await rt.aclose()
+
+
+async def test_managed_stream_that_fails_cancels_a_requested_refresh_fetch() -> None:
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1")
+        rt = AsyncRealtimeClient(server.url)
+        fetch = HangingFetches()
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+            realtime=rt,
+            channel=CHANNEL,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+        )
+        await stream.start()
+        await server.wait_subscribed(CHANNEL)
+        stream.request_refresh()
+        await fetch.called(2)
+
+        # The server ends the channel, which fails the stream closed.
+        await server.conns[CHANNEL].send(unsubscribe(CHANNEL))
+
+        async with asyncio.timeout(10):
+            while fetch.cancelled == 0:
+                await asyncio.sleep(0.005)
+        assert stream.is_disposed()
+        await rt.aclose()

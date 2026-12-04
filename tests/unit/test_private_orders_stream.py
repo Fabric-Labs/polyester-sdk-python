@@ -782,7 +782,7 @@ async def test_orders_subscribe_routes_through_the_private_socket(
         assert server.ws_paths == ["/v1/ws/private"]
         assert server.http_paths == [
             "/v1/rt/token",
-            f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3A{ACCOUNT_B58}",
+            f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3Aacc_{ACCOUNT_B58}",
         ]
         await realtime.aclose()
         with pytest.raises(StopAsyncIteration):

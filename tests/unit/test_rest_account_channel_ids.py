@@ -109,7 +109,7 @@ async def test_service_subscribe_names_the_rest_account_id(
 
 
 async def test_default_account_names_the_rest_account_id(channels: list[str]) -> None:
-    client = AsyncPolyester(hydrate_catalogs=False, account_id=B58)
+    client = AsyncPolyester(hydrate_catalogs=False, default_account_id=B58)
     try:
         await client.balances.subscribe()
     finally:

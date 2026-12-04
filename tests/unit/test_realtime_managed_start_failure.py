@@ -117,3 +117,59 @@ async def test_close_after_a_dropped_connection_during_the_first_fetch_is_no_fai
             starting.cancel()
             never.set()
             await rt.aclose()
+
+
+@pytest.mark.parametrize("swallowed", ["returns", "raises"])
+async def test_close_during_a_first_fetch_that_ignores_the_cancel_is_no_failure(
+    swallowed: str,
+) -> None:
+    # A fetch may catch its cancellation and return, or fail otherwise; the
+    # close still ends start() as a close, not with the drop it recorded.
+    fetching = asyncio.Event()
+    never = asyncio.Event()
+
+    async def fetch() -> str:
+        fetching.set()
+        try:
+            await never.wait()
+        except asyncio.CancelledError:
+            if swallowed == "raises":
+                raise ValueError("fetch failed after its cancel") from None
+        return "snapshot"
+
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1")
+        rt = AsyncRealtimeClient(server.url)
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+            realtime=rt,
+            channel=CHANNEL,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+        )
+        starting = asyncio.create_task(stream.start())
+        try:
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                await fetching.wait()
+            server.silent = True
+            await server.drop(CHANNEL)
+            async with asyncio.timeout(10):
+                while stream.err() is None:
+                    await asyncio.sleep(0.005)
+            dropped = stream.err()
+
+            await stream.aclose()
+
+            async with asyncio.timeout(10):
+                with pytest.raises(PolyesterRealtimeError) as raised:
+                    await starting
+            assert raised.value is not dropped
+            assert str(raised.value) == "realtime subscription closed during setup"
+            assert stream.terminal_error is None
+        finally:
+            starting.cancel()
+            never.set()
+            await rt.aclose()

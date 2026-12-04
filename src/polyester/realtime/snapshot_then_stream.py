@@ -149,6 +149,11 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             finally:
                 self._setup_refresh = None
             if not refreshed:
+                if self._disposed:
+                    # Stopped while the fetch ran, and the fetch returned
+                    # anyway: what stopped it, not an error the stream was
+                    # recovering from.
+                    raise self._failure if self._failure is not None else self._setup_ended()
                 error = self._last_error or PolyesterRealtimeError("initial snapshot failed")
                 raise error
         except BaseException as exc:

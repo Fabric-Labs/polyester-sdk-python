@@ -37,6 +37,8 @@ class ProfitAndLossNotice(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROFIT_AND_LOSS_NOTICE_EQUITY_UNAVAILABLE: _ClassVar[ProfitAndLossNotice]
     PROFIT_AND_LOSS_NOTICE_FLOW_UNVALUED: _ClassVar[ProfitAndLossNotice]
     PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS: _ClassVar[ProfitAndLossNotice]
+    PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE: _ClassVar[ProfitAndLossNotice]
+    PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION: _ClassVar[ProfitAndLossNotice]
 PROFIT_AND_LOSS_WINDOW_UNSPECIFIED: ProfitAndLossWindow
 PROFIT_AND_LOSS_WINDOW_TODAY: ProfitAndLossWindow
 PROFIT_AND_LOSS_WINDOW_DAYS_7: ProfitAndLossWindow
@@ -52,6 +54,8 @@ PROFIT_AND_LOSS_NOTICE_QUANTITY_SHORTFALL: ProfitAndLossNotice
 PROFIT_AND_LOSS_NOTICE_EQUITY_UNAVAILABLE: ProfitAndLossNotice
 PROFIT_AND_LOSS_NOTICE_FLOW_UNVALUED: ProfitAndLossNotice
 PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS: ProfitAndLossNotice
+PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE: ProfitAndLossNotice
+PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION: ProfitAndLossNotice
 
 class MarketProfitAndLoss(_message.Message):
     __slots__ = ("symbol_id", "product", "realized_pnl_usd", "fees_usd", "volume_usd", "trade_count")
@@ -142,7 +146,7 @@ class GetProfitAndLossResponse(_message.Message):
     def __init__(self, window_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., mark_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pnl_usd: _Optional[str] = ..., realized_pnl_usd: _Optional[str] = ..., unrealized_pnl_change_usd: _Optional[str] = ..., unrealized_pnl_usd: _Optional[str] = ..., fees_usd: _Optional[str] = ..., volume_usd: _Optional[str] = ..., products: _Optional[_Iterable[_Union[ProductProfitAndLoss, _Mapping]]] = ..., markets: _Optional[_Iterable[_Union[MarketProfitAndLoss, _Mapping]]] = ..., holdings: _Optional[_Iterable[_Union[HoldingProfitAndLoss, _Mapping]]] = ..., notices: _Optional[_Iterable[_Union[ProfitAndLossNotice, str]]] = ...) -> None: ...
 
 class DailyProfitAndLoss(_message.Message):
-    __slots__ = ("day", "pnl_usd", "realized_pnl_usd", "unrealized_pnl_at_close_usd", "fees_usd", "volume_usd", "trade_count", "notices", "start_equity_usd", "end_equity_usd", "net_flow_usd")
+    __slots__ = ("day", "pnl_usd", "realized_pnl_usd", "unrealized_pnl_at_close_usd", "fees_usd", "volume_usd", "trade_count", "notices", "start_equity_usd", "end_equity_usd", "net_flow_usd", "closed_trade_count", "winning_trade_count", "untracked_closed_trade_count", "pre_coverage_closed_trade_count", "unvalued_closed_trade_count", "win_rate_pct", "max_drawdown_pct", "sharpe", "sharpe_days")
     DAY_FIELD_NUMBER: _ClassVar[int]
     PNL_USD_FIELD_NUMBER: _ClassVar[int]
     REALIZED_PNL_USD_FIELD_NUMBER: _ClassVar[int]
@@ -154,6 +158,15 @@ class DailyProfitAndLoss(_message.Message):
     START_EQUITY_USD_FIELD_NUMBER: _ClassVar[int]
     END_EQUITY_USD_FIELD_NUMBER: _ClassVar[int]
     NET_FLOW_USD_FIELD_NUMBER: _ClassVar[int]
+    CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    WINNING_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    UNTRACKED_CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    PRE_COVERAGE_CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    UNVALUED_CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    WIN_RATE_PCT_FIELD_NUMBER: _ClassVar[int]
+    MAX_DRAWDOWN_PCT_FIELD_NUMBER: _ClassVar[int]
+    SHARPE_FIELD_NUMBER: _ClassVar[int]
+    SHARPE_DAYS_FIELD_NUMBER: _ClassVar[int]
     day: _timestamp_pb2.Timestamp
     pnl_usd: str
     realized_pnl_usd: str
@@ -165,7 +178,16 @@ class DailyProfitAndLoss(_message.Message):
     start_equity_usd: str
     end_equity_usd: str
     net_flow_usd: str
-    def __init__(self, day: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pnl_usd: _Optional[str] = ..., realized_pnl_usd: _Optional[str] = ..., unrealized_pnl_at_close_usd: _Optional[str] = ..., fees_usd: _Optional[str] = ..., volume_usd: _Optional[str] = ..., trade_count: _Optional[int] = ..., notices: _Optional[_Iterable[_Union[ProfitAndLossNotice, str]]] = ..., start_equity_usd: _Optional[str] = ..., end_equity_usd: _Optional[str] = ..., net_flow_usd: _Optional[str] = ...) -> None: ...
+    closed_trade_count: int
+    winning_trade_count: int
+    untracked_closed_trade_count: int
+    pre_coverage_closed_trade_count: int
+    unvalued_closed_trade_count: int
+    win_rate_pct: str
+    max_drawdown_pct: str
+    sharpe: str
+    sharpe_days: int
+    def __init__(self, day: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pnl_usd: _Optional[str] = ..., realized_pnl_usd: _Optional[str] = ..., unrealized_pnl_at_close_usd: _Optional[str] = ..., fees_usd: _Optional[str] = ..., volume_usd: _Optional[str] = ..., trade_count: _Optional[int] = ..., notices: _Optional[_Iterable[_Union[ProfitAndLossNotice, str]]] = ..., start_equity_usd: _Optional[str] = ..., end_equity_usd: _Optional[str] = ..., net_flow_usd: _Optional[str] = ..., closed_trade_count: _Optional[int] = ..., winning_trade_count: _Optional[int] = ..., untracked_closed_trade_count: _Optional[int] = ..., pre_coverage_closed_trade_count: _Optional[int] = ..., unvalued_closed_trade_count: _Optional[int] = ..., win_rate_pct: _Optional[str] = ..., max_drawdown_pct: _Optional[str] = ..., sharpe: _Optional[str] = ..., sharpe_days: _Optional[int] = ...) -> None: ...
 
 class ListDailyProfitAndLossRequest(_message.Message):
     __slots__ = ("subaccount_id", "start_time", "end_time", "limit", "page_token")
@@ -182,29 +204,41 @@ class ListDailyProfitAndLossRequest(_message.Message):
     def __init__(self, subaccount_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
 
 class ListDailyProfitAndLossResponse(_message.Message):
-    __slots__ = ("days", "next_page_token", "as_of")
+    __slots__ = ("days", "next_page_token", "as_of", "closed_trades_as_of")
     DAYS_FIELD_NUMBER: _ClassVar[int]
     NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
     AS_OF_FIELD_NUMBER: _ClassVar[int]
+    CLOSED_TRADES_AS_OF_FIELD_NUMBER: _ClassVar[int]
     days: _containers.RepeatedCompositeFieldContainer[DailyProfitAndLoss]
     next_page_token: str
     as_of: _timestamp_pb2.Timestamp
-    def __init__(self, days: _Optional[_Iterable[_Union[DailyProfitAndLoss, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    closed_trades_as_of: _timestamp_pb2.Timestamp
+    def __init__(self, days: _Optional[_Iterable[_Union[DailyProfitAndLoss, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., closed_trades_as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class TradingStatisticsRange(_message.Message):
+    __slots__ = ("start_time", "end_time")
+    START_TIME_FIELD_NUMBER: _ClassVar[int]
+    END_TIME_FIELD_NUMBER: _ClassVar[int]
+    start_time: _timestamp_pb2.Timestamp
+    end_time: _timestamp_pb2.Timestamp
+    def __init__(self, start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class GetTradingStatisticsRequest(_message.Message):
-    __slots__ = ("subaccount_id", "window", "product", "symbol_id")
+    __slots__ = ("subaccount_id", "window", "range", "product", "symbol_id")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     WINDOW_FIELD_NUMBER: _ClassVar[int]
+    RANGE_FIELD_NUMBER: _ClassVar[int]
     PRODUCT_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     window: ProfitAndLossWindow
+    range: TradingStatisticsRange
     product: ProfitAndLossProduct
     symbol_id: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., window: _Optional[_Union[ProfitAndLossWindow, str]] = ..., product: _Optional[_Union[ProfitAndLossProduct, str]] = ..., symbol_id: _Optional[int] = ...) -> None: ...
+    def __init__(self, subaccount_id: _Optional[int] = ..., window: _Optional[_Union[ProfitAndLossWindow, str]] = ..., range: _Optional[_Union[TradingStatisticsRange, _Mapping]] = ..., product: _Optional[_Union[ProfitAndLossProduct, str]] = ..., symbol_id: _Optional[int] = ...) -> None: ...
 
 class GetTradingStatisticsResponse(_message.Message):
-    __slots__ = ("window_start", "as_of", "trade_count", "volume_usd", "fees_usd", "realized_pnl_usd", "notices", "return_pct", "max_drawdown_pct", "sharpe", "return_days")
+    __slots__ = ("window_start", "as_of", "trade_count", "volume_usd", "fees_usd", "realized_pnl_usd", "notices", "return_pct", "max_drawdown_pct", "sharpe", "return_days", "closed_trade_count", "winning_trade_count", "untracked_closed_trade_count", "pre_coverage_closed_trade_count", "unvalued_closed_trade_count", "win_rate_pct", "best_closed_trade_pnl_usd", "worst_closed_trade_pnl_usd", "closed_trades_as_of", "coverage_start_time", "sharpe_days")
     WINDOW_START_FIELD_NUMBER: _ClassVar[int]
     AS_OF_FIELD_NUMBER: _ClassVar[int]
     TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
@@ -216,6 +250,17 @@ class GetTradingStatisticsResponse(_message.Message):
     MAX_DRAWDOWN_PCT_FIELD_NUMBER: _ClassVar[int]
     SHARPE_FIELD_NUMBER: _ClassVar[int]
     RETURN_DAYS_FIELD_NUMBER: _ClassVar[int]
+    CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    WINNING_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    UNTRACKED_CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    PRE_COVERAGE_CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    UNVALUED_CLOSED_TRADE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    WIN_RATE_PCT_FIELD_NUMBER: _ClassVar[int]
+    BEST_CLOSED_TRADE_PNL_USD_FIELD_NUMBER: _ClassVar[int]
+    WORST_CLOSED_TRADE_PNL_USD_FIELD_NUMBER: _ClassVar[int]
+    CLOSED_TRADES_AS_OF_FIELD_NUMBER: _ClassVar[int]
+    COVERAGE_START_TIME_FIELD_NUMBER: _ClassVar[int]
+    SHARPE_DAYS_FIELD_NUMBER: _ClassVar[int]
     window_start: _timestamp_pb2.Timestamp
     as_of: _timestamp_pb2.Timestamp
     trade_count: int
@@ -227,4 +272,15 @@ class GetTradingStatisticsResponse(_message.Message):
     max_drawdown_pct: str
     sharpe: str
     return_days: int
-    def __init__(self, window_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., trade_count: _Optional[int] = ..., volume_usd: _Optional[str] = ..., fees_usd: _Optional[str] = ..., realized_pnl_usd: _Optional[str] = ..., notices: _Optional[_Iterable[_Union[ProfitAndLossNotice, str]]] = ..., return_pct: _Optional[str] = ..., max_drawdown_pct: _Optional[str] = ..., sharpe: _Optional[str] = ..., return_days: _Optional[int] = ...) -> None: ...
+    closed_trade_count: int
+    winning_trade_count: int
+    untracked_closed_trade_count: int
+    pre_coverage_closed_trade_count: int
+    unvalued_closed_trade_count: int
+    win_rate_pct: str
+    best_closed_trade_pnl_usd: str
+    worst_closed_trade_pnl_usd: str
+    closed_trades_as_of: _timestamp_pb2.Timestamp
+    coverage_start_time: _timestamp_pb2.Timestamp
+    sharpe_days: int
+    def __init__(self, window_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., trade_count: _Optional[int] = ..., volume_usd: _Optional[str] = ..., fees_usd: _Optional[str] = ..., realized_pnl_usd: _Optional[str] = ..., notices: _Optional[_Iterable[_Union[ProfitAndLossNotice, str]]] = ..., return_pct: _Optional[str] = ..., max_drawdown_pct: _Optional[str] = ..., sharpe: _Optional[str] = ..., return_days: _Optional[int] = ..., closed_trade_count: _Optional[int] = ..., winning_trade_count: _Optional[int] = ..., untracked_closed_trade_count: _Optional[int] = ..., pre_coverage_closed_trade_count: _Optional[int] = ..., unvalued_closed_trade_count: _Optional[int] = ..., win_rate_pct: _Optional[str] = ..., best_closed_trade_pnl_usd: _Optional[str] = ..., worst_closed_trade_pnl_usd: _Optional[str] = ..., closed_trades_as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., coverage_start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., sharpe_days: _Optional[int] = ...) -> None: ...

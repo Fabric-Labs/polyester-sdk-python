@@ -107,7 +107,7 @@ async def create_keywords(client: AsyncPolyester) -> None:
         qty="1",
         price="61000",
         display_qty="0.1",
-        peg=OrderPeg(reference="best_bid", offset_ticks=-1),
+        peg=OrderPeg(reference="best_bid", offset_increments=-1),
         self_trade_prevention_mode="decrement",
     )
     await client.orders.create(

@@ -37,6 +37,21 @@ class TransferCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     WITHDRAW_FAILED: _ClassVar[TransferCode]
     DUST_CONVERT: _ClassVar[TransferCode]
     INTERNAL_BATCH: _ClassVar[TransferCode]
+    LENDING_BORROW: _ClassVar[TransferCode]
+    LENDING_SUPPLY: _ClassVar[TransferCode]
+    LENDING_WITHDRAW: _ClassVar[TransferCode]
+    LENDING_REPAY: _ClassVar[TransferCode]
+    LENDING_LIQUIDATION_PURCHASE: _ClassVar[TransferCode]
+    LENDING_LIQUIDATION_PENALTY: _ClassVar[TransferCode]
+    LENDING_BACKSTOP_RELEASE: _ClassVar[TransferCode]
+    LENDING_TREASURY_RESERVE_CREDIT: _ClassVar[TransferCode]
+    LENDING_REVENUE_SWEEP: _ClassVar[TransferCode]
+    LENDING_EMERGENCY_FUND_CREDIT: _ClassVar[TransferCode]
+    LENDING_CREDIT_LINE_DRAW: _ClassVar[TransferCode]
+    LENDING_YIELD_RESERVE_CREDIT: _ClassVar[TransferCode]
+    LENDING_CREDIT_LINE_RECOVERY: _ClassVar[TransferCode]
+    LENDING_YIELD_RESERVE_RETURN: _ClassVar[TransferCode]
+    LENDING_TAKEOVER_COLLATERAL: _ClassVar[TransferCode]
 ACCOUNT_CODE_UNSPECIFIED: AccountCode
 FUNDING: AccountCode
 TRADING: AccountCode
@@ -65,3 +80,18 @@ SYSTEM_ADJUSTMENT: TransferCode
 WITHDRAW_FAILED: TransferCode
 DUST_CONVERT: TransferCode
 INTERNAL_BATCH: TransferCode
+LENDING_BORROW: TransferCode
+LENDING_SUPPLY: TransferCode
+LENDING_WITHDRAW: TransferCode
+LENDING_REPAY: TransferCode
+LENDING_LIQUIDATION_PURCHASE: TransferCode
+LENDING_LIQUIDATION_PENALTY: TransferCode
+LENDING_BACKSTOP_RELEASE: TransferCode
+LENDING_TREASURY_RESERVE_CREDIT: TransferCode
+LENDING_REVENUE_SWEEP: TransferCode
+LENDING_EMERGENCY_FUND_CREDIT: TransferCode
+LENDING_CREDIT_LINE_DRAW: TransferCode
+LENDING_YIELD_RESERVE_CREDIT: TransferCode
+LENDING_CREDIT_LINE_RECOVERY: TransferCode
+LENDING_YIELD_RESERVE_RETURN: TransferCode
+LENDING_TAKEOVER_COLLATERAL: TransferCode

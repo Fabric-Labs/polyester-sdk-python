@@ -54,6 +54,7 @@ class TelegramApprovalAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     RESUME_TRIGGER: _ClassVar[TelegramApprovalAction]
     SWAP: _ClassVar[TelegramApprovalAction]
     CONVERT_DUST: _ClassVar[TelegramApprovalAction]
+    CANCEL_SWAP: _ClassVar[TelegramApprovalAction]
 
 class BrokerAllowlistEvent(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -103,6 +104,7 @@ PAUSE_TRIGGER: TelegramApprovalAction
 RESUME_TRIGGER: TelegramApprovalAction
 SWAP: TelegramApprovalAction
 CONVERT_DUST: TelegramApprovalAction
+CANCEL_SWAP: TelegramApprovalAction
 BROKER_ALLOWLIST_EVENT_UNSPECIFIED: BrokerAllowlistEvent
 CHANGE_REQUESTED: BrokerAllowlistEvent
 CHANGE_APPLIED: BrokerAllowlistEvent

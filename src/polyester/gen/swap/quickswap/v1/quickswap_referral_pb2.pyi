@@ -31,6 +31,12 @@ class ReferralCodeAvailability(int, metaclass=_enum_type_wrapper.EnumTypeWrapper
     CODE_RESERVED: _ClassVar[ReferralCodeAvailability]
     CODE_INVALID: _ClassVar[ReferralCodeAvailability]
 
+class PartnerApplicationKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    APPLICATION_KIND_UNSPECIFIED: _ClassVar[PartnerApplicationKind]
+    APPLICATION_AFFILIATE: _ClassVar[PartnerApplicationKind]
+    APPLICATION_PARTNERSHIP: _ClassVar[PartnerApplicationKind]
+
 class ReferralCommissionBasis(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     COMMISSION_BASIS_UNSPECIFIED: _ClassVar[ReferralCommissionBasis]
@@ -45,6 +51,9 @@ CODE_CURRENT: ReferralCodeAvailability
 CODE_TAKEN: ReferralCodeAvailability
 CODE_RESERVED: ReferralCodeAvailability
 CODE_INVALID: ReferralCodeAvailability
+APPLICATION_KIND_UNSPECIFIED: PartnerApplicationKind
+APPLICATION_AFFILIATE: PartnerApplicationKind
+APPLICATION_PARTNERSHIP: PartnerApplicationKind
 COMMISSION_BASIS_UNSPECIFIED: ReferralCommissionBasis
 PRE_DISCOUNT_FEE: ReferralCommissionBasis
 
@@ -88,19 +97,67 @@ class ReferralPartner(_message.Message):
     code_changes_remaining: int
     def __init__(self, partner_id: _Optional[int] = ..., display_name: _Optional[str] = ..., status: _Optional[_Union[ReferralPartnerStatus, str]] = ..., earnings_subaccount_id: _Optional[int] = ..., code: _Optional[str] = ..., link_path: _Optional[str] = ..., program: _Optional[_Union[ReferralProgram, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., code_changes_remaining: _Optional[int] = ...) -> None: ...
 
+class PartnerApplicationAnswer(_message.Message):
+    __slots__ = ("label", "value")
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    label: str
+    value: str
+    def __init__(self, label: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+
+class PartnerApplication(_message.Message):
+    __slots__ = ("kind", "name", "email", "contact", "answers", "created_at")
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    EMAIL_FIELD_NUMBER: _ClassVar[int]
+    CONTACT_FIELD_NUMBER: _ClassVar[int]
+    ANSWERS_FIELD_NUMBER: _ClassVar[int]
+    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
+    kind: PartnerApplicationKind
+    name: str
+    email: str
+    contact: str
+    answers: _containers.RepeatedCompositeFieldContainer[PartnerApplicationAnswer]
+    created_at: _timestamp_pb2.Timestamp
+    def __init__(self, kind: _Optional[_Union[PartnerApplicationKind, str]] = ..., name: _Optional[str] = ..., email: _Optional[str] = ..., contact: _Optional[str] = ..., answers: _Optional[_Iterable[_Union[PartnerApplicationAnswer, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
 class EnrollReferralPartnerRequest(_message.Message):
-    __slots__ = ("earnings_subaccount_id", "display_name")
+    __slots__ = ("earnings_subaccount_id", "display_name", "email", "contact", "answers")
     EARNINGS_SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    EMAIL_FIELD_NUMBER: _ClassVar[int]
+    CONTACT_FIELD_NUMBER: _ClassVar[int]
+    ANSWERS_FIELD_NUMBER: _ClassVar[int]
     earnings_subaccount_id: int
     display_name: str
-    def __init__(self, earnings_subaccount_id: _Optional[int] = ..., display_name: _Optional[str] = ...) -> None: ...
+    email: str
+    contact: str
+    answers: _containers.RepeatedCompositeFieldContainer[PartnerApplicationAnswer]
+    def __init__(self, earnings_subaccount_id: _Optional[int] = ..., display_name: _Optional[str] = ..., email: _Optional[str] = ..., contact: _Optional[str] = ..., answers: _Optional[_Iterable[_Union[PartnerApplicationAnswer, _Mapping]]] = ...) -> None: ...
 
 class EnrollReferralPartnerResponse(_message.Message):
     __slots__ = ("partner",)
     PARTNER_FIELD_NUMBER: _ClassVar[int]
     partner: ReferralPartner
     def __init__(self, partner: _Optional[_Union[ReferralPartner, _Mapping]] = ...) -> None: ...
+
+class SubmitPartnershipApplicationRequest(_message.Message):
+    __slots__ = ("name", "email", "contact", "answers")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    EMAIL_FIELD_NUMBER: _ClassVar[int]
+    CONTACT_FIELD_NUMBER: _ClassVar[int]
+    ANSWERS_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    email: str
+    contact: str
+    answers: _containers.RepeatedCompositeFieldContainer[PartnerApplicationAnswer]
+    def __init__(self, name: _Optional[str] = ..., email: _Optional[str] = ..., contact: _Optional[str] = ..., answers: _Optional[_Iterable[_Union[PartnerApplicationAnswer, _Mapping]]] = ...) -> None: ...
+
+class SubmitPartnershipApplicationResponse(_message.Message):
+    __slots__ = ("application",)
+    APPLICATION_FIELD_NUMBER: _ClassVar[int]
+    application: PartnerApplication
+    def __init__(self, application: _Optional[_Union[PartnerApplication, _Mapping]] = ...) -> None: ...
 
 class GetReferralPartnerRequest(_message.Message):
     __slots__ = ()

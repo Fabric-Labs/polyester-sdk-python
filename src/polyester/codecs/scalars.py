@@ -210,6 +210,29 @@ def _parse_id(value: str | int, label: str) -> int:
     return call(pure._parse_id, value, label)
 
 
+# REST and private realtime channel names spell an account or sub-account ID
+# with its kind: this prefix, then the base58 public ID.
+REST_ACCOUNT_ID_PREFIX = "acc_"
+
+
+def rest_account_id(value: str | int, label: str = "account_id") -> str:
+    """The account ``value`` names (a base58 public ID or an ``int``, as
+    :func:`id_to_int` reads it) as REST and private channel names spell it:
+    ``acc_`` and its base58 public ID."""
+    return REST_ACCOUNT_ID_PREFIX + format_id(id_to_int(value, label))
+
+
+def parse_rest_account_id(value: object, label: str = "account_id") -> int:
+    """Decode an account ID as REST spells it: ``acc_`` (lower case) and the
+    canonical base58 public ID. A bare ID, a decimal or another kind is
+    refused, never read as another account."""
+    if not isinstance(value, str) or not value.startswith(REST_ACCOUNT_ID_PREFIX):
+        raise PolyesterValidationError(
+            f"{label} must be a REST account ID: {REST_ACCOUNT_ID_PREFIX} and a base58 public ID"
+        )
+    return id_to_int(value.removeprefix(REST_ACCOUNT_ID_PREFIX), label)
+
+
 def parse_account_id(value: str | int, label: str) -> int:
     """Decode an account or sub-account ID as ``id_to_int`` does, which refuses 0.
 

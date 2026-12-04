@@ -108,6 +108,9 @@ class StrategiesService(Protocol):
     async def stop_bot(self, request: strategies_dot_v1_dot_strategies__pb2.StopBotRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.StopBotResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def resume_bot(self, request: strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def publish_strategy_version(self, request: strategies_dot_v1_dot_strategies__pb2.PublishStrategyVersionRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.PublishStrategyVersionResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -431,6 +434,16 @@ class StrategiesServiceASGIApplication(ConnectASGIApplication[StrategiesService]
                         idempotency_level=IdempotencyLevel.IDEMPOTENT,
                     ),
                     function=svc.stop_bot,
+                ),
+                "/strategies.v1.StrategiesService/ResumeBot": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ResumeBot",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=svc.resume_bot,
                 ),
                 "/strategies.v1.StrategiesService/PublishStrategyVersion": Endpoint.unary(
                     method=MethodInfo(
@@ -1144,6 +1157,26 @@ class StrategiesServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def resume_bot(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ResumeBot",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def publish_strategy_version(
         self,
         request: strategies_dot_v1_dot_strategies__pb2.PublishStrategyVersionRequest,
@@ -1332,6 +1365,8 @@ class StrategiesServiceSync(Protocol):
     def get_bot_funds_return(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def stop_bot(self, request: strategies_dot_v1_dot_strategies__pb2.StopBotRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.StopBotResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def resume_bot(self, request: strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def publish_strategy_version(self, request: strategies_dot_v1_dot_strategies__pb2.PublishStrategyVersionRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.PublishStrategyVersionResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
@@ -1650,6 +1685,16 @@ class StrategiesServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.IDEMPOTENT,
                     ),
                     function=service.stop_bot,
+                ),
+                "/strategies.v1.StrategiesService/ResumeBot": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ResumeBot",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=service.resume_bot,
                 ),
                 "/strategies.v1.StrategiesService/PublishStrategyVersion": EndpointSync.unary(
                     method=MethodInfo(
@@ -2357,6 +2402,26 @@ class StrategiesServiceClientSync(ConnectClientSync):
                 service_name="strategies.v1.StrategiesService",
                 input=strategies_dot_v1_dot_strategies__pb2.StopBotRequest,
                 output=strategies_dot_v1_dot_strategies__pb2.StopBotResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def resume_bot(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ResumeBot",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse,
                 idempotency_level=IdempotencyLevel.IDEMPOTENT,
             ),
             headers=headers,

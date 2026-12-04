@@ -90,6 +90,33 @@ def _utc_day(value: object, name: str) -> datetime:
     )
 
 
+def _statistics_period(
+    request: pnl_pb2.GetTradingStatisticsRequest,
+    *,
+    window: object,
+    start: object,
+    end: object,
+) -> None:
+    """Set the request's period: its ``window``, or its ``range`` of UTC days."""
+    if end is not None and start is None:
+        raise PolyesterValidationError("end needs start: a window has no end")
+    if (window is None) == (start is None):
+        raise PolyesterValidationError(
+            "get_trading_statistics takes exactly one of window or start"
+        )
+    if window is not None:
+        request.window = _window(window)
+        return
+    start_day = _utc_day(start, "start")
+    period = pnl_pb2.TradingStatisticsRange(start_time=datetime_to_timestamp(start_day, "start"))
+    if end is not None:
+        end_day = _utc_day(end, "end")
+        if not start_day < end_day:
+            raise PolyesterValidationError("end must be after start")
+        period.end_time.CopyFrom(datetime_to_timestamp(end_day, "end"))
+    request.range.CopyFrom(period)
+
+
 class AsyncProfitAndLossService(ScopedSubAccountMixin, BaseService):
     """Profit and loss in USD (``pnl.v1.ProfitAndLossService``).
 
@@ -176,7 +203,9 @@ class AsyncProfitAndLossService(ScopedSubAccountMixin, BaseService):
     async def get_trading_statistics(
         self,
         *,
-        window: str,
+        window: str | None = None,
+        start: date | datetime | None = None,
+        end: date | datetime | None = None,
         product: str | None = None,
         symbol: str | None = None,
         symbol_id: int | None = None,
@@ -184,14 +213,27 @@ class AsyncProfitAndLossService(ScopedSubAccountMixin, BaseService):
         sub_account_id: str | int | None = None,
     ) -> TradingStatistics:
         """The account's trade count, volume, fees and realized profit and
-        loss over ``window`` (as in :meth:`get`), filtered by ``product`` and
-        market, with the return, maximum drawdown and Sharpe ratio of the
-        whole account's closed days in that window."""
+        loss over a period, filtered by ``product`` and market, with its
+        completed sells and win rate, and the return, maximum drawdown and
+        Sharpe ratio of the whole account's closed days.
+
+        The period is exactly one of ``window`` (as in :meth:`get`) and
+        ``start``. ``start`` and ``end`` are UTC days, as for
+        :meth:`list_daily`: from ``start`` (inclusive, today or earlier) to
+        ``end`` (exclusive, after ``start``), for example one bot's run on a
+        reused sub-account. Without ``end`` the period runs through the
+        latest published day, and a later ``end`` is capped there. Both the
+        trading figures and the daily returns cover that range; days before
+        ``start`` never count, the Sharpe sample's included. Giving both or
+        neither of ``window`` and ``start``, or ``end`` without ``start``,
+        raises :class:`~polyester.errors.PolyesterValidationError` before
+        sending.
+        """
         request = pnl_pb2.GetTradingStatisticsRequest(
-            window=_window(window),
             product=_product(product),
             symbol_id=await self._symbol_id(symbol, symbol_id, "pnl.get_trading_statistics symbol"),
         )
+        _statistics_period(request, window=window, start=start, end=end)
         parsed_sub = self._subaccount(account, sub_account_id)
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub

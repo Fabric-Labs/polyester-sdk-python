@@ -60,6 +60,10 @@ def _product(value: int) -> str:
     return _label(pnl_pb2.ProfitAndLossProduct, value, "PROFIT_AND_LOSS_PRODUCT_")
 
 
+def _optional_count(msg: Message, field: str) -> int | None:
+    return int(getattr(msg, field)) if has_field(msg, field) else None
+
+
 def _notices(values) -> list[str]:
     return [
         _label(pnl_pb2.ProfitAndLossNotice, int(value), "PROFIT_AND_LOSS_NOTICE_")
@@ -138,6 +142,15 @@ def daily_profit_and_loss_from_proto(msg: pnl_pb2.DailyProfitAndLoss) -> DailyPr
         start_equity_usd=_optional_decimal(method, msg, "start_equity_usd"),
         end_equity_usd=_optional_decimal(method, msg, "end_equity_usd"),
         net_flow_usd=_optional_decimal(method, msg, "net_flow_usd"),
+        closed_trade_count=_optional_count(msg, "closed_trade_count"),
+        winning_trade_count=_optional_count(msg, "winning_trade_count"),
+        untracked_closed_trade_count=_optional_count(msg, "untracked_closed_trade_count"),
+        pre_coverage_closed_trade_count=_optional_count(msg, "pre_coverage_closed_trade_count"),
+        unvalued_closed_trade_count=_optional_count(msg, "unvalued_closed_trade_count"),
+        win_rate_pct=_optional_decimal(method, msg, "win_rate_pct"),
+        max_drawdown_pct=_optional_decimal(method, msg, "max_drawdown_pct"),
+        sharpe=_optional_decimal(method, msg, "sharpe"),
+        sharpe_days=int(msg.sharpe_days),
     )
 
 
@@ -148,6 +161,7 @@ def daily_profit_and_loss_page_from_proto(
         days=[daily_profit_and_loss_from_proto(item) for item in msg.days],
         next_page_token=msg.next_page_token,
         as_of=optional_timestamp(msg, "as_of"),
+        closed_trades_as_of=optional_timestamp(msg, "closed_trades_as_of"),
     )
 
 
@@ -165,4 +179,15 @@ def trading_statistics_from_proto(msg: pnl_pb2.GetTradingStatisticsResponse) -> 
         max_drawdown_pct=_optional_decimal(method, msg, "max_drawdown_pct"),
         sharpe=_optional_decimal(method, msg, "sharpe"),
         return_days=int(msg.return_days),
+        closed_trade_count=_optional_count(msg, "closed_trade_count"),
+        winning_trade_count=_optional_count(msg, "winning_trade_count"),
+        untracked_closed_trade_count=_optional_count(msg, "untracked_closed_trade_count"),
+        pre_coverage_closed_trade_count=_optional_count(msg, "pre_coverage_closed_trade_count"),
+        unvalued_closed_trade_count=_optional_count(msg, "unvalued_closed_trade_count"),
+        win_rate_pct=_optional_decimal(method, msg, "win_rate_pct"),
+        best_closed_trade_pnl_usd=_optional_decimal(method, msg, "best_closed_trade_pnl_usd"),
+        worst_closed_trade_pnl_usd=_optional_decimal(method, msg, "worst_closed_trade_pnl_usd"),
+        closed_trades_as_of=optional_timestamp(msg, "closed_trades_as_of"),
+        coverage_start_time=optional_timestamp(msg, "coverage_start_time"),
+        sharpe_days=int(msg.sharpe_days),
     )

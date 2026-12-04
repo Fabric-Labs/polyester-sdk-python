@@ -43,6 +43,7 @@ from polyester.models import (
 from polyester.services._base import BaseService
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._poll import poll_until_final
+from polyester.services._retry import UnavailableRetry, unary_auth_decoded_retry_unavailable
 from polyester.services._scope import AccountScope, ScopedSubAccountMixin
 from polyester.types.money import AssetAmount
 
@@ -65,6 +66,10 @@ _BATCH_REQUEST_ID_PATTERN = re.compile(
 )
 _BATCH_POLL_INITIAL = 0.25
 _BATCH_POLL_MAX = 2.0
+
+# GetInternalTransferBatch answers UNAVAILABLE while it cannot verify a source
+# sub-account's owner; the contract says to retry with either selector.
+BATCH_READ_RETRY = UnavailableRetry()
 
 
 class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
@@ -240,13 +245,19 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
 
         It reads by request ID only, so the answer must echo that ID: one that
         names another batch, or none, raises
-        :class:`~polyester.errors.PolyesterResponseContractError`. An abandoned
-        key has no request ID and never answers this read;
-        :meth:`abandon_batch` with the key reads it (``"abandoned"``, with no
-        ``request_id`` and no legs).
+        :class:`~polyester.errors.PolyesterResponseContractError`. A batch
+        keeps its request ID once it has one, even when it is later refused,
+        so this read retrieves that refusal and its per-leg reasons too. A
+        batch refused before it received a request ID, and an abandoned key,
+        have none and never answer this read: :meth:`get_batch_by_key` reads
+        them (:meth:`abandon_batch` with the key also reads an abandoned key,
+        ``"abandoned"`` with no ``request_id`` and no legs). A read that
+        answers ``unavailable``, for example while a source sub-account's
+        owner cannot be verified, is retried for about 2 seconds, then
+        raises; a source the caller cannot read answers not found here.
         """
         checked = _batch_request_id(request_id)
-        return await unary_auth_decoded(
+        return await unary_auth_decoded_retry_unavailable(
             self._transport,
             InternalTransferServiceClient,
             lambda client, req: client.get_internal_transfer_batch(req),
@@ -254,6 +265,7 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             lambda msg: internal_transfer_batch_from_proto(
                 msg, request_id=checked, operation="GetInternalTransferBatch"
             ),
+            policy=BATCH_READ_RETRY,
         )
 
     async def get_batch_by_key(
@@ -290,6 +302,15 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         It needs the read permission on every source account of the batch, not
         the move permission, and no MFA. ``idempotency_key`` is 1 to 128
         characters, sent exactly as given.
+
+        It is the only read of a batch refused before it received a request
+        ID: that batch reads ``"refused"`` with an empty ``request_id``, its
+        legs ``"not_moved"`` with their reasons. A batch refused later keeps
+        its request ID, as :meth:`get_batch` reads it. A source the caller
+        cannot read answers ``ERROR_CODE_PERMISSION_DENIED`` here, where
+        :meth:`get_batch` answers not found. A read that answers
+        ``unavailable``, for example while a source sub-account's owner cannot
+        be verified, is retried for about 2 seconds, then raises.
         """
         if not isinstance(idempotency_key, str) or not (
             ABANDON_IDEMPOTENCY_KEY_MIN_LEN
@@ -326,12 +347,13 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
                 )
             return result
 
-        return await unary_auth_decoded(
+        return await unary_auth_decoded_retry_unavailable(
             self._transport,
             InternalTransferServiceClient,
             lambda client, req: client.get_internal_transfer_batch(req),
             request,
             decode,
+            policy=BATCH_READ_RETRY,
         )
 
     async def abandon_batch(self, *, idempotency_key: str) -> InternalTransferBatchResult:

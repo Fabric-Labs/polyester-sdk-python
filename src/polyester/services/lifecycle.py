@@ -466,7 +466,7 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         if account_id is not None:
             return await subscribe_account_proto(
                 self._realtime,
-                channel_template="private:chain:lifecycle:flows:{account_id}:proto",
+                channel_template="private:chain:lifecycle:flows:acc_{account_id}:proto",
                 account_id=account_id,
                 default_account_id=None,
                 decode=decode_flow_summary_bytes,

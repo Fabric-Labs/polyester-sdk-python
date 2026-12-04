@@ -373,7 +373,7 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:subaccounts:{account_id}:proto",
+            channel_template="private:auth:subaccounts:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_subaccount_bytes,
@@ -386,7 +386,7 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[ApiKeySummary]]:
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:api-keys:{account_id}:proto",
+            channel_template="private:auth:api-keys:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_api_key_bytes,

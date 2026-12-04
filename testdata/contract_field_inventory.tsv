@@ -1,5 +1,5 @@
 # Every field of the request and reply messages public contracts 1945423c,
-# 5c2119f, c35662b, 6c18dd0, ebfc83b, da1aa89 and 72d5cf6 added or changed, and of the messages nested in their new replies,
+# 5c2119f, c35662b, 6c18dd0, ebfc83b, da1aa89, 72d5cf6 and ec4b8d8 added or changed, and of the messages nested in their new replies,
 # and of the lifecycle flow views every flow read and update decodes. A guard
 # test walks these messages and fails when a field is missing here or listed
 # but gone, or when a covered name is not an attribute of the named model, so
@@ -367,3 +367,58 @@ changelog.v1.PostArtwork.seed	covered	ChangelogPostArtwork.seed (the published d
 changelog.v1.PostArtwork.document_json	covered	ChangelogPostArtwork.document_json (kept verbatim; document parses it)
 changelog.v1.PostArtwork.image_url	covered	ChangelogPostArtwork.image_url
 changelog.v1.PostArtwork.og_image_url	covered	ChangelogPostArtwork.og_image_url
+orders.v1.StaticPeg.reference	covered	OrderPeg.reference
+orders.v1.StaticPeg.offset_increments	covered	OrderPeg.offset_increments
+pnl.v1.GetTradingStatisticsRequest.subaccount_id	covered	pnl.get_trading_statistics sub_account_id, account
+pnl.v1.GetTradingStatisticsRequest.window	covered	pnl.get_trading_statistics window
+pnl.v1.GetTradingStatisticsRequest.range	covered	pnl.get_trading_statistics start, end
+pnl.v1.GetTradingStatisticsRequest.product	covered	pnl.get_trading_statistics product
+pnl.v1.GetTradingStatisticsRequest.symbol_id	covered	pnl.get_trading_statistics symbol_id, symbol
+pnl.v1.TradingStatisticsRange.start_time	covered	pnl.get_trading_statistics start
+pnl.v1.TradingStatisticsRange.end_time	covered	pnl.get_trading_statistics end
+pnl.v1.GetTradingStatisticsResponse.window_start	covered	TradingStatistics.window_start
+pnl.v1.GetTradingStatisticsResponse.as_of	covered	TradingStatistics.as_of
+pnl.v1.GetTradingStatisticsResponse.trade_count	covered	TradingStatistics.trade_count
+pnl.v1.GetTradingStatisticsResponse.volume_usd	covered	TradingStatistics.volume_usd
+pnl.v1.GetTradingStatisticsResponse.fees_usd	covered	TradingStatistics.fees_usd
+pnl.v1.GetTradingStatisticsResponse.realized_pnl_usd	covered	TradingStatistics.realized_pnl_usd
+pnl.v1.GetTradingStatisticsResponse.notices	covered	TradingStatistics.notices
+pnl.v1.GetTradingStatisticsResponse.return_pct	covered	TradingStatistics.return_pct
+pnl.v1.GetTradingStatisticsResponse.max_drawdown_pct	covered	TradingStatistics.max_drawdown_pct
+pnl.v1.GetTradingStatisticsResponse.sharpe	covered	TradingStatistics.sharpe
+pnl.v1.GetTradingStatisticsResponse.return_days	covered	TradingStatistics.return_days
+pnl.v1.GetTradingStatisticsResponse.closed_trade_count	covered	TradingStatistics.closed_trade_count
+pnl.v1.GetTradingStatisticsResponse.winning_trade_count	covered	TradingStatistics.winning_trade_count
+pnl.v1.GetTradingStatisticsResponse.untracked_closed_trade_count	covered	TradingStatistics.untracked_closed_trade_count
+pnl.v1.GetTradingStatisticsResponse.pre_coverage_closed_trade_count	covered	TradingStatistics.pre_coverage_closed_trade_count
+pnl.v1.GetTradingStatisticsResponse.unvalued_closed_trade_count	covered	TradingStatistics.unvalued_closed_trade_count
+pnl.v1.GetTradingStatisticsResponse.win_rate_pct	covered	TradingStatistics.win_rate_pct
+pnl.v1.GetTradingStatisticsResponse.best_closed_trade_pnl_usd	covered	TradingStatistics.best_closed_trade_pnl_usd
+pnl.v1.GetTradingStatisticsResponse.worst_closed_trade_pnl_usd	covered	TradingStatistics.worst_closed_trade_pnl_usd
+pnl.v1.GetTradingStatisticsResponse.closed_trades_as_of	covered	TradingStatistics.closed_trades_as_of
+pnl.v1.GetTradingStatisticsResponse.coverage_start_time	covered	TradingStatistics.coverage_start_time
+pnl.v1.GetTradingStatisticsResponse.sharpe_days	covered	TradingStatistics.sharpe_days
+pnl.v1.DailyProfitAndLoss.day	covered	DailyProfitAndLoss.day
+pnl.v1.DailyProfitAndLoss.pnl_usd	covered	DailyProfitAndLoss.pnl_usd
+pnl.v1.DailyProfitAndLoss.realized_pnl_usd	covered	DailyProfitAndLoss.realized_pnl_usd
+pnl.v1.DailyProfitAndLoss.unrealized_pnl_at_close_usd	covered	DailyProfitAndLoss.unrealized_pnl_at_close_usd
+pnl.v1.DailyProfitAndLoss.fees_usd	covered	DailyProfitAndLoss.fees_usd
+pnl.v1.DailyProfitAndLoss.volume_usd	covered	DailyProfitAndLoss.volume_usd
+pnl.v1.DailyProfitAndLoss.trade_count	covered	DailyProfitAndLoss.trade_count
+pnl.v1.DailyProfitAndLoss.notices	covered	DailyProfitAndLoss.notices
+pnl.v1.DailyProfitAndLoss.start_equity_usd	covered	DailyProfitAndLoss.start_equity_usd
+pnl.v1.DailyProfitAndLoss.end_equity_usd	covered	DailyProfitAndLoss.end_equity_usd
+pnl.v1.DailyProfitAndLoss.net_flow_usd	covered	DailyProfitAndLoss.net_flow_usd
+pnl.v1.DailyProfitAndLoss.closed_trade_count	covered	DailyProfitAndLoss.closed_trade_count
+pnl.v1.DailyProfitAndLoss.winning_trade_count	covered	DailyProfitAndLoss.winning_trade_count
+pnl.v1.DailyProfitAndLoss.untracked_closed_trade_count	covered	DailyProfitAndLoss.untracked_closed_trade_count
+pnl.v1.DailyProfitAndLoss.pre_coverage_closed_trade_count	covered	DailyProfitAndLoss.pre_coverage_closed_trade_count
+pnl.v1.DailyProfitAndLoss.unvalued_closed_trade_count	covered	DailyProfitAndLoss.unvalued_closed_trade_count
+pnl.v1.DailyProfitAndLoss.win_rate_pct	covered	DailyProfitAndLoss.win_rate_pct
+pnl.v1.DailyProfitAndLoss.max_drawdown_pct	covered	DailyProfitAndLoss.max_drawdown_pct
+pnl.v1.DailyProfitAndLoss.sharpe	covered	DailyProfitAndLoss.sharpe
+pnl.v1.DailyProfitAndLoss.sharpe_days	covered	DailyProfitAndLoss.sharpe_days
+pnl.v1.ListDailyProfitAndLossResponse.days	covered	DailyProfitAndLossPage.days
+pnl.v1.ListDailyProfitAndLossResponse.next_page_token	covered	DailyProfitAndLossPage.next_page_token
+pnl.v1.ListDailyProfitAndLossResponse.as_of	covered	DailyProfitAndLossPage.as_of
+pnl.v1.ListDailyProfitAndLossResponse.closed_trades_as_of	covered	DailyProfitAndLossPage.closed_trades_as_of

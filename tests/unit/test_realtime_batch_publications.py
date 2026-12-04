@@ -249,7 +249,7 @@ async def test_private_event_subscriptions_use_batch_decoders(
     assert await getattr(service, method)() == "sub"
 
     call = realtime.subscribe_proto_batch.await_args
-    assert call.args[0].startswith("private:") and ":42:" in call.args[0]
+    assert call.args[0].startswith("private:") and ":acc_42:" in call.args[0]
     decode_batch = call.kwargs["decode_batch"]
     # A decoder bound to the catalog scales is a functools.partial.
     assert getattr(decode_batch, "func", decode_batch).__name__ == decoder

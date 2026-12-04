@@ -61,7 +61,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     REPORT_LIMIT_REACHED: _ClassVar[ErrorCode]
     FUNDING_SOURCE_IS_BOT: _ClassVar[ErrorCode]
     BOT_NOT_STOPPED: _ClassVar[ErrorCode]
-    NOTHING_TO_RETURN: _ClassVar[ErrorCode]
+    BOT_NOT_PAUSED: _ClassVar[ErrorCode]
+    FUNDING_BELOW_SPEND: _ClassVar[ErrorCode]
 
 class NotBacktestableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -70,9 +71,7 @@ class NotBacktestableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     READS_SOCIAL_SIGNALS: _ClassVar[NotBacktestableReason]
     MIXED_QUOTE_ASSETS: _ClassVar[NotBacktestableReason]
     NO_REFERENCE_CANDLES: _ClassVar[NotBacktestableReason]
-    PLACES_LIMIT_ORDERS: _ClassVar[NotBacktestableReason]
     READS_VOLUME: _ClassVar[NotBacktestableReason]
-    PLACES_TRIGGERS: _ClassVar[NotBacktestableReason]
 
 class OrderSide(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -165,15 +164,14 @@ CANNOT_REPORT_OWN_LISTING: ErrorCode
 REPORT_LIMIT_REACHED: ErrorCode
 FUNDING_SOURCE_IS_BOT: ErrorCode
 BOT_NOT_STOPPED: ErrorCode
-NOTHING_TO_RETURN: ErrorCode
+BOT_NOT_PAUSED: ErrorCode
+FUNDING_BELOW_SPEND: ErrorCode
 NOT_BACKTESTABLE_REASON_UNSPECIFIED: NotBacktestableReason
 REACTS_TO_TRADES_OR_QUOTES: NotBacktestableReason
 READS_SOCIAL_SIGNALS: NotBacktestableReason
 MIXED_QUOTE_ASSETS: NotBacktestableReason
 NO_REFERENCE_CANDLES: NotBacktestableReason
-PLACES_LIMIT_ORDERS: NotBacktestableReason
 READS_VOLUME: NotBacktestableReason
-PLACES_TRIGGERS: NotBacktestableReason
 SIDE_UNSPECIFIED: OrderSide
 BUY: OrderSide
 SELL: OrderSide
@@ -243,7 +241,7 @@ class RevisionConflictDetail(_message.Message):
     def __init__(self, revision: _Optional[int] = ..., head_version_id: _Optional[str] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "field_path", "retry_after", "bot_cap", "markets", "shortfall", "strategy_cap", "revision_conflict", "not_backtestable_reason", "backtest_limit", "notes_conflict", "listing_cap")
+    __slots__ = ("code", "field_path", "retry_after", "bot_cap", "markets", "shortfall", "strategy_cap", "revision_conflict", "not_backtestable_reason", "backtest_limit", "notes_conflict", "listing_cap", "required_funding")
     CODE_FIELD_NUMBER: _ClassVar[int]
     FIELD_PATH_FIELD_NUMBER: _ClassVar[int]
     RETRY_AFTER_FIELD_NUMBER: _ClassVar[int]
@@ -256,6 +254,7 @@ class ErrorDetail(_message.Message):
     BACKTEST_LIMIT_FIELD_NUMBER: _ClassVar[int]
     NOTES_CONFLICT_FIELD_NUMBER: _ClassVar[int]
     LISTING_CAP_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_FUNDING_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     field_path: str
     retry_after: _timestamp_pb2.Timestamp
@@ -268,7 +267,8 @@ class ErrorDetail(_message.Message):
     backtest_limit: BacktestLimitDetail
     notes_conflict: NotesConflictDetail
     listing_cap: ListingCapDetail
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., field_path: _Optional[str] = ..., retry_after: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., bot_cap: _Optional[_Union[BotCapDetail, _Mapping]] = ..., markets: _Optional[_Iterable[str]] = ..., shortfall: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., strategy_cap: _Optional[_Union[StrategyCapDetail, _Mapping]] = ..., revision_conflict: _Optional[_Union[RevisionConflictDetail, _Mapping]] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ..., backtest_limit: _Optional[_Union[BacktestLimitDetail, _Mapping]] = ..., notes_conflict: _Optional[_Union[NotesConflictDetail, _Mapping]] = ..., listing_cap: _Optional[_Union[ListingCapDetail, _Mapping]] = ...) -> None: ...
+    required_funding: Money
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., field_path: _Optional[str] = ..., retry_after: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., bot_cap: _Optional[_Union[BotCapDetail, _Mapping]] = ..., markets: _Optional[_Iterable[str]] = ..., shortfall: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., strategy_cap: _Optional[_Union[StrategyCapDetail, _Mapping]] = ..., revision_conflict: _Optional[_Union[RevisionConflictDetail, _Mapping]] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ..., backtest_limit: _Optional[_Union[BacktestLimitDetail, _Mapping]] = ..., notes_conflict: _Optional[_Union[NotesConflictDetail, _Mapping]] = ..., listing_cap: _Optional[_Union[ListingCapDetail, _Mapping]] = ..., required_funding: _Optional[_Union[Money, _Mapping]] = ...) -> None: ...
 
 class NotesConflictDetail(_message.Message):
     __slots__ = ("notes_revision",)
@@ -453,7 +453,15 @@ class MoneyCard(_message.Message):
     def __init__(self, budget: _Optional[_Union[Money, _Mapping]] = ..., max_order: _Optional[_Union[Money, _Mapping]] = ..., max_open_gtc_orders: _Optional[int] = ..., daily_loss_threshold: _Optional[_Union[Money, _Mapping]] = ..., markets: _Optional[_Iterable[str]] = ..., events: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SettingField(_message.Message):
-    __slots__ = ("name", "description", "kind", "asset", "default_value", "minimum", "maximum")
+    __slots__ = ("name", "description", "kind", "asset", "default_value", "minimum", "maximum", "spend")
+    class Spend(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        SPEND_UNSPECIFIED: _ClassVar[SettingField.Spend]
+        PER_ORDER: _ClassVar[SettingField.Spend]
+        TOTAL: _ClassVar[SettingField.Spend]
+    SPEND_UNSPECIFIED: SettingField.Spend
+    PER_ORDER: SettingField.Spend
+    TOTAL: SettingField.Spend
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
@@ -461,6 +469,7 @@ class SettingField(_message.Message):
     DEFAULT_VALUE_FIELD_NUMBER: _ClassVar[int]
     MINIMUM_FIELD_NUMBER: _ClassVar[int]
     MAXIMUM_FIELD_NUMBER: _ClassVar[int]
+    SPEND_FIELD_NUMBER: _ClassVar[int]
     name: str
     description: str
     kind: str
@@ -468,7 +477,8 @@ class SettingField(_message.Message):
     default_value: str
     minimum: str
     maximum: str
-    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., kind: _Optional[str] = ..., asset: _Optional[str] = ..., default_value: _Optional[str] = ..., minimum: _Optional[str] = ..., maximum: _Optional[str] = ...) -> None: ...
+    spend: SettingField.Spend
+    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., kind: _Optional[str] = ..., asset: _Optional[str] = ..., default_value: _Optional[str] = ..., minimum: _Optional[str] = ..., maximum: _Optional[str] = ..., spend: _Optional[_Union[SettingField.Spend, str]] = ...) -> None: ...
 
 class VersionValidation(_message.Message):
     __slots__ = ("version_id", "runtime_version", "valid", "errors", "warnings", "money_card", "settings_form", "flow")
@@ -659,7 +669,7 @@ class BacktestReport(_message.Message):
     def __init__(self, fidelity: _Optional[str] = ..., period: _Optional[_Union[TimeWindow, _Mapping]] = ..., held_back_period: _Optional[_Union[TimeWindow, _Mapping]] = ..., metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., held_back_metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., baselines: _Optional[_Iterable[_Union[Baseline, _Mapping]]] = ..., trades: _Optional[_Iterable[_Union[BacktestTrade, _Mapping]]] = ..., data_gaps: _Optional[_Iterable[_Union[DataGap, _Mapping]]] = ..., warnings: _Optional[_Iterable[str]] = ..., evidence_grade: _Optional[_Union[EvidenceGrade, str]] = ..., held_back_baselines: _Optional[_Iterable[_Union[Baseline, _Mapping]]] = ..., scenarios: _Optional[_Iterable[_Union[BacktestScenario, _Mapping]]] = ..., equity: _Optional[_Iterable[_Union[EquityPoint, _Mapping]]] = ..., held_back_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_max_drawdown_percent: _Optional[str] = ..., window_max_drawdown_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_max_drawdown_end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., held_back_seen: _Optional[bool] = ...) -> None: ...
 
 class Backtest(_message.Message):
-    __slots__ = ("backtest_id", "version_id", "status", "window", "created_at", "finished_at", "report", "failure", "attempts", "not_backtestable_reason")
+    __slots__ = ("backtest_id", "version_id", "status", "window", "created_at", "finished_at", "report", "failure", "attempts", "not_backtestable_reason", "settings", "initial_balances")
     class Status(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         STATUS_UNSPECIFIED: _ClassVar[Backtest.Status]
@@ -684,6 +694,8 @@ class Backtest(_message.Message):
     FAILURE_FIELD_NUMBER: _ClassVar[int]
     ATTEMPTS_FIELD_NUMBER: _ClassVar[int]
     NOT_BACKTESTABLE_REASON_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_FIELD_NUMBER: _ClassVar[int]
+    INITIAL_BALANCES_FIELD_NUMBER: _ClassVar[int]
     backtest_id: int
     version_id: str
     status: Backtest.Status
@@ -694,7 +706,9 @@ class Backtest(_message.Message):
     failure: str
     attempts: int
     not_backtestable_reason: NotBacktestableReason
-    def __init__(self, backtest_id: _Optional[int] = ..., version_id: _Optional[str] = ..., status: _Optional[_Union[Backtest.Status, str]] = ..., window: _Optional[_Union[TimeWindow, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., report: _Optional[_Union[BacktestReport, _Mapping]] = ..., failure: _Optional[str] = ..., attempts: _Optional[int] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ...) -> None: ...
+    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    initial_balances: _containers.RepeatedCompositeFieldContainer[Money]
+    def __init__(self, backtest_id: _Optional[int] = ..., version_id: _Optional[str] = ..., status: _Optional[_Union[Backtest.Status, str]] = ..., window: _Optional[_Union[TimeWindow, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., report: _Optional[_Union[BacktestReport, _Mapping]] = ..., failure: _Optional[str] = ..., attempts: _Optional[int] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., initial_balances: _Optional[_Iterable[_Union[Money, _Mapping]]] = ...) -> None: ...
 
 class StartBacktestRequest(_message.Message):
     __slots__ = ("version_id", "start_time", "end_time", "settings", "initial_balances", "idempotency_key")
@@ -785,13 +799,15 @@ class BacktestSummary(_message.Message):
     def __init__(self, backtest_id: _Optional[int] = ..., status: _Optional[_Union[Backtest.Status, str]] = ..., metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., held_back_metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., attempts: _Optional[int] = ...) -> None: ...
 
 class ExplainStrategyRequest(_message.Message):
-    __slots__ = ("version_id",)
+    __slots__ = ("version_id", "settings")
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_FIELD_NUMBER: _ClassVar[int]
     version_id: str
-    def __init__(self, version_id: _Optional[str] = ...) -> None: ...
+    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    def __init__(self, version_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ...) -> None: ...
 
 class ExplainStrategyResponse(_message.Message):
-    __slots__ = ("version_id", "money_card", "settings", "scenarios", "backtest", "backtest_absent_reason", "warnings", "limitations")
+    __slots__ = ("version_id", "money_card", "settings", "scenarios", "backtest", "backtest_absent_reason", "warnings", "limitations", "effective_settings", "required_funding")
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     MONEY_CARD_FIELD_NUMBER: _ClassVar[int]
     SETTINGS_FIELD_NUMBER: _ClassVar[int]
@@ -800,6 +816,8 @@ class ExplainStrategyResponse(_message.Message):
     BACKTEST_ABSENT_REASON_FIELD_NUMBER: _ClassVar[int]
     WARNINGS_FIELD_NUMBER: _ClassVar[int]
     LIMITATIONS_FIELD_NUMBER: _ClassVar[int]
+    EFFECTIVE_SETTINGS_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_FUNDING_FIELD_NUMBER: _ClassVar[int]
     version_id: str
     money_card: MoneyCard
     settings: _containers.RepeatedCompositeFieldContainer[SettingField]
@@ -808,7 +826,9 @@ class ExplainStrategyResponse(_message.Message):
     backtest_absent_reason: str
     warnings: _containers.RepeatedScalarFieldContainer[str]
     limitations: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, version_id: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingField, _Mapping]]] = ..., scenarios: _Optional[_Iterable[_Union[ScenarioSummary, _Mapping]]] = ..., backtest: _Optional[_Union[BacktestSummary, _Mapping]] = ..., backtest_absent_reason: _Optional[str] = ..., warnings: _Optional[_Iterable[str]] = ..., limitations: _Optional[_Iterable[str]] = ...) -> None: ...
+    effective_settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    required_funding: Money
+    def __init__(self, version_id: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingField, _Mapping]]] = ..., scenarios: _Optional[_Iterable[_Union[ScenarioSummary, _Mapping]]] = ..., backtest: _Optional[_Union[BacktestSummary, _Mapping]] = ..., backtest_absent_reason: _Optional[str] = ..., warnings: _Optional[_Iterable[str]] = ..., limitations: _Optional[_Iterable[str]] = ..., effective_settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., required_funding: _Optional[_Union[Money, _Mapping]] = ...) -> None: ...
 
 class SettingValue(_message.Message):
     __slots__ = ("name", "value", "description", "kind", "asset")
@@ -825,7 +845,7 @@ class SettingValue(_message.Message):
     def __init__(self, name: _Optional[str] = ..., value: _Optional[str] = ..., description: _Optional[str] = ..., kind: _Optional[str] = ..., asset: _Optional[str] = ...) -> None: ...
 
 class DeployProposalSummary(_message.Message):
-    __slots__ = ("version_id", "bot_name", "money_card", "settings", "funding_subaccount_id", "funding", "scenarios_passed", "backtest", "strategy_id", "revision", "not_backtestable_reason")
+    __slots__ = ("version_id", "bot_name", "money_card", "settings", "funding_subaccount_id", "funding", "scenarios_passed", "backtest", "strategy_id", "revision", "not_backtestable_reason", "required_funding")
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     BOT_NAME_FIELD_NUMBER: _ClassVar[int]
     MONEY_CARD_FIELD_NUMBER: _ClassVar[int]
@@ -837,6 +857,7 @@ class DeployProposalSummary(_message.Message):
     STRATEGY_ID_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     NOT_BACKTESTABLE_REASON_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_FUNDING_FIELD_NUMBER: _ClassVar[int]
     version_id: str
     bot_name: str
     money_card: MoneyCard
@@ -848,7 +869,8 @@ class DeployProposalSummary(_message.Message):
     strategy_id: int
     revision: int
     not_backtestable_reason: NotBacktestableReason
-    def __init__(self, version_id: _Optional[str] = ..., bot_name: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., funding_subaccount_id: _Optional[int] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., scenarios_passed: _Optional[int] = ..., backtest: _Optional[_Union[BacktestSummary, _Mapping]] = ..., strategy_id: _Optional[int] = ..., revision: _Optional[int] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ...) -> None: ...
+    required_funding: Money
+    def __init__(self, version_id: _Optional[str] = ..., bot_name: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., funding_subaccount_id: _Optional[int] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., scenarios_passed: _Optional[int] = ..., backtest: _Optional[_Union[BacktestSummary, _Mapping]] = ..., strategy_id: _Optional[int] = ..., revision: _Optional[int] = ..., not_backtestable_reason: _Optional[_Union[NotBacktestableReason, str]] = ..., required_funding: _Optional[_Union[Money, _Mapping]] = ...) -> None: ...
 
 class ProposeDeployRequest(_message.Message):
     __slots__ = ("strategy_id", "revision", "bot_name", "settings", "funding", "idempotency_key", "funding_subaccount_id")
@@ -1016,18 +1038,20 @@ class Bot(_message.Message):
         __slots__ = ()
         PAUSE_REASON_UNSPECIFIED: _ClassVar[Bot.PauseReason]
         BOT_DECIDED: _ClassVar[Bot.PauseReason]
-        FAILURES_IN_A_ROW: _ClassVar[Bot.PauseReason]
         ENVIRONMENT_RESET: _ClassVar[Bot.PauseReason]
         UNRECORDED_ORDER: _ClassVar[Bot.PauseReason]
         UNCONFIRMED_TRIGGER: _ClassVar[Bot.PauseReason]
         REPLACED_ORDER_UNTRACKED: _ClassVar[Bot.PauseReason]
+        ORDER_UPDATE_UNREADABLE: _ClassVar[Bot.PauseReason]
+        START_FAILED: _ClassVar[Bot.PauseReason]
     PAUSE_REASON_UNSPECIFIED: Bot.PauseReason
     BOT_DECIDED: Bot.PauseReason
-    FAILURES_IN_A_ROW: Bot.PauseReason
     ENVIRONMENT_RESET: Bot.PauseReason
     UNRECORDED_ORDER: Bot.PauseReason
     UNCONFIRMED_TRIGGER: Bot.PauseReason
     REPLACED_ORDER_UNTRACKED: Bot.PauseReason
+    ORDER_UPDATE_UNREADABLE: Bot.PauseReason
+    START_FAILED: Bot.PauseReason
     BOT_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1158,6 +1182,20 @@ class StopBotResponse(_message.Message):
     mode: StopMode
     def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ..., mode: _Optional[_Union[StopMode, str]] = ...) -> None: ...
 
+class ResumeBotRequest(_message.Message):
+    __slots__ = ("bot_id", "idempotency_key")
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    bot_id: int
+    idempotency_key: str
+    def __init__(self, bot_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ...) -> None: ...
+
+class ResumeBotResponse(_message.Message):
+    __slots__ = ("bot",)
+    BOT_FIELD_NUMBER: _ClassVar[int]
+    bot: Bot
+    def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ...) -> None: ...
+
 class BotFundsReturn(_message.Message):
     __slots__ = ("return_id", "bot_id", "status", "assets", "requested_at", "finished_at", "held")
     RETURN_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1205,18 +1243,32 @@ class GetBotFundsReturnResponse(_message.Message):
     def __init__(self, funds_return: _Optional[_Union[BotFundsReturn, _Mapping]] = ...) -> None: ...
 
 class GetBotResponse(_message.Message):
-    __slots__ = ("bot", "money_card", "settings", "decisions", "errors")
+    __slots__ = ("bot", "money_card", "settings", "decisions", "errors", "version")
     BOT_FIELD_NUMBER: _ClassVar[int]
     MONEY_CARD_FIELD_NUMBER: _ClassVar[int]
     SETTINGS_FIELD_NUMBER: _ClassVar[int]
     DECISIONS_FIELD_NUMBER: _ClassVar[int]
     ERRORS_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     bot: Bot
     money_card: MoneyCard
     settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
     decisions: _containers.RepeatedCompositeFieldContainer[BotDecision]
     errors: _containers.RepeatedCompositeFieldContainer[BotError]
-    def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., decisions: _Optional[_Iterable[_Union[BotDecision, _Mapping]]] = ..., errors: _Optional[_Iterable[_Union[BotError, _Mapping]]] = ...) -> None: ...
+    version: int
+    def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., decisions: _Optional[_Iterable[_Union[BotDecision, _Mapping]]] = ..., errors: _Optional[_Iterable[_Union[BotError, _Mapping]]] = ..., version: _Optional[int] = ...) -> None: ...
+
+class BotUpdate(_message.Message):
+    __slots__ = ("bot", "decisions", "errors", "version")
+    BOT_FIELD_NUMBER: _ClassVar[int]
+    DECISIONS_FIELD_NUMBER: _ClassVar[int]
+    ERRORS_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    bot: Bot
+    decisions: _containers.RepeatedCompositeFieldContainer[BotDecision]
+    errors: _containers.RepeatedCompositeFieldContainer[BotError]
+    version: int
+    def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ..., decisions: _Optional[_Iterable[_Union[BotDecision, _Mapping]]] = ..., errors: _Optional[_Iterable[_Union[BotError, _Mapping]]] = ..., version: _Optional[int] = ...) -> None: ...
 
 class ListBotVersionsRequest(_message.Message):
     __slots__ = ("bot_id", "limit", "page_token")
@@ -1655,20 +1707,24 @@ class ListBacktestsRequest(_message.Message):
     def __init__(self, strategy_id: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
 
 class StrategyBacktest(_message.Message):
-    __slots__ = ("summary", "version_id", "revision", "window", "created_at", "finished_at")
+    __slots__ = ("summary", "version_id", "revision", "window", "created_at", "finished_at", "settings", "initial_balances")
     SUMMARY_FIELD_NUMBER: _ClassVar[int]
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     WINDOW_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     FINISHED_AT_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_FIELD_NUMBER: _ClassVar[int]
+    INITIAL_BALANCES_FIELD_NUMBER: _ClassVar[int]
     summary: BacktestSummary
     version_id: str
     revision: int
     window: TimeWindow
     created_at: _timestamp_pb2.Timestamp
     finished_at: _timestamp_pb2.Timestamp
-    def __init__(self, summary: _Optional[_Union[BacktestSummary, _Mapping]] = ..., version_id: _Optional[str] = ..., revision: _Optional[int] = ..., window: _Optional[_Union[TimeWindow, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    initial_balances: _containers.RepeatedCompositeFieldContainer[Money]
+    def __init__(self, summary: _Optional[_Union[BacktestSummary, _Mapping]] = ..., version_id: _Optional[str] = ..., revision: _Optional[int] = ..., window: _Optional[_Union[TimeWindow, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., initial_balances: _Optional[_Iterable[_Union[Money, _Mapping]]] = ...) -> None: ...
 
 class ListBacktestsResponse(_message.Message):
     __slots__ = ("backtests", "next_page_token")

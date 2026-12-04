@@ -172,7 +172,7 @@ reason = "Quick Swap referrals authenticate with an interactive session; Quick S
 
 [[allowlist]]
 service = "notifications.v1.NotificationService"
-reason = "The notification center is not part of the trading SDK surface yet. Its reads accept a main-account API key with READ_NOTIFICATIONS; the mark calls require an interactive session."
+reason = "The notification center is not part of the trading SDK surface yet. Its reads accept a main-account API key with READ_NOTIFICATIONS; the mark calls require an interactive session. Telegram approval actions, CANCEL_SWAP included, are in the generated TelegramApprovalAction enum."
 
 [[allowlist]]
 service = "swap.quickswap.v1.QuickSwapExplorerService"
@@ -180,11 +180,11 @@ reason = "The public Quick Swap explorer is outside the trading SDK surface, lik
 
 [[allowlist]]
 service = "auth.v1.ConnectedAppService"
-reason = "Connecting outside apps with OAuth is session-only, for the website; API keys are not accepted."
+reason = "Connecting outside apps with OAuth is session-only, for the website; API keys are not accepted. A connection's scopes, such as orders:trade on the /mcp/trade resource, are strings on the generated ConnectedApp."
 
 [[allowlist]]
 procedure = "/chain.withdraw.v1.WithdrawService/CreateWalletTradingToFundingBatch"
-reason = "The Trading to Funding withdraw batch takes an interactive session with a wallet signature and recent MFA or a fresh step-up; API keys are not accepted."
+reason = "The Trading to Funding withdraw batch (1 to 100 amounts) takes an interactive session with a wallet signature and recent MFA or a fresh step-up; API keys are not accepted. The SDK sets no leg-count limit of its own."
 
 [[allowlist]]
 procedure = "/marketdata.v1.MarketDataService/GetPriceBand"

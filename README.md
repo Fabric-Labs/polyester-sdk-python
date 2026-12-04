@@ -268,8 +268,10 @@ scripts; see below). `from_env()` also reads `POLYESTER_ENV=devnet|testnet`.
 `api_private_key` accepts the 64-character hex Ed25519 secret from key creation,
 or raw 32-byte key material.
 
-`default_account_id` is the **Account ID** string from your Profile page. Use the
-value exactly as shown in the app. Do not use an internal numeric id.
+`default_account_id` is the **Account ID** string from your Profile page: its
+base58 public ID, without the `acc_` prefix REST shows before it. Do not use an
+internal numeric id. The SDK adds `acc_` itself where REST and private realtime
+channel names need it.
 An account username is optional; Account-ID-based authentication and private
 channel scoping are valid without one.
 
@@ -611,10 +613,12 @@ quantity or more than 100 parts, `ICEBERG_NOT_ALLOWED` with attached risk).
 cannot be modified; a replace keeps it.
 
 A static entry peg (`peg`) sets a limit order's price once, at entry, from the
-book: a `polyester.models.OrderPeg(reference="best_bid" | "best_ask", offset_ticks=0)` or a
-dict with those keys. `offset_ticks` is a signed count of the pair's tick-size
-increments added to the reference (`-2` is two ticks below it), sent as given;
-it does not count occupied levels. The order still needs its `price`, a buy's
+book: a `polyester.models.OrderPeg(reference="best_bid" | "best_ask", offset_increments=0)`
+or a dict with those keys. `offset_increments` is a signed count of the pair's
+price increments (its tick size) added to the reference, sent as given: on a
+pair whose price increment is 0.01, `-2` prices the order 0.02 below it. It is
+not a count of 1e-9 price ticks, as `trailing_distance_ticks` is, and it does
+not count occupied levels. The order still needs its `price`, a buy's
 cap or a sell's floor: a derived price beyond it is refused
 `PEG_LIMIT_VIOLATION`, an empty reference side `PEG_REFERENCE_UNAVAILABLE`.
 A peg on a market order, with quote sizing or with `attached_risk` raises
@@ -626,7 +630,7 @@ from polyester.models import OrderPeg
 
 await client.orders.create(
     symbol="BTC-USDT", side="buy", order_type="limit", qty="1", price="61000",
-    display_qty="0.1", peg=OrderPeg(reference="best_bid", offset_ticks=-1),
+    display_qty="0.1", peg=OrderPeg(reference="best_bid", offset_increments=-1),
 )
 ```
 
@@ -1167,22 +1171,40 @@ sub-account it owns, and a sub-account key its own sub-account.
   quantity, quantity of unknown cost, cost, average entry price, mark price and
   unrealized profit and loss. `product="spot"` filters every figure; `symbol`
   or `symbol_id` filters `markets` only.
-- `pnl.get_trading_statistics(window=...)` returns `TradingStatistics`: trade
-  count, volume, fees and realized profit and loss over the window, and the
-  whole account's `return_pct` (time-weighted, in percent), `max_drawdown_pct`
-  and annualized `sharpe` over its closed UTC days, with `return_days`.
+- `pnl.get_trading_statistics(window=...)` or
+  `pnl.get_trading_statistics(start=..., end=...)` returns `TradingStatistics`
+  over a window or over a range of UTC days: give exactly one of `window` and
+  `start`. A range runs from `start` (inclusive, today or earlier) to `end`
+  (exclusive), or through the latest published day without `end`, for example
+  to isolate one bot's run on a reused sub-account. It reports trade count,
+  volume, fees and realized profit and loss, and the whole account's
+  `return_pct` (time-weighted, in percent), `max_drawdown_pct` and annualized
+  `sharpe` over its closed UTC days, with `return_days`. `sharpe` uses the
+  trailing 30 UTC days ending at the last final close and needs at least 14
+  usable daily returns: `sharpe_days` is its sample size. Completed sells:
+  `closed_trade_count`, `winning_trade_count`, `win_rate_pct`, the best and
+  worst closed sell (`best_closed_trade_pnl_usd`, `worst_closed_trade_pnl_usd`),
+  and the sells left out (`untracked_closed_trade_count`,
+  `pre_coverage_closed_trade_count`, `unvalued_closed_trade_count`).
 - `pnl.list_daily(start=..., end=...)` returns one page of `DailyProfitAndLoss`
   per UTC day, oldest first, days without activity included, with each day's
-  equity at its start and end and its net flow; `pnl.iter_daily(...)` walks
-  every page. `start` and `end` are a `date` or an aware `datetime` at 00:00
-  UTC, at most 366 days apart.
+  equity at its start and end, its net flow, its completed sells and win rate,
+  and its drawdown since `start` and trailing `sharpe` at its close;
+  `pnl.iter_daily(...)` walks every page. `start` and `end` are a `date` or an
+  aware `datetime` at 00:00 UTC, at most 366 days apart.
 
 Amounts, quantities, prices and percentages are exact `Decimal`s, never floats.
 A figure that needs a price that is not available is `None`, never 0, and
 `notices` says why (`"price_unavailable"`, `"mark_unavailable"`,
 `"equity_unavailable"`, `"sharpe_insufficient_days"` and others). `as_of` is
 when the figures were last published: a trade settled just before it may not be
-included yet. Reads that answer `unavailable` are retried for about 2 seconds.
+included yet. The closed-sell figures have their own `closed_trades_as_of`, at
+or before `as_of`; show it beside the win rate. Before their first publication
+they and their timestamp are `None`, with notice
+`"closed_trades_pending_publication"`, and a `0` count with a timestamp means no
+qualifying close. `"closed_trade_coverage_unavailable"` means the order history
+does not cover the period. Reads that answer `unavailable` are retried for
+about 2 seconds.
 
 ```python
 from datetime import date
@@ -1191,6 +1213,9 @@ week = await client.pnl.get(window="7d")
 print(week.pnl_usd, week.realized_pnl_usd, week.notices)
 stats = await client.pnl.get_trading_statistics(window="30d")
 print(stats.return_pct, stats.max_drawdown_pct, stats.sharpe, stats.return_days)
+# One bot's run, from 1 December through the latest published day.
+run = await client.pnl.get_trading_statistics(start=date(2026, 12, 1))
+print(run.closed_trade_count, run.win_rate_pct, run.closed_trades_as_of)
 async for day in client.pnl.iter_daily(start=date(2026, 11, 1), end=date(2026, 12, 1)):
     print(day.day, day.pnl_usd, day.net_flow_usd)
 ```
@@ -1841,6 +1866,18 @@ other details. A POV that ends with its duration is canceled with reason
 `expired`, one whose market was disabled `pair_drain_pov`. Its slice orders
 carry `origin.trigger_type == "pov"`.
 
+A slice never leaves less than the market's smallest order behind when it can
+help it: if a target-sized slice, rounded down to the quantity step, would leave
+less than the smallest order at the limit price, and the whole remainder fits in
+one limit order, the slice requests the whole remainder. A POV can therefore
+fill more than its share calls for, by less than one smallest order. If a slice
+ends with less than the smallest order left, after a partial fill or after the
+market's largest limit order filled in full, the POV completes with that
+remainder unfilled: compare `executed_qty` with `qty` (`triggers.get`) to see
+how much filled. Trigger events (`triggers.list_events`,
+`triggers.subscribe_events`) carry no POV configuration or progress; read the
+trigger by the event's `trigger_id` for them.
+
 A trailing stop attached to an order that sells buys back, so it requires
 `limit_price` too: the most its exit pays per unit, at least
 `activation_price` when that is set. When it fires, its child is a limit IOC
@@ -2214,6 +2251,9 @@ does not grant `READ_INTERNAL_TRANSFERS` raises `PolyesterAuthError` with code
 `ERROR_CODE_PERMISSION_DENIED` for every request ID, whether the batch exists or
 not, and its message names the action to grant. A key allowed to read transfers
 gets `ERROR_CODE_NOT_FOUND` for an unknown batch and for one it may not read.
+A batch keeps its request ID once it has one, even when it is refused later, so
+`get_batch` reads that refusal and its per-leg reasons too. A batch refused
+before it received a request ID can only be read by its key (below).
 
 A batch that fails with a server error (HTTP 5xx) may or may not have been
 admitted: the error's outcome is unknown (`mutation_outcome_unknown(err)` is
@@ -2276,6 +2316,11 @@ fingerprint in `request_hash`; with the legs given to `batch_create`, a batch
 from another request is refused (`is_batch_request_hash_mismatch`). A key no
 batch was submitted under raises a not-found error and stays free, and an
 abandoned key reads `"abandoned"`. Leave `legs` out to read without the check.
+It is the only read of a batch refused before it received a request ID: that
+batch reads `"refused"` with an empty `request_id`. A source the caller cannot
+read answers `ERROR_CODE_PERMISSION_DENIED` by key, where `get_batch` answers
+not found. Both reads retry an `unavailable` answer (for example while a source
+sub-account's owner cannot be verified) for about 2 seconds, then raise.
 
 ### Dust conversion
 
@@ -2768,6 +2813,13 @@ the list; a root key cannot subscribe to a sub-account's channels.
   channels; live orders use the private WebSocket (see Live orders below).
   ConnectRPC's optional JSON wire mode does not apply to realtime.
   Inbound WebSocket messages are capped at 4 MiB.
+- A private channel names its account or sub-account by its full REST ID,
+  `acc_` and the base58 public ID, as in
+  `private:ledger:balances:acc_6MSXSqCnTag:proto`; a channel with a bare ID is
+  refused when its token is minted. Pass `account_id` as the bare base58 ID (or
+  an `int`): every service `subscribe` and the live order stream build the
+  `acc_` channel for you. A private channel you subscribe to yourself with
+  `realtime.subscribe_proto(...)` needs the `acc_` spelling too.
 - Market trade, user fill (`trades.subscribe`), ledger transfer
   (`transfers.subscribe`) and trigger event (`triggers.subscribe_events`)
   channels publish batches. Each event of a batch is yielded on its own, in

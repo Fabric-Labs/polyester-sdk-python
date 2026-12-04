@@ -177,7 +177,7 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:ledger:balances:{account_id}:proto",
+            channel_template="private:ledger:balances:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_balance_update_bytes,

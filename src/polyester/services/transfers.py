@@ -47,8 +47,10 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         ``since`` is an inclusive lower timestamp bound in microseconds.
         ``transfer_code`` lists only transfers with that reason: a
         ``ledger.v1.TransferCode`` value, the number a row carries in
-        ``LedgerTransfer.transfer_type`` (for example 1000 for ``DEPOSIT``).
-        ``None`` or 0 lists every reason. A page token is bound to its filters,
+        ``LedgerTransfer.transfer_type`` (for example 1000 for ``DEPOSIT``, or
+        1083 for ``LENDING_SUPPLY``; ``catalog_pb2.TransferCode`` in
+        ``polyester.gen.ledger.v1`` names them all). ``None`` or 0 lists every
+        reason. A page token is bound to its filters,
         so continue a filtered listing with the same ``transfer_code``.
         An empty ``next_page_token`` marks the terminal page.
         """
@@ -93,7 +95,7 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[LedgerTransfer]]:
         return await subscribe_account_proto_batch(
             self._realtime,
-            channel_template="private:ledger:transfers:{account_id}:proto",
+            channel_template="private:ledger:transfers:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode_batch=decode_ledger_transfer_batch_bytes,

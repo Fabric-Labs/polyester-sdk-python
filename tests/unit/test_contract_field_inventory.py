@@ -25,6 +25,7 @@ import polyester.gen.ledger.read.v1.statement_export_pb2  # noqa: F401
 import polyester.gen.marketdata.v1.marketdata_pb2  # noqa: F401
 import polyester.gen.orderbook.v1.orderbook_pb2  # noqa: F401
 import polyester.gen.orders.v1.orders_pb2  # noqa: F401
+import polyester.gen.pnl.v1.pnl_pb2  # noqa: F401
 import polyester.gen.transfer.v1.dust_conversion_pb2  # noqa: F401
 import polyester.gen.transfer.v1.internal_transfer_pb2  # noqa: F401
 import polyester.gen.triggers.v1.triggers_pb2  # noqa: F401
@@ -34,6 +35,7 @@ from polyester.services.internal_transfers import AsyncInternalTransfersService
 from polyester.services.lifecycle import AsyncLifecycleService
 from polyester.services.market_data import AsyncMarketDataService
 from polyester.services.orderbook import AsyncOrderbookService
+from polyester.services.pnl import AsyncProfitAndLossService
 from polyester.services.statements import AsyncStatementsService
 from polyester.services.sub_accounts import AsyncSubAccountsService
 from polyester.services.triggers import AsyncTriggersService
@@ -116,6 +118,13 @@ MESSAGES = [
     "triggers.v1.PovTrigger",
     "triggers.v1.PovDetails",
     "changelog.v1.PostArtwork",
+    # Public contract ec4b8d8 (0.94.2).
+    "orders.v1.StaticPeg",
+    "pnl.v1.GetTradingStatisticsRequest",
+    "pnl.v1.TradingStatisticsRange",
+    "pnl.v1.GetTradingStatisticsResponse",
+    "pnl.v1.DailyProfitAndLoss",
+    "pnl.v1.ListDailyProfitAndLossResponse",
 ]
 
 METHODS = {
@@ -142,6 +151,8 @@ METHODS = {
     "orderbook.get": AsyncOrderbookService.get,
     "market_data.get_index_price_candles": AsyncMarketDataService.get_index_price_candles,
     "triggers.create": AsyncTriggersService.create,
+    "pnl.get_trading_statistics": AsyncProfitAndLossService.get_trading_statistics,
+    "pnl.list_daily": AsyncProfitAndLossService.list_daily,
 }
 
 

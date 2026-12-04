@@ -108,6 +108,15 @@ class DailyProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     and transfers in minus withdrawals and transfers out. A day's return is
     ``(end - start - flow) / (start + flow / 2)``. Each is ``None`` when a
     price it needs is not available (``end_equity_usd`` also for today).
+
+    The day's completed sells are counted as for :class:`TradingStatistics`,
+    each ``None`` until the closed figures are published.
+    ``max_drawdown_pct`` is the largest fall in percent of the flow-adjusted
+    return since the requested ``start``, through this day's close
+    (``None`` before a final close, before funding, or without equity or net
+    flow). ``sharpe`` is the annualized Sharpe ratio at this close over the
+    trailing 30 UTC days from ``start`` on, and ``sharpe_days`` the usable
+    daily returns in its sample (0 to 30); it needs at least 14.
     """
 
     day: datetime | None = None
@@ -121,30 +130,67 @@ class DailyProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     start_equity_usd: Decimal | None = None
     end_equity_usd: Decimal | None = None
     net_flow_usd: Decimal | None = None
+    closed_trade_count: int | None = None
+    winning_trade_count: int | None = None
+    untracked_closed_trade_count: int | None = None
+    pre_coverage_closed_trade_count: int | None = None
+    unvalued_closed_trade_count: int | None = None
+    win_rate_pct: Decimal | None = None
+    max_drawdown_pct: Decimal | None = None
+    sharpe: Decimal | None = None
+    sharpe_days: int = 0
 
 
 class DailyProfitAndLossPage(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One page of ``pnl.list_daily``, oldest day first. Every day of the
     range is listed, days without activity included. Pass
-    ``next_page_token`` back as ``page_token``; empty on the last page."""
+    ``next_page_token`` back as ``page_token``; empty on the last page.
+    ``as_of`` is when realized profit and loss was last published, and
+    ``closed_trades_as_of`` (at or before it) the closed-sell figures;
+    ``None`` until those are first published."""
 
     days: list[DailyProfitAndLoss] = []
     next_page_token: str = ""
     as_of: datetime | None = None
+    closed_trades_as_of: datetime | None = None
 
 
 class TradingStatistics(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """``pnl.get_trading_statistics``: the account's trading over a window.
+    """``pnl.get_trading_statistics``: the account's trading over a window
+    or a range of UTC days.
 
     ``trade_count``, ``volume_usd``, ``fees_usd`` and ``realized_pnl_usd``
-    cover the window, today included, filtered by product and market.
+    cover the period, today included, filtered by product and market.
     The return figures cover the whole account over closed UTC days only
     (none for ``today``), and ``return_days`` counts the daily returns they
     use. ``return_pct`` is the time-weighted return and ``max_drawdown_pct``
     the largest fall from a previous peak, both in percent (``1.25`` is
-    1.25%). ``sharpe`` is the annualized Sharpe ratio, a plain ratio; it needs
-    at least 7 daily returns (notice ``"sharpe_insufficient_days"``). Each is
-    ``None`` when it cannot be computed.
+    1.25%). ``sharpe`` is the annualized Sharpe ratio, a plain ratio, over
+    the trailing 30 UTC days ending at the last final close (never before a
+    range's ``start``), and ``sharpe_days`` counts the usable daily returns
+    in its sample (0 to 30): below 14 it is ``None`` with notice
+    ``"sharpe_insufficient_days"``, and a constant return leaves it ``None``
+    too. Each is ``None`` when it cannot be computed.
+
+    Completed sells: ``closed_trade_count`` counts the closed sells with a
+    known cost and a USD value (break-even ones included),
+    ``winning_trade_count`` those with a strictly positive profit after their
+    share of fees, and ``win_rate_pct`` is winners as a percentage of closed
+    sells (``None`` when there are none). ``best_closed_trade_pnl_usd`` and
+    ``worst_closed_trade_pnl_usd`` are the highest and lowest of their
+    realized profits. Sells left out are counted apart:
+    ``untracked_closed_trade_count`` (every unit of unknown cost),
+    ``pre_coverage_closed_trade_count`` (earlier orders before the available
+    order history) and ``unvalued_closed_trade_count`` (no USD price).
+    ``closed_trades_as_of`` is when these figures were last published, at or
+    before ``as_of``: compare the two, as a sell closed between them counts
+    in one and not yet in the other. Before their first publication every
+    closed figure and ``closed_trades_as_of`` are ``None``, with notice
+    ``"closed_trades_pending_publication"``; a ``0`` count with a timestamp
+    means no qualifying close. Notice ``"closed_trade_coverage_unavailable"``
+    means order history does not cover the period, and
+    ``coverage_start_time`` is the earliest covered time of the requested
+    market when the period starts before it.
     """
 
     window_start: datetime | None = None
@@ -158,3 +204,14 @@ class TradingStatistics(msgspec.Struct, kw_only=True, omit_defaults=True):
     max_drawdown_pct: Decimal | None = None
     sharpe: Decimal | None = None
     return_days: int = 0
+    closed_trade_count: int | None = None
+    winning_trade_count: int | None = None
+    untracked_closed_trade_count: int | None = None
+    pre_coverage_closed_trade_count: int | None = None
+    unvalued_closed_trade_count: int | None = None
+    win_rate_pct: Decimal | None = None
+    best_closed_trade_pnl_usd: Decimal | None = None
+    worst_closed_trade_pnl_usd: Decimal | None = None
+    closed_trades_as_of: datetime | None = None
+    coverage_start_time: datetime | None = None
+    sharpe_days: int = 0

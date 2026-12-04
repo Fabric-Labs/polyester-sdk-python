@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from polyester.codecs.scalars import UINT64_MAX, id_to_int
+from polyester.codecs.scalars import parse_rest_account_id
 from polyester.errors import (
     PolyesterAuthError,
     PolyesterRealtimeError,
@@ -36,8 +36,8 @@ _MAX_SUBACCOUNT_LIST_BYTES = 4 * 1024 * 1024
 # A server unsubscribe code at or above this asks the client to subscribe again;
 # a lower one ends the subscription.
 _UNSUBSCRIBE_TEMPORARY_FROM = 2500
-# The private channels a sub-account's access governs. The ID follows, then an
-# optional ":proto".
+# The private channels a sub-account's access governs. The REST account ID
+# (acc_ and base58) follows, then an optional ":proto".
 _SUBACCOUNT_CHANNEL_PREFIXES = (
     "private:ledger:balances:",
     "private:ledger:transfers:",
@@ -97,7 +97,7 @@ def subaccount_channel_id(channel: str) -> int | None:
         if not rest or ":" in rest:
             return None
         try:
-            return id_to_int(rest, "account_id")
+            return parse_rest_account_id(rest)
         except PolyesterValidationError:
             return None
     return None
@@ -278,14 +278,10 @@ class SubaccountAccess:
 
 
 def _listed_id(value: Any) -> int:
-    # The list reports IDs in decimal; a decimal with no zero digit also reads as
-    # base58, so decimal comes first.
-    if isinstance(value, str) and value.isdecimal():
-        parsed = int(value)
-        if parsed > UINT64_MAX:
-            raise ValueError("id exceeds uint64 range")
-        return parsed
-    return id_to_int(value, "id")
+    # The list reports each sub-account by its REST ID, acc_ and base58. Any
+    # other spelling makes the whole answer invalid: it is never read as
+    # another account.
+    return parse_rest_account_id(value, "id")
 
 
 def _has_role(role: Any) -> bool:

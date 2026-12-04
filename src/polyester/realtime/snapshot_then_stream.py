@@ -226,6 +226,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             return True
 
     async def aclose(self) -> None:
+        # A stream closed while open closes its connection once.
+        self._notify_close()
         self._disposed = True
         self._generation += 1
         with self._state_lock:
@@ -257,6 +259,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         with self._state_lock:
             self._ready = False
             self._pending.clear()
+        self._notify_close()
         self._notify(self._on_terminal)
         self._realtime._untrack_managed(self)
 
@@ -475,7 +478,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
 
     def _notify_close(self) -> None:
         """Run on_close once per open connection: not again for each failed
-        attempt to resubscribe after it."""
+        attempt to resubscribe after it, and once when the stream ends while
+        open, so on_open and on_close always pair."""
         if self._open:
             self._open = False
             self._notify(self._on_close)
@@ -505,6 +509,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         with self._state_lock:
             self._ready = False
             self._pending.clear()
+        self._notify_close()
         self._notify(self._on_terminal)
         runner = self._runner_task
         if runner is not None and runner is not asyncio.current_task() and not runner.done():

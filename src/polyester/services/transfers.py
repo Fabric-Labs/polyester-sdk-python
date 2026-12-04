@@ -93,7 +93,7 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[LedgerTransfer]]:
         return await subscribe_account_proto_batch(
             self._realtime,
-            channel_template="private:ledger:transfers:{account_id}:proto",
+            channel_template="private:ledger:transfers:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode_batch=decode_ledger_transfer_batch_bytes,

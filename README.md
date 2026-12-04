@@ -268,8 +268,10 @@ scripts; see below). `from_env()` also reads `POLYESTER_ENV=devnet|testnet`.
 `api_private_key` accepts the 64-character hex Ed25519 secret from key creation,
 or raw 32-byte key material.
 
-`default_account_id` is the **Account ID** string from your Profile page. Use the
-value exactly as shown in the app. Do not use an internal numeric id.
+`default_account_id` is the **Account ID** string from your Profile page: its
+base58 public ID, without the `acc_` prefix REST shows before it. Do not use an
+internal numeric id. The SDK adds `acc_` itself where REST and private realtime
+channel names need it.
 An account username is optional; Account-ID-based authentication and private
 channel scoping are valid without one.
 
@@ -2791,6 +2793,13 @@ the list; a root key cannot subscribe to a sub-account's channels.
   channels; live orders use the private WebSocket (see Live orders below).
   ConnectRPC's optional JSON wire mode does not apply to realtime.
   Inbound WebSocket messages are capped at 4 MiB.
+- A private channel names its account or sub-account by its full REST ID,
+  `acc_` and the base58 public ID, as in
+  `private:ledger:balances:acc_6MSXSqCnTag:proto`; a channel with a bare ID is
+  refused when its token is minted. Pass `account_id` as the bare base58 ID (or
+  an `int`): every service `subscribe` and the live order stream build the
+  `acc_` channel for you. A private channel you subscribe to yourself with
+  `realtime.subscribe_proto(...)` needs the `acc_` spelling too.
 - Market trade, user fill (`trades.subscribe`), ledger transfer
   (`transfers.subscribe`) and trigger event (`triggers.subscribe_events`)
   channels publish batches. Each event of a batch is yielded on its own, in

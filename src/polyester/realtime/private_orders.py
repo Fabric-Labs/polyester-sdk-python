@@ -27,7 +27,7 @@ from polyester.codecs.decode.private_orders import (
     private_orders_unit_from_proto,
     stale_order_ids_from_proto,
 )
-from polyester.codecs.scalars import format_id, parse_account_id
+from polyester.codecs.scalars import parse_account_id, rest_account_id
 from polyester.errors import (
     PolyesterAuthError,
     PolyesterRealtimeError,
@@ -84,8 +84,10 @@ def private_ws_url(api_url: str) -> str:
 
 
 def private_orders_channel(account_id: str | int) -> str:
-    """The channel a subscribe token is minted for (base form, base58 account)."""
-    return f"private:spot:orders:{format_id(account_id)}"
+    """The channel a subscribe token is minted for: its base form, naming the
+    account by its REST ID (``acc_`` and base58). The subscribe frame itself
+    still carries the account as a fixed64."""
+    return f"private:spot:orders:{rest_account_id(account_id)}"
 
 
 def _backoff_delay(attempt: int) -> float:

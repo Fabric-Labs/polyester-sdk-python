@@ -968,7 +968,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[Trigger]]:
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:spot:triggers:{account_id}:proto",
+            channel_template="private:spot:triggers:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=self._decode_trigger,
@@ -981,7 +981,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[TriggerEvent]]:
         return await subscribe_account_proto_batch(
             self._realtime,
-            channel_template="private:spot:triggers:events:{account_id}:proto",
+            channel_template="private:spot:triggers:events:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode_batch=functools.partial(decode_trigger_event_batch_bytes, symbols=self._symbol),

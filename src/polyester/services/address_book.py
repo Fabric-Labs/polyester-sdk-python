@@ -262,7 +262,7 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:address-books:{account_id}:proto",
+            channel_template="private:auth:address-books:acc_{account_id}:proto",
             account_id=root_account_public_id,
             default_account_id=self._default_account_id,
             decode=decode_address_book_invalidation_bytes,

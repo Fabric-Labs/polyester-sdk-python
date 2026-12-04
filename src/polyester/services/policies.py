@@ -37,7 +37,7 @@ class AsyncPoliciesService(BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:subaccount-policies:{account_id}:proto",
+            channel_template="private:auth:subaccount-policies:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_subaccount_policy_bytes,
@@ -55,7 +55,7 @@ class AsyncPoliciesService(BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:api-policies:{account_id}:proto",
+            channel_template="private:auth:api-policies:acc_{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_api_policy_bytes,

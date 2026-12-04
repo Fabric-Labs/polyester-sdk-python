@@ -82,6 +82,7 @@ if TYPE_CHECKING:
     )
     from polyester.models.auth import AccountIdentity
     from polyester.models.realtime import AddressBookViewInvalidation
+    from polyester.realtime.events import SubscriptionEvent
     from polyester.services._scope import AccountScope
 
 P = ParamSpec("P")
@@ -260,7 +261,7 @@ class SyncProfileService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[AccountIdentity], object],
+        on_event: Callable[[SubscriptionEvent[AccountIdentity]], object],
         on_error: Callable[[Exception], object] | None = None,
     ) -> SyncSubscription:
         return self._subscribe_sync("subscribe_identity", on_event, on_error)
@@ -291,7 +292,7 @@ class SyncMarketDataService(_SyncSubscribeService):
     def subscribe_trades_sync(
         self,
         *,
-        on_event: Callable[[Any], object],
+        on_event: Callable[[SubscriptionEvent[Any]], object],
         on_error: Callable[[Exception], object] | None = None,
         symbol: str | None = None,
         symbol_id: int | None = None,
@@ -304,7 +305,7 @@ class SyncMarketDataService(_SyncSubscribeService):
     def subscribe_candles_sync(
         self,
         *,
-        on_event: Callable[[Candle], object],
+        on_event: Callable[[SubscriptionEvent[Candle]], object],
         on_error: Callable[[Exception], object] | None = None,
         symbol: str | None = None,
         symbol_id: int | None = None,
@@ -364,7 +365,7 @@ class SyncZipperService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[ZippedAssetSupplyBatch], object],
+        on_event: Callable[[SubscriptionEvent[ZippedAssetSupplyBatch]], object],
         on_error: Callable[[Exception], object] | None = None,
         patch_catalog: bool = True,
     ) -> SyncSubscription:
@@ -383,7 +384,7 @@ class SyncHeatmapService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[ApiData], object],
+        on_event: Callable[[SubscriptionEvent[ApiData]], object],
         on_error: Callable[[Exception], object] | None = None,
         symbol: str | None = None,
         symbol_id: int | None = None,
@@ -416,7 +417,7 @@ class SyncLifecycleService(_SyncSubscribeService):
     def subscribe_open_flows_sync(
         self,
         *,
-        on_event: Callable[[LifecycleFlowSummary], object],
+        on_event: Callable[[SubscriptionEvent[LifecycleFlowSummary]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -428,7 +429,7 @@ class SyncLifecycleService(_SyncSubscribeService):
     def subscribe_flow_detail_sync(
         self,
         *,
-        on_event: Callable[[LifecycleFlowSummary], object],
+        on_event: Callable[[SubscriptionEvent[LifecycleFlowSummary]], object],
         on_error: Callable[[Exception], object] | None = None,
         flow_id: str,
     ) -> SyncSubscription:
@@ -447,7 +448,7 @@ class SyncBalancesService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[ledger_read_pb2.BalanceUpdate], object],
+        on_event: Callable[[SubscriptionEvent[ledger_read_pb2.BalanceUpdate]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -580,7 +581,7 @@ class SyncTradesService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[UserTrade], object],
+        on_event: Callable[[SubscriptionEvent[UserTrade]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -609,7 +610,7 @@ class SyncTriggersService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[Trigger], object],
+        on_event: Callable[[SubscriptionEvent[Trigger]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -619,7 +620,7 @@ class SyncTriggersService(_SyncSubscribeService):
     def subscribe_events_sync(
         self,
         *,
-        on_event: Callable[[TriggerEvent], object],
+        on_event: Callable[[SubscriptionEvent[TriggerEvent]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -636,7 +637,7 @@ class SyncTransfersService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[LedgerTransfer], object],
+        on_event: Callable[[SubscriptionEvent[LedgerTransfer]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -719,7 +720,7 @@ class SyncApiKeysService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[ApiKeySummary], object],
+        on_event: Callable[[SubscriptionEvent[ApiKeySummary]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -736,7 +737,7 @@ class SyncPoliciesService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[SubaccountPolicy], object],
+        on_event: Callable[[SubscriptionEvent[SubaccountPolicy]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -748,7 +749,7 @@ class SyncPoliciesService(_SyncSubscribeService):
     def subscribe_api_policies_sync(
         self,
         *,
-        on_event: Callable[[ApiPolicy], object],
+        on_event: Callable[[SubscriptionEvent[ApiPolicy]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -774,7 +775,7 @@ class SyncSubAccountsService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[SubAccount], object],
+        on_event: Callable[[SubscriptionEvent[SubAccount]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -784,7 +785,7 @@ class SyncSubAccountsService(_SyncSubscribeService):
     def subscribe_api_keys_sync(
         self,
         *,
-        on_event: Callable[[ApiKeySummary], object],
+        on_event: Callable[[SubscriptionEvent[ApiKeySummary]], object],
         on_error: Callable[[Exception], object] | None = None,
         account_id: str | int | None = None,
     ) -> SyncSubscription:
@@ -815,7 +816,7 @@ class SyncAddressBookService(_SyncSubscribeService):
     def subscribe_sync(
         self,
         *,
-        on_event: Callable[[AddressBookViewInvalidation], object],
+        on_event: Callable[[SubscriptionEvent[AddressBookViewInvalidation]], object],
         on_error: Callable[[Exception], object] | None = None,
         root_account_public_id: str | int | None = None,
     ) -> SyncSubscription:

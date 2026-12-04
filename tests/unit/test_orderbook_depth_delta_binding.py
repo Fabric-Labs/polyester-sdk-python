@@ -16,6 +16,7 @@ from polyester.models.realtime import OrderBookDeltaUpdate
 from polyester.orderbook.local_book import apply_delta, build_orderbook_data
 from polyester.realtime.client import AsyncSubscription
 from polyester.services.orderbook import AsyncOrderbookService
+from tests.unit.support import PublicationQueue
 
 
 def _catalogs() -> CatalogManager:
@@ -218,7 +219,7 @@ def test_decoded_and_rendered_levels_are_bound_to_their_market() -> None:
 
 
 async def test_managed_snapshot_and_delta_views_are_bound_to_their_market(monkeypatch) -> None:
-    queue: asyncio.Queue = asyncio.Queue()
+    queue: asyncio.Queue = PublicationQueue()
     realtime = MagicMock()
     realtime.subscribe_proto = AsyncMock(
         return_value=AsyncSubscription(queue=queue, close=asyncio.Event())

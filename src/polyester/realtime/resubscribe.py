@@ -173,11 +173,19 @@ class SubaccountAccess:
         else:
             self._removed.discard(update.id)
 
+    def resumable(self, channel: str) -> int | None:
+        """The sub-account whose access decides whether a subscription to
+        ``channel`` that the server ended may be resumed, on a client that can
+        read the list; ``None`` when it may not."""
+        client = self._client
+        if client._credentials is None or not client._api_url:
+            return None
+        return subaccount_channel_id(channel)
+
     async def await_resume(self, channel: str, attempt: ResubscribeAttempt) -> None:
         """Return when ``channel`` may be subscribed again; raise why it may not."""
-        client = self._client
-        account = subaccount_channel_id(channel)
-        if account is None or client._credentials is None or not client._api_url:
+        account = self.resumable(channel)
+        if account is None:
             raise attempt.unsubscribed.ended(channel, "not_resubscribable")
         while True:
             if account in self._removed:

@@ -20,6 +20,7 @@ from polyester.gen.marketdata.v1.marketdata_pb2 import MarketTrade, MarketTradeB
 from polyester.gen.orders.v1.orders_read_pb2 import UserTrade, UserTradeBatch
 from polyester.gen.triggers.v1.triggers_pb2 import TriggerEvent, TriggerEventBatch
 from polyester.realtime.client import AsyncRealtimeClient
+from tests.unit.support import next_publication
 
 ACK_CONNECT = bytes([2, 8, 1])
 ACK_SUBSCRIBE = bytes([2, 8, 2])
@@ -173,7 +174,7 @@ async def test_market_trade_subscription_emits_each_batched_trade() -> None:
     with patch("polyester.realtime.client.websockets.connect", return_value=ws):
         sub = await client.subscribe_market_trades(7, quantity_scale=2)
         ws.release.set()
-        received = [await asyncio.wait_for(sub.__anext__(), timeout=1.0) for _ in range(3)]
+        received = [await asyncio.wait_for(next_publication(sub), timeout=1.0) for _ in range(3)]
         await sub.aclose()
 
     assert [t.match_id for t in received] == ["1", "2", "3"]
@@ -198,7 +199,7 @@ async def test_batch_member_error_reaches_on_error_and_stream_continues() -> Non
         )
         sub.set_on_error(errors.append)
         ws.release.set()
-        received = [await asyncio.wait_for(sub.__anext__(), timeout=1.0) for _ in range(3)]
+        received = [await asyncio.wait_for(next_publication(sub), timeout=1.0) for _ in range(3)]
         alive = sub.is_alive
         await sub.aclose()
 

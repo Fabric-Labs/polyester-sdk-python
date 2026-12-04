@@ -6,6 +6,7 @@ from polyester.codecs.realtime_decode import (
 )
 from polyester.models.policies import ApiPolicy, SubaccountPolicy
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._realtime_subscribe import subscribe_account_proto
 
@@ -28,7 +29,7 @@ class AsyncPoliciesService(BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[SubaccountPolicy]:
+    ) -> AsyncSubscription[SubscriptionEvent[SubaccountPolicy]]:
         """Updates of the account's own sub-account policies. An API key needs
         ``READ_SUBACCOUNT_POLICIES``; a token refusal raises with the read's
         own error code. Records reached through a delegated sub-account role stream on a separate
@@ -46,7 +47,7 @@ class AsyncPoliciesService(BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[ApiPolicy]:
+    ) -> AsyncSubscription[SubscriptionEvent[ApiPolicy]]:
         """Updates of the account's own API-key policies. An API key needs
         ``READ_API_POLICIES``; a token refusal raises with the read's own
         error code. Records reached through a delegated sub-account role stream on a separate

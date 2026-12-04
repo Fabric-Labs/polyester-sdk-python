@@ -11,6 +11,7 @@ from polyester.gen.chain.zipper.v1.zipper_connect import ZipperServiceClient
 from polyester.gen.chain.zipper.v1.zipper_pb2 import GetDepositWithdrawConfigRequest
 from polyester.models.zipper import DepositWithdrawConfig, ZippedAssetSupplyBatch
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService, CatalogWait
 from polyester.services._generated import unary_public_decoded
 from polyester.services._realtime_subscribe import subscribe_public_proto
@@ -61,7 +62,7 @@ class AsyncZipperService(BaseService):
         self,
         *,
         patch_catalog: bool = True,
-    ) -> AsyncSubscription[ZippedAssetSupplyBatch]:
+    ) -> AsyncSubscription[SubscriptionEvent[ZippedAssetSupplyBatch]]:
         # Each update is decoded with its asset's catalog quantity scale.
         await self._ensure_catalogs()
         decode = self._decode_supply_batch

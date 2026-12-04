@@ -1,7 +1,6 @@
-"""A private order subscription counts each reconnect, as every subscription does.
-
-``resubscribed`` and ``take_resubscribed()`` move on each successful resume
-after a gap and never on the first connect. Driven through the public
+"""A private order subscription reports each resume in band:
+``PrivateOrdersDisconnected``, then ``PrivateOrdersConnected``, resuming from
+its last applied cursor. Driven through the public
 ``AsyncPolyester.realtime.subscribe_private_orders`` against a local
 ``/v1/ws/private`` server that drops its socket without a close frame.
 """
@@ -82,58 +81,36 @@ async def resume(server: FakePrivateWsServer, sub_id: str, cursor: str) -> FakeC
     return conn
 
 
-def assert_no_reconnect_pending(sub: AsyncSubscription[Any], count: int) -> None:
-    assert sub.resubscribed == count
-    assert sub.take_resubscribed() is False
-
-
-def assert_one_reconnect_taken(sub: AsyncSubscription[Any], count: int) -> None:
-    assert sub.resubscribed == count
-    assert sub.take_resubscribed() is True
-    assert sub.take_resubscribed() is False
-    assert sub.resubscribed == count
-
-
-async def test_each_resume_after_an_abrupt_drop_is_counted_once(
+async def test_each_resume_after_an_abrupt_drop_reports_disconnected_then_connected(
     client: AsyncPolyester,
     server: FakePrivateWsServer,
 ) -> None:
     sub, first = await subscribe(client, server)
-    # The first connect is not a reconnect.
-    assert_no_reconnect_pending(sub, 0)
     await first.snapshot("s1", "c1", [order(1)])
     await first.send("s1", 4, ready=pb.Ready())
     assert isinstance(await next_event(sub), PrivateOrdersSnapshot)
     assert isinstance(await next_event(sub), PrivateOrdersReady)
-    assert_no_reconnect_pending(sub, 0)
 
     await drop(first, sub)
-    # A gap that has not resumed yet is no reconnect either.
-    assert_no_reconnect_pending(sub, 0)
     second = await resume(server, "s2", "c1")
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
-    assert_one_reconnect_taken(sub, 1)
     # The resumed subscription still reaches Ready and moves its cursor.
     await second.send("s2", 1, ready=pb.Ready())
     assert isinstance(await next_event(sub), PrivateOrdersReady)
     await second.send("s2", 2, unit=pb.Unit(prev_cursor="c1", next_cursor="c2", orders=[order(2)]))
     assert isinstance(await next_event(sub), PrivateOrdersUnit)
-    assert_no_reconnect_pending(sub, 1)
 
     await drop(second, sub)
-    assert_no_reconnect_pending(sub, 1)
     third = await resume(server, "s3", "c2")
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
-    assert_one_reconnect_taken(sub, 2)
     await third.send("s3", 1, ready=pb.Ready())
     assert isinstance(await next_event(sub), PrivateOrdersReady)
     await third.send("s3", 2, unit=pb.Unit(prev_cursor="c2", next_cursor="c3", orders=[order(3)]))
     assert isinstance(await next_event(sub), PrivateOrdersUnit)
-    assert_no_reconnect_pending(sub, 2)
     assert len(server.all) == 3
 
 
-async def test_reconnects_not_taken_in_between_report_once(
+async def test_repeated_resumes_report_each_drop(
     client: AsyncPolyester,
     server: FakePrivateWsServer,
 ) -> None:
@@ -146,10 +123,9 @@ async def test_reconnects_not_taken_in_between_report_once(
     await drop(second, sub)
     await resume(server, "s3", "c1")
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
-    assert_one_reconnect_taken(sub, 2)
 
 
-async def test_a_resubscribe_on_the_same_connection_is_a_reconnect(
+async def test_a_resubscribe_on_the_same_connection_reports_the_gap(
     client: AsyncPolyester,
     server: FakePrivateWsServer,
 ) -> None:
@@ -162,14 +138,12 @@ async def test_a_resubscribe_on_the_same_connection_is_a_reconnect(
     retry = await conn.expect("subscribe")
     assert retry.cursor == "c1"
     assert isinstance(await next_event(sub), PrivateOrdersDisconnected)
-    assert_no_reconnect_pending(sub, 0)
     await conn.send("s2", subscribed=pb.Subscribed(id=retry.id, account=ACCOUNT))
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
-    assert_one_reconnect_taken(sub, 1)
     assert len(server.all) == 1
 
 
-async def test_a_consumer_first_connected_by_a_resume_counts_no_reconnect(
+async def test_a_consumer_first_connected_by_a_resume_gets_its_snapshot(
     client: AsyncPolyester,
     server: FakePrivateWsServer,
 ) -> None:
@@ -188,8 +162,6 @@ async def test_a_consumer_first_connected_by_a_resume_counts_no_reconnect(
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
     assert isinstance(await next_event(joiner), PrivateOrdersConnected)
     assert isinstance(await next_event(joiner), PrivateOrdersSnapshot)
-    assert_one_reconnect_taken(sub, 1)
-    assert_no_reconnect_pending(joiner, 0)
 
     await second.send("s2", 1, ready=pb.Ready())
     assert isinstance(await next_event(sub), PrivateOrdersReady)
@@ -199,5 +171,3 @@ async def test_a_consumer_first_connected_by_a_resume_counts_no_reconnect(
     await resume(server, "s3", "c1")
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
     assert isinstance(await next_event(joiner), PrivateOrdersConnected)
-    assert_one_reconnect_taken(sub, 2)
-    assert_one_reconnect_taken(joiner, 1)

@@ -12,6 +12,7 @@ from polyester.gen.orderbook.v1 import orderbook_pb2
 from polyester.models.realtime import OrderBookDeltaUpdate
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription, _TerminalRealtimeError
 from polyester.services.orderbook import AsyncOrderbookService
+from tests.unit.support import PublicationQueue, next_publication
 
 ACK = bytes.fromhex("020802")
 FIRST = bytes.fromhex("0b2209220722056669727374")
@@ -50,7 +51,7 @@ async def test_setup_preserves_publications(frames: list[bytes]) -> None:
         received = []
         try:
             while True:
-                item = await asyncio.wait_for(anext(sub), 10)
+                item = await asyncio.wait_for(next_publication(sub), 10)
                 received.append(item)
                 if item == b"control":
                     break
@@ -71,7 +72,7 @@ class BookHarness:
                 ]
             }
         )
-        self.queue = asyncio.Queue()
+        self.queue = PublicationQueue()
         self.transport_sub = AsyncSubscription(queue=self.queue, close=asyncio.Event())
         self.rt = MagicMock()
         # An open client: a MagicMock attribute would read as closed.

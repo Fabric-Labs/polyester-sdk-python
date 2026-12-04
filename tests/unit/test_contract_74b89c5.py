@@ -42,6 +42,7 @@ from polyester.gen.pnl.v1 import pnl_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models import AssetBalance
+from polyester.realtime import Disconnected, Resumed
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.resubscribe import SubaccountAccess
 from polyester.services import _retry
@@ -53,6 +54,7 @@ from tests.hardening_support import (
     connect_proto_response,
     make_test_credentials,
 )
+from tests.unit.support import next_publication
 from tests.unit.test_server_unsubscribe import (
     FAST,
     SUB_ID,
@@ -269,7 +271,7 @@ async def test_balance_stream_yields_each_update_as_published() -> None:
         ):
             await server.push(channel, publication(message.SerializeToString()))
         async with asyncio.timeout(5):
-            received = [await anext(sub) for _ in range(4)]
+            received = [await next_publication(sub) for _ in range(4)]
 
         # The generated message as published, not an SDK model.
         assert all(type(u) is ledger_read_pb2.BalanceUpdate for u in received)
@@ -296,19 +298,19 @@ async def test_balance_stream_yields_each_update_as_published() -> None:
         assert funding.trading_epoch == 0
         (funding_balance,) = funding.balances
         assert funding_balance.HasField("funding") and not funding_balance.HasField("trading")
-        assert sub.take_resubscribed() is False
 
-        # The reconnect signal is unchanged: clients reload on it.
+        # A resume this server cannot recover is a gap: clients reload on it.
         await server.push(channel, unsubscribe(channel))
         await server.wait_subscribed(channel)
         await server.push(channel, publication(_trading_update(45).SerializeToString()))
         async with asyncio.timeout(5):
-            assert (await anext(sub)).trading_sequence == 45
-        assert sub.take_resubscribed() is True
+            assert isinstance(await anext(sub), Disconnected)
+            assert await anext(sub) == Resumed(recovered=False)
+            assert (await next_publication(sub)).trading_sequence == 45
         await realtime.aclose()
 
 
-def test_sync_balance_handle_reports_reconnects_without_an_update(monkeypatch) -> None:
+def test_sync_balance_handle_delivers_reconnects_in_band(monkeypatch) -> None:
     from polyester import Polyester
     from polyester.realtime.client import AsyncSubscription
 
@@ -321,62 +323,25 @@ def test_sync_balance_handle_reports_reconnects_without_an_update(monkeypatch) -
 
     monkeypatch.setattr(AsyncBalancesService, "subscribe", subscribe)
     events: list[object] = []
+    delivered = threading.Event()
+
+    def on_event(event: object) -> None:
+        events.append(event)
+        if len(events) == 2:
+            delivered.set()
+
     client = Polyester(hydrate_catalogs=False)
     try:
-        handle = client.balances.subscribe_sync(on_event=events.append)
-        assert handle.take_resubscribed() is False
-        assert handle.resubscribed == 0
-        # A reconnect with no update after it: the account is idle.
-        reconnected = threading.Event()
-
-        def reconnect() -> None:
-            made[0]._mark_resubscribed()
-            reconnected.set()
-
-        client._loop.call_soon_threadsafe(reconnect)
-        assert reconnected.wait(5)
-        assert handle.resubscribed == 1
-        assert handle.take_resubscribed() is True
-        assert handle.take_resubscribed() is False
-        assert events == []
+        handle = client.balances.subscribe_sync(on_event=on_event)
+        # A drop and a resume with no update after it: the account is idle.
+        dropped = Disconnected()
+        client._loop.call_soon_threadsafe(made[0]._queue.put_nowait, dropped)
+        client._loop.call_soon_threadsafe(made[0]._queue.put_nowait, Resumed(recovered=False))
+        assert delivered.wait(5)
+        assert events == [dropped, Resumed(recovered=False)]
         handle.close()
     finally:
         client.close()
-
-
-def test_sync_handle_take_never_loses_or_repeats_a_reconnect() -> None:
-    from polyester.realtime.client import AsyncSubscription
-    from polyester.sync_subscribe import SyncSubscription
-
-    loop = asyncio.new_event_loop()
-    try:
-        sub: AsyncSubscription = AsyncSubscription(queue=asyncio.Queue(), close=asyncio.Event())
-
-        async def close() -> None:
-            return None
-
-        handle = SyncSubscription(loop, close_coro=close, holder={"sub": sub, "closed": False})
-        marks = 20_000
-        taken = 0
-        done = threading.Event()
-
-        def mark() -> None:
-            for _ in range(marks):
-                sub._mark_resubscribed()
-            done.set()
-
-        marker = threading.Thread(target=mark)
-        marker.start()
-        while not done.is_set():
-            taken += handle.take_resubscribed()
-        marker.join()
-        taken += handle.take_resubscribed()
-        assert handle.resubscribed == marks
-        # Each take saw a distinct pending reconnect, and the last one was not lost.
-        assert 1 <= taken <= marks
-        assert handle.take_resubscribed() is False
-    finally:
-        loop.close()
 
 
 def test_balance_update_keeps_unknown_values_and_fields() -> None:

@@ -34,6 +34,7 @@ from polyester.services.orders import AsyncOrdersService
 from polyester.services.withdraw import AsyncWithdrawService
 from polyester.types.money import AssetAmount
 from tests.hardening_support import make_test_credentials
+from tests.unit.support import PublicationQueue
 from tests.unit.test_private_orders_stream import FakePrivateWsServer, Tokens
 from tests.unit.test_request_builder_regressions import capture_transport
 
@@ -162,7 +163,7 @@ async def test_managed_book_coarse_buckets_snapshot_change_and_delta(
     catalogs.hydrate_spot_config(
         {"pairs": [{"symbol": symbol, "symbol_id": 1, "base_quantity_scale": 8}]}
     )
-    queue = asyncio.Queue()
+    queue = PublicationQueue()
     realtime = MagicMock()
     realtime.subscribe_proto = AsyncMock(
         return_value=AsyncSubscription(queue=queue, close=asyncio.Event())
@@ -295,7 +296,7 @@ async def test_raw_zero_delta_never_becomes_a_display_bucket(monkeypatch, bucket
     catalogs.hydrate_spot_config(
         {"pairs": [{"symbol": "DOGE-USDT", "symbol_id": 1, "base_quantity_scale": 8}]}
     )
-    queue = asyncio.Queue()
+    queue = PublicationQueue()
     realtime = MagicMock()
     realtime.subscribe_proto = AsyncMock(
         return_value=AsyncSubscription(queue=queue, close=asyncio.Event())
@@ -347,7 +348,7 @@ async def test_raw_zero_bid_outside_the_requested_depth_waits_for_a_reset(monkey
     catalogs.hydrate_spot_config(
         {"pairs": [{"symbol": "DOGE-USDT", "symbol_id": 1, "base_quantity_scale": 8}]}
     )
-    queue = asyncio.Queue()
+    queue = PublicationQueue()
     realtime = MagicMock()
     realtime.subscribe_proto = AsyncMock(
         return_value=AsyncSubscription(queue=queue, close=asyncio.Event())

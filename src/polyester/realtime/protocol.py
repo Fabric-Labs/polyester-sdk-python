@@ -15,6 +15,35 @@ class ProtocolError:
 
 
 @dataclass(frozen=True)
+class Publication:
+    data: bytes
+    # The publication's offset in the channel's stream; 0 when the channel
+    # keeps no stream position.
+    offset: int = 0
+
+
+@dataclass(frozen=True)
+class StreamPosition:
+    """A channel's stream position: the epoch names one run of the stream,
+    and the offset counts publications within it."""
+
+    epoch: str
+    offset: int
+
+
+@dataclass(frozen=True)
+class Subscribed:
+    """What a SubscribeResult says about the channel's stream."""
+
+    # None when the channel keeps no stream position (no epoch).
+    position: StreamPosition | None = None
+    # Every publication missed since the position the subscribe asked to
+    # recover from is in ``publications``.
+    recovered: bool = False
+    publications: tuple[Publication, ...] = ()
+
+
+@dataclass(frozen=True)
 class Reply:
     id: int
     error: ProtocolError | None
@@ -22,11 +51,8 @@ class Reply:
     # be renewed within ``ttl`` seconds when ``expires`` is set.
     expires: bool = False
     ttl: int = 0
-
-
-@dataclass(frozen=True)
-class Publication:
-    data: bytes
+    # A subscribe result's stream position and recovery outcome.
+    subscribed: Subscribed | None = None
 
 
 @dataclass(frozen=True)
@@ -49,10 +75,22 @@ def connect_command(command_id: int, token: str | None = None) -> bytes:
     return _command(command_id, 4, request)
 
 
-def subscribe_command(command_id: int, channel: str, token: str | None = None) -> bytes:
+def subscribe_command(
+    command_id: int,
+    channel: str,
+    token: str | None = None,
+    recover: StreamPosition | None = None,
+) -> bytes:
+    """Command.subscribe = 5: SubscribeRequest { channel = 1, token = 2,
+    recover = 3, epoch = 6, offset = 7 }. With ``recover``, the server returns
+    the publications after that position when it still has them all."""
     request = _string_field(1, channel)
     if token:
         request += _string_field(2, token)
+    if recover is not None:
+        request += _varint_field(3, 1)
+        request += _string_field(6, recover.epoch)
+        request += _varint_field(7, recover.offset)
     return _command(command_id, 5, request)
 
 
@@ -93,6 +131,7 @@ def _decode_reply(data: bytes, incoming: list[Incoming]) -> None:
     error: ProtocolError | None = None
     expires = False
     ttl = 0
+    subscribed: Subscribed | None = None
     saw_push = False
     while cursor.remaining:
         field, wire = cursor.key()
@@ -104,11 +143,14 @@ def _decode_reply(data: bytes, incoming: list[Incoming]) -> None:
             saw_push = True
             _decode_push(cursor.length_delimited(), incoming)
         elif field in _EXPIRY_FIELDS and wire == 2:
-            expires, ttl = _decode_expiry(cursor.length_delimited(), _EXPIRY_FIELDS[field])
+            result = cursor.length_delimited()
+            expires, ttl = _decode_expiry(result, _EXPIRY_FIELDS[field])
+            if field == 6:
+                subscribed = _decode_subscribed(result)
         else:
             cursor.skip(wire)
     if reply_id or error is not None or not saw_push:
-        incoming.append(Reply(reply_id, error, expires, ttl))
+        incoming.append(Reply(reply_id, error, expires, ttl, subscribed))
 
 
 # Reply result fields and their (expires, ttl) fields: ConnectResult (5) and
@@ -132,6 +174,35 @@ def _decode_expiry(data: bytes, fields: tuple[int, int]) -> tuple[bool, int]:
         else:
             cursor.skip(wire)
     return expires, ttl
+
+
+def _decode_subscribed(data: bytes) -> Subscribed:
+    """SubscribeResult { epoch = 6, publications = 7, recovered = 8, offset = 9 }."""
+    cursor = _Cursor(data)
+    epoch = ""
+    offset = 0
+    recovered = False
+    publications: list[Incoming] = []
+    while cursor.remaining:
+        field, wire = cursor.key()
+        if (field, wire) == (6, 2):
+            try:
+                epoch = cursor.length_delimited().decode()
+            except UnicodeDecodeError as exc:
+                raise PolyesterRealtimeError("invalid Centrifugo epoch UTF-8") from exc
+        elif (field, wire) == (7, 2):
+            _decode_publication(cursor.length_delimited(), publications)
+        elif (field, wire) == (8, 0):
+            recovered = bool(cursor.varint())
+        elif (field, wire) == (9, 0):
+            offset = cursor.varint()
+        else:
+            cursor.skip(wire)
+    return Subscribed(
+        position=StreamPosition(epoch, offset) if epoch else None,
+        recovered=recovered,
+        publications=tuple(p for p in publications if isinstance(p, Publication)),
+    )
 
 
 def _decode_error(data: bytes) -> ProtocolError:
@@ -189,13 +260,20 @@ def _decode_unsubscribe(data: bytes) -> tuple[int, str]:
 
 
 def _decode_publication(data: bytes, incoming: list[Incoming]) -> None:
+    """Publication { data = 4, offset = 6 }; one without a payload adds nothing."""
     cursor = _Cursor(data)
+    payload: bytes | None = None
+    offset = 0
     while cursor.remaining:
         field, wire = cursor.key()
         if (field, wire) == (4, 2):
-            incoming.append(Publication(cursor.length_delimited()))
+            payload = cursor.length_delimited()
+        elif (field, wire) == (6, 0):
+            offset = cursor.varint()
         else:
             cursor.skip(wire)
+    if payload is not None:
+        incoming.append(Publication(payload, offset))
 
 
 def _varint_field(field: int, value: int) -> bytes:

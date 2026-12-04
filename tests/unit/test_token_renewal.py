@@ -8,6 +8,7 @@ import contextlib
 from polyester.codecs.realtime_decode import decode_ledger_transfer_batch_bytes
 from polyester.codecs.scalars import format_id
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.realtime import Publication, Resumed
 from tests.unit.renewal_support import RenewalServer
 
 RENEWAL_ACCOUNT = 2305843009213693953
@@ -32,10 +33,14 @@ async def test_transfer_subscription_renews_short_lived_token_without_reconnect(
         errors: list[BaseException] = []
         sub.set_on_error(errors.append)
         seen: list[float] = []
+        resumes: list[Resumed] = []
 
         async def drain() -> None:
-            async for _ in sub:
-                seen.append(asyncio.get_running_loop().time())
+            async for event in sub:
+                if isinstance(event, Resumed):
+                    resumes.append(event)
+                elif isinstance(event, Publication):
+                    seen.append(asyncio.get_running_loop().time())
 
         consumer = asyncio.create_task(drain())
         try:
@@ -52,7 +57,7 @@ async def test_transfer_subscription_renews_short_lived_token_without_reconnect(
                 "in 3.6 token lifetimes"
             )
             assert server.reused == 0, "client presented a used or unknown token"
-            assert sub.resubscribed == 0
+            assert resumes == []
             assert errors == [], f"healthy renewal reported {errors}"
             before = len(seen)
             await asyncio.sleep(0.5)

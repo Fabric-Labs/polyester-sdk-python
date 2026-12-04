@@ -48,6 +48,7 @@ from polyester.models.sub_accounts import (
 )
 from polyester.models.trading import ApiKeySummary
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._echo import echoed
 from polyester.services._generated import unary_auth_decoded
@@ -364,7 +365,7 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[SubAccount]:
+    ) -> AsyncSubscription[SubscriptionEvent[SubAccount]]:
         """Updates of the sub-accounts the account owns. An API key needs
         ``READ_SUBACCOUNTS``; a token refusal raises with the read's own error
         code. Records reached through a delegated sub-account role stream on a separate
@@ -382,7 +383,7 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[ApiKeySummary]:
+    ) -> AsyncSubscription[SubscriptionEvent[ApiKeySummary]]:
         return await subscribe_account_proto(
             self._realtime,
             channel_template="private:auth:api-keys:{account_id}:proto",

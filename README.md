@@ -110,13 +110,19 @@ from polyester.models import SubAccount
 known: dict[str, SubAccount] = {}
 -->
 ```python
+from polyester.realtime import Publication, Resumed
+
 subscription = await client.sub_accounts.subscribe()
 async with subscription:
-    async for update in subscription:
-        if update.removed:
-            known.pop(update.id, None)
-        else:
-            known[update.id] = update  # update.role: "viewer", "trader", ...
+    async for event in subscription:
+        match event:
+            case Publication(update):
+                if update.removed:
+                    known.pop(update.id, None)
+                else:
+                    known[update.id] = update  # update.role: "viewer", "trader", ...
+            case Resumed(recovered=False):
+                pass  # Updates may have been missed: list the sub-accounts again.
 ```
 
 `sub_accounts.list_account_activity(...)` returns one page of the security and
@@ -2132,17 +2138,13 @@ balances:
    reloading. Reload from step 2 when a Trading update's epoch is neither E
    nor dropped (the numbering restarted), when its sequence skips a number
    (an update was missed), when E's next sequence does not arrive within 2
-   seconds after an update whose `complete` is false (Funding updates, repeats
-   and dropped epochs do not stop that timer), or when the subscription
-   reports a reconnect: the next `take_resubscribed()` after a reconnect
-   returns True, then False until another reconnect (several reconnects
-   between two calls give one True, while `resubscribed` counts each), and
-   publications missed meanwhile are not replayed. Check it on a timer of
-   its own, not only when an update arrives: an idle account may publish
-   nothing more after the reconnect. With the sync client, the handle
-   `balances.subscribe_sync(...)` returns has the same `take_resubscribed()`
-   (and `resubscribed`), callable from any thread; `on_event` is not called
-   for a reconnect.
+   seconds of connected time after an update whose `complete` is false
+   (Funding updates, repeats and dropped epochs do not stop that timer), or
+   when the stream yields `Resumed(recovered=False)`: updates were missed
+   while the connection was down. After `Disconnected`, hold the balances you
+   show until the resume. `Resumed(recovered=True)` comes after every update
+   missed meanwhile, in order: apply them as usual, with no reload. With the
+   sync client, `on_event` receives the same events.
 5. Apply a Funding update when its `funding_revision` is higher than the
    asset's. Take only the Trading fields from a Trading update and only the
    Funding fields from a Funding update; keep the others.
@@ -2165,6 +2167,7 @@ main_account_id = "3gDmDv6tjHJ"
 import asyncio
 
 from polyester.gen.ledger.read.v1.ledger_read_pb2 import BalanceUpdate
+from polyester.realtime import Disconnected, Publication, Resumed
 
 sub = await client.balances.subscribe(account_id=main_account_id)
 buffered: list[BalanceUpdate] = []
@@ -2172,20 +2175,19 @@ reload_needed = asyncio.Event()
 
 
 async def read_into_buffer() -> None:
-    async for update in sub:
-        buffered.append(update)
-
-
-async def watch_reconnects() -> None:
-    # On its own timer: an idle account may publish nothing after a reconnect.
-    while True:
-        await asyncio.sleep(1)
-        if sub.take_resubscribed():
-            reload_needed.set()
+    async for event in sub:
+        match event:
+            case Publication(update):
+                buffered.append(update)
+            case Disconnected():
+                pass  # Hold the shown balances, and the 2 s step timer.
+            case Resumed(recovered=True):
+                pass  # Every missed update came before this, in order.
+            case Resumed(recovered=False):
+                reload_needed.set()  # Updates were missed.
 
 
 reader = asyncio.create_task(read_into_buffer())
-watcher = asyncio.create_task(watch_reconnects())
 snapshot = await client.balances.list(account="main")
 epoch, sequence = snapshot.trading_epoch, snapshot.trading_sequence
 # Apply the buffered and later updates as above, and call balances.list()
@@ -2466,6 +2468,8 @@ Public endpoints do not require an API key. Authenticated endpoints use the
 credentials above.
 
 ```python
+from polyester.realtime import Publication
+
 candles = await client.market_data.get_candles(symbol="BTC-USDT", timeframe="1m", limit=50)
 current = await client.market_data.get_current_candle(symbol="BTC-USDT", timeframe="1m")
 if current is not None:
@@ -2475,9 +2479,11 @@ trades = await client.market_data.get_trades(symbol="BTC-USDT", limit=20)
 subscription = await client.market_data.subscribe_trades(symbol="BTC-USDT")
 subscription.set_on_error(lambda error: print(f"realtime interruption: {error}"))
 async with subscription:
-    async for trade in subscription:
-        print(trade.price.ticks if trade.price else None, trade.qty.scaled if trade.qty else None)
-        break
+    async for event in subscription:
+        if isinstance(event, Publication):
+            trade = event.value
+            print(trade.price.ticks if trade.price else None, trade.qty.scaled if trade.qty else None)
+            break
 ```
 
 List and heatmap `limit` arguments must be integers (booleans and other types
@@ -2745,8 +2751,9 @@ market overviews finish their iterator and report the same error through
 The exception is a sub-account's balances, transfers, trades, triggers or
 lifecycle channel: the server can end one of those after access was granted
 again, so the SDK reads `ListSubaccounts` and, while the sub-account is listed
-with a role, subscribes again with a fresh token. `take_resubscribed()` reports
-the gap. It stops, with the reason, when a `removed` update for that sub-account
+with a role, subscribes again with a fresh token. The subscription yields
+`Disconnected`, then `Resumed`, recovering what it missed when the server
+still has it. It stops, with the reason, when a `removed` update for that sub-account
 arrived on this client, when the list no longer has it, when the list or the
 token is refused (`__cause__` holds the refusal), or after 6 attempts that did
 not stay up for a minute. Requests are paced across the client, so many
@@ -2799,7 +2806,9 @@ the list; a root key cannot subscribe to a sub-account's channels.
   silently drop updates.
 - Reconnects use capped exponential backoff with per-subscription jitter.
   `set_on_error(...)` observes background feed interruptions; async iteration
-  still raises terminal failures.
+  still raises terminal failures. A lost connection is no failure: the
+  subscription yields `Disconnected` and resumes (see Reconnects and stream
+  recovery below).
 - A managed order book follows the depth stream's rule: each update is the
   difference between two published views of the tier, and applies only to a
   book at exactly its `book_seq_start` (the previous update's `book_seq_end`).
@@ -2811,9 +2820,9 @@ the list; a root key cannot subscribe to a sub-account's channels.
   `on_reconnect` / `on_snapshot_refresh` on
   `orderbook.create_subscription(...)` for recovery observability, and
   `refresh_snapshot()` to rebuild from a snapshot at once.
-- Managed snapshot-then-stream subscriptions disable transport auto-reconnect
-  so they can rebuild REST state between reconnect attempts. Buffered
-  publications survive a failed snapshot retry and are merged exactly once
+- Managed snapshot-then-stream subscriptions (order books, market overviews)
+  keep their state across a resume that recovered every missed publication,
+  and load a fresh snapshot after a gap. Buffered publications survive a failed snapshot retry and are merged exactly once
   after recovery, and a snapshot with the publications buffered behind it adds
   one view; cancellation closes the replacement socket. Managed create
   methods await the handshake and initial snapshot before returning.
@@ -2821,6 +2830,51 @@ the list; a root key cannot subscribe to a sub-account's channels.
   `Quantity.scale` may be `None`; resolve the hydrated catalog scale with
   `client.catalogs.base_quantity_scale_for_symbol_id(order.symbol_id)` (or by
   symbol), then call `quantity.format(scale)`. Never guess or inject scale 8.
+
+### Reconnects and stream recovery
+
+A Centrifugo subscription yields, in stream order, the events in
+`polyester.realtime`: `Publication(value)` for each publication, and its
+connection's state in the same stream. A lost connection yields
+`Disconnected(error)` right after the last publication received before it;
+the subscription stays open and reconnects with backoff, and `error`, the
+cause, also goes to `set_on_error`. Only an error it will not retry ends it,
+such as a refused token or channel, or the subscription closed.
+
+On reconnect the subscription asks the server to recover every publication it
+missed, from the stream position (epoch and offset) of the last one it
+delivered. Then it yields one `Resumed(recovered)`:
+
+| Event | Meaning |
+| --- | --- |
+| `Resumed(recovered=True)` | Every missed publication was delivered before it, in order: no gap. Keep the state built from the stream |
+| `Resumed(recovered=False)` | Publications may have been missed: reload any state built from the stream |
+
+A resume is a gap when the server's history no longer covers the time away,
+when the stream restarted with a new epoch, or when the channel keeps no
+history. A publication is delivered once, even when the server sends it again,
+and a recovered set is delivered whole or not at all: one publication in it
+that does not decode makes the resume a gap, reported through `set_on_error`.
+A reconnect the token API or Centrifugo refuses for good (an error that is
+neither temporary nor an expired token) ends the subscription with that error.
+
+<!-- readme-setup
+main_account_id = "3gDmDv6tjHJ"
+-->
+```python
+from polyester.realtime import Disconnected, Publication, Resumed
+
+sub = await client.transfers.subscribe(account_id=main_account_id)
+async for event in sub:
+    match event:
+        case Publication(transfer):
+            print(transfer.transfer_id)
+        case Disconnected(error):
+            print(f"connection lost ({error}); holding")
+        case Resumed(recovered=False):
+            print("gap: reload state built from the stream")
+    break
+```
 
 ### Live orders
 
@@ -2895,11 +2949,7 @@ async with subscription:
   `PrivateOrdersConnected`; a position the server can no longer resume is
   answered with a fresh `PrivateOrdersSnapshot` that replaces local state.
   Outcomes between the two states are not replayed; fills stay readable from
-  trade history. Each such resume adds 1 to the subscription's
-  `resubscribed`, and the next `take_resubscribed()` returns True, then False
-  until another resume: several resumes between two calls give one True,
-  while `resubscribed` counts each. A consumer's first
-  `PrivateOrdersConnected` counts nothing.
+  trade history.
 - `PrivateOrdersStale(stale=True)` means the account's live view is
   temporarily behind; it recovers by itself. When only some orders are
   behind, `order_ids` lists them (public IDs, ascending) and the rest of the
@@ -3060,9 +3110,7 @@ hold neither. With `on_error`, the exception is delivered to it once, and a
 later `close()` does nothing. Without `on_error`, the exception is the
 subscription's failure: the next `close()` from another thread, or
 `Polyester.close()`, raises it once. An `on_event` that raises
-`asyncio.CancelledError` ends delivery the same way, and nothing is reported. A
-reconnect that `take_resubscribed()` had not reported when the stream closed is
-still reported once.
+`asyncio.CancelledError` ends delivery the same way, and nothing is reported.
 
 `on_event` and `on_error` run on the client's event loop. From a callback you
 can close a subscription, the callback's own included, with `close()` or

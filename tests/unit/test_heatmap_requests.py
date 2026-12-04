@@ -18,6 +18,7 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
 )
+from tests.unit.support import next_publication
 
 PUBLISHED = {
     "public:spot:market:heatmap:1s:1:proto": heatmap.INTERVAL_1S,
@@ -71,7 +72,7 @@ async def test_subscribe_live_receives_buckets_published_for_every_interval(inte
         service = AsyncHeatmapService(None, realtime=rt)
         sub = await service.subscribe_live(symbol_id=1, interval=interval)
         try:
-            bucket = await asyncio.wait_for(sub.__anext__(), timeout=3)
+            bucket = await asyncio.wait_for(next_publication(sub), timeout=3)
         except TimeoutError:
             pytest.fail(f"no live bucket within 3s; subscribed {subscribed}")
         finally:

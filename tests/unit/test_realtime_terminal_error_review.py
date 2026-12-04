@@ -166,9 +166,10 @@ async def test_a_failed_worker_leaves_other_coroutines_frames(
             await coordinator.start()
             held["raw"] = coordinator._ws_sub
             await server.wait_subscribed(first)
-            # The raw stream fails: the coordinator reports it, then closes the
-            # raw stream, and is held there.
-            await server.conns[first][-1].close()
+            # The raw stream fails for good (a text frame on the protobuf
+            # socket): the coordinator reports it, then closes the raw
+            # stream, and is held there. A lost connection would only resume.
+            await server.conns[first][-1].send("not protobuf")
             await asyncio.wait_for(holding.wait(), 5)
             assert reported, "the coordinator reported nothing"
             runner = coordinator._runner_task.get_coro()

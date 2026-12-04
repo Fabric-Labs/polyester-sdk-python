@@ -22,6 +22,7 @@ from polyester.errors import PolyesterRealtimeError
 from polyester.market_overview.subscription import MarketOverviewSubscription
 from polyester.orderbook.subscription import OrderbookSubscription
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import Publication
 from tests.unit.test_realtime_batch_publications import (
     ACK_CONNECT,
     ACK_SUBSCRIBE,
@@ -328,9 +329,9 @@ async def test_a_stream_that_ends_with_its_queue_full_ends_every_reader() -> Non
         try:
             assert not pending, "a reader still waits after the stream ended"
             results = [t.result() if t.exception() is None else t.exception() for t in readers]
-            assert b"last" in results
+            assert Publication(b"last") in results
             assert sub.error is not None
-            assert [r for r in results if r != b"last"] == [sub.error]
+            assert [r for r in results if r != Publication(b"last")] == [sub.error]
             assert sub._close.is_set()
         finally:
             await sub.aclose()

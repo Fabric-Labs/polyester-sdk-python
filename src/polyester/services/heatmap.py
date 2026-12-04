@@ -28,6 +28,7 @@ from polyester.gen.marketdata.v1.heatmap_pb2 import (
 )
 from polyester.models import ApiData
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService, CatalogWait
 from polyester.services._generated import unary_public_decoded
 from polyester.services._realtime_subscribe import subscribe_public_proto
@@ -134,7 +135,7 @@ class AsyncHeatmapService(BaseService):
         symbol: str | None = None,
         symbol_id: int | None = None,
         interval: str = "1s",
-    ) -> AsyncSubscription[ApiData]:
+    ) -> AsyncSubscription[SubscriptionEvent[ApiData]]:
         """Stream live buckets from the channel the server publishes ``interval`` on.
 
         ``interval`` is ``"1s"``, ``"1m"``, ``"5m"`` or ``"1h"`` (or ``"INTERVAL_1S"``);

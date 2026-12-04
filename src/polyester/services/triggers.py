@@ -60,6 +60,7 @@ from polyester.models import (
     TriggersList,
 )
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService, CatalogWait
 from polyester.services._echo import echoed
 from polyester.services._generated import unary_auth_decoded
@@ -964,7 +965,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[Trigger]:
+    ) -> AsyncSubscription[SubscriptionEvent[Trigger]]:
         return await subscribe_account_proto(
             self._realtime,
             channel_template="private:spot:triggers:{account_id}:proto",
@@ -977,7 +978,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[TriggerEvent]:
+    ) -> AsyncSubscription[SubscriptionEvent[TriggerEvent]]:
         return await subscribe_account_proto_batch(
             self._realtime,
             channel_template="private:spot:triggers:events:{account_id}:proto",

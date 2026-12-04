@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
 from google.protobuf.message import Message
 
 from polyester.codecs.decode.orders import OrderMarket, batch_create_from_proto
+from polyester.realtime import Publication
 
 T = TypeVar("T")
 
@@ -57,3 +59,19 @@ def batch_create_answer(request: Any) -> Any:
         ],
         accepted_count=len(request.items),
     )
+
+
+class PublicationQueue(asyncio.Queue[Any]):
+    """The queue of a fake realtime subscription: each item a test puts is a
+    publication of the stream, as ``Publication(item)``. ``None`` stays the end
+    marker. ``put`` goes through ``put_nowait``."""
+
+    def put_nowait(self, item: Any) -> None:
+        super().put_nowait(item if item is None else Publication(item))
+
+
+async def next_publication(sub: Any) -> Any:
+    """The next item of a realtime subscription, which must be a publication."""
+    event = await anext(sub)
+    assert isinstance(event, Publication), event
+    return event.value

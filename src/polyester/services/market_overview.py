@@ -44,6 +44,7 @@ from polyester.models.market import (
     SpotVolumeHistory,
 )
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
 from polyester.services._base import BaseService, CatalogWait
 from polyester.services._generated import unary_public_decoded
@@ -254,7 +255,7 @@ class AsyncMarketOverviewService(BaseService):
             currency_conversion_rates_from_proto,
         )
 
-    async def subscribe(self) -> AsyncSubscription[MarketOverviewList]:
+    async def subscribe(self) -> AsyncSubscription[SubscriptionEvent[MarketOverviewList]]:
         """Raw Centrifugo batches (no snapshot merge). Prefer ``create_subscription``."""
         # Rows are labelled and scaled from the catalogs.
         await self._ensure_catalogs(required=False)

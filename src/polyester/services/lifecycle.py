@@ -31,6 +31,7 @@ from polyester.gen.chain.lifecycle.v1.lifecycle_read_pb2 import (
 )
 from polyester.models import LifecycleFlowsList, LifecycleFlowSummary
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._echo import echoed
 from polyester.services._generated import unary_auth_decoded, unary_public_decoded
@@ -459,7 +460,7 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[LifecycleFlowSummary]:
+    ) -> AsyncSubscription[SubscriptionEvent[LifecycleFlowSummary]]:
         # Only None is the public feed: a supplied account ID that is not one,
         # "" or whitespace included, is refused, never read as no account.
         if account_id is not None:
@@ -480,7 +481,7 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         flow_id: str,
-    ) -> AsyncSubscription[LifecycleFlowSummary]:
+    ) -> AsyncSubscription[SubscriptionEvent[LifecycleFlowSummary]]:
         channel = f"public:chain:lifecycle:flow:{_flow_id(flow_id, 'flow_id')}:proto"
         return await subscribe_public_proto(
             self._realtime,

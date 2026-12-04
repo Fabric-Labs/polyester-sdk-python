@@ -26,6 +26,7 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
 )
+from tests.unit.support import next_publication
 from tests.unit.test_server_unsubscribe import CentrifugoServer, publication
 
 TIERS = (1, 20, 50, 200, 500)
@@ -208,7 +209,7 @@ async def test_control_an_unpublished_channel_is_accepted_and_silent() -> None:
         await market.publish()
 
         async with asyncio.timeout(WAIT):
-            assert await anext(live)
+            assert await next_publication(live)
         with pytest.raises(TimeoutError):
             async with asyncio.timeout(0.3):
                 await anext(silent)
@@ -597,7 +598,7 @@ async def test_raw_deltas_at_a_published_tier_are_delivered(tier: int) -> None:
         h.market.bids[BEST_BID] = 7
         await h.market.publish()
         async with asyncio.timeout(WAIT):
-            delta = await anext(sub)
+            delta = await next_publication(sub)
         assert h.market.delivered[channel_for(tier)] == 1
         assert (delta.book_seq_start, delta.book_seq_end) == ("100", "101")
         assert (str(BEST_BID), "7") in delta.bids

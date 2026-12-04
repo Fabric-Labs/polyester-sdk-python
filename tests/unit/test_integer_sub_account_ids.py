@@ -105,7 +105,7 @@ async def test_balances_subscribe_uses_the_int_account_channel(value: int) -> No
     service = AsyncBalancesService(MagicMock(), realtime=realtime)
     await service.subscribe(account_id=value)
     channel = realtime.subscribe_proto.await_args.args[0]
-    assert channel == f"private:ledger:balances:{format_id(value)}:proto"
+    assert channel == f"private:ledger:balances:acc_{format_id(value)}:proto"
 
 
 # Sub-account 0 is not a sub-account: on the wire 0 means unset (the main

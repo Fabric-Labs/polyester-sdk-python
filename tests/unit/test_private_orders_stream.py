@@ -44,7 +44,7 @@ from tests.hardening_support import make_test_credentials
 
 ACCOUNT = 42
 ACCOUNT_B58 = format_id(ACCOUNT)
-CHANNEL = f"private:spot:orders:{ACCOUNT_B58}"
+CHANNEL = f"private:spot:orders:acc_{ACCOUNT_B58}"
 EVENT_TIMEOUT = 3.0
 
 

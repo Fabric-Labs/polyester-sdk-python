@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from typing import Any
 from unittest.mock import MagicMock
 
 import httpx
@@ -346,6 +347,8 @@ class ResumeApi:
     def __init__(self) -> None:
         self.list_calls = 0
         self.token_calls = 0
+        # The channel of every subscription token request, in order.
+        self.token_channels: list[str] = []
         self.connection_tokens = 0
         self.list_response = self.listed(SUB_ID)
         self.token_refusal: httpx.Response | None = None
@@ -357,7 +360,8 @@ class ResumeApi:
     @staticmethod
     def listed(*ids: int) -> httpx.Response:
         return httpx.Response(
-            200, json={"subaccounts": [{"id": str(i), "role": "VIEWER"} for i in ids]}
+            200,
+            json={"subaccounts": [{"id": f"acc_{format_id(i)}", "role": "VIEWER"} for i in ids]},
         )
 
     async def _handle(self, request: httpx.Request) -> httpx.Response:
@@ -367,6 +371,7 @@ class ResumeApi:
             return httpx.Response(200, json={"token": "connection"})
         if path == "/v1/rt/subscribe":
             self.token_calls += 1
+            self.token_channels.append(request.url.params["channel"])
             if self.token_refusal is not None:
                 return self.token_refusal
             return httpx.Response(200, json={"token": "subscribe"})
@@ -396,7 +401,7 @@ def _client(server: CentrifugoServer, api: ResumeApi, timing=FAST) -> AsyncRealt
 
 
 def _channel(account: int = SUB_ID) -> str:
-    return f"private:ledger:balances:{format_id(account)}:proto"
+    return f"private:ledger:balances:acc_{format_id(account)}:proto"
 
 
 async def _ended(sub, timeout: float = 5) -> PolyesterSubscriptionEndedError:
@@ -417,6 +422,7 @@ async def test_stale_unsubscribe_while_listed_resumes_with_fresh_token() -> None
         await server.wait_subscribed(channel)
         assert api.token_calls == 1
         assert api.list_calls == 0, "a healthy subscribe must not read the list"
+        assert api.token_channels == [channel]
 
         await server.push(channel, unsubscribe(channel))
         await server.wait_subscribed(channel)
@@ -457,7 +463,12 @@ async def test_listed_without_a_role_does_not_resubscribe() -> None:
         sub = await client.subscribe_proto(channel, decode=lambda data: data)
         await server.wait_subscribed(channel)
         api.list_response = httpx.Response(
-            200, json={"subaccounts": [{"id": str(SUB_ID), "role": "SUBACCOUNT_ROLE_UNSPECIFIED"}]}
+            200,
+            json={
+                "subaccounts": [
+                    {"id": f"acc_{format_id(SUB_ID)}", "role": "SUBACCOUNT_ROLE_UNSPECIFIED"}
+                ]
+            },
         )
         await server.push(channel, unsubscribe(channel))
         assert (await _ended(sub)).reason == "not_listed"
@@ -702,12 +713,10 @@ async def test_temporary_unsubscribe_code_reconnects_without_reading_the_list() 
         await client.aclose()
 
 
-async def test_listed_decimal_id_without_a_zero_digit_still_matches() -> None:
-    # Such a decimal is also valid base58: it must read as the decimal the list reports.
-    account = 2305843111111111111
-    channel = _channel(account)
+async def test_listed_rest_account_id_matches_its_channel() -> None:
+    # The list reports each sub-account by its REST ID, acc_ and base58.
+    channel = _channel()
     api = ResumeApi()
-    api.list_response = api.listed(account)
     async with CentrifugoServer() as server:
         client = _client(server, api)
         sub = await client.subscribe_proto(channel, decode=lambda data: data)
@@ -715,6 +724,30 @@ async def test_listed_decimal_id_without_a_zero_digit_still_matches() -> None:
         await server.push(channel, unsubscribe(channel))
         await server.wait_subscribed(channel)
         assert sub.error is None
+        assert api.token_channels == [channel, channel]
+        await client.aclose()
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [str(SUB_ID), format_id(SUB_ID), f"ACC_{format_id(SUB_ID)}", "acc_", SUB_ID],
+    ids=["decimal", "bare base58", "upper-case kind", "kind only", "number"],
+)
+async def test_a_listed_id_that_is_not_a_rest_account_id_is_an_invalid_list(listed: Any) -> None:
+    channel = _channel()
+    api = ResumeApi()
+    entry = {"id": listed, "role": "VIEWER"}
+    api.list_response = httpx.Response(200, json={"subaccounts": [entry]})
+    async with CentrifugoServer() as server:
+        client = _client(server, api)
+        sub = await client.subscribe_proto(channel, decode=lambda data: data)
+        await server.wait_subscribed(channel)
+        await server.push(channel, unsubscribe(channel))
+        ended = await _ended(sub)
+        # Never read as another account: every read fails, and the budget ends it.
+        assert ended.reason == "retries_exhausted"
+        assert "invalid response" in str(ended.__cause__)
+        assert api.token_calls == 1
         await client.aclose()
 
 
@@ -786,7 +819,7 @@ async def test_removal_while_deciding_stops_before_any_token(barrier: str, remov
 
 
 def test_subaccount_channel_id() -> None:
-    public_id = format_id(SUB_ID)
+    public_id = f"acc_{format_id(SUB_ID)}"
     for channel in (
         f"private:ledger:balances:{public_id}",
         f"private:ledger:balances:{public_id}:proto",
@@ -800,6 +833,7 @@ def test_subaccount_channel_id() -> None:
     for channel in (
         f"private:auth:subaccounts:{public_id}:proto",
         f"private:spot:orders:{public_id}",
+        f"private:ledger:balances:{format_id(SUB_ID)}:proto",
         "public:spot:trades:1:proto",
         "private:ledger:balances:",
         f"private:ledger:balances:{public_id}:other",

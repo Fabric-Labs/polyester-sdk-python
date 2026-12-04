@@ -160,7 +160,7 @@ async def test_open_flows_without_an_account_id_is_the_public_feed(monkeypatch) 
     assert routed == [
         "public:chain:lifecycle:flows:proto",
         "public:chain:lifecycle:flows:proto",
-        f"private:chain:lifecycle:flows:{format_id(7)}:proto",
+        f"private:chain:lifecycle:flows:acc_{format_id(7)}:proto",
     ]
 
 

@@ -254,7 +254,7 @@ def _realtime(server: CentrifugoServer, api: ResumeApi) -> AsyncRealtimeClient:
 
 async def test_balance_stream_yields_each_update_as_published() -> None:
     account = format_id(SUB_ID)
-    channel = f"private:ledger:balances:{account}:proto"
+    channel = f"private:ledger:balances:acc_{account}:proto"
     api = ResumeApi()
     async with CentrifugoServer() as server:
         realtime = _realtime(server, api)

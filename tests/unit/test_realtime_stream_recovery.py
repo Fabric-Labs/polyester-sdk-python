@@ -19,7 +19,7 @@ import websockets
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from polyester.auth import ApiKeyCredentials
-from polyester.errors import PolyesterAuthError, PolyesterRealtimeError
+from polyester.errors import PolyesterAuthError, PolyesterRealtimeError, PolyesterRedirectError
 from polyester.realtime import Disconnected, Publication, Resumed
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
@@ -715,8 +715,8 @@ async def test_managed_stream_refreshes_again_for_a_gap_during_a_refresh() -> No
 
 
 async def test_managed_stream_reports_a_drop_closed_once() -> None:
-    # A drop, then resubscribes the token API refuses: the stream retries,
-    # but its connection closed once, so on_close runs once.
+    # A drop, then a resubscribe the token API refuses, which ends the
+    # stream: its connection closed once, so on_close runs once.
     channel = "private:ledger:transfers:2305843009213693953:proto"
     refusing = False
     refused = 0
@@ -769,10 +769,12 @@ async def test_managed_stream_reports_a_drop_closed_once() -> None:
         refusing = True
         await server.drop(channel)
         async with asyncio.timeout(10):
-            while refused < 3:
+            while not stream.is_disposed():
                 await asyncio.sleep(0.01)
+        assert refused == 1
         assert (opened, closed) == (1, 1)
         await rt.aclose()
+        assert (opened, closed) == (1, 1)
 
 
 class LoggedStream:
@@ -823,7 +825,8 @@ class LoggedStream:
 
 async def test_managed_stream_closes_again_after_a_recovered_resume() -> None:
     # After a recovered resume the stream is open again, so the next drop
-    # closes it, also when the resubscribes after it are refused.
+    # closes it, also when the resubscribe after it is refused, which ends
+    # the stream.
     channel = "private:ledger:transfers:2305843009213693953:proto"
     refusing = False
     refused = 0
@@ -853,10 +856,24 @@ async def test_managed_stream_closes_again_after_a_recovered_resume() -> None:
         await logged.logged(["open", "close", "open", "reconnect"])
         refusing = True
         await server.drop(channel)
-        async with asyncio.timeout(10):
-            while refused < 3:
-                await asyncio.sleep(0.01)
-        assert logged.log == ["open", "close", "open", "reconnect", "close"]
+        await logged.logged(["open", "close", "open", "reconnect", "close", "terminal"])
+        assert refused == 1
+        assert isinstance(logged.stream.terminal_error, PolyesterAuthError)
+        await rt.aclose()
+
+
+async def test_managed_stream_whose_channel_is_refused_on_reconnect_ends() -> None:
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1")
+        rt = AsyncRealtimeClient(server.url)
+        logged = LoggedStream(rt, CHANNEL)
+        await logged.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        server.refuse = lambda _channel: 103
+        await server.drop(CHANNEL)
+        await logged.logged(["open", "close", "terminal"])
+        assert isinstance(logged.stream.terminal_error, PolyesterRealtimeError)
+        assert "103" in str(logged.stream.terminal_error)
         await rt.aclose()
 
 
@@ -910,4 +927,42 @@ async def test_managed_stream_that_overflows_runs_on_close_before_on_terminal() 
             await server.publish(CHANNEL, b"p%d" % n)
         await logged.logged(["open", "close", "terminal"])
         release.set()
+        await rt.aclose()
+
+
+async def test_managed_stream_whose_token_is_redirected_on_reconnect_ends() -> None:
+    # The SDK never follows a redirect of a signed token request, and asking
+    # again gets the same redirect: it ends the stream at once.
+    channel = "private:ledger:transfers:2305843009213693953:proto"
+    redirecting = False
+    redirected = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal redirected
+        if request.url.path == "/v1/rt/subscribe" and redirecting:
+            redirected += 1
+            return httpx.Response(
+                307, headers={"Location": "https://elsewhere.invalid/v1/rt/subscribe"}
+            )
+        return httpx.Response(200, json={"token": "t"})
+
+    credentials = ApiKeyCredentials(
+        key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
+    )
+    async with (
+        HistoryServer() as server,
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+    ):
+        server.keep_history(channel, "e1")
+        rt = AsyncRealtimeClient(
+            server.url, api_url="https://api.test", credentials=credentials, http=http
+        )
+        logged = LoggedStream(rt, channel)
+        await logged.stream.start()
+        await server.wait_subscribed(channel)
+        redirecting = True
+        await server.drop(channel)
+        await logged.logged(["open", "close", "terminal"])
+        assert isinstance(logged.stream.terminal_error, PolyesterRedirectError)
+        assert redirected == 1
         await rt.aclose()

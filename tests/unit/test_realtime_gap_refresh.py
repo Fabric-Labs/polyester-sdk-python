@@ -588,3 +588,42 @@ async def test_a_refresh_snapshot_timeout_loop_keeps_the_stream_running() -> Non
             assert not recorded.stream.is_disposed()
         finally:
             await rt.aclose()
+
+
+@pytest.mark.parametrize("superseded_by", ["gap", "request_refresh"])
+async def test_a_refresh_snapshot_cancelled_after_being_superseded_requests_none(
+    superseded_by: str,
+) -> None:
+    # A gap or request_refresh() superseded it: the newer refresh brings the
+    # snapshot, so its cancel during its own fetch requests no other.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={2})
+        recorded = Recorded(rt, fetch)
+        await recorded.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        refreshing = asyncio.create_task(recorded.stream.refresh_snapshot())
+        try:
+            await fetch.called(2)
+            if superseded_by == "gap":
+                await server.drop(CHANNEL)
+                await server.wait_subscribed(CHANNEL)
+                async with asyncio.timeout(10):
+                    while "reconnect" not in recorded.log:
+                        await asyncio.sleep(0.005)
+            else:
+                recorded.stream.request_refresh()
+
+            refreshing.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await refreshing
+
+            await recorded.applied_to(["snapshot 1", "snapshot 3"])
+            await asyncio.sleep(0.3)
+            assert fetch.calls == 3, "start, the cancelled refresh, the newer one"
+            assert recorded.applied() == ["snapshot 1", "snapshot 3"]
+            assert recorded.stream.is_ready()
+        finally:
+            fetch.release_all()
+            await rt.aclose()

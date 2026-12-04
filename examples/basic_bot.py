@@ -1,12 +1,13 @@
 import asyncio
 import os
 
-from polyester import AsyncPolyester
+from polyester import POLYESTER_TESTNET_ENVIRONMENT, AsyncPolyester
 
 
 async def main() -> None:
     # Read secrets from env in this example script, then pass them explicitly.
     async with AsyncPolyester(
+        environment=POLYESTER_TESTNET_ENVIRONMENT,
         api_key_id=os.environ["POLYESTER_API_KEY_ID"],
         api_private_key=os.environ["POLYESTER_API_PRIVATE_KEY"],
         default_account_id=os.environ["POLYESTER_ACCOUNT_ID"],  # Profile → Account ID
@@ -22,7 +23,7 @@ async def main() -> None:
         open_orders = await client.orders.list_open()
         print(f"Open orders: {len(open_orders.orders)}")
 
-        # Uncomment when your API key has trade policy on devnet:
+        # Uncomment when your API key has trade policy on testnet:
         # created = await client.orders.create(
         #     symbol="BTC-USDT",
         #     side="buy",

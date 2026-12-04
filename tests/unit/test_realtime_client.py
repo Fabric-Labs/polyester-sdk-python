@@ -8,12 +8,14 @@ import pytest
 
 from polyester.auth import ApiKeyCredentials
 from polyester.errors import PolyesterAuthError, PolyesterRealtimeError
+from polyester.realtime import Disconnected, Resumed
 from polyester.realtime.client import (
     AsyncRealtimeClient,
     AsyncSubscription,
     _ReconnectBackoff,
     is_private_channel,
 )
+from polyester.realtime.events import Publication as EventPublication
 from polyester.realtime.protocol import (
     Ping,
     Publication,
@@ -253,7 +255,7 @@ async def test_subscribe_proto_replies_to_centrifugo_ping() -> None:
         await subscription.aclose()
         await asyncio.wait_for(subscription._task, timeout=1.0)
 
-    assert first == b"\x01\x02\x03"
+    assert first == EventPublication(b"\x01\x02\x03")
     assert pong_command() in fake_ws.sent
 
 
@@ -335,16 +337,17 @@ async def test_subscribe_proto_read_timeout_reconnects_when_enabled() -> None:
             decode=lambda payload: payload,
             auto_reconnect=True,
         )
-        await asyncio.sleep(0.25)
+        async with asyncio.timeout(2):
+            dropped = await anext(subscription)
+            resumed = await anext(subscription)
         assert connect_calls >= 2
-        assert subscription.resubscribed >= 1
-        assert subscription.take_resubscribed() is True
-        assert subscription.take_resubscribed() is False
+        assert isinstance(dropped, Disconnected)
+        assert resumed == Resumed(recovered=False), "this server keeps no history"
         await subscription.aclose()
 
 
 @pytest.mark.asyncio
-async def test_subscribe_proto_resubscribed_increments_after_forced_reconnect() -> None:
+async def test_subscribe_proto_reports_a_forced_reconnect_in_band() -> None:
     client = AsyncRealtimeClient("wss://api.devnet.polyester.com")
     connect_calls = 0
 
@@ -381,10 +384,10 @@ async def test_subscribe_proto_resubscribed_increments_after_forced_reconnect() 
             "public:spot:market:trades:1:proto",
             decode=lambda payload: payload,
         )
-        assert subscription.resubscribed == 0
-        assert subscription.take_resubscribed() is False
-        await asyncio.sleep(0.2)
+        async with asyncio.timeout(2):
+            dropped = await anext(subscription)
+            resumed = await anext(subscription)
         assert connect_calls >= 2
-        assert subscription.resubscribed >= 1
-        assert subscription.take_resubscribed() is True
+        assert isinstance(dropped, Disconnected)
+        assert resumed == Resumed(recovered=False)
         await subscription.aclose()

@@ -73,42 +73,6 @@ class SyncSubscription:
         age = getattr(sub, "since_last_publication", None)
         return age() if callable(age) else None
 
-    @property
-    def resubscribed(self) -> int:
-        """Successful reconnects after the first connect, as the async
-        subscription's ``resubscribed`` counts them; 0 before it is set up.
-        A non-zero or increasing value means publications may have been
-        missed while disconnected."""
-        if self._holder is None:
-            return 0
-        sub = self._holder.get("sub")
-        # A closed stream is released; its count stays readable.
-        count = self._holder.get("resubscribed", 0) if sub is None else sub.resubscribed  # type: ignore[attr-defined]
-        return count if isinstance(count, int) else 0
-
-    def take_resubscribed(self) -> bool:
-        """True if a reconnect happened since the previous take, as the async
-        subscription's ``take_resubscribed()`` reports it: the next take after
-        a reconnect returns True, then False until another reconnect, so
-        several reconnects between two takes give one True, while
-        ``resubscribed`` counts each. False before the
-        subscription is set up and for a stream with no such signal. Callable
-        from any thread, a client callback included. ``on_event`` is not
-        called for a reconnect, so check this on a timer of its own: an idle
-        stream may deliver nothing after the reconnect."""
-        if self._holder is None:
-            return False
-        # Under the lock the close hands the stream's reconnect over with: a
-        # take sees it on the stream or on the handle, never in between.
-        with self._lock:
-            sub = self._holder.get("sub")
-            if sub is None:
-                # A closed stream is released; a reconnect it had not
-                # reported yet is kept for one take.
-                return bool(self._holder.pop("resubscribe_pending", False))
-            take = getattr(sub, "take_resubscribed", None)
-            return bool(take()) if callable(take) else False
-
     def unsubscribe(self) -> None:
         self.close()
 
@@ -211,14 +175,6 @@ def _bind(holder: dict[str, object | None], sub: object) -> None:
         sub.set_bucket(holder.pop("bucket", None))  # type: ignore[attr-defined]
 
 
-def _keep_signals(holder: dict[str, object | None], sub: object) -> None:
-    """Copy a closing stream's reconnect signals onto its handle's holder."""
-    holder["resubscribed"] = getattr(sub, "resubscribed", 0)
-    take = getattr(sub, "take_resubscribed", None)
-    if callable(take) and take():
-        holder["resubscribe_pending"] = True
-
-
 def subscribe_sync(
     loop: asyncio.AbstractEventLoop,
     subscribe: Callable[[], Awaitable[AsyncSubscription[T]]],
@@ -290,9 +246,8 @@ def subscribe_sync(
                     await task
         finally:
             # An iteration failure raised above must not leave the stream open.
-            # Once it is closed, the handle lets go of it, keeping only its
-            # reconnect count and a reconnect not yet taken, even when the
-            # handle is kept to report a failure.
+            # Once it is closed, the handle lets go of it, even when the handle
+            # is kept to report a failure.
             holder["task"] = None
             sub = holder.get("sub")
             if sub is not None:
@@ -302,7 +257,6 @@ def subscribe_sync(
                         await aclose()
                 finally:
                     with handle._lock:
-                        _keep_signals(holder, sub)
                         holder["sub"] = None
                     release = getattr(sub, "_release", None)
                     if callable(release):

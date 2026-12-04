@@ -33,6 +33,7 @@ from polyester.orderbook.local_book import (
 )
 from polyester.orderbook.subscription import OrderbookSubscription
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
 from polyester.services._base import BaseService, CatalogWait
 from polyester.services._generated import unary_public_decoded
@@ -106,7 +107,7 @@ class AsyncOrderbookService(BaseService):
         *,
         symbol_id: int,
         depth: int = 50,
-    ) -> AsyncSubscription[OrderBookDeltaUpdate]:
+    ) -> AsyncSubscription[SubscriptionEvent[OrderBookDeltaUpdate]]:
         """Raw deltas of one published tier, ``ORDERBOOK_STREAM_DEPTHS``; any other is refused."""
         stream_depth = require_published_stream_depth(depth)
         channel = f"public:spot:orderbook:deltas:depth:{stream_depth}:{symbol_id}:proto"

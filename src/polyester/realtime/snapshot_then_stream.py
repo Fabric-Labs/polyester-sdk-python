@@ -17,6 +17,7 @@ from polyester.realtime.client import (
     _ReconnectBackoff,
     _TerminalRealtimeError,
 )
+from polyester.realtime.events import Disconnected, Publication, Resumed, SubscriptionEvent
 
 TSnapshot = TypeVar("TSnapshot")
 TPublication = TypeVar("TPublication")
@@ -33,7 +34,13 @@ _REQUEST_REFRESH_MAX_BACKOFF = 0.4
 
 
 class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
-    """Fetch a snapshot, buffer publications until ready, and refresh on disconnect."""
+    """Fetch a snapshot, buffer publications until ready, and refresh after a
+    gap.
+
+    The channel subscription reconnects by itself and recovers the
+    publications it missed: a recovered resume keeps the snapshot, and a gap
+    loads a fresh one. ``on_close`` runs when the connection drops,
+    ``on_open`` and ``on_reconnect`` each time it resumes."""
 
     def __init__(
         self,
@@ -86,7 +93,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._pending: list[TPublication] = []
         self._lock = asyncio.Lock()
         self._state_lock = threading.Lock()
-        self._ws_sub: AsyncSubscription[TPublication] | None = None
+        self._ws_sub: AsyncSubscription[SubscriptionEvent[TPublication]] | None = None
         self._runner_task: asyncio.Task[None] | None = None
         self._request_refresh_task: asyncio.Task[None] | None = None
         self._refresh_requested = False
@@ -365,15 +372,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         first = True
         backoff = _ReconnectBackoff()
         while not self._disposed:
-            sub: AsyncSubscription[TPublication] | None = None
+            sub: AsyncSubscription[SubscriptionEvent[TPublication]] | None = None
             try:
-                # Disable transport auto-reconnect so this loop can refresh
-                # REST snapshot state between reconnect attempts.
-                sub = await self._realtime.subscribe_proto(
-                    self._channel,
-                    decode=self._decode,
-                    auto_reconnect=False,
-                )
+                sub = await self._realtime.subscribe_proto(self._channel, decode=self._decode)
                 if self._disposed:
                     await sub.aclose()
                     break
@@ -387,16 +388,17 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     self._initial_handshake.set_result(None)
                 self._notify(self._on_open)
                 if not first:
+                    # A new subscription after one that ended starts with a gap.
                     self._notify(self._on_reconnect)
                     await self._refresh_after_reconnect()
                     if self._disposed:
                         await sub.aclose()
                         break
                 first = False
-                async for message in sub:
+                async for event in sub:
                     if self._disposed:
                         break
-                    self._handle_publication(message)
+                    await self._handle_event(event)
                     if self._disposed:
                         break
                 if self._realtime._closed:
@@ -441,6 +443,28 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 break
             self._notify(self._on_close)
             await asyncio.sleep(backoff.next_delay())
+
+    async def _handle_event(self, event: SubscriptionEvent[TPublication]) -> None:
+        """Apply one event of the reconnecting subscription: a resume that
+        recovered every missed publication continues as is, and only a gap
+        refreshes the snapshot."""
+        if isinstance(event, Publication):
+            self._handle_publication(event.value)
+        elif isinstance(event, Disconnected):
+            error = event.error
+            if error is not None:
+                self._last_error = error
+                self._report_snapshot_error(
+                    error if isinstance(error, Exception) else Exception(str(error))
+                )
+            self._notify(self._on_close)
+        elif isinstance(event, Resumed):
+            self._notify(self._on_open)
+            self._notify(self._on_reconnect)
+            if not event.recovered:
+                await self._refresh_after_reconnect()
+            elif self._ready:
+                self._last_error = None
 
     def _report_snapshot_error(self, error: Exception) -> None:
         if self._on_error is not None:

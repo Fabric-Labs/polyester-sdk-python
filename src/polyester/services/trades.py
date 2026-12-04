@@ -12,6 +12,7 @@ from polyester.gen.orders.v1.orders_read_connect import OrdersReadServiceClient
 from polyester.gen.orders.v1.orders_read_pb2 import GetUserTradesRequest
 from polyester.models import UserTrade, UserTradesList
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService, CatalogWait
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import subscribe_account_proto_batch
@@ -166,7 +167,7 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[UserTrade]:
+    ) -> AsyncSubscription[SubscriptionEvent[UserTrade]]:
         return await subscribe_account_proto_batch(
             self._realtime,
             channel_template="private:spot:trades:{account_id}:proto",

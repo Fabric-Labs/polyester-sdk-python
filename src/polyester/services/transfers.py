@@ -8,6 +8,7 @@ from polyester.gen.ledger.read.v1.ledger_read_connect import LedgerReadServiceCl
 from polyester.gen.ledger.read.v1.ledger_read_pb2 import ListTransfersRequest
 from polyester.models import LedgerTransfer, TransfersList
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import subscribe_account_proto_batch
@@ -89,7 +90,7 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[LedgerTransfer]:
+    ) -> AsyncSubscription[SubscriptionEvent[LedgerTransfer]]:
         return await subscribe_account_proto_batch(
             self._realtime,
             channel_template="private:ledger:transfers:{account_id}:proto",

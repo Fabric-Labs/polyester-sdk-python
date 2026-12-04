@@ -36,6 +36,7 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
 )
+from tests.unit.support import next_publication
 from tests.unit.test_server_unsubscribe import CentrifugoServer, publication
 
 WAIT = 5.0
@@ -206,7 +207,7 @@ async def test_raw_delta_reports_the_update_time_or_none(
         sub = await h.client.orderbook.subscribe_deltas(symbol_id=SYMBOL_ID, depth=STREAM_DEPTH)
         await h.server.wait_subscribed(CHANNEL)
         await h.send(_delta(start=7, end=8, ts=sent))
-        delta = await _next(sub)
+        delta = await next_publication(sub)
         await sub.aclose()
     assert delta.ts == expected
     if expected is not None:

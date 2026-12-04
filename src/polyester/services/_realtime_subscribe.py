@@ -5,6 +5,7 @@ from typing import TypeVar
 
 from polyester.errors import PolyesterRealtimeError
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._scope import resolve_account_id
 
 T = TypeVar("T")
@@ -23,7 +24,7 @@ async def subscribe_account_proto(
     account_id: str | int | None,
     default_account_id: str | int | None,
     decode: Callable[[bytes], T],
-) -> AsyncSubscription[T]:
+) -> AsyncSubscription[SubscriptionEvent[T]]:
     client = require_realtime(realtime)
     resolved = resolve_account_id(account_id, default_account_id)
     channel = channel_template.format(account_id=resolved)
@@ -37,7 +38,7 @@ async def subscribe_account_proto_batch(
     account_id: str | int | None,
     default_account_id: str | int | None,
     decode_batch: Callable[[bytes], Sequence[T | BaseException]],
-) -> AsyncSubscription[T]:
+) -> AsyncSubscription[SubscriptionEvent[T]]:
     client = require_realtime(realtime)
     resolved = resolve_account_id(account_id, default_account_id)
     channel = channel_template.format(account_id=resolved)
@@ -49,6 +50,6 @@ async def subscribe_public_proto(
     *,
     channel: str,
     decode: Callable[[bytes], T],
-) -> AsyncSubscription[T]:
+) -> AsyncSubscription[SubscriptionEvent[T]]:
     client = require_realtime(realtime)
     return await client.subscribe_proto(channel, decode=decode)

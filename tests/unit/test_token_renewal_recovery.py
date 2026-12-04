@@ -14,6 +14,7 @@ import pytest
 
 from polyester.codecs.realtime_decode import decode_ledger_transfer_batch_bytes
 from polyester.errors import PolyesterAuthError
+from polyester.realtime import Resumed
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
 from polyester.realtime.resubscribe import ServerUnsubscribedError
 from tests.unit.renewal_support import Action, RenewalServer, wait_until
@@ -23,7 +24,11 @@ from tests.unit.test_token_renewal import TRANSFERS_CHANNEL
 @contextlib.asynccontextmanager
 async def _transfers(
     server: RenewalServer, unit: float
-) -> AsyncIterator[tuple[AsyncRealtimeClient, AsyncSubscription[Any], list[BaseException]]]:
+) -> AsyncIterator[
+    tuple[AsyncRealtimeClient, AsyncSubscription[Any], list[BaseException], list[Resumed]]
+]:
+    """A transfers subscription read in the background; the list has the
+    resumes read so far."""
     rt = server.client(renewal_unit=unit)
     sub = await rt.subscribe_proto_batch(
         TRANSFERS_CHANNEL, decode_batch=decode_ledger_transfer_batch_bytes
@@ -31,13 +36,16 @@ async def _transfers(
     errors: list[BaseException] = []
     sub.set_on_error(errors.append)
 
+    resumes: list[Resumed] = []
+
     async def drain() -> None:
-        async for _ in sub:
-            pass
+        async for event in sub:
+            if isinstance(event, Resumed):
+                resumes.append(event)
 
     consumer = asyncio.create_task(drain())
     try:
-        yield rt, sub, errors
+        yield rt, sub, errors, resumes
     finally:
         consumer.cancel()
         with contextlib.suppress(BaseException):
@@ -92,13 +100,13 @@ def _is_server_refusal(exc: BaseException) -> bool:
 )
 async def test_refused_renewal_reports_then_resubscribes(setup, refused) -> None:
     # A refused renewal is reported. The server then ends the subscription at
-    # expiry, the client resubscribes with a fresh token, says so through
-    # ``resubscribed``, and renews on the new connection.
+    # expiry, the client resubscribes with a fresh token, says so with a
+    # resume, and renews on the new connection.
     unit = 0.1
     async with RenewalServer(unit=unit, sub_ttl=2) as server:
         setup(server)
-        async with _transfers(server, unit) as (_rt, sub, errors):
-            await wait_until(lambda: sub.resubscribed == 1 and server.sub_renewals >= 2)
+        async with _transfers(server, unit) as (_rt, sub, errors, resumes):
+            await wait_until(lambda: len(resumes) == 1 and server.sub_renewals >= 2)
             assert server.sub_expiries == 1, "once, for the refused renewal"
             assert server.accepted == 2
             assert errors and refused(errors[0]), errors
@@ -113,7 +121,7 @@ async def test_renewal_continues_after_disconnect() -> None:
     unit = 0.1
     async with (
         RenewalServer(unit=unit, conn_ttl=2, sub_ttl=1) as server,
-        _transfers(server, unit) as (_rt, sub, _errors),
+        _transfers(server, unit) as (_rt, sub, _errors, resumes),
     ):
         await wait_until(lambda: server.sub_renewals >= 1)
         assert server.drop_all() == 1
@@ -122,7 +130,7 @@ async def test_renewal_continues_after_disconnect() -> None:
         await wait_until(
             lambda: server.sub_renewals >= renewed + 2 and server.refreshes >= refreshed + 1
         )
-        assert sub.resubscribed == 1
+        assert len(resumes) == 1
         assert server.sub_expiries + server.conn_expiries == 0
         assert server.reused + server.stale == 0
 
@@ -145,7 +153,7 @@ async def test_connection_renewal_counts_from_connect_reply() -> None:
 
     async with RenewalServer(unit=unit, conn_ttl=2, grace=0.06) as server:
         server.token_hook = hook
-        async with _transfers(server, unit) as (_rt, sub, _errors):
+        async with _transfers(server, unit) as (_rt, sub, _errors, resumes):
             await asyncio.sleep(8 * unit)
             counts = (
                 f"expiries={server.conn_expiries} connections={server.accepted} "
@@ -154,7 +162,7 @@ async def test_connection_renewal_counts_from_connect_reply() -> None:
             assert server.conn_expiries == 0, counts
             assert server.accepted == 1, counts
             assert server.refreshes >= 3, counts
-            assert sub.resubscribed == 0
+            assert len(resumes) == 0
 
 
 async def test_token_renewal_interleaves_with_reconnects() -> None:
@@ -223,7 +231,10 @@ async def _run_interleaving(seed: int) -> None:
             assert server.sub_expiries + server.conn_expiries == 0, config
             assert server.reused + server.stale == 0, "used or stale tokens"
             assert server.accepted == drops + 1, f"{server.accepted} connections, {drops} drops"
-            assert sub.resubscribed == drops
+            queued = []
+            while not sub._queue.empty():
+                queued.append(sub._queue.get_nowait())
+            assert sum(isinstance(event, Resumed) for event in queued) == drops
             assert sub.error is None
         finally:
             await sub.aclose()

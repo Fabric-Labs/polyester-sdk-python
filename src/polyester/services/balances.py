@@ -24,6 +24,7 @@ from polyester.models import (
     EquityHistory,
 )
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import subscribe_account_proto
@@ -141,10 +142,13 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[ledger_read_pb2.BalanceUpdate]:
-        """The account's balance stream: each publication as the generated
+    ) -> AsyncSubscription[SubscriptionEvent[ledger_read_pb2.BalanceUpdate]]:
+        """The account's balance stream: each publication, in a
+        ``polyester.realtime.Publication``, as the generated
         ``ledger.read.v1.BalanceUpdate``, exactly as published and in the order
-        received. Field presence and unknown fields are kept.
+        received. Field presence and unknown fields are kept. Between
+        publications the stream yields its connection's ``Disconnected`` and
+        ``Resumed`` (see :mod:`polyester.realtime.events`).
 
         ``account`` is ``AccountCode.TRADING`` for one numbered step of the
         Trading balances at ``(trading_epoch, trading_sequence)``, whose
@@ -152,16 +156,15 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
         ``AccountCode.FUNDING`` for one asset's Funding balance and
         ``funding_revision``, with no position. Amounts are 18-decimal ``U128``
         messages (``(hi << 64) | lo``). The SDK does not
-        buffer, reorder or merge them, and a reconnect can miss or repeat
-        updates: ``take_resubscribed()`` on the subscription returns True at
-        the next call after a reconnect, then False until another reconnect
-        (several reconnects between two calls give one True, while
-        ``resubscribed`` counts each). Check it on a timer of its own, not
-        only when an update arrives: an idle account may publish nothing more
-        after a reconnect.
+        buffer, reorder or merge them. After ``Disconnected``, hold the
+        balances you show until the resume. ``Resumed(recovered=True)`` comes
+        after every update missed meanwhile, in order: apply them as usual,
+        with no reload. ``Resumed(recovered=False)`` means updates were
+        missed: reload.
         Keep exact balances with the loop in the README's "Keeping exact
         balances": buffer, :meth:`list`, apply in sequence order, and reload on
-        an epoch change, a gap, a stalled incomplete update or a reconnect.
+        an epoch change, a gap, a stalled incomplete update or a resume that
+        did not recover.
 
         Read the stream and :meth:`list` for the same account. An unset
         ``account_id`` here is the client's ``default_account_id``, while

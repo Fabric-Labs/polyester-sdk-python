@@ -37,6 +37,7 @@ from polyester.models import (
 )
 from polyester.models.asset_info import AssetInfo
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService, CatalogWait
 from polyester.services._generated import unary_public, unary_public_decoded
 from polyester.services._realtime_subscribe import subscribe_public_proto
@@ -490,7 +491,7 @@ class AsyncMarketDataService(BaseService):
         *,
         symbol: str | None,
         symbol_id: int | None,
-    ) -> AsyncSubscription[Any]:
+    ) -> AsyncSubscription[SubscriptionEvent[Any]]:
         # Trades are decoded with the pair's catalog quantity scale.
         await self._ensure_catalogs()
         resolved_symbol_id = resolve_symbol_id(
@@ -514,7 +515,7 @@ class AsyncMarketDataService(BaseService):
         symbol: str | None = None,
         symbol_id: int | None = None,
         timeframe: str = "1m",
-    ) -> AsyncSubscription[Candle]:
+    ) -> AsyncSubscription[SubscriptionEvent[Candle]]:
         # An unknown timeframe is refused before the catalog wait or subscribing.
         channel_timeframe = _resolve_candle_channel_timeframe(timeframe)
         # Candles are decoded with the pair's catalog volume scale.

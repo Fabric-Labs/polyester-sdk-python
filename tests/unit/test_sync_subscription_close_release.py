@@ -4,8 +4,6 @@
   releases its queue, buffered updates and connection, with or without
   ``on_error``, although the error's traceback, kept for the caller, may keep
   the closed subscription object itself.
-- A reconnect the stream had not reported when it closed is still reported
-  once by ``take_resubscribed()``.
 - An ``on_event`` that raises ``asyncio.CancelledError`` ends delivery, and the
   stream is closed as for any other exception.
 """
@@ -27,7 +25,6 @@ from polyester.auth import API_KEY_ID_ENV, API_PRIVATE_KEY_ENV
 from polyester.errors import PolyesterRealtimeOverflowError
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.models import Candle
-from polyester.realtime.client import AsyncSubscription
 from polyester.services.orders import AsyncOrdersService
 from tests.unit.test_server_unsubscribe import CentrifugoServer, publication
 
@@ -148,55 +145,6 @@ def _serve(monkeypatch: pytest.MonkeyPatch, make: Any) -> None:
     monkeypatch.setattr(AsyncOrdersService, "subscribe", subscribe)
 
 
-def test_a_reconnect_not_taken_before_close_is_taken_once_after(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    made: list[weakref.ref[AsyncSubscription[Any]]] = []
-
-    def make() -> AsyncSubscription[Any]:
-        sub: AsyncSubscription[Any] = AsyncSubscription(
-            queue=asyncio.Queue(), close=asyncio.Event()
-        )
-        sub._mark_resubscribed()
-        made.append(weakref.ref(sub))
-        return sub
-
-    _serve(monkeypatch, make)
-    client = Polyester(hydrate_catalogs=False)
-    try:
-        handle = client.orders.subscribe_sync(on_event=lambda _: None)
-        assert handle.resubscribed == 1
-        handle.close()
-        assert handle.take_resubscribed() is True
-        assert handle.take_resubscribed() is False
-        assert handle.resubscribed == 1
-        gc.collect()
-        assert made[0]() is None, "the closed stream is still held"
-    finally:
-        client.close()
-
-
-def test_a_reconnect_taken_before_close_is_not_taken_again(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def make() -> AsyncSubscription[Any]:
-        sub: AsyncSubscription[Any] = AsyncSubscription(
-            queue=asyncio.Queue(), close=asyncio.Event()
-        )
-        sub._mark_resubscribed()
-        return sub
-
-    _serve(monkeypatch, make)
-    client = Polyester(hydrate_catalogs=False)
-    try:
-        handle = client.orders.subscribe_sync(on_event=lambda _: None)
-        assert handle.take_resubscribed() is True
-        handle.close()
-        assert handle.take_resubscribed() is False
-    finally:
-        client.close()
-
-
 class Stream:
     """One event ready, then open; records its close."""
 
@@ -242,56 +190,5 @@ def test_an_on_event_raising_cancelled_error_closes_the_stream(
         # Cancellation is not a subscription failure: nothing to report.
         handle.close()
         assert errors == []
-    finally:
-        client.close()
-
-
-def test_a_reconnect_taken_while_the_close_hands_it_over_is_not_lost(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    in_handover = threading.Event()
-    took = threading.Event()
-
-    class Stream:
-        resubscribed = 1
-
-        def __init__(self) -> None:
-            self.pending = True
-
-        def __aiter__(self) -> Stream:
-            return self
-
-        async def __anext__(self) -> Any:
-            await asyncio.Event().wait()
-
-        async def aclose(self) -> None:
-            pass
-
-        def take_resubscribed(self) -> bool:
-            if not self.pending:
-                return False
-            self.pending = False
-            # The close is taking the reconnect from the stream: hold it here
-            # while another thread asks for it.
-            in_handover.set()
-            took.wait(2)
-            return True
-
-    _serve(monkeypatch, Stream)
-    client = Polyester(hydrate_catalogs=False)
-    try:
-        handle = client.orders.subscribe_sync(on_event=lambda _: None)
-        closer = threading.Thread(target=handle.close, daemon=True)
-        closer.start()
-        assert in_handover.wait(5)
-        result: list[bool] = []
-        taker = threading.Thread(target=lambda: result.append(handle.take_resubscribed()))
-        taker.start()
-        taker.join(0.3)
-        took.set()
-        taker.join(5)
-        closer.join(5)
-        assert result == [True], "a reconnect taken during the close was lost"
-        assert handle.take_resubscribed() is False
     finally:
         client.close()

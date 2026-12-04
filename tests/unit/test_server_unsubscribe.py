@@ -19,6 +19,7 @@ from polyester.errors import PolyesterAuthError, PolyesterRealtimeError
 from polyester.gen.auth.v1 import subaccounts_pb2
 from polyester.gen.orderbook.v1 import orderbook_pb2
 from polyester.gen.polyester.type.v1 import depth_tier_pb2
+from polyester.realtime import Disconnected, Publication, Resumed
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.resubscribe import (
     ResubscribeTiming,
@@ -65,6 +66,10 @@ class CentrifugoServer:
         self.conns: dict[str, list[websockets.ServerConnection]] = {}
         self.subscribed: asyncio.Queue[str] = asyncio.Queue()
         self.on_subscribed = None
+        # When set, every later subscribe is refused with this Centrifugo
+        # error code, not temporary.
+        self.refuse_code: int | None = None
+        self.subscribes = 0
         self.url = ""
         self._server = None
 
@@ -86,6 +91,12 @@ class CentrifugoServer:
         command = await ws.recv()
         start = min(i for i in (command.find(b"private:"), command.find(b"public:")) if i >= 0)
         channel = command[start : start + command[start - 1]].decode()
+        self.subscribes += 1
+        if self.refuse_code is not None:
+            error = _varint(1 << 3) + _varint(self.refuse_code) + _field(2, b"refused")
+            await ws.send(_frame(_varint(1 << 3) + _varint(2) + _field(2, error)))
+            await ws.wait_closed()
+            return
         await ws.send(ACK_SUBSCRIBE)
         self.conns.setdefault(channel, []).append(ws)
         self.subscribed.put_nowait(channel)
@@ -122,7 +133,7 @@ async def test_server_unsubscribe_ends_subscription_instead_of_stalling() -> Non
         await server.wait_subscribed(channel)
         await server.push(channel, publication(b"live"))
         async with asyncio.timeout(5):
-            assert await anext(sub) == b"live"
+            assert await anext(sub) == Publication(b"live")
         assert sub.error is None, "live control"
 
         await server.push(channel, publication(b"last") + unsubscribe(channel))
@@ -130,7 +141,7 @@ async def test_server_unsubscribe_ends_subscription_instead_of_stalling() -> Non
             rows = await _drain(sub)
         except TimeoutError:
             pytest.fail("subscription stayed open and silent after the server ended it")
-        assert rows == [b"last"]
+        assert rows == [Publication(b"last")]
         assert isinstance(sub.error, PolyesterSubscriptionEndedError)
         assert sub.error.channel == channel
         assert sub.error.unsubscribe_code == 2000
@@ -149,7 +160,7 @@ async def test_unsubscribe_of_another_channel_is_ignored() -> None:
         await server.push(channel, unsubscribe("public:spot:trades:2:proto"))
         await server.push(channel, publication(b"after"))
         async with asyncio.timeout(5):
-            assert await anext(sub) == b"after"
+            assert await anext(sub) == Publication(b"after")
         assert sub.error is None
         await rt.aclose()
 
@@ -413,8 +424,10 @@ async def test_stale_unsubscribe_while_listed_resumes_with_fresh_token() -> None
         assert api.list_calls == 1
         await server.push(channel, publication(b"live again"))
         async with asyncio.timeout(5):
-            assert await anext(sub) == b"live again"
-        assert sub.take_resubscribed() is True
+            # This server keeps no history: resuming raises the gap.
+            assert isinstance(await anext(sub), Disconnected)
+            assert await anext(sub) == Resumed(recovered=False)
+            assert await anext(sub) == Publication(b"live again")
         assert sub.error is None
         await client.aclose()
 
@@ -481,6 +494,25 @@ async def test_seen_removal_stops_without_calls_and_a_later_grant_clears_it() ->
         await server.wait_subscribed(channel)
         assert api.list_calls == 1
         assert again.error is None
+        await client.aclose()
+
+
+async def test_refused_subscribe_on_resume_stops_with_the_refusal() -> None:
+    # A resume whose subscribe the server refuses for good ends at once, not
+    # after the attempt limit.
+    channel = _channel()
+    api = ResumeApi()
+    async with CentrifugoServer() as server:
+        client = _client(server, api)
+        sub = await client.subscribe_proto(channel, decode=lambda data: data)
+        await server.wait_subscribed(channel)
+        server.refuse_code = 103
+        await server.push(channel, unsubscribe(channel))
+        ended = await _ended(sub)
+        assert ended.reason == "not_resubscribable"
+        assert ended.unsubscribe_code == 2000
+        assert "centrifugo error 103" in str(ended.__cause__), ended.__cause__
+        assert server.subscribes == 2, "exactly one resubscribe"
         await client.aclose()
 
 

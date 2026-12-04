@@ -54,6 +54,7 @@ from polyester.models.address_book import (
 from polyester.models.realtime import AddressBookViewInvalidation
 from polyester.patch import UNSET
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import subscribe_account_proto
@@ -253,7 +254,7 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         root_account_public_id: str | int | None = None,
-    ) -> AsyncSubscription[AddressBookViewInvalidation]:
+    ) -> AsyncSubscription[SubscriptionEvent[AddressBookViewInvalidation]]:
         """Invalidations of the account's own address book. An API key needs
         ``READ_ADDRESS_BOOK``; a token refusal raises with the read's own error
         code. Invalidations of sub-accounts' address books stream on a separate

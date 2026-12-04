@@ -16,6 +16,7 @@ from polyester.models import ApiKeysList, ApiKeySummary
 from polyester.models.auth import Ed25519Keypair
 from polyester.models.secret import Secret
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._echo import echoed
 from polyester.services._generated import unary_auth_decoded
@@ -94,7 +95,7 @@ class AsyncApiKeysService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         account_id: str | int | None = None,
-    ) -> AsyncSubscription[ApiKeySummary]:
+    ) -> AsyncSubscription[SubscriptionEvent[ApiKeySummary]]:
         return await subscribe_account_proto(
             self._realtime,
             channel_template="private:auth:api-keys:{account_id}:proto",

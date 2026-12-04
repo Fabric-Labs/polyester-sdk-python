@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
-import threading
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -25,10 +24,14 @@ from polyester.errors import (
 from polyester.realtime._ws_log import WS_CLIENT_LOGGER
 from polyester.realtime._ws_uri import checked_ws_uri, connect_without_redirects
 from polyester.realtime.auth import fetch_connection_token, fetch_subscription_token
+from polyester.realtime.events import Disconnected, Resumed, SubscriptionEvent
+from polyester.realtime.events import Publication as StreamPublication
 from polyester.realtime.protocol import (
     Ping,
     Publication,
     Reply,
+    StreamPosition,
+    Subscribed,
     Unsubscribe,
     connect_command,
     decode_replies,
@@ -63,6 +66,42 @@ WS_MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 
 class _TerminalRealtimeError(PolyesterRealtimeError):
     """Protocol/data failure that reconnecting cannot repair."""
+
+
+class _RefusedRealtimeError(_TerminalRealtimeError):
+    """A connect or subscribe the server refused for good, as Centrifugo's
+    clients treat one: an error neither temporary nor an expired token."""
+
+
+# Centrifugo error 109: the token expired. A client fetches a new one and
+# subscribes again.
+_CENTRIFUGO_TOKEN_EXPIRED = 109
+
+
+class _StreamState:
+    """A Centrifugo subscription's stream across its connections."""
+
+    def __init__(self) -> None:
+        # The stream position of the last publication delivered; None when
+        # the channel keeps none. A resubscribe recovers from it.
+        self.position: StreamPosition | None = None
+        # Set once the first subscribe succeeded.
+        self.started = False
+        # Whether the consumer was last told the subscription is up: by its
+        # first subscribe or a Resumed.
+        self.up = False
+
+
+def _fresh(
+    position: StreamPosition | None, publication: Publication
+) -> tuple[bool, StreamPosition | None]:
+    """Whether the stream has not delivered ``publication`` yet, and the
+    position past it."""
+    if position is None or publication.offset == 0:
+        return True, position
+    if publication.offset <= position.offset:
+        return False, position
+    return True, StreamPosition(position.epoch, publication.offset)
 
 
 class _ReconnectBackoff:
@@ -170,13 +209,6 @@ class AsyncSubscription(Generic[T]):
         self._task = task
         self._error: BaseException | None = None
         self._on_error: Callable[[BaseException], None] | None = None
-        # Successful reconnects after the initial handshake. Each increment means
-        # the consumer must treat prior stream continuity as lost (possible gap).
-        self._resubscribed = 0
-        self._resubscribed_pending = False
-        # The sync client takes the signal from its caller's thread while the
-        # loop marks it: one lock, so a reconnect is never taken twice or lost.
-        self._resubscribed_lock = threading.Lock()
         self._on_closed: Callable[[AsyncSubscription[Any]], None] | None = None
         # Whether the terminal error has been passed to the on_error callback.
         self._error_reported = False
@@ -194,33 +226,6 @@ class AsyncSubscription(Generic[T]):
         if self._task is None:
             return True
         return not self._task.done()
-
-    @property
-    def resubscribed(self) -> int:
-        """Count of successful reconnects after the first connect.
-
-        Consumers must treat a non-zero / increasing value as possible data loss
-        (missed publications while disconnected).
-        """
-        return self._resubscribed
-
-    def take_resubscribed(self) -> bool:
-        """Return True if a reconnect happened since the previous take.
-
-        The next take after a reconnect returns True, then False until another
-        reconnect: several reconnects between two takes give one True, while
-        ``resubscribed`` counts each.
-        """
-        with self._resubscribed_lock:
-            if not self._resubscribed_pending:
-                return False
-            self._resubscribed_pending = False
-            return True
-
-    def _mark_resubscribed(self) -> None:
-        with self._resubscribed_lock:
-            self._resubscribed += 1
-            self._resubscribed_pending = True
 
     def _record_error(self, exc: BaseException) -> None:
         """Record the terminal error as it is detected; it is reported, to
@@ -452,7 +457,7 @@ class AsyncRealtimeClient:
 
     async def subscribe_market_trades(
         self, symbol_id: int, *, quantity_scale: int, symbol: str | None = None
-    ) -> AsyncSubscription[Any]:
+    ) -> AsyncSubscription[SubscriptionEvent[Any]]:
         """Stream public trades; each batched publication is emitted trade by
         trade. Their prices and quantities are bound to ``symbol``, the pair's
         name, when given."""
@@ -472,12 +477,16 @@ class AsyncRealtimeClient:
         *,
         decode: Callable[[bytes], T],
         auto_reconnect: bool = True,
-    ) -> AsyncSubscription[T]:
+    ) -> AsyncSubscription[SubscriptionEvent[T]]:
         """Subscribe to a Centrifugo protobuf channel.
 
-        Waits for the connect/subscribe handshake (including private token fetch)
-        to succeed before returning. Initial auth/handshake failures raise and do
-        not reconnect in the background.
+        The subscription yields :mod:`polyester.realtime.events`: a
+        ``Publication`` per publication, and its connection's ``Disconnected``
+        and ``Resumed`` in the same order. Waits for the connect/subscribe
+        handshake (including private token fetch) to succeed before returning.
+        Initial auth/handshake failures raise and do not reconnect in the
+        background. ``auto_reconnect=False`` ends the subscription at its first
+        lost connection, with that error.
         """
         return await self._subscribe(
             channel,
@@ -491,7 +500,7 @@ class AsyncRealtimeClient:
         *,
         decode_batch: Callable[[bytes], Sequence[T | BaseException]],
         auto_reconnect: bool = True,
-    ) -> AsyncSubscription[T]:
+    ) -> AsyncSubscription[SubscriptionEvent[T]]:
         """Subscribe to a channel whose publications batch several events.
 
         ``decode_batch`` returns the events of one publication in order; each is
@@ -509,7 +518,7 @@ class AsyncRealtimeClient:
         *,
         decode_batch: Callable[[bytes], Sequence[T | BaseException]],
         auto_reconnect: bool,
-    ) -> AsyncSubscription[T]:
+    ) -> AsyncSubscription[SubscriptionEvent[T]]:
         if self._closed:
             raise PolyesterRealtimeError("realtime client is closed")
         if is_private_channel(channel):
@@ -517,11 +526,11 @@ class AsyncRealtimeClient:
         queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=self._max_queue_size)
         close = asyncio.Event()
 
-        sub = AsyncSubscription[T](queue=queue, close=close, task=None)
+        sub = AsyncSubscription[SubscriptionEvent[T]](queue=queue, close=close, task=None)
         ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        handshake_count = 0
         backoff = _ReconnectBackoff()
         resume: ResubscribeAttempt | None = None
+        stream = _StreamState()
 
         def signal_ready(exc: BaseException | None = None) -> None:
             if ready.done():
@@ -532,14 +541,26 @@ class AsyncRealtimeClient:
                 ready.set_exception(exc)
 
         def on_ready() -> None:
-            nonlocal handshake_count
-            handshake_count += 1
             backoff.reset()
-            if handshake_count > 1:
-                sub._mark_resubscribed()
             if resume is not None:
                 resume.note_ready()
             signal_ready(None)
+
+        def disconnected(error: BaseException) -> bool:
+            """Tell the consumer the connection dropped, once per time it was
+            told the subscription is up. False when the subscription ended
+            instead, its queue full."""
+            if not stream.up:
+                return True
+            stream.up = False
+            try:
+                enqueue_or_overflow(
+                    sub._queue, Disconnected(error), close=close, record=sub._record_error
+                )
+            except PolyesterRealtimeOverflowError as exc:
+                sub._set_error(exc)
+                return False
+            return True
 
         async def runner() -> None:
             # The queue is read through sub, not closed over: a traceback that
@@ -554,6 +575,7 @@ class AsyncRealtimeClient:
                             decode_batch=decode_batch,
                             queue=sub._queue,
                             close=close,
+                            stream=stream,
                             on_ready=on_ready,
                             on_member_error=sub._notify_error,
                             on_renewal_error=sub._notify_error,
@@ -571,6 +593,17 @@ class AsyncRealtimeClient:
                         sub._set_error(exc)
                         signal_ready(exc)
                         break
+                    except _RefusedRealtimeError as exc:
+                        # A refused connect or subscribe does not change by
+                        # retrying: it ends the stream.
+                        if resume is not None and not resume.ready:
+                            sub._set_error(
+                                resume.unsubscribed.ended(channel, "not_resubscribable", exc)
+                            )
+                        else:
+                            sub._set_error(exc)
+                        signal_ready(exc)
+                        break
                     except _TerminalRealtimeError as exc:
                         sub._set_error(exc)
                         signal_ready(exc)
@@ -584,10 +617,18 @@ class AsyncRealtimeClient:
                                 sub._set_error(exc)
                                 break
                             sub._notify_error(exc)
+                            if not disconnected(exc):
+                                break
                         elif not auto_reconnect:
                             sub._set_error(exc.ended(channel, "not_resubscribable"))
                             break
                         else:
+                            # The consumer hears of the drop now, not after the
+                            # access check that decides whether it resumes.
+                            if self._access.resumable(channel) is not None and not disconnected(
+                                exc
+                            ):
+                                break
                             resume = self._access.attempt_after(resume, exc)
                             try:
                                 await self._access.await_resume(channel, resume)
@@ -632,6 +673,8 @@ class AsyncRealtimeClient:
                             sub._set_error(failure)
                             break
                         sub._notify_error(failure)
+                        if not disconnected(failure):
+                            break
                     else:
                         if close.is_set():
                             break
@@ -694,6 +737,7 @@ class AsyncRealtimeClient:
         decode_batch: Callable[[bytes], Sequence[T | BaseException]],
         queue: asyncio.Queue[Any],
         close: asyncio.Event,
+        stream: _StreamState,
         on_ready: Callable[[], None] | None = None,
         on_member_error: Callable[[BaseException], None] | None = None,
         on_renewal_error: Callable[[BaseException], None] | None = None,
@@ -701,6 +745,8 @@ class AsyncRealtimeClient:
     ) -> None:
         # Made before anything can fail, so the cleanup below always has it.
         pending: deque[Ping | Publication | Reply | Unsubscribe] = deque()
+        # A resubscribe asks to recover from the last delivered position.
+        recover = stream.position
         try:
             # A private channel sends its tokens once the handshake succeeds: never
             # follow a handshake redirect for one.
@@ -743,6 +789,7 @@ class AsyncRealtimeClient:
                         ws,
                         channel,
                         token=subscription_token,
+                        recover=recover,
                         pending=pending,
                     )
                     subscribed_at = time.monotonic()
@@ -768,7 +815,9 @@ class AsyncRealtimeClient:
                     )
                 else:
                     await self._centrifugo_connect(ws, pending=pending)
-                    await self._centrifugo_subscribe(ws, channel, pending=pending)
+                    subscribed = await self._centrifugo_subscribe(
+                        ws, channel, recover=recover, pending=pending
+                    )
                 try:
                     await self._read_subscription(
                         ws,
@@ -776,6 +825,9 @@ class AsyncRealtimeClient:
                         decode_batch=decode_batch,
                         queue=queue,
                         close=close,
+                        stream=stream,
+                        recover=recover,
+                        subscribed=subscribed.subscribed or Subscribed(),
                         pending=pending,
                         renewer=renewer,
                         on_ready=on_ready,
@@ -801,16 +853,91 @@ class AsyncRealtimeClient:
         decode_batch: Callable[[bytes], Sequence[T | BaseException]],
         queue: asyncio.Queue[Any],
         close: asyncio.Event,
+        stream: _StreamState,
+        recover: StreamPosition | None,
+        subscribed: Subscribed,
         pending: deque[Ping | Publication | Reply | Unsubscribe],
         renewer: TokenRenewer | None,
         on_ready: Callable[[], None] | None,
         on_member_error: Callable[[BaseException], None] | None,
         on_overflow: Callable[[BaseException], None] | None = None,
     ) -> None:
+        def enqueue(members: Sequence[T | BaseException]) -> None:
+            try:
+                for member in members:
+                    if isinstance(member, BaseException):
+                        # One bad member must not drop the rest of its batch.
+                        if on_member_error is not None:
+                            on_member_error(member)
+                        continue
+                    enqueue_or_overflow(
+                        queue, StreamPublication(member), close=close, record=on_overflow
+                    )
+            finally:
+                # A traceback that keeps this frame keeps none of the updates.
+                members = member = None  # type: ignore[assignment]
+
         try:
             if on_ready is not None:
                 on_ready()
             subaccounts_channel = channel.startswith(SUBACCOUNTS_CHANNEL_PREFIX)
+            if not stream.started:
+                stream.started = True
+                stream.position = subscribed.position
+                stream.up = True
+            else:
+                # Recovered only when the server returned every publication
+                # since the position asked for, in the same epoch, and all of
+                # them decode: a recovered set is delivered whole or not at all.
+                position = subscribed.position
+                recovered = (
+                    subscribed.recovered
+                    and recover is not None
+                    and position is not None
+                    and position.epoch == recover.epoch
+                )
+                prepared: list[tuple[bytes, Sequence[T | BaseException]]] = []
+                if recovered:
+                    next_position = recover
+                    for publication in subscribed.publications:
+                        new, next_position = _fresh(next_position, publication)
+                        if not new:
+                            continue
+                        try:
+                            prepared.append((publication.data, decode_batch(publication.data)))
+                        except Exception as exc:
+                            if on_member_error is not None:
+                                on_member_error(exc)
+                            recovered = False
+                            break
+                if recovered and queue.maxsize > 0:
+                    # The set and the resume marker must fit in the queue's
+                    # free space: a set that cannot is a gap, not an
+                    # overflow that ends the stream.
+                    items = 1 + sum(
+                        1
+                        for _data, members in prepared
+                        for member in members
+                        if not isinstance(member, BaseException)
+                    )
+                    recovered = items <= queue.maxsize - queue.qsize()
+                if recovered and next_position is not None and position is not None:
+                    # The server's position covers what it filtered out.
+                    stream.position = StreamPosition(
+                        next_position.epoch, max(next_position.offset, position.offset)
+                    )
+                    for data, members in prepared:
+                        if subaccounts_channel:
+                            self._access.note_update(data)
+                        enqueue(members)
+                else:
+                    # A gap: continue from the server's position, if any.
+                    stream.position = position
+                prepared.clear()
+                enqueue_or_overflow(
+                    queue, Resumed(recovered=bool(recovered)), close=close, record=on_overflow
+                )
+                stream.up = True
             send = renewer.send if renewer is not None else ws.send
             while not close.is_set():
                 if pending:
@@ -822,17 +949,22 @@ class AsyncRealtimeClient:
                     if isinstance(incoming, Ping):
                         await send(pong_command())
                     elif isinstance(incoming, Publication):
+                        new, position = _fresh(stream.position, incoming)
+                        if not new:
+                            continue
+                        stream.position = position
                         if subaccounts_channel:
                             self._access.note_update(incoming.data)
-                        members = decode_batch(incoming.data)
+                        try:
+                            members = decode_batch(incoming.data)
+                        except Exception:
+                            # Not delivered: the next subscribe must not recover
+                            # past it, so it reports the gap instead.
+                            stream.position = None
+                            raise
                         if close.is_set():
                             return
-                        for member in members:
-                            if isinstance(member, BaseException):
-                                if on_member_error is not None:
-                                    on_member_error(member)
-                                continue
-                            enqueue_or_overflow(queue, member, close=close, record=on_overflow)
+                        enqueue(members)
                     elif isinstance(incoming, Unsubscribe):
                         if incoming.channel in ("", channel):
                             raise ServerUnsubscribedError(incoming.code, incoming.reason)
@@ -845,7 +977,7 @@ class AsyncRealtimeClient:
             # A traceback that keeps this frame keeps none of the stream: its
             # connection, queue, buffered and decoded messages.
             ws = queue = pending = renewer = send = None  # type: ignore[assignment]
-            incoming_messages = incoming = members = member = None  # type: ignore[assignment]
+            incoming_messages = incoming = members = prepared = None  # type: ignore[assignment]
 
     async def _read_live_frame(
         self, ws: ClientConnection
@@ -924,10 +1056,11 @@ class AsyncRealtimeClient:
         channel: str,
         *,
         token: str | None = None,
+        recover: StreamPosition | None = None,
         pending: deque[Ping | Publication | Reply | Unsubscribe] | None = None,
     ) -> Reply:
         try:
-            await ws.send(subscribe_command(2, channel, token))
+            await ws.send(subscribe_command(2, channel, token, recover))
             return await self._read_centrifugo_reply(ws, expected_id=2, pending=pending)
         finally:
             # A traceback that keeps this frame keeps neither the connection
@@ -963,7 +1096,7 @@ class AsyncRealtimeClient:
                         await ws.send(pong_command())
                     elif isinstance(incoming, Reply) and incoming.id == expected_id:
                         if incoming.error is not None:
-                            raise self._protocol_error(incoming)
+                            raise self._reply_error(incoming)
                         matched = incoming
                     elif pending is not None:
                         if len(pending) >= 200:
@@ -975,6 +1108,16 @@ class AsyncRealtimeClient:
             # A traceback that keeps this frame keeps neither the connection
             # nor the frame read and what setup held back.
             ws = pending = raw = incoming = matched = None  # type: ignore[assignment]
+
+    @classmethod
+    def _reply_error(cls, reply: Reply) -> PolyesterRealtimeError:
+        """The error of a connect or subscribe error reply: a refusal when
+        retrying cannot change it."""
+        error = cls._protocol_error(reply)
+        assert reply.error is not None
+        if not reply.error.temporary and reply.error.code != _CENTRIFUGO_TOKEN_EXPIRED:
+            return _RefusedRealtimeError(str(error))
+        return error
 
     @staticmethod
     def _protocol_error(reply: Reply) -> PolyesterRealtimeError:

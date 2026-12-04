@@ -2239,6 +2239,9 @@ does not grant `READ_INTERNAL_TRANSFERS` raises `PolyesterAuthError` with code
 `ERROR_CODE_PERMISSION_DENIED` for every request ID, whether the batch exists or
 not, and its message names the action to grant. A key allowed to read transfers
 gets `ERROR_CODE_NOT_FOUND` for an unknown batch and for one it may not read.
+A batch keeps its request ID once it has one, even when it is refused later, so
+`get_batch` reads that refusal and its per-leg reasons too. A batch refused
+before it received a request ID can only be read by its key (below).
 
 A batch that fails with a server error (HTTP 5xx) may or may not have been
 admitted: the error's outcome is unknown (`mutation_outcome_unknown(err)` is
@@ -2301,6 +2304,11 @@ fingerprint in `request_hash`; with the legs given to `batch_create`, a batch
 from another request is refused (`is_batch_request_hash_mismatch`). A key no
 batch was submitted under raises a not-found error and stays free, and an
 abandoned key reads `"abandoned"`. Leave `legs` out to read without the check.
+It is the only read of a batch refused before it received a request ID: that
+batch reads `"refused"` with an empty `request_id`. A source the caller cannot
+read answers `ERROR_CODE_PERMISSION_DENIED` by key, where `get_batch` answers
+not found. Both reads retry an `unavailable` answer (for example while a source
+sub-account's owner cannot be verified) for about 2 seconds, then raise.
 
 ### Dust conversion
 

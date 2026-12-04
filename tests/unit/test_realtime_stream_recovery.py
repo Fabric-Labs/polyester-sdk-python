@@ -624,11 +624,13 @@ async def _subscribe_batched(server: HistoryServer, max_queue_size: int):
     return rt, sub
 
 
-async def _resume_unread(server: HistoryServer) -> None:
-    """Waits until the resubscribe was answered, reading nothing meanwhile:
-    the drop marker stays in the queue while the subscription recovers."""
-    await server.wait_subscribed(CHANNEL)
-    await asyncio.sleep(0.2)
+async def _resume_measured(sub) -> None:
+    """Waits, reading nothing, until the subscription queued an item after the
+    drop marker. It measures its free space after a resubscribe before it
+    queues anything, so that measurement saw just the marker."""
+    async with asyncio.timeout(10):
+        while sub._queue.qsize() < 2:
+            await asyncio.sleep(0.005)
 
 
 async def test_recovered_set_larger_than_the_queue_is_a_gap() -> None:
@@ -640,7 +642,7 @@ async def test_recovered_set_larger_than_the_queue_is_a_gap() -> None:
         await server.drop(CHANNEL)
         await server.publish(CHANNEL, b"p2")
         await server.publish(CHANNEL, b"p3")
-        await _resume_unread(server)
+        await _resume_measured(sub)
         # The unread drop marker leaves six slots: six recovered items and the
         # resume marker do not fit.
         assert await _events(sub, 2) == [DISCONNECTED, GAP]
@@ -659,7 +661,7 @@ async def test_recovered_set_that_exactly_fits_the_queue_is_delivered() -> None:
         await server.drop(CHANNEL)
         await server.publish(CHANNEL, b"p2")
         await server.publish(CHANNEL, b"p3")
-        await _resume_unread(server)
+        await _resume_measured(sub)
         # Seven slots: six recovered items and the resume marker fill them.
         assert await _events(sub, 8) == [DISCONNECTED] + ["p2"] * 3 + ["p3"] * 3 + [RECOVERED]
         await rt.aclose()

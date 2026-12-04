@@ -257,7 +257,9 @@ together. `POLYESTER_DEVNET_ENVIRONMENT` is the constructor default.
 chain `888169`). Stable releases track testnet, so pass
 `environment=POLYESTER_TESTNET_ENVIRONMENT` explicitly, as every example here
 does. Custom / VPC endpoints use `create_polyester_environment` or
-`environment.with_urls(...)`. `api_url` / `ws_url` remain as transport overrides.
+`environment.with_urls(...)` with both `api_url` and `websocket_url`: a URL you
+leave out of `with_urls(...)`, or pass as `None`, stays on the preset's.
+`api_url` / `ws_url` remain as transport overrides.
 A remote `http://` or `ws://` URL is refused unless you pass
 `allow_insecure=True` to either helper, for a private endpoint whose TLS
 terminates elsewhere; the environment keeps that opt-in, so the client
@@ -265,7 +267,10 @@ accepts it. Loopback hosts never need it.
 
 **Endpoint overrides.** Point `api_url` and `ws_url` at the same environment, or
 pass one environment that holds a custom endpoint pair, from
-`environment.with_urls(...)` or `create_polyester_environment(...)`:
+`create_polyester_environment(...)` or `environment.with_urls(...)`. Pass
+`with_urls(...)` both `api_url` and `websocket_url`: one you leave out, or pass
+as `None`, stays on the preset's URL, so `with_urls(api_url=...)` alone splits
+the client the same way `api_url` alone does. Pass both:
 
 ```python
 from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
@@ -3199,7 +3204,7 @@ holder["sub"] = client.market_data.subscribe_trades_sync(
 python -m pytest tests/unit tests/hardening -q
 ```
 
-**Live selection (A7):** public smoke vs credentialed suites are selectable via markers.
+**Live selection:** public smoke vs credentialed suites are selectable via markers.
 
 ```bash
 # Public smoke (read-only smoke; no mutation/funded)

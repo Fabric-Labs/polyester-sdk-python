@@ -966,3 +966,57 @@ async def test_managed_stream_whose_token_is_redirected_on_reconnect_ends() -> N
         assert isinstance(logged.stream.terminal_error, PolyesterRedirectError)
         assert redirected == 1
         await rt.aclose()
+
+
+async def test_managed_stream_whose_token_is_refused_during_its_first_fetch_fails_start() -> None:
+    channel = "private:ledger:transfers:2305843009213693953:proto"
+    refusing = False
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/rt/subscribe" and refusing:
+            return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
+        return httpx.Response(200, json={"token": "t"})
+
+    credentials = ApiKeyCredentials(
+        key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
+    )
+    fetching = asyncio.Event()
+    never = asyncio.Event()
+
+    async def fetch() -> str:
+        fetching.set()
+        await never.wait()
+        return "snapshot"
+
+    async with (
+        HistoryServer() as server,
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+    ):
+        server.keep_history(channel, "e1")
+        rt = AsyncRealtimeClient(
+            server.url, api_url="https://api.test", credentials=credentials, http=http
+        )
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+            realtime=rt,
+            channel=channel,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+        )
+        starting = asyncio.create_task(stream.start())
+        try:
+            await server.wait_subscribed(channel)
+            async with asyncio.timeout(10):
+                await fetching.wait()
+            refusing = True
+            await server.drop(channel)
+            async with asyncio.timeout(10):
+                with pytest.raises(PolyesterAuthError) as raised:
+                    await starting
+            assert stream.terminal_error is raised.value
+        finally:
+            starting.cancel()
+            never.set()
+            await rt.aclose()

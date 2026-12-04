@@ -222,11 +222,11 @@ insufficient.
 ```python
 import asyncio
 
-from polyester import AsyncPolyester, POLYESTER_DEVNET_ENVIRONMENT
+from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
 
 async def main() -> None:
     async with AsyncPolyester(
-        environment=POLYESTER_DEVNET_ENVIRONMENT,
+        environment=POLYESTER_TESTNET_ENVIRONMENT,
         api_key_id="ak_...",           # from API key creation
         api_private_key="...",       # 64-char hex secret from API key creation
         default_account_id="...",    # Profile → Account ID (see below)
@@ -254,16 +254,58 @@ asyncio.run(main())
 Pass an `environment` preset so API, websocket, RPC, and contract pins stay
 together. `POLYESTER_DEVNET_ENVIRONMENT` is the constructor default.
 `POLYESTER_TESTNET_ENVIRONMENT` targets public testnet (`api.testnet.polyester.com`,
-chain `888169`). Custom / VPC endpoints use `create_polyester_environment` or
+chain `888169`). Stable releases track testnet, so pass
+`environment=POLYESTER_TESTNET_ENVIRONMENT` explicitly, as every example here
+does. Custom / VPC endpoints use `create_polyester_environment` or
 `environment.with_urls(...)`. `api_url` / `ws_url` remain as transport overrides.
 A remote `http://` or `ws://` URL is refused unless you pass
 `allow_insecure=True` to either helper, for a private endpoint whose TLS
 terminates elsewhere; the environment keeps that opt-in, so the client
 accepts it. Loopback hosts never need it.
 
+**Endpoint overrides.** Point `api_url` and `ws_url` at the same environment, or
+pass one environment that holds a custom endpoint pair, from
+`environment.with_urls(...)` or `create_polyester_environment(...)`:
+
+```python
+from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
+
+environment = POLYESTER_TESTNET_ENVIRONMENT.with_urls(
+    api_url="https://api.example.com",
+    websocket_url="wss://ws.example.com",
+)
+client = AsyncPolyester(
+    environment=environment,
+    api_key_id="ak_...",
+    api_private_key="...",
+)
+```
+
+`api_url` and `ws_url` each replace one URL and nothing else. The URL you do
+not pass comes from the selected environment, `POLYESTER_DEVNET_ENVIRONMENT`
+when you pass none, as do the RPC, account-abstraction and contract pins. The
+client does not check that the two URLs belong to the same environment. So
+`api_url="https://api.testnet.polyester.com"` alone sends REST and ConnectRPC
+calls to testnet while the WebSocket stays on the default environment's
+`ws_url`: the order book and other public streams show that environment's
+market, and account streams connect there with tokens testnet issued. `ws_url`
+alone does the reverse. Each connection uses:
+
+| Connection | URL |
+| --- | --- |
+| REST and ConnectRPC calls, the order book and market overview snapshots included | `api_url` |
+| Public realtime channels (`public:...`): market data such as the order book, market overview and candles | `ws_url`, with `/connection/websocket` appended unless it ends with it |
+| Private realtime channels (`private:...`): account streams such as `balances.subscribe`, `transfers.subscribe`, `trades.subscribe`, `triggers.subscribe` and the `policies`, `sub_accounts`, `api_keys` and `address_book` subscriptions | connects to `ws_url`; its connection and subscription tokens, renewals included, come from `api_url` (`/v1/rt/token`, `/v1/rt/subscribe`) |
+| Private order stream (`orders.subscribe`) | `api_url` + `/v1/ws/private` (`wss://` for `https://`), tokens included; never `ws_url` |
+
 Pass all credentials as **constructor parameters**. The SDK does not read
 environment variables unless you pass them in yourself (or use `from_env()` in
-scripts; see below). `from_env()` also reads `POLYESTER_ENV=devnet|testnet`.
+scripts; see below). `from_env()` also reads `POLYESTER_ENV=devnet|testnet`
+(or `POLYESTER_ENVIRONMENT`) and, without either, uses the constructor default,
+`POLYESTER_DEVNET_ENVIRONMENT`. It applies `POLYESTER_API_URL` and
+`POLYESTER_WS_URL` like `api_url` and `ws_url`, each to its own URL only, so
+set `POLYESTER_ENV=testnet` rather than `POLYESTER_API_URL` alone. A keyword
+argument you pass to `from_env()` takes precedence over its variable.
 
 `api_private_key` accepts the 64-character hex Ed25519 secret from key creation,
 or raw 32-byte key material.
@@ -341,9 +383,10 @@ authenticated account / API-key limits.
 **Recommended: explicit parameters**
 
 ```python
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
 
 client = AsyncPolyester(
+    environment=POLYESTER_TESTNET_ENVIRONMENT,
     api_key_id="ak_...",
     api_private_key="...",
     default_account_id="YOUR_ACCOUNT_ID",
@@ -356,9 +399,10 @@ application and pass them to the constructor:
 ```python
 import os
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
 
 client = AsyncPolyester(
+    environment=POLYESTER_TESTNET_ENVIRONMENT,
     api_key_id=os.environ["POLYESTER_API_KEY_ID"],
     api_private_key=os.environ["POLYESTER_API_PRIVATE_KEY"],
     default_account_id=os.environ["POLYESTER_ACCOUNT_ID"],
@@ -430,9 +474,10 @@ read the same way.
 
 **Scripts and local tests only:** `AsyncPolyester.from_env()` and
 `Polyester.from_env()` load `POLYESTER_API_KEY_ID`, `POLYESTER_API_PRIVATE_KEY`,
-`POLYESTER_ACCOUNT_ID`, and optional `POLYESTER_API_URL` / `POLYESTER_WS_URL`
-from the process environment. This is a convenience helper, not the primary
-integration pattern.
+`POLYESTER_ACCOUNT_ID`, and optional `POLYESTER_ENV`, `POLYESTER_API_URL` /
+`POLYESTER_WS_URL` from the process environment. Each URL variable replaces
+only its own URL, as described under [Credentials](#credentials). This is a
+convenience helper, not the primary integration pattern.
 
 ### Choosing the account
 
@@ -456,10 +501,11 @@ account. Pass `account` or `sub_account_id`, not both.
 ## Create and cancel orders
 
 ```python
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
 from polyester.models import ClientOrderId
 
 async with AsyncPolyester(
+    environment=POLYESTER_TESTNET_ENVIRONMENT,
     api_key_id="ak_...",
     api_private_key="...",
     default_account_id="YOUR_ACCOUNT_ID",
@@ -1241,11 +1287,11 @@ A daily job, run once a day after 00:00 UTC:
 ```python
 import asyncio
 
-from polyester import AsyncPolyester, PolyesterError
+from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT, PolyesterError
 
 
 async def claim_daily_reward() -> None:
-    async with AsyncPolyester.from_env() as client:
+    async with AsyncPolyester.from_env(environment=POLYESTER_TESTNET_ENVIRONMENT) as client:
         status = await client.daily_claims.get_status()
         if status.state != "available":
             print("nothing to claim:", status.state, "next reset", status.reset_at)
@@ -2320,7 +2366,7 @@ supports explicit account selection and the configured default subaccount.
 
 ```python
 from polyester.chain import (
-    POLYESTER_DEVNET_ENVIRONMENT,
+    POLYESTER_TESTNET_ENVIRONMENT,
     PolyesterSmartAccount,
     encode_trading_gateway_deposit,
     encode_funding_withdraw_to_chain,
@@ -2328,11 +2374,14 @@ from polyester.chain import (
     quote_zipper_fee,
 )
 
-account = PolyesterSmartAccount(owner_private_key="0x…")  # caller-supplied EOA
+account = PolyesterSmartAccount(
+    owner_private_key="0x…",  # caller-supplied EOA
+    environment=POLYESTER_TESTNET_ENVIRONMENT,
+)
 
 # Funding → Trading
 deposit = encode_trading_gateway_deposit(
-    trading_gateway=POLYESTER_DEVNET_ENVIRONMENT.contracts.trading_gateway_address,
+    trading_gateway=POLYESTER_TESTNET_ENVIRONMENT.contracts.trading_gateway_address,
     u_asset_id="0x…",
     quantity_scaled=10**18,  # 1 USDT at 18 decimals
 )
@@ -2342,10 +2391,11 @@ account.send_calls([deposit])
 fee = quote_zipper_fee(
     chain_id=6,  # BSC testnet Zipper id
     z_token="0x…",
-    zipper_endpoint=POLYESTER_DEVNET_ENVIRONMENT.contracts.zipper_endpoint_address,
+    zipper_endpoint=POLYESTER_TESTNET_ENVIRONMENT.contracts.zipper_endpoint_address,
+    environment=POLYESTER_TESTNET_ENVIRONMENT,
 )
 withdraw = encode_funding_withdraw_to_chain(
-    funding_account=POLYESTER_DEVNET_ENVIRONMENT.contracts.funding_account_address,
+    funding_account=POLYESTER_TESTNET_ENVIRONMENT.contracts.funding_account_address,
     chain_id=6,
     z_token="0x…",
     withdraw_destination=encode_withdraw_destination(address="0x…", is_case_sensitive=False),
@@ -3075,9 +3125,10 @@ The sync `Polyester` client exposes the same service tree and constructor
 parameters:
 
 ```python
-from polyester import Polyester
+from polyester import Polyester, POLYESTER_TESTNET_ENVIRONMENT
 
 with Polyester(
+    environment=POLYESTER_TESTNET_ENVIRONMENT,
     api_key_id="ak_...",
     api_private_key="...",
     default_account_id="YOUR_ACCOUNT_ID",

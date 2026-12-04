@@ -82,6 +82,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._max_buffered_publications = max_buffered_publications
         self._on_open = on_open
         self._on_close = on_close
+        # Whether on_open was the last of on_open and on_close to run: a
+        # connection closes once, however many resubscribes then fail.
+        self._open = False
         self._on_error = on_error
         self._on_reconnect = on_reconnect
         self._on_snapshot_refresh = on_snapshot_refresh
@@ -386,7 +389,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     and not self._initial_handshake.done()
                 ):
                     self._initial_handshake.set_result(None)
-                self._notify(self._on_open)
+                self._notify_open()
                 if not first:
                     # A new subscription after one that ended starts with a gap.
                     self._notify(self._on_reconnect)
@@ -441,7 +444,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 self._ws_sub = None
             if self._disposed:
                 break
-            self._notify(self._on_close)
+            self._notify_close()
             await asyncio.sleep(backoff.next_delay())
 
     async def _handle_event(self, event: SubscriptionEvent[TPublication]) -> None:
@@ -457,14 +460,25 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 self._report_snapshot_error(
                     error if isinstance(error, Exception) else Exception(str(error))
                 )
-            self._notify(self._on_close)
+            self._notify_close()
         elif isinstance(event, Resumed):
-            self._notify(self._on_open)
+            self._notify_open()
             self._notify(self._on_reconnect)
             if not event.recovered:
                 await self._refresh_after_reconnect()
             elif self._ready:
                 self._last_error = None
+
+    def _notify_open(self) -> None:
+        self._open = True
+        self._notify(self._on_open)
+
+    def _notify_close(self) -> None:
+        """Run on_close once per open connection: not again for each failed
+        attempt to resubscribe after it."""
+        if self._open:
+            self._open = False
+            self._notify(self._on_close)
 
     def _report_snapshot_error(self, error: Exception) -> None:
         if self._on_error is not None:

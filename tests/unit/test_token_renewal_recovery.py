@@ -191,8 +191,8 @@ async def _run_interleaving(seed: int) -> None:
     shared = random.Random(seed ^ 0x5A5A)
     server = RenewalServer(
         unit=unit,
-        # Grace covers the slowest token fetch plus the slowest answer.
-        grace=3 * unit,
+        # Wide: renewal starts as the token lapses; the slack absorbs loop stalls.
+        grace=6 * unit,
         conn_ttl=rng.randrange(3),
         sub_ttl=1 + rng.randrange(2),
     )

@@ -104,8 +104,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         # The failure that closed the subscription, if one did.
         self._failure: BaseException | None = None
         self._initial_handshake: asyncio.Future[None] | None = None
-        # The first snapshot's fetch while start() waits for it; a close
-        # cancels it, so start() ends.
+        # The first snapshot's fetch while start() waits for it; a close or a
+        # failure cancels it, so start() ends.
         self._setup_refresh: asyncio.Future[bool] | None = None
 
     @property
@@ -140,12 +140,20 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             except asyncio.CancelledError:
                 task = asyncio.current_task()
                 if self._disposed and task is not None and not task.cancelling():
-                    # The fetch was cancelled by a close, not this caller.
+                    # The fetch was cancelled by a close or a failure, not
+                    # this caller.
+                    if self._failure is not None:
+                        raise self._failure from None
                     raise self._setup_ended() from None
                 raise
             finally:
                 self._setup_refresh = None
             if not refreshed:
+                if self._disposed:
+                    # Stopped while the fetch ran, and the fetch returned
+                    # anyway: what stopped it, not an error the stream was
+                    # recovering from.
+                    raise self._failure if self._failure is not None else self._setup_ended()
                 error = self._last_error or PolyesterRealtimeError("initial snapshot failed")
                 raise error
         except BaseException as exc:
@@ -511,7 +519,11 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             self._pending.clear()
         self._notify_close()
         self._notify(self._on_terminal)
+        current = asyncio.current_task()
+        setup = self._setup_refresh
+        if setup is not None and setup is not current and not setup.done():
+            setup.cancel()
         runner = self._runner_task
-        if runner is not None and runner is not asyncio.current_task() and not runner.done():
+        if runner is not None and runner is not current and not runner.done():
             runner.cancel()
         self._report_snapshot_error(error)

@@ -1029,20 +1029,20 @@ def polyester(
       return None
     if not isinstance(value, dict):
       raise _err("peg must be an OrderPeg or a dict")
-    _reject_unknown(value, _spellings("reference offset_ticks"), "peg")
+    _reject_unknown(value, _spellings("reference offset_increments"), "peg")
     if "reference" not in value:
       raise _err("peg requires reference ('best_bid' or 'best_ask')")
     reference = value["reference"]
-    offset = _first(value, "offset_ticks")
+    offset = _first(value, "offset_increments")
     offset = 0 if offset is None else offset
     key = reference.strip().lower() if isinstance(reference, str) else ""
     if key not in _PEG_REFERENCES:
       raise _err(f"peg reference must be 'best_bid' or 'best_ask' (got {reference!r})")
     if isinstance(offset, bool) or not isinstance(offset, int):
-      raise _err("peg offset_ticks must be an integer")
+      raise _err("peg offset_increments must be an integer")
     if not _INT64_MIN <= offset <= _INT64_MAX:
-      raise _err("peg offset_ticks is outside int64 range")
-    return _put({"reference": _PEG_REFERENCES[key]}, "offsetTicks", str(_int(offset)) if offset else "")
+      raise _err("peg offset_increments is outside int64 range")
+    return _put({"reference": _PEG_REFERENCES[key]}, "offsetIncrements", str(_int(offset)) if offset else "")
 
   _RISK_POLICY_KEYS = "take_profit stop_loss trailing_stop oco"
   _RISK_LEG_KEYS = "trigger_price order_type limit_price trigger_price_source trigger_price_ticks child"

@@ -196,7 +196,7 @@ class CreateOrderRequest(msgspec.Struct, kw_only=True, omit_defaults=True):
     # most this much of the order at a time. Positive; omit for a plain order.
     display_qty: Any | None = None
     # Static entry peg of a limit order: an OrderPeg or a dict with
-    # ``reference`` and ``offset_ticks``. The order still needs its price
+    # ``reference`` and ``offset_increments``. The order still needs its price
     # (a BUY's cap, a SELL's floor). Not with market orders, quote sizing or
     # attached_risk.
     peg: Any | None = None

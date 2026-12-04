@@ -611,10 +611,12 @@ quantity or more than 100 parts, `ICEBERG_NOT_ALLOWED` with attached risk).
 cannot be modified; a replace keeps it.
 
 A static entry peg (`peg`) sets a limit order's price once, at entry, from the
-book: a `polyester.models.OrderPeg(reference="best_bid" | "best_ask", offset_ticks=0)` or a
-dict with those keys. `offset_ticks` is a signed count of the pair's tick-size
-increments added to the reference (`-2` is two ticks below it), sent as given;
-it does not count occupied levels. The order still needs its `price`, a buy's
+book: a `polyester.models.OrderPeg(reference="best_bid" | "best_ask", offset_increments=0)`
+or a dict with those keys. `offset_increments` is a signed count of the pair's
+price increments (its tick size) added to the reference, sent as given: on a
+pair whose price increment is 0.01, `-2` prices the order 0.02 below it. It is
+not a count of 1e-9 price ticks, as `trailing_distance_ticks` is, and it does
+not count occupied levels. The order still needs its `price`, a buy's
 cap or a sell's floor: a derived price beyond it is refused
 `PEG_LIMIT_VIOLATION`, an empty reference side `PEG_REFERENCE_UNAVAILABLE`.
 A peg on a market order, with quote sizing or with `attached_risk` raises
@@ -626,7 +628,7 @@ from polyester.models import OrderPeg
 
 await client.orders.create(
     symbol="BTC-USDT", side="buy", order_type="limit", qty="1", price="61000",
-    display_qty="0.1", peg=OrderPeg(reference="best_bid", offset_ticks=-1),
+    display_qty="0.1", peg=OrderPeg(reference="best_bid", offset_increments=-1),
 )
 ```
 

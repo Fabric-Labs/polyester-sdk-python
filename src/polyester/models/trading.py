@@ -901,6 +901,13 @@ class TriggerPovDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
     price, and ``expires_at`` is when its duration ends (``None`` if not
     sent). No target quantity is published: :meth:`participation` is the share
     it has traded so far.
+
+    When a target-sized slice would leave less than the market's smallest
+    order and the whole remainder fits in one limit order, the slice requests
+    the whole remainder, so ``executed_qty`` can exceed the share by less than
+    one smallest order. A POV left with less than the smallest order after a
+    slice completes with that remainder unfilled: compare ``executed_qty``
+    with the trigger's ``qty``.
     """
 
     pov_participation_rate_bps: int = 0
@@ -1091,7 +1098,10 @@ class LedgerTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     # Trading and the Funding account respectively: its whole amount, request
     # fee included, not a fee. A rejected withdrawal is refunded less the
     # request fee to the account's own wallet; one that failed to execute is
-    # not refunded.
+    # not refunded. The fifteen LENDING_* codes (1080 to 1118) move a Trading
+    # balance for lending: supply, withdraw (interest earned included), borrow,
+    # repay (interest first), liquidation, credit lines and lending reserves.
+    # An unknown code number is kept as it is.
     transfer_type: int = 0
     account_code: int = 0
     timestamp: int = 0

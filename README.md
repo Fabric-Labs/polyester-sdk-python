@@ -1866,6 +1866,18 @@ other details. A POV that ends with its duration is canceled with reason
 `expired`, one whose market was disabled `pair_drain_pov`. Its slice orders
 carry `origin.trigger_type == "pov"`.
 
+A slice never leaves less than the market's smallest order behind when it can
+help it: if a target-sized slice, rounded down to the quantity step, would leave
+less than the smallest order at the limit price, and the whole remainder fits in
+one limit order, the slice requests the whole remainder. A POV can therefore
+fill more than its share calls for, by less than one smallest order. If a slice
+ends with less than the smallest order left, after a partial fill or after the
+market's largest limit order filled in full, the POV completes with that
+remainder unfilled: compare `executed_qty` with `qty` (`triggers.get`) to see
+how much filled. Trigger events (`triggers.list_events`,
+`triggers.subscribe_events`) carry no POV configuration or progress; read the
+trigger by the event's `trigger_id` for them.
+
 A trailing stop attached to an order that sells buys back, so it requires
 `limit_price` too: the most its exit pays per unit, at least
 `activation_price` when that is set. When it fires, its child is a limit IOC

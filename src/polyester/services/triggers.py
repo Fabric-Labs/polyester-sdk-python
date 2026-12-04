@@ -367,7 +367,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         (``ERROR_CODE_POV_RATE_INVALID``) and the duration
         (``ERROR_CODE_POV_DURATION_INVALID``). A POV supports only cancel:
         modify, pause and resume answer ``ERROR_CODE_TRIGGER_NOT_MODIFIABLE``,
-        as for a TWAP.
+        as for a TWAP. A slice that would leave less than the market's smallest
+        order requests the whole remainder when it fits in one limit order, so
+        a POV can fill more than its share by less than one smallest order; a
+        POV left with less than the smallest order completes with it unfilled.
 
         ``trailing_distance_ticks`` is a price delta in 1e-9 quote-unit ticks, the
         scale of every price tick: on BTC-USDT, 50 USDT is ``50_000_000_000`` and

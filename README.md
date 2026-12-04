@@ -1169,22 +1169,40 @@ sub-account it owns, and a sub-account key its own sub-account.
   quantity, quantity of unknown cost, cost, average entry price, mark price and
   unrealized profit and loss. `product="spot"` filters every figure; `symbol`
   or `symbol_id` filters `markets` only.
-- `pnl.get_trading_statistics(window=...)` returns `TradingStatistics`: trade
-  count, volume, fees and realized profit and loss over the window, and the
-  whole account's `return_pct` (time-weighted, in percent), `max_drawdown_pct`
-  and annualized `sharpe` over its closed UTC days, with `return_days`.
+- `pnl.get_trading_statistics(window=...)` or
+  `pnl.get_trading_statistics(start=..., end=...)` returns `TradingStatistics`
+  over a window or over a range of UTC days: give exactly one of `window` and
+  `start`. A range runs from `start` (inclusive, today or earlier) to `end`
+  (exclusive), or through the latest published day without `end`, for example
+  to isolate one bot's run on a reused sub-account. It reports trade count,
+  volume, fees and realized profit and loss, and the whole account's
+  `return_pct` (time-weighted, in percent), `max_drawdown_pct` and annualized
+  `sharpe` over its closed UTC days, with `return_days`. `sharpe` uses the
+  trailing 30 UTC days ending at the last final close and needs at least 14
+  usable daily returns: `sharpe_days` is its sample size. Completed sells:
+  `closed_trade_count`, `winning_trade_count`, `win_rate_pct`, the best and
+  worst closed sell (`best_closed_trade_pnl_usd`, `worst_closed_trade_pnl_usd`),
+  and the sells left out (`untracked_closed_trade_count`,
+  `pre_coverage_closed_trade_count`, `unvalued_closed_trade_count`).
 - `pnl.list_daily(start=..., end=...)` returns one page of `DailyProfitAndLoss`
   per UTC day, oldest first, days without activity included, with each day's
-  equity at its start and end and its net flow; `pnl.iter_daily(...)` walks
-  every page. `start` and `end` are a `date` or an aware `datetime` at 00:00
-  UTC, at most 366 days apart.
+  equity at its start and end, its net flow, its completed sells and win rate,
+  and its drawdown since `start` and trailing `sharpe` at its close;
+  `pnl.iter_daily(...)` walks every page. `start` and `end` are a `date` or an
+  aware `datetime` at 00:00 UTC, at most 366 days apart.
 
 Amounts, quantities, prices and percentages are exact `Decimal`s, never floats.
 A figure that needs a price that is not available is `None`, never 0, and
 `notices` says why (`"price_unavailable"`, `"mark_unavailable"`,
 `"equity_unavailable"`, `"sharpe_insufficient_days"` and others). `as_of` is
 when the figures were last published: a trade settled just before it may not be
-included yet. Reads that answer `unavailable` are retried for about 2 seconds.
+included yet. The closed-sell figures have their own `closed_trades_as_of`, at
+or before `as_of`; show it beside the win rate. Before their first publication
+they and their timestamp are `None`, with notice
+`"closed_trades_pending_publication"`, and a `0` count with a timestamp means no
+qualifying close. `"closed_trade_coverage_unavailable"` means the order history
+does not cover the period. Reads that answer `unavailable` are retried for
+about 2 seconds.
 
 ```python
 from datetime import date
@@ -1193,6 +1211,9 @@ week = await client.pnl.get(window="7d")
 print(week.pnl_usd, week.realized_pnl_usd, week.notices)
 stats = await client.pnl.get_trading_statistics(window="30d")
 print(stats.return_pct, stats.max_drawdown_pct, stats.sharpe, stats.return_days)
+# One bot's run, from 1 December through the latest published day.
+run = await client.pnl.get_trading_statistics(start=date(2026, 12, 1))
+print(run.closed_trade_count, run.win_rate_pct, run.closed_trades_as_of)
 async for day in client.pnl.iter_daily(start=date(2026, 11, 1), end=date(2026, 12, 1)):
     print(day.day, day.pnl_usd, day.net_flow_usd)
 ```

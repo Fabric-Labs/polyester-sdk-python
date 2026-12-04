@@ -30,6 +30,9 @@ _TERMINAL_STREAM_ERRORS = (
     PolyesterRealtimeOverflowError,
     PolyesterSubscriptionEndedError,
 )
+# What ends a subscription after its first subscribe and the stream with it:
+# a token the API refused or redirected too.
+_STREAM_ENDING_ERRORS = (*_TERMINAL_STREAM_ERRORS, PolyesterAuthError, PolyesterRedirectError)
 _REQUEST_REFRESH_MAX_ATTEMPTS = 4
 _REQUEST_REFRESH_INITIAL_BACKOFF = 0.05
 _REQUEST_REFRESH_MAX_BACKOFF = 0.4
@@ -109,6 +112,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         # The first snapshot's fetch while start() waits for it; a close or a
         # failure cancels it, so start() ends.
         self._setup_refresh: asyncio.Future[bool] | None = None
+        # A gap's snapshot refresh while the subscription keeps being read; a
+        # close or a failure cancels it.
+        self._gap_refresh: asyncio.Future[None] | None = None
 
     @property
     def last_error(self) -> BaseException | None:
@@ -247,6 +253,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             self._request_refresh_task.cancel()
         if self._setup_refresh is not None and not self._setup_refresh.done():
             self._setup_refresh.cancel()
+        if self._gap_refresh is not None and not self._gap_refresh.done():
+            self._gap_refresh.cancel()
         if self._runner_task is not None and not self._runner_task.done():
             self._runner_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -403,20 +411,23 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 ):
                     self._initial_handshake.set_result(None)
                 self._notify_open()
+                ended = False
                 if not first:
                     # A new subscription after one that ended starts with a gap.
                     self._notify(self._on_reconnect)
-                    await self._refresh_after_reconnect()
+                    ended = await self._refresh_while_draining(sub)
                     if self._disposed:
                         await sub.aclose()
                         break
                 first = False
-                async for event in sub:
-                    if self._disposed:
-                        break
-                    await self._handle_event(event)
-                    if self._disposed:
-                        break
+                if not ended:
+                    async for event in sub:
+                        if self._disposed:
+                            break
+                        if await self._handle_event(event, sub):
+                            break
+                        if self._disposed:
+                            break
                 if self._realtime._closed:
                     # The client closed: nothing will reconnect.
                     self._stop_quietly()
@@ -440,10 +451,10 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                         handshake.set_exception(exc)
                     self._stop_quietly()
                     break
-                if not first and isinstance(exc, (PolyesterAuthError, PolyesterRedirectError)):
-                    # A token the API refused or redirected on resubscribe,
-                    # like a channel Centrifugo refused, does not change by
-                    # retrying: it ends the stream.
+                if isinstance(exc, (PolyesterAuthError, PolyesterRedirectError)):
+                    # A token the API refused or redirected, on the first
+                    # subscribe or a later one, like a channel Centrifugo
+                    # refused, does not change by retrying: it ends the stream.
                     self._fail_closed(exc)
                 if not self._disposed:
                     self._last_error = exc
@@ -465,10 +476,22 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             self._notify_close()
             await asyncio.sleep(backoff.next_delay())
 
-    async def _handle_event(self, event: SubscriptionEvent[TPublication]) -> None:
+    async def _handle_event(
+        self,
+        event: SubscriptionEvent[TPublication],
+        sub: AsyncSubscription[SubscriptionEvent[TPublication]],
+    ) -> bool:
         """Apply one event of the reconnecting subscription: a resume that
         recovered every missed publication continues as is, and only a gap
-        refreshes the snapshot."""
+        refreshes the snapshot, while ``sub`` keeps being read. True when
+        ``sub`` ended meanwhile."""
+        if isinstance(event, Resumed) and not event.recovered:
+            self._apply_event(event)
+            return await self._refresh_while_draining(sub)
+        self._apply_event(event)
+        return False
+
+    def _apply_event(self, event: SubscriptionEvent[TPublication]) -> None:
         if isinstance(event, Publication):
             self._handle_publication(event.value)
         elif isinstance(event, Disconnected):
@@ -482,10 +505,62 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         elif isinstance(event, Resumed):
             self._notify_open()
             self._notify(self._on_reconnect)
-            if not event.recovered:
-                await self._refresh_after_reconnect()
-            elif self._ready:
+            if event.recovered and self._ready:
                 self._last_error = None
+
+    async def _refresh_while_draining(
+        self, sub: AsyncSubscription[SubscriptionEvent[TPublication]]
+    ) -> bool:
+        """Refresh the snapshot after a gap while ``sub`` keeps being read:
+        publications that arrive meanwhile are buffered and merged into it, a
+        drop is noted, and a further gap refreshes once more. When ``sub``
+        ends meanwhile, an end that ends the stream fails it at once, which
+        cancels the fetch in flight rather than waiting for it; the end is
+        raised, or True returned for a clean one, once the refresh is done."""
+        while True:
+            # Publications read from here on are buffered for this refresh.
+            with self._state_lock:
+                self._ready = False
+            refresh = asyncio.ensure_future(self._refresh_after_reconnect())
+            self._gap_refresh = refresh
+            again = False
+            ended = False
+            failure: BaseException | None = None
+            try:
+                while not refresh.done() and not ended:
+                    read = asyncio.ensure_future(sub.__anext__())
+                    await asyncio.wait({refresh, read}, return_when=asyncio.FIRST_COMPLETED)
+                    if not read.done():
+                        # A reader cancelled while it waits loses no update.
+                        read.cancel()
+                        await asyncio.wait({read})
+                        if read.cancelled():
+                            continue
+                    try:
+                        event = read.result()
+                    except StopAsyncIteration:
+                        ended = True
+                        continue
+                    except Exception as exc:
+                        ended = True
+                        failure = exc
+                        if isinstance(exc, _STREAM_ENDING_ERRORS):
+                            self._fail_closed(exc)
+                        continue
+                    if isinstance(event, Resumed) and not event.recovered:
+                        again = True
+                    self._apply_event(event)
+                await asyncio.wait({refresh})
+            finally:
+                if not refresh.done():
+                    refresh.cancel()
+                self._gap_refresh = None
+            if failure is not None:
+                raise failure
+            if ended:
+                return True
+            if self._disposed or not again:
+                return False
 
     def _notify_open(self) -> None:
         self._open = True
@@ -527,9 +602,11 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._notify_close()
         self._notify(self._on_terminal)
         current = asyncio.current_task()
-        setup = self._setup_refresh
-        if setup is not None and setup is not current and not setup.done():
-            setup.cancel()
+        # Every fetch in flight ends with the stream: the first snapshot's,
+        # a gap's and a requested refresh's.
+        for refresh in (self._setup_refresh, self._gap_refresh, self._request_refresh_task):
+            if refresh is not None and refresh is not current and not refresh.done():
+                refresh.cancel()
         runner = self._runner_task
         if runner is not None and runner is not current and not runner.done():
             runner.cancel()

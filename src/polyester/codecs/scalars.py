@@ -256,19 +256,16 @@ def format_transfer_ref(transfer_id: str) -> str:
         and (transfer_id == "0" or not transfer_id.startswith("0"))
     ):
         raise PolyesterValidationError(
-            f"transfer_id {_shown_text(transfer_id)} must be decimal digits without a leading zero"
+            f"transfer_id {_error_value(repr(transfer_id))} must be decimal digits "
+            "without a leading zero"
         )
     # Length first: int() refuses a string longer than the interpreter converts.
-    value = int(transfer_id) if len(transfer_id) <= _UINT128_MAX_DIGITS else _UINT128_MAX + 1
-    if value > _UINT128_MAX:
+    if len(transfer_id) > _UINT128_MAX_DIGITS or int(transfer_id) > _UINT128_MAX:
         raise PolyesterValidationError(
-            f"transfer_id {_shown_text(transfer_id)} is above the largest 128-bit transfer ID"
+            f"transfer_id {_error_value(repr(transfer_id))} is above the largest "
+            "128-bit transfer ID"
         )
-    digits = ""
-    while value:
-        value, digit = divmod(value, 58)
-        digits = _BASE58_ALPHABET[digit] + digits
-    return TRANSFER_REF_PREFIX + (digits or "1")
+    return TRANSFER_REF_PREFIX + _encode_id(int(transfer_id))
 
 
 def parse_transfer_ref(reference: str) -> str:
@@ -285,34 +282,29 @@ def parse_transfer_ref(reference: str) -> str:
     """
     if not isinstance(reference, str) or not reference.startswith(TRANSFER_REF_PREFIX):
         raise PolyesterValidationError(
-            f"transfer reference {_shown_text(reference)} must be {TRANSFER_REF_PREFIX} "
+            f"transfer reference {_error_value(repr(reference))} must be {TRANSFER_REF_PREFIX} "
             "and a base58 ID"
         )
     digits = reference.removeprefix(TRANSFER_REF_PREFIX)
     if not digits or (digits.startswith("1") and len(digits) > 1):
         raise PolyesterValidationError(
-            f"transfer reference {_shown_text(reference)} is not canonical base58"
+            f"transfer reference {_error_value(repr(reference))} is not canonical base58"
         )
     value = 0
     for char in digits:
         digit = _BASE58_DIGITS.get(char)
         if digit is None:
             raise PolyesterValidationError(
-                f"transfer reference {_shown_text(reference)} has {char!r}, which is not base58"
+                f"transfer reference {_error_value(repr(reference))} has {char!r}, "
+                "which is not base58"
             )
         value = value * 58 + digit
         if value > _UINT128_MAX:
             raise PolyesterValidationError(
-                f"transfer reference {_shown_text(reference)} is above the largest "
+                f"transfer reference {_error_value(repr(reference))} is above the largest "
                 "128-bit transfer ID"
             )
     return str(value)
-
-
-def _shown_text(value: object) -> str:
-    """``repr`` of a value, cut short so an error message stays readable."""
-    text = repr(value)
-    return text if len(text) <= 60 else text[:57] + "..."
 
 
 def parse_account_id(value: str | int, label: str) -> int:

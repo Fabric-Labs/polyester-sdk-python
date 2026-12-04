@@ -250,20 +250,27 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
 
         A gap the stream reports meanwhile discards this refresh's snapshot,
         which predates it: it then waits for the gap's refresh and returns
-        True once the stream is ready with that newer snapshot. It returns
-        False when the stream stops.
+        True once the stream is ready with that newer snapshot. A
+        ``request_refresh()`` supersedes it the same way, and it then waits
+        for the requested refresh. It returns False when the stream stops.
+
+        The wait has no bound of its own: wrap the call in
+        ``asyncio.timeout`` to bound it. Cancelled during its own fetch, it
+        requests another refresh, as ``request_refresh()`` does, so the
+        stream does not stay unready with no refresh in flight.
         """
         while True:
-            outcome = await self._refresh()
+            outcome = await self._refresh(request_if_cancelled=True)
             if outcome is None:
                 outcome = await self._await_newer_snapshot()
             if outcome is not None:
                 return outcome
 
-    async def _refresh(self) -> bool | None:
+    async def _refresh(self, *, request_if_cancelled: bool = False) -> bool | None:
         """``refresh_snapshot``, telling a refresh a newer one superseded
         (``None``), such as a gap's, from one that failed or stopped
-        (``False``)."""
+        (``False``). With ``request_if_cancelled``, a refresh cancelled during
+        its own fetch, while still the current one, requests another."""
         async with self._lock:
             # A refresh called, or queued behind one in flight, after aclose()
             # fetches nothing; one in flight at the close is checked below.
@@ -277,6 +284,11 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             # the next successful retry and be merged exactly once.
             try:
                 snapshot = await self._fetch_snapshot()
+            except asyncio.CancelledError:
+                if request_if_cancelled and not self._disposed and generation == self._generation:
+                    # Nothing else would refresh the stream it left unready.
+                    self.request_refresh()
+                raise
             except Exception as exc:
                 if not self._disposed:
                     self._last_error = exc

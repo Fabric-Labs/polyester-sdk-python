@@ -23,16 +23,19 @@ class Fetches:
     once, unless ``n`` is in ``hang``. A hanging call waits until released;
     cancelled, it raises (``on_cancel="raise"``), keeps waiting
     (``"ignore"``) or returns its snapshot at once (``"return"``). From call
-    2 on, ``fail`` makes every call raise instead."""
+    ``fail_from`` on, every call raises instead, once released."""
 
     def __init__(
-        self, hang: set[int] | None = None, on_cancel: str = "raise", fail: bool = False
+        self,
+        hang: set[int] | None = None,
+        on_cancel: str = "raise",
+        fail_from: int | None = None,
     ) -> None:
         self.calls = 0
         self.cancelled = 0
         self._hang = hang or set()
         self._on_cancel = on_cancel
-        self._fail = fail
+        self._fail_from = fail_from
         self._released: dict[int, asyncio.Event] = {}
 
     def _event(self, n: int) -> asyncio.Event:
@@ -48,20 +51,23 @@ class Fetches:
     async def __call__(self) -> str:
         self.calls += 1
         n = self.calls
-        if n > 1 and self._fail:
-            raise RuntimeError("snapshot unavailable")
         if n not in self._hang:
-            return f"snapshot {n}"
+            return self._answer(n)
         while True:
             try:
                 await self._event(n).wait()
-                return f"snapshot {n}"
+                return self._answer(n)
             except asyncio.CancelledError:
                 self.cancelled += 1
                 if self._on_cancel == "raise":
                     raise
                 if self._on_cancel == "return":
                     return f"snapshot {n}"
+
+    def _answer(self, n: int) -> str:
+        if self._fail_from is not None and n >= self._fail_from:
+            raise RuntimeError("snapshot unavailable")
+        return f"snapshot {n}"
 
     async def called(self, times: int) -> None:
         async with asyncio.timeout(10):
@@ -136,7 +142,8 @@ async def test_a_stop_during_a_gap_refresh_leaves_no_task_or_unretrieved_excepti
         async with HistoryServer() as server:
             server.keep_history(CHANNEL, "e1", Recovery(expired=True))
             rt = AsyncRealtimeClient(server.url)
-            fetch = Fetches(hang={2}, fail=stop == "refresh fails")
+            fails = stop == "refresh fails"
+            fetch = Fetches(hang=set() if fails else {2}, fail_from=2 if fails else None)
             recorded = Recorded(rt, fetch)
             await recorded.stream.start()
             await server.wait_subscribed(CHANNEL)
@@ -380,5 +387,86 @@ async def test_a_refresh_snapshot_a_gap_superseded_returns_true_with_the_newer_s
             assert recorded.applied()[:3] == ["snapshot 1", "snapshot 3", "x"]
         finally:
             refreshing.cancel()
+            fetch.release_all()
+            await rt.aclose()
+
+
+async def test_a_refresh_snapshot_waiting_returns_false_when_the_gaps_refresh_fails() -> None:
+    # Its snapshot is discarded; the gap's refresh it waits for fails, which
+    # stops the stream: it returns False, not True.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={2}, fail_from=3)
+        recorded = Recorded(rt, fetch)
+        await recorded.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        refreshing = asyncio.create_task(recorded.stream.refresh_snapshot())
+        try:
+            await fetch.called(2)
+            await server.drop(CHANNEL)
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                while "reconnect" not in recorded.log:
+                    await asyncio.sleep(0.005)
+            fetch.release(2)
+
+            async with asyncio.timeout(10):
+                assert await refreshing is False
+            assert recorded.stream.is_disposed()
+            assert not recorded.stream.is_ready()
+        finally:
+            refreshing.cancel()
+            fetch.release_all()
+            await rt.aclose()
+
+
+async def test_start_waiting_raises_when_the_gaps_refresh_fails() -> None:
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={1}, fail_from=2)
+        recorded = Recorded(rt, fetch)
+        starting = asyncio.create_task(recorded.stream.start())
+        try:
+            await server.wait_subscribed(CHANNEL)
+            await fetch.called(1)
+            await server.drop(CHANNEL)
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                while "reconnect" not in recorded.log:
+                    await asyncio.sleep(0.005)
+            fetch.release(1)
+
+            async with asyncio.timeout(10):
+                with pytest.raises(RuntimeError, match="snapshot unavailable"):
+                    await starting
+            assert recorded.stream.is_disposed()
+        finally:
+            starting.cancel()
+            fetch.release_all()
+            await rt.aclose()
+
+
+async def test_a_refresh_snapshot_cancelled_mid_fetch_requests_another() -> None:
+    # Cancelled during its own fetch, it would leave the stream unready with
+    # no refresh in flight: it requests another.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1")
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={2})
+        recorded = Recorded(rt, fetch)
+        await recorded.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        refreshing = asyncio.create_task(recorded.stream.refresh_snapshot())
+        try:
+            await fetch.called(2)
+            refreshing.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await refreshing
+
+            await recorded.applied_to(["snapshot 1", "snapshot 3"])
+            assert recorded.stream.is_ready()
+        finally:
             fetch.release_all()
             await rt.aclose()

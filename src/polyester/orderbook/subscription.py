@@ -85,6 +85,10 @@ class OrderbookSubscription:
         ``on_error``) and the held publications are dropped. To retry, call
         ``refresh_snapshot()`` again; once the subscription is closed,
         subscribe again.
+
+        A gap the stream reports meanwhile discards the fetched snapshot,
+        which predates it: this then waits for the gap's refresh and returns
+        True once the subscription is ready with that newer snapshot.
         """
         return await self._stream.refresh_snapshot()
 

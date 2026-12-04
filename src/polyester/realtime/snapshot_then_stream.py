@@ -199,25 +199,32 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 raise
             finally:
                 self._setup_refresh = None
+            if outcome is None:
+                outcome = await self._await_newer_snapshot()
             if outcome is not None:
                 return outcome
-            # Superseded: the newer refresh brings the snapshot.
-            while not self._ready and not self._disposed:
-                pending = next(
-                    (
-                        refresh
-                        for refresh in (self._gap_refresh, self._request_refresh_task)
-                        if refresh is not None and not refresh.done()
-                    ),
-                    None,
-                )
-                if pending is None:
-                    break
-                await asyncio.wait({pending})
-            if self._ready:
-                return True
-            if self._disposed:
-                return False
+
+    async def _await_newer_snapshot(self) -> bool | None:
+        """After a refresh a newer one superseded, such as a gap's: wait for
+        the refreshes in flight. True once the stream is ready with a newer
+        snapshot, False when it stopped, None to refresh again."""
+        while not self._ready and not self._disposed:
+            pending = next(
+                (
+                    refresh
+                    for refresh in (self._gap_refresh, self._request_refresh_task)
+                    if refresh is not None and not refresh.done()
+                ),
+                None,
+            )
+            if pending is None:
+                break
+            await asyncio.wait({pending})
+        if self._ready:
+            return True
+        if self._disposed:
+            return False
+        return None
 
     def _setup_ended(self) -> PolyesterRealtimeError:
         if self._realtime._closed:
@@ -240,8 +247,18 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
 
         Returns True on success. On failure, stores ``last_error``, keeps ready=False,
         and returns False (does not raise — callers decide retry/fail-closed policy).
+
+        A gap the stream reports meanwhile discards this refresh's snapshot,
+        which predates it: it then waits for the gap's refresh and returns
+        True once the stream is ready with that newer snapshot. It returns
+        False when the stream stops.
         """
-        return await self._refresh() is True
+        while True:
+            outcome = await self._refresh()
+            if outcome is None:
+                outcome = await self._await_newer_snapshot()
+            if outcome is not None:
+                return outcome
 
     async def _refresh(self) -> bool | None:
         """``refresh_snapshot``, telling a refresh a newer one superseded

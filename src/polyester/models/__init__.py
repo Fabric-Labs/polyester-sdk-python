@@ -1,3 +1,8 @@
+from polyester.codecs.scalars import (
+    TRANSFER_REF_PREFIX,
+    format_transfer_ref,
+    parse_transfer_ref,
+)
 from polyester.models.address_book import (
     AccountScope,
     AddressBookEntriesList,
@@ -538,6 +543,9 @@ __all__ = [
     "parse_ledger_csv",
     "parse_balances_csv",
     "parse_statement_csv",
+    "TRANSFER_REF_PREFIX",
+    "format_transfer_ref",
+    "parse_transfer_ref",
     "AssetEditorialInfo",
     "AssetInfo",
     "AssetIssuePrice",

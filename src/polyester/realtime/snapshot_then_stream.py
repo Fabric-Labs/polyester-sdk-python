@@ -397,7 +397,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             while not self._disposed:
                 self._refresh_requested = False
                 attempts += 1
-                succeeded = await self.refresh_snapshot()
+                # Superseded by a newer refresh, such as a gap's, which
+                # brings the snapshot asked for: not a failed attempt.
+                succeeded = await self._refresh() is not False
                 follow_up = self._refresh_requested
                 if succeeded and not follow_up:
                     return

@@ -233,6 +233,10 @@ async def test_a_gap_refresh_buffers_up_to_max_buffered_publications(published: 
                 while not recorded.stream.is_disposed():
                     await asyncio.sleep(0.005)
             assert isinstance(recorded.stream.terminal_error, PolyesterRealtimeOverflowError)
+            # The fetch sees its cancel on its task's next step.
+            async with asyncio.timeout(10):
+                while fetch.cancelled == 0:
+                    await asyncio.sleep(0.005)
             assert fetch.cancelled == 1
             assert recorded.applied() == ["snapshot 1"]
         await rt.aclose()
@@ -305,7 +309,11 @@ async def test_a_gap_discards_a_requested_refresh_in_flight() -> None:
         fetch.release(2)
 
         await recorded.applied_to(["snapshot 1", "snapshot 3", "x"])
-        assert "snapshot 2" not in recorded.applied()
+        # The gap's refresh brought the snapshot the request asked for: the
+        # superseded request does not fetch again.
+        await asyncio.sleep(0.3)
+        assert recorded.applied() == ["snapshot 1", "snapshot 3", "x"]
+        assert fetch.calls == 3
         await rt.aclose()
 
 

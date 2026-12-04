@@ -1152,6 +1152,10 @@ async def test_managed_stream_refused_during_a_gap_refresh_ends() -> None:
             while not stream.is_disposed():
                 await asyncio.sleep(0.005)
         assert "103" in str(stream.terminal_error)
+        # The fetch sees its cancel on its task's next step.
+        async with asyncio.timeout(10):
+            while fetch.cancelled == 0:
+                await asyncio.sleep(0.005)
         assert fetch.cancelled == 1
         assert log == ["refresh", "terminal"]
         await rt.aclose()

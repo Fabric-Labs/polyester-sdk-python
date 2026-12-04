@@ -280,3 +280,59 @@ async def test_a_second_gap_during_a_refresh_discards_its_older_snapshot() -> No
         assert recorded.applied() == ["snapshot 1", "snapshot 3", "x"]
         assert recorded.log.count("reconnect") == 2
         await rt.aclose()
+
+
+async def test_a_gap_discards_a_requested_refresh_in_flight() -> None:
+    # request_refresh() fetched before the gap: its snapshot predates the
+    # publications after the gap, which go into the gap's refresh instead.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={2})
+        recorded = Recorded(rt, fetch)
+        await recorded.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        recorded.stream.request_refresh()
+        await fetch.called(2)
+
+        await server.drop(CHANNEL)
+        await server.wait_subscribed(CHANNEL)
+        async with asyncio.timeout(10):
+            while "reconnect" not in recorded.log:
+                await asyncio.sleep(0.005)
+        await server.publish(CHANNEL, b"x")
+        await recorded.buffered(1)
+        fetch.release(2)
+
+        await recorded.applied_to(["snapshot 1", "snapshot 3", "x"])
+        assert "snapshot 2" not in recorded.applied()
+        await rt.aclose()
+
+
+async def test_a_gap_during_the_first_fetch_discards_it_and_start_takes_the_gaps_snapshot() -> None:
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={1})
+        recorded = Recorded(rt, fetch)
+        starting = asyncio.create_task(recorded.stream.start())
+        try:
+            await server.wait_subscribed(CHANNEL)
+            await fetch.called(1)
+            await server.drop(CHANNEL)
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                while "reconnect" not in recorded.log:
+                    await asyncio.sleep(0.005)
+            await server.publish(CHANNEL, b"x")
+            await recorded.buffered(1)
+            fetch.release(1)
+
+            async with asyncio.timeout(10):
+                await starting
+            assert recorded.stream.is_ready()
+            assert recorded.applied() == ["snapshot 2", "x"]
+        finally:
+            starting.cancel()
+            fetch.release_all()
+            await rt.aclose()

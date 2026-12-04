@@ -128,7 +128,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._initial_handshake: asyncio.Future[None] | None = None
         # The first snapshot's fetch while start() waits for it; a close or a
         # failure cancels it, so start() ends.
-        self._setup_refresh: asyncio.Future[bool] | None = None
+        self._setup_refresh: asyncio.Future[bool | None] | None = None
         # A gap's snapshot refresh while the subscription keeps being read; a
         # close or a failure cancels it.
         self._gap_refresh: asyncio.Future[None] | None = None
@@ -159,20 +159,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._runner_task.add_done_callback(self._settle_handshake)
         try:
             await self._initial_handshake
-            self._setup_refresh = asyncio.ensure_future(self.refresh_snapshot())
-            try:
-                refreshed = await self._setup_refresh
-            except asyncio.CancelledError:
-                task = asyncio.current_task()
-                if self._disposed and task is not None and not task.cancelling():
-                    # The fetch was cancelled by a close or a failure, not
-                    # this caller.
-                    if self._failure is not None:
-                        raise self._failure from None
-                    raise self._setup_ended() from None
-                raise
-            finally:
-                self._setup_refresh = None
+            refreshed = await self._initial_refresh()
             if not refreshed:
                 if self._disposed:
                     # Stopped while the fetch ran, and the fetch returned
@@ -192,6 +179,45 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 self._report_snapshot_error(exc)
             await self.aclose()
             raise
+
+    async def _initial_refresh(self) -> bool:
+        """The first snapshot: start()'s own refresh, or, when a newer one
+        superseded it, such as a gap's, the outcome of the refresh in flight.
+        A close or a failure ends it."""
+        while True:
+            self._setup_refresh = asyncio.ensure_future(self._refresh())
+            try:
+                outcome = await self._setup_refresh
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if self._disposed and task is not None and not task.cancelling():
+                    # The fetch was cancelled by a close or a failure, not
+                    # this caller.
+                    if self._failure is not None:
+                        raise self._failure from None
+                    raise self._setup_ended() from None
+                raise
+            finally:
+                self._setup_refresh = None
+            if outcome is not None:
+                return outcome
+            # Superseded: the newer refresh brings the snapshot.
+            while not self._ready and not self._disposed:
+                pending = next(
+                    (
+                        refresh
+                        for refresh in (self._gap_refresh, self._request_refresh_task)
+                        if refresh is not None and not refresh.done()
+                    ),
+                    None,
+                )
+                if pending is None:
+                    break
+                await asyncio.wait({pending})
+            if self._ready:
+                return True
+            if self._disposed:
+                return False
 
     def _setup_ended(self) -> PolyesterRealtimeError:
         if self._realtime._closed:
@@ -215,6 +241,12 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         Returns True on success. On failure, stores ``last_error``, keeps ready=False,
         and returns False (does not raise — callers decide retry/fail-closed policy).
         """
+        return await self._refresh() is True
+
+    async def _refresh(self) -> bool | None:
+        """``refresh_snapshot``, telling a refresh a newer one superseded
+        (``None``), such as a gap's, from one that failed or stopped
+        (``False``)."""
         async with self._lock:
             # A refresh called, or queued behind one in flight, after aclose()
             # fetches nothing; one in flight at the close is checked below.
@@ -234,7 +266,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     self._report_snapshot_error(exc)
                 return False
             if self._disposed or generation != self._generation:
-                return False
+                return False if self._disposed else None
             buffered = self._take_pending()
             try:
                 self._apply_snapshot(snapshot, buffered)
@@ -244,7 +276,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             while True:
                 next_buffered = self._take_pending_or_mark_ready(generation)
                 if next_buffered is None:
-                    return False
+                    return False if self._disposed else None
                 if not next_buffered:
                     break
                 try:
@@ -397,7 +429,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         for attempt in range(_RECONNECT_SNAPSHOT_RETRIES + 1):
             if self._disposed:
                 return
-            if await self.refresh_snapshot():
+            if await self._refresh() is not False:
+                # Applied, or superseded by a newer refresh, which brings
+                # the snapshot.
                 return
             task = asyncio.current_task()
             if task is not None and task.cancelling():
@@ -548,7 +582,10 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         try:
             while True:
                 if refresh is None:
-                    # Publications read from here on are buffered for this refresh.
+                    # Every refresh in flight predates the gap: its snapshot
+                    # is discarded, whoever began it. Publications read from
+                    # here on are buffered for this refresh.
+                    self._generation += 1
                     with self._state_lock:
                         self._ready = False
                     refresh = asyncio.ensure_future(self._refresh_after_reconnect())
@@ -578,8 +615,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 self._apply_event(event)
                 if isinstance(event, Resumed) and not event.recovered:
                     # A further gap: the snapshot in flight predates it.
-                    # Discard it, whichever refresh fetched it, and refresh again.
-                    self._generation += 1
+                    # Discard it and refresh again.
                     _discard(refresh)
                     refresh = None
             if not self._disposed and not refresh.done():

@@ -470,3 +470,121 @@ async def test_a_refresh_snapshot_cancelled_mid_fetch_requests_another() -> None
         finally:
             fetch.release_all()
             await rt.aclose()
+
+
+@pytest.mark.parametrize("stop", ["aclose", "overflow", "refusal"])
+async def test_a_refresh_snapshot_waiting_returns_false_when_the_stream_stops(stop: str) -> None:
+    # It waits for the gap's refresh, whose fetch is held, when the stream
+    # stops: it returns False, never True.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={2, 3})
+        recorded = Recorded(rt, fetch)
+        await recorded.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        refreshing = asyncio.create_task(recorded.stream.refresh_snapshot())
+        try:
+            await fetch.called(2)
+            await server.drop(CHANNEL)
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                while "reconnect" not in recorded.log:
+                    await asyncio.sleep(0.005)
+            fetch.release(2)
+            await fetch.called(3)
+
+            if stop == "aclose":
+                await recorded.stream.aclose()
+            elif stop == "overflow":
+                # More publications than max_buffered_publications (8).
+                for n in range(9):
+                    await server.publish(CHANNEL, b"p%d" % n)
+            else:
+                server.refuse = lambda _channel: 103
+                await server.drop(CHANNEL)
+
+            async with asyncio.timeout(10):
+                assert await refreshing is False
+            assert recorded.stream.is_disposed()
+            assert not recorded.stream.is_ready()
+        finally:
+            refreshing.cancel()
+            fetch.release_all()
+            await rt.aclose()
+
+
+async def test_a_refresh_snapshot_cancelled_while_it_waits_leaves_the_gaps_refresh_running() -> (
+    None
+):
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1", Recovery(expired=True))
+        rt = AsyncRealtimeClient(server.url)
+        fetch = Fetches(hang={2, 3})
+        recorded = Recorded(rt, fetch)
+        await recorded.stream.start()
+        await server.wait_subscribed(CHANNEL)
+        refreshing = asyncio.create_task(recorded.stream.refresh_snapshot())
+        try:
+            await fetch.called(2)
+            await server.drop(CHANNEL)
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                while "reconnect" not in recorded.log:
+                    await asyncio.sleep(0.005)
+            fetch.release(2)
+            await fetch.called(3)
+
+            refreshing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await refreshing
+            gap = recorded.stream._gap_refresh
+            assert gap is not None and not gap.done(), "the gap's refresh stopped"
+            assert not recorded.stream.is_disposed()
+
+            fetch.release(3)
+            await recorded.applied_to(["snapshot 1", "snapshot 3"])
+            assert recorded.stream.is_ready()
+            async with asyncio.timeout(10):
+                assert await recorded.stream.refresh_snapshot() is True
+            assert recorded.applied() == ["snapshot 1", "snapshot 3", "snapshot 4"]
+            assert fetch.calls == 4
+        finally:
+            fetch.release_all()
+            await rt.aclose()
+
+
+async def test_a_refresh_snapshot_timeout_loop_keeps_the_stream_running() -> None:
+    # Each call times out during its slow fetch and requests another refresh:
+    # those are not publication gaps, so they never fail the stream for not
+    # converging, and a call given the time ends with a fresh snapshot.
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1")
+        rt = AsyncRealtimeClient(server.url)
+        calls = 0
+
+        async def slow_fetch() -> str:
+            nonlocal calls
+            calls += 1
+            n = calls
+            if n > 1:
+                await asyncio.sleep(0.3)
+            return f"snapshot {n}"
+
+        recorded = Recorded(rt, Fetches())
+        recorded.stream._fetch_snapshot = slow_fetch
+        try:
+            await recorded.stream.start()
+            await server.wait_subscribed(CHANNEL)
+            for _ in range(12):
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(0.1):
+                        await recorded.stream.refresh_snapshot()
+                assert not recorded.stream.is_disposed(), recorded.stream.terminal_error
+
+            async with asyncio.timeout(10):
+                assert await recorded.stream.refresh_snapshot() is True
+            assert recorded.stream.is_ready()
+            assert not recorded.stream.is_disposed()
+        finally:
+            await rt.aclose()

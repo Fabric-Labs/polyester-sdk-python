@@ -254,8 +254,11 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         ``request_refresh()`` supersedes it the same way, and it then waits
         for the requested refresh. It returns False when the stream stops.
 
-        The wait has no bound of its own: wrap the call in
-        ``asyncio.timeout`` to bound it. Cancelled during its own fetch, it
+        The wait has no bound: gaps that keep coming keep it waiting, so wrap
+        the call in ``asyncio.timeout`` to bound it. The sync client sets no
+        timeout on it either, as on ``start()``. Cancelled while it waits, it
+        raises ``CancelledError`` and the refresh it waited for goes on.
+        Cancelled during its own fetch, it
         requests another refresh, as ``request_refresh()`` does, so the
         stream does not stay unready with no refresh in flight.
         """

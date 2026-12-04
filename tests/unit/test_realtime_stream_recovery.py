@@ -711,3 +711,64 @@ async def test_managed_stream_refreshes_again_for_a_gap_during_a_refresh() -> No
         assert managed.fetches == 3
         assert managed.reconnects == 2
         await managed.rt.aclose()
+
+
+async def test_managed_stream_reports_a_drop_closed_once() -> None:
+    # A drop, then resubscribes the token API refuses: the stream retries,
+    # but its connection closed once, so on_close runs once.
+    channel = "private:ledger:transfers:2305843009213693953:proto"
+    refusing = False
+    refused = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal refused
+        if request.url.path == "/v1/rt/subscribe" and refusing:
+            refused += 1
+            return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
+        return httpx.Response(200, json={"token": "t"})
+
+    credentials = ApiKeyCredentials(
+        key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
+    )
+    opened = closed = 0
+
+    def on_open() -> None:
+        nonlocal opened
+        opened += 1
+
+    def on_close() -> None:
+        nonlocal closed
+        closed += 1
+
+    async with (
+        HistoryServer() as server,
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+    ):
+        server.keep_history(channel, "e1")
+        rt = AsyncRealtimeClient(
+            server.url, api_url="https://api.test", credentials=credentials, http=http
+        )
+
+        async def fetch() -> str:
+            return "snapshot"
+
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+            realtime=rt,
+            channel=channel,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+            on_open=on_open,
+            on_close=on_close,
+        )
+        await stream.start()
+        await server.wait_subscribed(channel)
+        refusing = True
+        await server.drop(channel)
+        async with asyncio.timeout(10):
+            while refused < 3:
+                await asyncio.sleep(0.01)
+        assert (opened, closed) == (1, 1)
+        await rt.aclose()

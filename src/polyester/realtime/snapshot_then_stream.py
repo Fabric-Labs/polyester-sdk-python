@@ -7,8 +7,10 @@ from collections.abc import Awaitable, Callable
 from typing import Generic, TypeVar
 
 from polyester.errors import (
+    PolyesterAuthError,
     PolyesterRealtimeError,
     PolyesterRealtimeOverflowError,
+    PolyesterRedirectError,
     PolyesterSubscriptionEndedError,
 )
 from polyester.realtime.client import (
@@ -438,6 +440,11 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                         handshake.set_exception(exc)
                     self._stop_quietly()
                     break
+                if not first and isinstance(exc, (PolyesterAuthError, PolyesterRedirectError)):
+                    # A token the API refused or redirected on resubscribe,
+                    # like a channel Centrifugo refused, does not change by
+                    # retrying: it ends the stream.
+                    self._fail_closed(exc)
                 if not self._disposed:
                     self._last_error = exc
                     if (

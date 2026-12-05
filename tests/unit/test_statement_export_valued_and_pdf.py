@@ -138,7 +138,7 @@ STATEMENT_VALUED = (
     "reporting_currency,price,value,fee_value,price_time\r\n"
     "2026-11-02T10:00:00Z,xfr_2,deposit,funding,BTC,1.5,0,1.5,,,USD,"
     "61000.12,91500.18,0,2026-11-02T10:00:00Z\r\n"
-    "2026-11-02T11:00:00Z,xfr_3,deposit,funding,NEWCOIN,3,0,3,,,USD,,,,\r\n"
+    "2026-11-02T11:00:00Z,xfr_3,deposit,funding,NEWCOIN,3,0,3,,,USD,,,0,\r\n"
 )
 
 
@@ -151,11 +151,11 @@ def test_a_valued_statement_reads_its_prices_and_values() -> None:
         "0",
     )
     assert priced.price_time == datetime(2026, 11, 2, 10, tzinfo=UTC)
-    # No price: empty, never zero.
+    # No price: empty, never zero, but a zero fee values at "0" without one.
     assert (unpriced.price, unpriced.value, unpriced.fee_value, unpriced.price_time) == (
         None,
         None,
-        None,
+        "0",
         None,
     )
     assert unpriced.reporting_currency == "USD"

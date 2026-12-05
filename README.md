@@ -1632,14 +1632,23 @@ file appends `reporting_currency` and price, value and price time columns after
 its type's own, and the parsers read them into each row's `price`, `value` and
 `price_time` (`fee_value` on an account statement; the opening and closing
 prices and values, `credits_value`, `debits_value` and `revaluation` on
-balances). A price is the asset's USD index price for the minute holding the
-instant, at most 24 hours old; a value is the amount times the price, rounded
-once to 18 fractional digits. Without a price, the price, value and time are
-`None`, never zero. A valued export stays `"queued"` until the prices of its
-whole period are final. `format="pdf"` produces an account statement as a PDF
-(another type with `"pdf"` raises `PolyesterValidationError` before sending);
-save the download under the download URL's `filename`, which ends `.csv` or
-`.pdf`.
+balances). A price is the latest available close of the asset's USD index price
+for a minute ending at or before the instant and at most 24 hours before the
+start of the UTC minute containing the instant: the row's `time` for a
+statement or ledger row, `start_time` for an opening price and
+`complete_through` for a closing price. Its price time is the end of the priced
+minute in UTC, so an entry at 05:37:02 is priced at the minute ending 05:37:00,
+and with no later close it can use one ending 05:37:00 the day before. A price
+made of two index prices (the asset's USDT price times USDT's USD price) carries
+the older one's time. A value is the amount times the price, rounded once to 18
+fractional digits. With no price in that window, the price and price time are
+`None`, and so are the values and the sums that depend on them (`credits_value`,
+`debits_value` and `revaluation` on balances), never zero. A zero amount still
+values at `"0"` even without a price. A valued export stays `"queued"` until the
+prices of its whole period are final. `format="pdf"` produces an account
+statement as a PDF (another type with `"pdf"` raises `PolyesterValidationError`
+before sending); save the download under the download URL's `filename`, which
+ends `.csv` or `.pdf`.
 
 ## Price alerts (devnet)
 

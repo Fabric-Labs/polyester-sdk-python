@@ -128,10 +128,12 @@ class StatementRow(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     An export valued in a reporting currency also has ``reporting_currency``
     (``"USD"``), ``price``, ``value`` (``amount`` times ``price``),
-    ``fee_value`` and ``price_time``. ``price`` is the close of the asset's
-    USD index price for the latest minute ending at or before ``time``, at
-    most 24 hours old, and ``price_time`` is that minute's end in UTC: an
-    entry at 05:37:02 is priced at the minute ending 05:37:00. A price made
+    ``fee_value`` and ``price_time``. ``price`` is the latest available
+    close of the asset's USD index price for a minute ending at or before
+    ``time`` and at most 24 hours before the start of the UTC minute
+    containing ``time``, and ``price_time`` is that minute's end in UTC: an
+    entry at 05:37:02 is priced at the minute ending 05:37:00, and with no
+    later close it can use one ending 05:37:00 the day before. A price made
     of two index prices (the asset's USDT price times USDT's USD price)
     carries the older one's time. With no price in that window, ``price``
     and ``price_time`` are ``None``, and ``value`` and ``fee_value`` are
@@ -233,9 +235,10 @@ class BalancesRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     reconciles in value: ``closing_value`` is ``opening_value`` plus
     ``credits_value`` minus ``debits_value`` plus ``revaluation``.
     ``opening_price`` is taken at ``start_time`` and ``closing_price`` at
-    ``complete_through``, each as on :class:`StatementRow`: the close of the
-    asset's USD index price for the latest minute ending at or before that
-    instant, at most 24 hours old. ``opening_price_time`` and
+    ``complete_through``, each as on :class:`StatementRow`: the latest
+    available close of the asset's USD index price for a minute ending at or
+    before that instant and at most 24 hours before the start of the UTC
+    minute containing it. ``opening_price_time`` and
     ``closing_price_time`` are those minutes' ends in UTC, the older one's
     for a price made of two index prices. A price, a value or a sum that
     lacks a price is ``None``, never zero, and so is its price time.

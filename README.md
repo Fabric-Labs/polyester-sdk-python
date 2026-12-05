@@ -1639,12 +1639,14 @@ for a statement or ledger row, `start_time` for an opening price and
 UTC, so an entry at 05:37:02 is priced at the minute ending 05:37:00. A price
 made of two index prices (the asset's USDT price times USDT's USD price)
 carries the older one's time. A value is the amount times the price, rounded
-once to 18 fractional digits. With no price in that window, the price, value
-and price time are `None`, never zero. A valued export stays `"queued"` until the prices of its
-whole period are final. `format="pdf"` produces an account statement as a PDF
-(another type with `"pdf"` raises `PolyesterValidationError` before sending);
-save the download under the download URL's `filename`, which ends `.csv` or
-`.pdf`.
+once to 18 fractional digits. With no price in that window, the price and price
+time are `None`, and so are the values and the sums that depend on them
+(`credits_value`, `debits_value` and `revaluation` on balances), never zero. A
+zero amount still values at `"0"` even without a price. A valued export stays
+`"queued"` until the prices of its whole period are final. `format="pdf"`
+produces an account statement as a PDF (another type with `"pdf"` raises
+`PolyesterValidationError` before sending); save the download under the
+download URL's `filename`, which ends `.csv` or `.pdf`.
 
 ## Price alerts (devnet)
 

@@ -133,11 +133,12 @@ class StatementRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     most 24 hours old, and ``price_time`` is that minute's end in UTC: an
     entry at 05:37:02 is priced at the minute ending 05:37:00. A price made
     of two index prices (the asset's USDT price times USDT's USD price)
-    carries the older one's time. With no price in that window, ``price``,
-    ``value``, ``fee_value`` and ``price_time`` are ``None``, never zero; a
-    zero amount values at ``"0"`` even without one. Prices and values are
-    exact decimal strings in the reporting currency. An export without a
-    reporting currency has ``reporting_currency`` "" and the rest ``None``.
+    carries the older one's time. With no price in that window, ``price``
+    and ``price_time`` are ``None``, and ``value`` and ``fee_value`` are
+    ``None``, never zero, unless ``amount`` or ``fee`` is zero, which values
+    at ``"0"`` even without a price. Prices and values are exact decimal
+    strings in the reporting currency. An export without a reporting
+    currency has ``reporting_currency`` "" and the rest ``None``.
     """
 
     time: datetime

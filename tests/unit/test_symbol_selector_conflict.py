@@ -137,8 +137,7 @@ def test_a_name_and_an_id_without_catalogs_are_refused(
         resolve(catalogs(), symbol=symbol, symbol_id=symbol_id, label="pnl.get symbol")
     assert str(info.value) == (
         f"pnl.get symbol cannot check {symbol!r} against symbol_id {symbol_id} without "
-        "catalogs; call wait_for_catalogs or hydrate the spot catalog first to pass both, "
-        "or pass one of them"
+        "catalogs; hydrate the spot catalog to pass both, or pass one of them"
     )
     assert resolve(catalogs(), symbol=None, symbol_id=symbol_id, label="pnl.get") == symbol_id
 

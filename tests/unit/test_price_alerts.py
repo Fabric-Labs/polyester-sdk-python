@@ -254,11 +254,13 @@ def _empty_catalogs() -> CatalogManager:
         # A symbol beside the ID is refused first: nothing can check the pair.
         pytest.param(
             {"symbol": "ETH-USDT", "symbol_id": 1},
-            "wait_for_catalogs",
+            "hydrate the spot catalog to pass both",
             id="matching-symbol-wrong-id",
         ),
         pytest.param(
-            {"symbol": "BTC-USDT", "symbol_id": 1}, "wait_for_catalogs", id="other-symbol"
+            {"symbol": "BTC-USDT", "symbol_id": 1},
+            "hydrate the spot catalog to pass both",
+            id="other-symbol",
         ),
     ],
 )

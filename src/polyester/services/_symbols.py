@@ -27,8 +27,7 @@ def resolve_symbol_id(
         checked = call(pure._resolve_symbol_id, None, exact_index(symbol_id), label, None)
         raise PolyesterValidationError(
             f"{label} cannot check {symbol!r} against symbol_id {checked} without catalogs; "
-            "call wait_for_catalogs or hydrate the spot catalog first to pass both, "
-            "or pass one of them"
+            "hydrate the spot catalog to pass both, or pass one of them"
         )
     return call(pure._resolve_symbol_id, symbol, exact_index(symbol_id), label, lookup)
 

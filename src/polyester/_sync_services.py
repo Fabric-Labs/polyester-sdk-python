@@ -14,7 +14,9 @@ from __future__ import annotations
 import asyncio
 import builtins
 import inspect
+import typing
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
+from types import MethodType
 from typing import TYPE_CHECKING, Any, Concatenate, Generic, ParamSpec, TypeVar, Unpack, overload
 
 from polyester._sync_bridge import admits_calls, refuse_on_client_loop, run_on_loop
@@ -90,9 +92,65 @@ R = TypeVar("R")
 T = TypeVar("T")
 
 
+def _forwarder(name: str) -> Callable[..., Any]:
+    """A function that calls the async service's ``name`` for a sync view."""
+    what = f"{name}()"
+
+    def forward(view: _SyncService, /, *args: Any, **kwargs: Any) -> Any:
+        attr = getattr(view._service, name)
+        if inspect.isasyncgenfunction(attr):
+            return view._iterate(attr, what, args, kwargs)
+        if asyncio.iscoroutinefunction(attr):
+            return run_on_loop(view._loop, lambda: attr(*args, **kwargs), what=what)
+        result = attr(*args, **kwargs)
+        if asyncio.iscoroutine(result):
+            try:
+                return run_on_loop(view._loop, lambda: result, what=what)
+            finally:
+                # A call that never started leaves its coroutine unawaited.
+                if inspect.getcoroutinestate(result) == inspect.CORO_CREATED:
+                    result.close()
+        return result
+
+    return forward
+
+
+def _sync_method(
+    owner: type[Any], member: Callable[..., Any], name: str, kind: str
+) -> Callable[..., Any]:
+    """The sync view's method for an async member: the async name, docstring
+    and parameters, returning what the sync call returns.
+
+    It names the view class it is defined on, not the async one, and doesn't
+    unwrap to the coroutine function, which a sync caller never gets.
+    """
+    method = _forwarder(name)
+    method.__module__ = owner.__module__
+    method.__name__ = member.__name__
+    method.__qualname__ = f"{owner.__qualname__}.{name}"
+    method.__doc__ = member.__doc__
+    signature = inspect.signature(member)
+    if kind == "iterate":
+        # An async generator of T is driven as a plain iterator of T. Only the
+        # return annotation is evaluated: a parameter's type may exist for type
+        # checkers only.
+        returns = signature.return_annotation
+        if isinstance(returns, str):
+            returns = eval(returns, member.__globals__)
+        (item,) = typing.get_args(returns)
+        signature = signature.replace(return_annotation=Iterator[item])  # type: ignore[valid-type]
+    # The async annotations are strings that resolve in the async module only:
+    # the signature carries them.
+    method.__annotations__ = {}
+    method.__signature__ = signature  # type: ignore[attr-defined]
+    return method
+
+
 class SyncMember(Generic[P, R]):
     """One async service member as the sync client exposes it: called with the
     async member's parameters, it returns ``R`` on the caller's thread."""
+
+    method: Callable[..., Any]
 
     def __init__(self, member: Callable[..., Any], kind: str) -> None:
         self.member = member
@@ -101,17 +159,19 @@ class SyncMember(Generic[P, R]):
 
     def __set_name__(self, owner: type[Any], name: str) -> None:
         self.name = name
+        self.method = _sync_method(owner, self.member, name, self.kind)
 
     @overload
-    def __get__(self, obj: None, owner: type[Any]) -> SyncMember[P, R]: ...
+    def __get__(self, obj: None, owner: type[Any]) -> Callable[Concatenate[Any, P], R]: ...
 
     @overload
     def __get__(self, obj: _SyncService, owner: type[Any]) -> Callable[P, R]: ...
 
     def __get__(self, obj: _SyncService | None, owner: type[Any]) -> Any:
         if obj is None:
-            return self
-        return obj._forward(self.name)
+            # The class shows the method, so help() reads its signature and docstring.
+            return self.method
+        return MethodType(self.method, obj)
 
 
 def call(member: Callable[Concatenate[Any, P], Coroutine[Any, Any, R]]) -> SyncMember[P, R]:
@@ -153,29 +213,8 @@ class _SyncService:
             return attr
         if not callable(attr) and type(attr).__name__.endswith("Service"):
             return _SyncService(self._loop, attr)
-        if inspect.isasyncgenfunction(attr):
-            return self._sync_iterator(attr, name)
-        if asyncio.iscoroutinefunction(attr):
-
-            def async_call(*args: Any, **kwargs: Any) -> Any:
-                return run_on_loop(self._loop, lambda: attr(*args, **kwargs), what=f"{name}()")
-
-            return async_call
-
         if callable(attr):
-
-            def call(*args: Any, **kwargs: Any) -> Any:
-                result = attr(*args, **kwargs)
-                if asyncio.iscoroutine(result):
-                    try:
-                        return run_on_loop(self._loop, lambda: result, what=f"{name}()")
-                    finally:
-                        # A call that never started leaves its coroutine unawaited.
-                        if inspect.getcoroutinestate(result) == inspect.CORO_CREATED:
-                            result.close()
-                return result
-
-            return call
+            return MethodType(_forwarder(name), self)
         return attr
 
     if not TYPE_CHECKING:
@@ -183,34 +222,35 @@ class _SyncService:
         def __getattr__(self, name: str) -> Any:
             return self._forward(name)
 
-    def _sync_iterator(
-        self, attr: Callable[..., AsyncIterator[T]], name: str
-    ) -> Callable[..., Iterator[T]]:
+    def _iterate(
+        self,
+        attr: Callable[..., AsyncIterator[T]],
+        what: str,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Iterator[T]:
         """Drive an async generator method on the client loop, one item per
         step, as a plain iterator. Leaving the loop early closes it. Iterating
         from a client callback is refused before the generator starts."""
+        refuse_on_client_loop(self._loop, what)
+        agen = attr(*args, **kwargs)
+        try:
+            while True:
+                has_item, item = run_on_loop(self._loop, lambda: _step(agen), what=what)
+                if not has_item:
+                    return
+                yield item  # type: ignore[misc]
+        finally:
+            # A closing client finishes the generator as its loop shuts down.
+            if admits_calls(self._loop):
+                run_on_loop(self._loop, agen.aclose)  # type: ignore[attr-defined]
 
-        async def step(agen: AsyncIterator[T]) -> tuple[bool, T | None]:
-            try:
-                return True, await agen.__anext__()
-            except StopAsyncIteration:
-                return False, None
 
-        def iterate(*args: Any, **kwargs: Any) -> Iterator[T]:
-            refuse_on_client_loop(self._loop, f"{name}()")
-            agen = attr(*args, **kwargs)
-            try:
-                while True:
-                    has_item, item = run_on_loop(self._loop, lambda: step(agen), what=f"{name}()")
-                    if not has_item:
-                        return
-                    yield item  # type: ignore[misc]
-            finally:
-                # A closing client finishes the generator as its loop shuts down.
-                if admits_calls(self._loop):
-                    run_on_loop(self._loop, agen.aclose)  # type: ignore[attr-defined]
-
-        return iterate
+async def _step(agen: AsyncIterator[T]) -> tuple[bool, T | None]:
+    try:
+        return True, await agen.__anext__()
+    except StopAsyncIteration:
+        return False, None
 
 
 class _SyncSubscribeService(_SyncService):

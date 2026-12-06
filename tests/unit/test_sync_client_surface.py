@@ -8,16 +8,24 @@ loses or changes a member that the sync view doesn't follow.
 from __future__ import annotations
 
 import ast
+import collections.abc
 import inspect
+import pydoc
 import re
 import textwrap
-from collections.abc import Iterator
+import typing
+from collections.abc import AsyncIterator, Iterator
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from polyester import AsyncPolyester, Polyester
-from polyester._sync_services import SyncMember, _SyncService, _SyncSubscribeService
+from polyester._sync_services import SyncMember, _SyncService, _SyncSubscribeService, iterate
+from polyester.models.pnl import DailyProfitAndLoss
 from polyester.services.orders import AsyncOrdersService
+
+if TYPE_CHECKING:
+    from decimal import Decimal as CheckerOnly
 
 CALLBACKS = ("on_event", "on_error")
 
@@ -157,3 +165,86 @@ def test_declared_members_forward_to_the_async_service(client: Polyester) -> Non
     assert client.orders.subscribe_sync.__sync_subscribes__ == "subscribe"  # type: ignore[attr-defined]
     with pytest.raises(TypeError, match="unexpected keyword argument 'acount_id'"):
         client.balances.subscribe_sync(on_event=print, acount_id=42)  # type: ignore[call-arg]
+
+
+def _sync_members(
+    client: Polyester,
+) -> Iterator[tuple[str, _SyncService, Any, SyncMember[Any, Any]]]:
+    for name, view in _views(client):
+        for member_name, member in vars(type(view)).items():
+            if isinstance(member, SyncMember):
+                yield f"{name}.{member_name}", view, getattr(view, member_name), member
+
+
+def test_sync_members_keep_the_async_name_docstring_and_parameters(client: Polyester) -> None:
+    checked = 0
+    for label, view, sync, member in _sync_members(client):
+        asynchronous = getattr(view._service, member.name)
+        assert sync.__name__ == asynchronous.__name__, label
+        assert sync.__doc__ == asynchronous.__doc__, label
+        assert inspect.signature(sync).parameters == inspect.signature(asynchronous).parameters, (
+            label
+        )
+        # The sync view's own name, and nothing that unwraps to the coroutine function.
+        assert sync.__qualname__ == f"{type(view).__qualname__}.{member.name}", label
+        assert not hasattr(sync, "__wrapped__"), label
+        assert inspect.unwrap(sync) is sync, label
+        checked += 1
+    assert checked > 150
+
+
+def test_class_access_gives_the_sync_method(client: Polyester) -> None:
+    checked = 0
+    for label, view, sync, member in _sync_members(client):
+        method = getattr(type(view), member.name)
+        assert method is sync.__func__, label
+        assert method.__doc__ == member.member.__doc__, label
+        assert inspect.signature(method).parameters == inspect.signature(member.member).parameters
+        checked += 1
+    assert checked > 150
+    # help() renders the methods themselves.
+    page = pydoc.plain(pydoc.render_doc(type(client.pnl)))
+    assert "iter_daily(self, *, start: 'date | datetime'" in page
+    assert "SyncMember" not in page
+
+
+def test_sync_return_annotations_unwrap_the_coroutine_and_the_async_iterator(
+    client: Polyester,
+) -> None:
+    iterators = 0
+    for label, _view, sync, member in _sync_members(client):
+        returns = inspect.signature(sync).return_annotation
+        if member.kind == "iterate":
+            # An async generator method of T returns an iterator of T.
+            hint = typing.get_type_hints(member.member)["return"]
+            assert typing.get_origin(hint) is collections.abc.AsyncIterator, label
+            assert returns == collections.abc.Iterator[typing.get_args(hint)[0]], label  # type: ignore[misc]
+            iterators += 1
+        else:
+            # A coroutine method returning T returns T.
+            assert returns == inspect.signature(member.member).return_annotation, label
+    assert iterators == 10
+    assert inspect.signature(client.pnl.get).return_annotation == "ProfitAndLoss"
+    assert (
+        inspect.signature(client.pnl.iter_daily).return_annotation
+        == (collections.abc.Iterator[DailyProfitAndLoss])
+    )
+
+
+def test_each_sync_member_is_built_once(client: Polyester) -> None:
+    assert client.pnl.get.__func__ is client.pnl.get.__func__  # type: ignore[attr-defined]
+    assert client.pnl.iter_daily.__func__ is client.pnl.iter_daily.__func__  # type: ignore[attr-defined]
+
+
+async def _rows(self: Any, *, scope: CheckerOnly | None = None) -> AsyncIterator[int]:
+    yield 1
+
+
+def test_an_iterator_member_builds_when_a_parameter_type_is_for_type_checkers_only() -> None:
+    # Only the return annotation is evaluated, so the view class can be defined.
+    class View(_SyncService):
+        rows = iterate(_rows)
+
+    method = View.rows
+    assert inspect.signature(method).return_annotation == Iterator[int]
+    assert inspect.signature(method).parameters == inspect.signature(_rows).parameters

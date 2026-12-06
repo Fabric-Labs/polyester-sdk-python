@@ -306,7 +306,14 @@ class AsyncProfitAndLossService(ScopedSubAccountMixin, BaseService):
         sub_account_id: str | int | None = None,
     ) -> AsyncIterator[DailyProfitAndLoss]:
         """Every day from ``start`` to ``end``, oldest first, fetching pages as
-        needed with the same arguments. Days without activity are included."""
+        needed with the same arguments. Days without activity are included.
+
+        It yields DailyProfitAndLoss rows only, without the freshness of the
+        page each came from, and rows can come from pages published at
+        different times. An app that shows freshness (``as_of``, or
+        ``closed_trades_as_of`` beside a win rate) should page with
+        :meth:`list_daily` and read each page's ``as_of`` and
+        ``closed_trades_as_of``."""
         requested: set[str] = set()
         token = page_token
         while True:

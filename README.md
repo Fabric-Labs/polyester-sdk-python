@@ -1240,9 +1240,11 @@ sub-account it owns, and a sub-account key its own sub-account.
 - `pnl.list_daily(start=..., end=...)` returns one page of `DailyProfitAndLoss`
   per UTC day, oldest first, days without activity included, with each day's
   equity at its start and end, its net flow, its completed sells and win rate,
-  and its drawdown since `start` and trailing `sharpe` at its close;
-  `pnl.iter_daily(...)` walks every page. `start` and `end` are a `date` or an
-  aware `datetime` at 00:00 UTC, at most 366 days apart.
+  and its drawdown since `start` and trailing `sharpe` at its close, and the
+  page's own `as_of` and `closed_trades_as_of`. `pnl.iter_daily(...)` walks
+  every page but yields the rows only, and rows can come from pages published
+  at different times. `start` and `end` are a `date` or an aware `datetime` at
+  00:00 UTC, at most 366 days apart.
 
 Amounts, quantities, prices and percentages are exact `Decimal`s, never floats.
 A figure that needs a price that is not available is `None`, never 0, and
@@ -1254,8 +1256,11 @@ or before `as_of`; show it beside the win rate. Before their first publication
 they and their timestamp are `None`, with notice
 `"closed_trades_pending_publication"`, and a `0` count with a timestamp means no
 qualifying close. `"closed_trade_coverage_unavailable"` means the order history
-does not cover the period. Reads that answer `unavailable` are retried for
-about 2 seconds.
+does not cover the period. Daily rows carry no timestamps of their own, and a
+later page can be published after an earlier one: to show freshness beside
+daily rows, page with `list_daily` and read each page's `as_of` and
+`closed_trades_as_of`, as below. Reads that answer `unavailable` are retried
+for about 2 seconds.
 
 ```python
 from datetime import date
@@ -1267,8 +1272,17 @@ print(stats.return_pct, stats.max_drawdown_pct, stats.sharpe, stats.return_days)
 # One bot's run, from 1 December through the latest published day.
 run = await client.pnl.get_trading_statistics(start=date(2026, 12, 1))
 print(run.closed_trade_count, run.win_rate_pct, run.closed_trades_as_of)
-async for day in client.pnl.iter_daily(start=date(2026, 11, 1), end=date(2026, 12, 1)):
-    print(day.day, day.pnl_usd, day.net_flow_usd)
+# Daily rows, each shown with the freshness of the page it came from.
+token: str | None = None
+while True:
+    page = await client.pnl.list_daily(
+        start=date(2026, 11, 1), end=date(2026, 12, 1), page_token=token
+    )
+    for day in page.days:
+        print(day.day, day.pnl_usd, day.win_rate_pct, page.closed_trades_as_of)
+    token = page.next_page_token
+    if not token:
+        break
 ```
 
 ## Daily rewards

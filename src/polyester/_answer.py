@@ -22,35 +22,35 @@ _now = time.time
 
 
 def retry_after_from_headers(headers: Any) -> float | None:
-    """The delay in seconds an answer's headers ask for: ``Retry-After``, then
-    ``Retry-After-Ms``, then ``Grpc-Retry-Pushback-Ms``; ``None`` without one.
+    """The delay in seconds an answer's headers ask for: a numeric
+    ``Retry-After``, then ``Retry-After-Ms``, then ``Grpc-Retry-Pushback-Ms``,
+    then a ``Retry-After`` HTTP-date; ``None`` without one.
 
-    ``Retry-After`` is delta-seconds or an HTTP-date (RFC 9110 section 10.2.3):
-    a date asks for the time until it, and ``0`` once it has passed. A header
-    that is neither is ignored, as if absent.
+    ``Retry-After`` is delta-seconds or an HTTP-date (RFC 9110 section 10.2.3).
+    A date asks for the time from when the SDK reads the answer until that
+    date, and ``0`` once it has passed. It comes last because it depends on
+    this machine's clock agreeing with the server's; the other headers do not.
+    A header that is none of these is ignored, as if absent.
     """
     for header, divisor in (
         ("retry-after", 1),
         ("retry-after-ms", 1000),
         ("grpc-retry-pushback-ms", 1000),
     ):
-        raw = headers.get(header)
-        if raw is None:
-            continue
-        value: float | None
         try:
-            value = float(raw) / divisor
+            value = float(headers.get(header)) / divisor
         except (ValueError, TypeError):
-            # Only ``Retry-After`` may name a date.
-            value = _delay_until_http_date(raw) if header == "retry-after" else None
-        if value is not None and isfinite(value) and value >= 0:
+            continue
+        if isfinite(value) and value >= 0:
             return value
-    return None
+    return _delay_until_http_date(headers.get("retry-after"))
 
 
 def _delay_until_http_date(value: Any) -> float | None:
     """Seconds from now until the HTTP-date ``value``, ``0`` for a date now or
-    past; ``None`` when ``value`` is no date."""
+    past; ``None`` when ``value`` is no date (or absent)."""
+    if value is None:
+        return None
     try:
         when = parsedate_to_datetime(value)
     except (ValueError, TypeError, IndexError):

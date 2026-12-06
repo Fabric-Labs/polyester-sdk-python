@@ -2,12 +2,16 @@
 
 A date in the future asks for the delay until that date, a date now or past for
 no delay (retry now, which is not the same as no header), and a missing or
-unparsable header for none at all. The wall clock the date is read against is
-``polyester._answer._now``, fixed here so every delay is exact.
+unparsable header for none: ``Retry-After-Ms`` and ``Grpc-Retry-Pushback-Ms``
+answer then, and without them there is no delay at all. A date is read after
+those headers, since it depends on the client's clock. The wall clock the date
+is read against is ``polyester._answer._now``, fixed here so every delay is
+exact.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 from email.utils import formatdate
 from typing import TYPE_CHECKING
@@ -16,19 +20,25 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
+from websockets.datastructures import Headers as WsHeaders
+from websockets.exceptions import InvalidStatus
+from websockets.http11 import Response
 
 from polyester import _answer
-from polyester._answer import retry_after_from_headers
+from polyester._answer import refused_upgrade, retry_after_from_headers
 from polyester.auth import ApiKeyCredentials
+from polyester.chain.rpc import JsonRpcClient, JsonRpcHttpError
 from polyester.codecs.scalars import format_id
 from polyester.errors import (
     PolyesterRateLimitError,
     PolyesterRealtimeError,
     PolyesterServerError,
 )
+from polyester.gen.polyester.ratelimit.v1 import types_pb2
 from polyester.realtime.auth import fetch_rt_token
 from polyester.services.market_data import AsyncMarketDataService
 from polyester.transport import TransportConfig, TransportFactory
+from tests.hardening_support import HttpScript, MockHttpServer, ParsedRequest
 from tests.unit.test_trigger_read_retry import (
     GET_PATH,
     TRIGGER_ID,
@@ -85,9 +95,95 @@ def test_current_date_asks_for_no_delay() -> None:
     assert retry_after_from_headers(httpx.Headers({"Retry-After": _date(0)})) == 0.0
 
 
+def test_a_date_with_an_unknown_zone_reads_as_gmt() -> None:
+    # ``-0000`` (RFC 5322: the zone is unknown) parses to a date without a
+    # zone; an HTTP-date is always GMT, so it reads as one.
+    value = _date(30).replace("GMT", "-0000")
+    assert value == "Sun, 06 Dec 2026 15:10:50 -0000"
+    assert retry_after_from_headers(httpx.Headers({"Retry-After": value})) == 30.0
+
+
 def test_unparsable_retry_after_still_falls_back_to_the_millisecond_header() -> None:
     headers = httpx.Headers({"Retry-After": "soon", "Retry-After-Ms": "1500"})
     assert retry_after_from_headers(headers) == 1.5
+
+
+# A date depends on this machine's clock agreeing with the server's, so it is
+# read last, after every header that does not: here the client runs a second
+# ahead, and a date one second "in the past" must not override 1000 ms.
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"Retry-After": _date(-1), "Retry-After-Ms": "1000"}, 1.0),
+        ({"Retry-After": _date(30), "Retry-After-Ms": "1000"}, 1.0),
+        ({"Retry-After": _date(30), "Grpc-Retry-Pushback-Ms": "1500"}, 1.5),
+        ({"Retry-After": _date(30)}, 30.0),
+        ({"Retry-After": "2", "Retry-After-Ms": "1000"}, 2.0),
+        ({"Retry-After-Ms": "1000", "Grpc-Retry-Pushback-Ms": "1500"}, 1.0),
+        ({"Retry-After": "-5", "Retry-After-Ms": "1000"}, 1.0),
+    ],
+    ids=[
+        "past-date-then-ms",
+        "future-date-then-ms",
+        "date-then-pushback",
+        "date-alone",
+        "numeric-before-ms",
+        "ms-before-pushback",
+        "invalid-numeric-then-ms",
+    ],
+)
+def test_a_date_comes_after_every_clock_independent_header(
+    headers: dict[str, str], expected: float
+) -> None:
+    assert retry_after_from_headers(httpx.Headers(headers)) == expected
+
+
+@pytest.mark.parametrize("path", ["http", "connect"])
+async def test_an_answer_with_a_date_and_milliseconds_asks_for_the_milliseconds(
+    httpserver: HTTPServer, path: str
+) -> None:
+    body, content_type, _ = ANSWERS[(503, path)]
+    httpserver.expect_request(SPOT_CONFIG_PATH, method="POST").respond_with_data(
+        json.dumps(body),
+        status=503,
+        content_type=content_type,
+        headers={"Retry-After": _date(-1), "Retry-After-Ms": "1000"},
+    )
+    transport = TransportFactory(TransportConfig(api_url=httpserver.url_for("").rstrip("/")))
+    try:
+        with pytest.raises(PolyesterServerError) as raised:
+            await AsyncMarketDataService(transport).get_spot_config()
+    finally:
+        await transport.aclose()
+    assert raised.value.retry_after == 1.0
+
+
+async def test_a_rate_limit_detail_still_comes_before_a_date(httpserver: HTTPServer) -> None:
+    detail = types_pb2.RateLimitDetail(reason=types_pb2.QUOTA_EXCEEDED, retry_after_ms=1409)
+    httpserver.expect_request(SPOT_CONFIG_PATH, method="POST").respond_with_data(
+        json.dumps(
+            {
+                "code": "resource_exhausted",
+                "message": "rate limit exceeded",
+                "details": [
+                    {
+                        "type": "polyester.ratelimit.v1.RateLimitDetail",
+                        "value": base64.b64encode(detail.SerializeToString()).decode(),
+                    }
+                ],
+            }
+        ),
+        status=429,
+        content_type="application/json",
+        headers={"Retry-After": _date(30)},
+    )
+    transport = TransportFactory(TransportConfig(api_url=httpserver.url_for("").rstrip("/")))
+    try:
+        with pytest.raises(PolyesterRateLimitError) as raised:
+            await AsyncMarketDataService(transport).get_spot_config()
+    finally:
+        await transport.aclose()
+    assert raised.value.retry_after == 1.409
 
 
 # --- 429 and 503 through the HTTP and the Connect answer paths ---------------------------------
@@ -201,11 +297,11 @@ async def test_get_trigger_waits_a_delay_within_the_budget(
 
 
 @pytest.mark.parametrize("path", ["http", "connect"])
-async def test_get_trigger_retries_a_past_date_at_once(
+async def test_get_trigger_retries_a_past_date_after_its_first_backoff(
     httpserver: HTTPServer, retry_clock: RetryClock, path: str
 ) -> None:
-    # A past date asks for no delay: the read retries after its own first
-    # backoff step, as for ``Retry-After: 0``.
+    # A past date asks for a zero minimum wait: the read retries after its own
+    # first backoff step, as for ``Retry-After: 0``.
     _unavailable(httpserver, path, _date(-30))
     httpserver.expect_oneshot_request(GET_PATH, method="POST").respond_with_data(
         _trigger_response(), content_type="application/proto"
@@ -239,3 +335,30 @@ async def test_realtime_token_refusal_carries_the_retry_after_in_either_form(for
             )
     assert raised.value.status_code == 503
     assert raised.value.retry_after == expected
+
+
+# --- a refused WebSocket upgrade and a JSON-RPC endpoint's failed answer ------------------------
+
+
+def test_refused_upgrade_reads_a_date() -> None:
+    refused = InvalidStatus(
+        Response(503, "Service Unavailable", WsHeaders({"Retry-After": _date(30)}), b"")
+    )
+    error = refused_upgrade(refused, "private WebSocket connection failed")
+    assert isinstance(error, PolyesterRealtimeError)
+    assert (error.status_code, error.retry_after) == (503, 30.0)
+
+
+async def test_jsonrpc_failed_answer_reads_a_date() -> None:
+    async def handler(req: ParsedRequest) -> HttpScript:
+        return HttpScript.raw(
+            503, headers=[("Retry-After", _date(30)), ("Content-Length", "4")], body=b"busy"
+        )
+
+    http = await MockHttpServer.spawn(handler)
+    try:
+        with pytest.raises(JsonRpcHttpError) as raised:
+            await JsonRpcClient(http.base_url, timeout=2.0).arequest("eth_chainId")
+    finally:
+        await http.aclose()
+    assert (raised.value.status_code, raised.value.retry_after) == (503, 30.0)

@@ -363,17 +363,20 @@ server attaches `polyester.ratelimit.v1.RateLimitDetail` (top-level Connect deta
 `orders.v1.ErrorDetail.rate_limit`), inspect `error.detail` for `policy_class`, `scope`,
 `operation_id`, and presence-aware quota fields. A REST `RATE_LIMIT_EXCEEDED` problem raises the
 same `PolyesterRateLimitError`, whichever side refused, with its `rateLimit` object (camelCase
-fields such as `operationId` and `retryAfterMs`) in `error.detail`; every field is optional. The gateway's own refusal names only `reason` and `scope`
-(`CLIENT_IP`, no `operation_id`); a service's also names the operation, the policy class and the
-remaining quota. The gateway's Connect refusal (`resource_exhausted`, "rate limit exceeded, retry
-later") has no detail at all. `retry_after` prefers `detail.retry_after_ms`, then `Retry-After` /
-`Retry-After-Ms` / `Grpc-Retry-Pushback-Ms` headers on HTTP paths, and is `None` when the server
-gave no hint (or a header the SDK cannot read). `Retry-After` may be delta-seconds (`30`) or an
-HTTP-date (`Sun, 06 Dec 2026 15:10:30 GMT`): a date gives the seconds until it, and `0` (retry now)
-once it has passed. The SDK's own retries of safe reads wait at least that long, and return the
-error at once when the delay would end past their budget. With no hint, as for a refusal of too
-many concurrent requests, back off on your own schedule. A 429 problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be
-created), raises `PolyesterApiError`, which waiting does not resolve.
+fields such as `operationId` and `retryAfterMs`) in `error.detail`; every field is optional. The
+gateway's own refusal names only `reason` and `scope` (`CLIENT_IP`, no `operation_id`); a service's
+also names the operation, the policy class and the remaining quota. The gateway's Connect refusal
+(`resource_exhausted`, "rate limit exceeded, retry later") has no detail at all. `retry_after`
+prefers `detail.retry_after_ms`, then the headers on HTTP paths: a numeric `Retry-After`
+(delta-seconds, `30`), then `Retry-After-Ms`, then `Grpc-Retry-Pushback-Ms`, then a `Retry-After`
+HTTP-date (`Sun, 06 Dec 2026 15:10:30 GMT`). A date gives the seconds from when the SDK reads the
+answer until that date, and `0` (retry now) once it has passed; it comes last because it depends on
+your clock agreeing with the server's. A missing or unreadable `Retry-After` falls back to the other
+two headers, and `retry_after` is `None` without any of them, as for a refusal of too many
+concurrent requests: back off on your own schedule then. The SDK's own retries of safe reads wait at
+least `retry_after`, and return the error at once when that delay would end past their budget. A 429
+problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be created), raises
+`PolyesterApiError`, which waiting does not resolve.
 
 A request body over an endpoint's size limit is refused with HTTP 413 and the problem
 `REQUEST_TOO_LARGE` on every service, before the request is authenticated. It raises

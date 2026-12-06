@@ -202,7 +202,9 @@ class PolyesterError(Exception):
     Every error that comes from an HTTP answer carries that answer's
     metadata: ``status_code``, its HTTP status, and ``retry_after``, the delay
     in seconds it asked for with ``Retry-After`` (or ``Retry-After-Ms``, or a
-    rate-limit detail's ``retry_after_ms``), ``None`` when it named none. That
+    rate-limit detail's ``retry_after_ms``), ``None`` when it named none.
+    ``Retry-After`` may be delta-seconds or an HTTP-date: a date asks for the
+    time until it, and ``0`` (retry now) once it has passed. That
     includes a server deadline, an authentication or permission refusal and an
     answer whose body cannot be read. The SDK captures it once, where the
     transport reads the answer; an error with no answer behind it, such as a
@@ -385,9 +387,9 @@ class PolyesterRateLimitError(PolyesterTransportError):
     only ``reason`` and ``scope`` (``CLIENT_IP``, no ``operation_id``); a
     service's also names the operation, the policy class and the remaining
     quota. ``retry_after`` prefers ``detail.retry_after_ms``, then the
-    ``Retry-After`` header; it is ``None`` when the server gave no hint, as for
-    a refusal of too many concurrent requests, so back off on your own
-    schedule then.
+    ``Retry-After`` header (delta-seconds or an HTTP-date); it is ``None``
+    when the server gave no hint, as for a refusal of too many concurrent
+    requests, so back off on your own schedule then.
     """
 
     def __init__(
@@ -418,10 +420,10 @@ class PolyesterServerError(PolyesterTransportError):
     defines: a gateway or an edge can send those too. ``code`` keeps the
     answer's code (a 503 problem's ``UPSTREAM_ERROR``, or an unrecognised code
     kept for diagnosis), and ``status_code`` the HTTP status. ``retry_after``
-    is the delay in seconds a temporary failure's ``Retry-After`` (or
-    ``Retry-After-Ms``) asked for, on an HTTP 503, 502 or 504 answer or a
-    ConnectRPC ``unavailable`` one; ``None`` when it named none. The SDK's own
-    retries of safe reads wait at least that long.
+    is the delay in seconds a temporary failure's ``Retry-After`` (delta-seconds
+    or an HTTP-date) or ``Retry-After-Ms`` asked for, on an HTTP 503, 502 or
+    504 answer or a ConnectRPC ``unavailable`` one; ``None`` when it named
+    none. The SDK's own retries of safe reads wait at least that long.
     """
 
     def __init__(

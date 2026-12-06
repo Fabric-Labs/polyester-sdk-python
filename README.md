@@ -368,8 +368,11 @@ fields such as `operationId` and `retryAfterMs`) in `error.detail`; every field 
 remaining quota. The gateway's Connect refusal (`resource_exhausted`, "rate limit exceeded, retry
 later") has no detail at all. `retry_after` prefers `detail.retry_after_ms`, then `Retry-After` /
 `Retry-After-Ms` / `Grpc-Retry-Pushback-Ms` headers on HTTP paths, and is `None` when the server
-gave no hint, as for a refusal of too many concurrent requests: back off on your own schedule
-then. A 429 problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be
+gave no hint (or a header the SDK cannot read). `Retry-After` may be delta-seconds (`30`) or an
+HTTP-date (`Sun, 06 Dec 2026 15:10:30 GMT`): a date gives the seconds until it, and `0` (retry now)
+once it has passed. The SDK's own retries of safe reads wait at least that long, and return the
+error at once when the delay would end past their budget. With no hint, as for a refusal of too
+many concurrent requests, back off on your own schedule. A 429 problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be
 created), raises `PolyesterApiError`, which waiting does not resolve.
 
 A request body over an endpoint's size limit is refused with HTTP 413 and the problem

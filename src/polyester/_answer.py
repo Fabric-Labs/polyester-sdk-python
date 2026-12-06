@@ -7,27 +7,57 @@ answer behind it carries neither.
 
 from __future__ import annotations
 
-from contextlib import suppress
+import time
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from math import isfinite
 from typing import Any
 
 from polyester._problem import HTTPProblem, decode_http_problem, loads_bounded
 from polyester.errors import PolyesterError, PolyesterRealtimeError
 
+# Indirection so tests can drive the wall clock a ``Retry-After`` date is read
+# against.
+_now = time.time
+
 
 def retry_after_from_headers(headers: Any) -> float | None:
     """The delay in seconds an answer's headers ask for: ``Retry-After``, then
-    ``Retry-After-Ms``, then ``Grpc-Retry-Pushback-Ms``; ``None`` without one."""
+    ``Retry-After-Ms``, then ``Grpc-Retry-Pushback-Ms``; ``None`` without one.
+
+    ``Retry-After`` is delta-seconds or an HTTP-date (RFC 9110 section 10.2.3):
+    a date asks for the time until it, and ``0`` once it has passed. A header
+    that is neither is ignored, as if absent.
+    """
     for header, divisor in (
         ("retry-after", 1),
         ("retry-after-ms", 1000),
         ("grpc-retry-pushback-ms", 1000),
     ):
-        with suppress(ValueError, TypeError):
-            value = float(headers.get(header, "")) / divisor
-            if isfinite(value) and value >= 0:
-                return value
+        raw = headers.get(header)
+        if raw is None:
+            continue
+        value: float | None
+        try:
+            value = float(raw) / divisor
+        except (ValueError, TypeError):
+            # Only ``Retry-After`` may name a date.
+            value = _delay_until_http_date(raw) if header == "retry-after" else None
+        if value is not None and isfinite(value) and value >= 0:
+            return value
     return None
+
+
+def _delay_until_http_date(value: Any) -> float | None:
+    """Seconds from now until the HTTP-date ``value``, ``0`` for a date now or
+    past; ``None`` when ``value`` is no date."""
+    try:
+        when = parsedate_to_datetime(value)
+    except (ValueError, TypeError, IndexError):
+        return None
+    # An HTTP-date is always GMT; a date without a zone means the same.
+    seconds = when.timestamp() if when.tzinfo else when.replace(tzinfo=UTC).timestamp()
+    return max(0.0, seconds - _now())
 
 
 def attach_answer(error: BaseException, status: int, headers: Any) -> BaseException:

@@ -320,3 +320,50 @@ def test_a_daily_closed_figure_that_is_not_a_decimal_is_a_contract_violation(fie
     reply = pnl_pb2.ListDailyProfitAndLossResponse(days=[_day(1, **{field: "n/a"})])
     with pytest.raises(PolyesterResponseContractError, match=field):
         daily_profit_and_loss_page_from_proto(reply)
+
+
+# --- ListDailyProfitAndLoss: freshness is per page ------------------------------------------
+
+_LATER_AS_OF = _AS_OF + timedelta(minutes=5)
+_LATER_CLOSED_AS_OF = _CLOSED_AS_OF + timedelta(minutes=5)
+
+
+def _daily_pages(req: ParsedRequest) -> HttpScript:
+    # The second page was published after the first: each carries its own times.
+    if not _request(req, pnl_pb2.ListDailyProfitAndLossRequest).page_token:
+        page = pnl_pb2.ListDailyProfitAndLossResponse(
+            days=[_day(1), _day(2)],
+            next_page_token="p2",
+            as_of=_ts(_AS_OF),
+            closed_trades_as_of=_ts(_CLOSED_AS_OF),
+        )
+    else:
+        page = pnl_pb2.ListDailyProfitAndLossResponse(
+            days=[_day(3)],
+            as_of=_ts(_LATER_AS_OF),
+            closed_trades_as_of=_ts(_LATER_CLOSED_AS_OF),
+        )
+    return _reply(page, req)
+
+
+async def test_daily_freshness_is_read_per_page_and_iter_daily_yields_rows_only() -> None:
+    start, end = date(2026, 12, 1), date(2026, 12, 4)
+    async with _client(_daily_pages) as (client, _requests):
+        freshness = []
+        token = None
+        while True:
+            page = await client.pnl.list_daily(start=start, end=end, page_token=token)
+            freshness.append(
+                ([day.day.day for day in page.days], page.as_of, page.closed_trades_as_of)
+            )
+            token = page.next_page_token
+            if not token:
+                break
+        rows = [day async for day in client.pnl.iter_daily(start=start, end=end)]
+
+    assert freshness == [
+        ([1, 2], _AS_OF, _CLOSED_AS_OF),
+        ([3], _LATER_AS_OF, _LATER_CLOSED_AS_OF),
+    ]
+    assert [type(row).__name__ for row in rows] == ["DailyProfitAndLoss"] * 3
+    assert [row.day.day for row in rows] == [1, 2, 3]

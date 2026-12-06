@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import builtins
-import functools
 import inspect
 import typing
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
@@ -116,18 +115,33 @@ def _forwarder(name: str) -> Callable[..., Any]:
     return forward
 
 
-def _sync_method(member: Callable[..., Any], name: str, kind: str) -> Callable[..., Any]:
-    """The sync view's method for an async member: its name, docstring and
-    parameters, returning what the sync call returns."""
-    method = functools.update_wrapper(_forwarder(name), member)
+def _sync_method(
+    owner: type[Any], member: Callable[..., Any], name: str, kind: str
+) -> Callable[..., Any]:
+    """The sync view's method for an async member: the async name, docstring
+    and parameters, returning what the sync call returns.
+
+    It names the view class it is defined on, not the async one, and doesn't
+    unwrap to the coroutine function, which a sync caller never gets.
+    """
+    method = _forwarder(name)
+    method.__module__ = owner.__module__
+    method.__name__ = member.__name__
+    method.__qualname__ = f"{owner.__qualname__}.{name}"
+    method.__doc__ = member.__doc__
     signature = inspect.signature(member)
-    annotations = dict(member.__annotations__)
     if kind == "iterate":
-        # An async generator of T is driven as a plain iterator of T.
-        (item,) = typing.get_args(typing.get_type_hints(member)["return"])
-        annotations["return"] = Iterator[item]  # type: ignore[valid-type]
-        signature = signature.replace(return_annotation=annotations["return"])
-    method.__annotations__ = annotations
+        # An async generator of T is driven as a plain iterator of T. Only the
+        # return annotation is evaluated: a parameter's type may exist for type
+        # checkers only.
+        returns = signature.return_annotation
+        if isinstance(returns, str):
+            returns = eval(returns, member.__globals__)
+        (item,) = typing.get_args(returns)
+        signature = signature.replace(return_annotation=Iterator[item])  # type: ignore[valid-type]
+    # The async annotations are strings that resolve in the async module only:
+    # the signature carries them.
+    method.__annotations__ = {}
     method.__signature__ = signature  # type: ignore[attr-defined]
     return method
 
@@ -145,17 +159,18 @@ class SyncMember(Generic[P, R]):
 
     def __set_name__(self, owner: type[Any], name: str) -> None:
         self.name = name
-        self.method = _sync_method(self.member, name, self.kind)
+        self.method = _sync_method(owner, self.member, name, self.kind)
 
     @overload
-    def __get__(self, obj: None, owner: type[Any]) -> SyncMember[P, R]: ...
+    def __get__(self, obj: None, owner: type[Any]) -> Callable[Concatenate[Any, P], R]: ...
 
     @overload
     def __get__(self, obj: _SyncService, owner: type[Any]) -> Callable[P, R]: ...
 
     def __get__(self, obj: _SyncService | None, owner: type[Any]) -> Any:
         if obj is None:
-            return self
+            # The class shows the method, so help() reads its signature and docstring.
+            return self.method
         return MethodType(self.method, obj)
 
 

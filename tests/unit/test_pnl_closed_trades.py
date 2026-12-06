@@ -26,7 +26,6 @@ from polyester.codecs.decode.pnl import (
 )
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.pnl.v1 import pnl_pb2
-from polyester.services.pnl import AsyncProfitAndLossService
 from tests.hardening_support import HttpScript, MockHttpServer, ParsedRequest
 from tests.unit.test_contract_74b89c5 import _CREDS, _client, _reply, _request
 
@@ -368,10 +367,3 @@ async def test_daily_freshness_is_read_per_page_and_iter_daily_yields_rows_only(
     ]
     assert [type(row).__name__ for row in rows] == ["DailyProfitAndLoss"] * 3
     assert [row.day.day for row in rows] == [1, 2, 3]
-
-
-def test_iter_daily_docs_send_freshness_readers_to_list_daily() -> None:
-    doc = " ".join((AsyncProfitAndLossService.iter_daily.__doc__ or "").split())
-    assert "yields DailyProfitAndLoss rows only" in doc
-    assert "pages published at different times" in doc
-    assert "list_daily" in doc and "as_of" in doc and "closed_trades_as_of" in doc

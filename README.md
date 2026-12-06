@@ -1279,7 +1279,7 @@ while True:
         start=date(2026, 11, 1), end=date(2026, 12, 1), page_token=token
     )
     for day in page.days:
-        print(day.day, day.pnl_usd, day.win_rate_pct, page.closed_trades_as_of)
+        print(day.day, day.pnl_usd, day.win_rate_pct, page.as_of, page.closed_trades_as_of)
     token = page.next_page_token
     if not token:
         break

@@ -18,11 +18,19 @@ def resolve_symbol_id(
     """Resolve a market from its name, its numeric ID, or both.
 
     Given both, they must name one market: a name that is not the catalog's
-    name for the ID, or that the catalog maps to another ID, is refused.
+    name for the ID, or that the catalog maps to another ID, is refused, and
+    so is any pair while no market is loaded, since nothing can check it.
     """
-    return call(
-        pure._resolve_symbol_id, symbol, exact_index(symbol_id), label, catalog_lookup(catalogs)
-    )
+    lookup = catalog_lookup(catalogs)
+    if lookup is None and symbol and symbol_id is not None:
+        # The ID is checked on its own first, so a bad ID is refused as such.
+        checked = call(pure._resolve_symbol_id, None, exact_index(symbol_id), label, None)
+        raise PolyesterValidationError(
+            f"{label} cannot check {symbol!r} against symbol_id {checked} without catalogs; "
+            "call wait_for_catalogs or hydrate the spot catalog first to pass both, "
+            "or pass one of them"
+        )
+    return call(pure._resolve_symbol_id, symbol, exact_index(symbol_id), label, lookup)
 
 
 def catalog_lookup(catalogs: CatalogManager | None) -> tuple[Any, Any] | None:
@@ -31,7 +39,7 @@ def catalog_lookup(catalogs: CatalogManager | None) -> tuple[Any, Any] | None:
     ``None`` while no market is loaded, so the resolver refuses a name and an ID
     it cannot check against each other.
     """
-    if catalogs is None or not catalogs.has_markets:
+    if catalogs is None or not catalogs._has_markets:
         return None
     # Read at use, as before: a lookup a call needs is the only one it makes.
     return (

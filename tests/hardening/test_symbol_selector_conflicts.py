@@ -311,7 +311,8 @@ async def test_both_selectors_without_catalogs_are_refused_before_sending(
             await call(harness.client, selectors)
         message = str(info.value)
         assert f"{selectors['symbol']!r}" in message and f"symbol_id {BTC_ID}" in message
-        assert "pass one of them, or load catalogs to pass both" in message
+        # Calls that need the catalogs anyway keep the advice to load them.
+        assert "call wait_for_catalogs or hydrate the spot catalog first" in message
         assert harness.sent == [], f"{name} sent {harness.sent}"
         assert not harness.reached
 

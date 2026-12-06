@@ -243,7 +243,7 @@ async def test_zero_sequence_keeps_ordering(monkeypatch, mode):
 async def test_unknown_matching_selectors_require_catalogs(monkeypatch):
     harness = BookHarness(monkeypatch)
     harness.service._catalogs = CatalogManager()
-    with pytest.raises(PolyesterValidationError, match="load catalogs to pass both"):
+    with pytest.raises(PolyesterValidationError, match="call wait_for_catalogs"):
         await harness.service.create_subscription(symbol="BTC-USDT", symbol_id=1)
     harness.rt.subscribe_proto.assert_not_called()
     harness.fetch.assert_not_called()

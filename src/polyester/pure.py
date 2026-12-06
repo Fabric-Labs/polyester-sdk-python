@@ -724,7 +724,7 @@ def polyester(
         raise _err(f"{label} symbol_id must be non-zero when explicitly supplied")
       if symbol and lookup is None:
         raise _err(
-          f"{label} cannot check {symbol!r} against symbol_id {explicit} without catalogs; pass one of them, or load catalogs to pass both"
+          f"{label} cannot check {symbol!r} against symbol_id {explicit} without a market; pass one of them, or pass market to check both"
         )
       if symbol:
         canonical, named = lookup[1](explicit), lookup[0](symbol)

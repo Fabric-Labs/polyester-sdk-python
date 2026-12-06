@@ -188,7 +188,7 @@ def test_response_contract_classification_and_required_entities() -> None:
 
 @pytest.mark.asyncio
 async def test_cancel_symbol_routing_rejects_both_and_unknown() -> None:
-    catalogs = SimpleNamespace(has_markets=True, symbol_id_for_symbol=lambda _s: None)
+    catalogs = SimpleNamespace(_has_markets=True, symbol_id_for_symbol=lambda _s: None)
     service = AsyncOrdersService(None, catalogs, None)
     with pytest.raises(PolyesterValidationError, match="only one"):
         await service.cancel(key=OrderId(1), symbol="BTC-USDT", symbol_id=7)

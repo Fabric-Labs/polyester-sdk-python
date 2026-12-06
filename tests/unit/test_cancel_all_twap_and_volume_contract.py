@@ -52,7 +52,7 @@ def test_cancel_all_orders_to_proto_rejects_zero_and_over_limit() -> None:
 
 def test_resolve_cancel_all_symbol_ids_is_mutually_exclusive() -> None:
     catalogs = SimpleNamespace(
-        has_markets=True,
+        _has_markets=True,
         symbol_id_for_symbol=lambda symbol: 1 if symbol == "BTC-USDT" else None,
     )
     assert resolve_cancel_all_symbol_ids(catalogs, symbol="BTC-USDT") == [1]

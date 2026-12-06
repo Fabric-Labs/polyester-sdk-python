@@ -137,9 +137,17 @@ def test_a_name_and_an_id_without_catalogs_are_refused(
         resolve(catalogs(), symbol=symbol, symbol_id=symbol_id, label="pnl.get symbol")
     assert str(info.value) == (
         f"pnl.get symbol cannot check {symbol!r} against symbol_id {symbol_id} without "
-        "catalogs; pass one of them, or load catalogs to pass both"
+        "catalogs; call wait_for_catalogs or hydrate the spot catalog first to pass both, "
+        "or pass one of them"
     )
     assert resolve(catalogs(), symbol=None, symbol_id=symbol_id, label="pnl.get") == symbol_id
+
+
+@pytest.mark.parametrize("symbol_id", [0, -1, True])
+def test_a_bad_id_beside_a_name_without_catalogs_is_refused_as_a_bad_id(symbol_id: Any) -> None:
+    with pytest.raises(PolyesterValidationError) as info:
+        resolve_symbol_id(None, symbol="LTC-USDT", symbol_id=symbol_id, label="trades.list")
+    assert "cannot check" not in str(info.value)
 
 
 def test_resolving_an_unknown_name_with_a_known_id_is_refused() -> None:

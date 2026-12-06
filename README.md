@@ -1766,18 +1766,18 @@ again. A symbol the loaded catalogs don't know raises
 `symbol` and `symbol_id` needs the loaded catalogs to show that they name one
 market: a name the catalog maps to another market, or a name it doesn't know
 paired with an ID it does, raises `PolyesterValidationError` (`... symbol
-mismatch: 'LTC-USDT' does not match symbol_id 1 (BTC-USDT)`) before anything
-is sent. Without loaded catalogs nothing can check the pair, so both together
-raise `PolyesterValidationError` before anything is sent, a matching pair
-included. Pass one of them, or load the catalogs to pass both. See
-[Startup catalogs](#startup-catalogs-timeouts-and-proxies) for what loads
-when, and what a failed load reports. With `hydrate_catalogs=False` nothing is
-loaded and nothing waits: pass `symbol_id` alone, since a `symbol` beside it
-is refused, or hydrate `client.catalogs` yourself. Only `get_spot_config` returns both `symbol` and
-`symbol_id`; other Connect payloads are ID-only. Display `symbol` on models
-such as market overview, fees, triggers, and policy rules is filled from the
-catalog when available; those reads wait for a load in progress, and leave
-the label empty when it failed.
+mismatch: 'LTC-USDT' does not match symbol_id 1 (BTC-USDT)`) before anything is
+sent. Without loaded catalogs nothing can check the pair, so both together raise
+`PolyesterValidationError` before anything is sent, a matching pair included.
+Pass one of them, or load the catalogs to pass both. See
+[Startup catalogs](#startup-catalogs-timeouts-and-proxies) for what loads when,
+and what a failed load reports. With `hydrate_catalogs=False` nothing is loaded
+and nothing waits: pass `symbol_id` alone, since a `symbol` beside it is
+refused, or hydrate `client.catalogs` yourself. Only `get_spot_config` returns
+both `symbol` and `symbol_id`; other Connect payloads are ID-only. Display
+`symbol` on models such as market overview, fees, triggers, and policy rules is
+filled from the catalog when available; those reads wait for a load in progress,
+and leave the label empty when it failed.
 
 Unknown values raise `PolyesterValidationError` (they do not silently return
 an empty list), `cancelled` included. Response `status` uses the same labels:

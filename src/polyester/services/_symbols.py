@@ -26,8 +26,12 @@ def resolve_symbol_id(
 
 
 def catalog_lookup(catalogs: CatalogManager | None) -> tuple[Any, Any] | None:
-    """The catalogs as the shared resolver reads them: (ID of a name, name of an ID)."""
-    if catalogs is None:
+    """The catalogs as the shared resolver reads them: (ID of a name, name of an ID).
+
+    ``None`` while no market is loaded, so the resolver refuses a name and an ID
+    it cannot check against each other.
+    """
+    if catalogs is None or not catalogs.has_markets:
         return None
     # Read at use, as before: a lookup a call needs is the only one it makes.
     return (

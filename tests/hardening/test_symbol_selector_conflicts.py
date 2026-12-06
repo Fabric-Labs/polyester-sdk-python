@@ -8,6 +8,10 @@ resolver ``trades.list`` uses, which refuses the conflict before anything is sen
 A local Connect server answers in the wire format the client speaks, so each case runs
 in binary and JSON, and records every ``symbol_id`` a request or a realtime channel
 carries. The catalog maps BTC-USDT to 1 and LTC-USDT to 8.
+
+Without catalogs (``hydrate_catalogs=False``) nothing can check that a name and an ID
+agree: ``pnl.get(symbol="BTC-USDT", symbol_id=2)`` read market 2. Both together are
+refused there, a matching pair included, and either one alone still works.
 """
 
 from __future__ import annotations
@@ -72,8 +76,9 @@ class _Reached(Exception):
 
 
 class _Harness:
-    def __init__(self, wire_format: WireFormat) -> None:
+    def __init__(self, wire_format: WireFormat, *, hydrate: bool = True) -> None:
         self.wire_format = wire_format
+        self.hydrate = hydrate
         self.sent: list[int] = []
         self.reached = False
         self.http: MockHttpServer | None = None
@@ -90,6 +95,7 @@ class _Harness:
             default_account_id=1,
             wire_format=self.wire_format,
             timeout=5.0,
+            hydrate_catalogs=self.hydrate,
         )
 
         async def subscribe(channel: str, *args: Any, **kwargs: Any) -> Any:
@@ -101,7 +107,8 @@ class _Harness:
         realtime = self.client.realtime
         realtime.subscribe_proto = subscribe  # type: ignore[method-assign]
         realtime.subscribe_proto_batch = subscribe  # type: ignore[method-assign]
-        await self.client.wait_for_catalogs()
+        if self.hydrate:
+            await self.client.wait_for_catalogs()
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
@@ -165,10 +172,36 @@ METHODS: list[tuple[str, Call]] = [
     ("orderbook.subscribe", lambda c, s: c.orderbook.subscribe(depth=10, **s)),
     ("triggers.modify", lambda c, s: c.triggers.modify(trigger_id=1, max_slippage_bps=10, **s)),
     ("triggers.resume", lambda c, s: c.triggers.resume(trigger_id=1, **s)),
+    ("pnl.get", lambda c, s: c.pnl.get(window="7d", **s)),
+    (
+        "pnl.get_trading_statistics",
+        lambda c, s: c.pnl.get_trading_statistics(window="7d", **s),
+    ),
+    ("alerts.list", lambda c, s: c.alerts.list(**s)),
+    (
+        "alerts.create",
+        lambda c, s: c.alerts.create(direction="above", price="1", channels=["in_app"], **s),
+    ),
+    (
+        "orders.create",
+        lambda c, s: c.orders.create(
+            side="buy", order_type="limit", tif="gtc", qty="0.01", price="100", **s
+        ),
+    ),
 ]
 _IDS = [name for name, _ in METHODS]
 # A name is required here, so these have no ID-only form.
 _NAME_REQUIRED = {"orderbook.create_subscription", "orderbook.subscribe"}
+# These also read a pair's scales, so even an ID alone needs the catalogs.
+_NEEDS_CATALOGS = _NAME_REQUIRED | {
+    "orders.create",
+    "market_data.get_trades",
+    "market_data.get_candles",
+    "market_data.get_candles_columns",
+    "market_data.get_index_price_candles",
+    "market_data.get_current_candle",
+    "market_data.subscribe_candles",
+}
 
 CONFLICTS = [
     pytest.param({"symbol": LTC, "symbol_id": BTC_ID}, id="other-market-name"),
@@ -257,3 +290,39 @@ async def test_unknown_name_alone_is_refused_as_unknown(name: str, call: Call) -
         with pytest.raises(PolyesterValidationError, match=r"Unknown symbol 'NOPE-USDT'"):
             await call(harness.client, {"symbol": "NOPE-USDT"})
         assert harness.sent == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "selectors",
+    [
+        pytest.param({"symbol": LTC, "symbol_id": BTC_ID}, id="other-market-name"),
+        pytest.param({"symbol": BTC, "symbol_id": BTC_ID}, id="matching-name"),
+        pytest.param({"symbol": "NOPE-USDT", "symbol_id": BTC_ID}, id="unknown-name"),
+    ],
+)
+@pytest.mark.parametrize(("name", "call"), METHODS, ids=_IDS)
+async def test_both_selectors_without_catalogs_are_refused_before_sending(
+    name: str, call: Call, selectors: dict[str, Any]
+) -> None:
+    async with _Harness("binary", hydrate=False) as harness:
+        assert harness.client is not None
+        with pytest.raises(PolyesterValidationError) as info:
+            await call(harness.client, selectors)
+        message = str(info.value)
+        assert f"{selectors['symbol']!r}" in message and f"symbol_id {BTC_ID}" in message
+        assert "pass one of them, or load catalogs to pass both" in message
+        assert harness.sent == [], f"{name} sent {harness.sent}"
+        assert not harness.reached
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "call"),
+    [(name, call) for name, call in METHODS if name not in _NEEDS_CATALOGS],
+    ids=[name for name in _IDS if name not in _NEEDS_CATALOGS],
+)
+async def test_id_alone_without_catalogs_still_selects_its_market(name: str, call: Call) -> None:
+    async with _Harness("binary", hydrate=False) as harness:
+        sent = await _sent_by(harness, call, {"symbol_id": LTC_ID})
+        assert sent and set(sent) == {LTC_ID}, f"{name} sent {sent}"

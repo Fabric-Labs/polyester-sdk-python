@@ -68,6 +68,19 @@ def test_int_subclasses_read_as_operator_index_reads_them() -> None:
     assert {type(result) for result in results} == {int}
 
 
+def test_trigger_modify_without_a_market_refuses_a_name_and_an_id() -> None:
+    # Nothing can check the pair without a market: neither one wins.
+    with pytest.raises(ValueError) as info:
+        pure.triggers.modify(trigger_id=42, symbol="BTC-USDT", symbol_id=2, trigger_price="1")
+    assert str(info.value) == (
+        "triggers.modify cannot check 'BTC-USDT' against symbol_id 2 without a market; "
+        "pass one of them, or pass market to check both"
+    )
+    assert pure.triggers.modify(trigger_id=42, symbol_id=2, max_slippage_bps=10)["symbolId"] == 2
+    with pytest.raises(ValueError, match="symbol mismatch"):
+        pure.triggers.modify(MARKET, trigger_id=42, symbol="BTC-USDT", symbol_id=2)
+
+
 @pytest.mark.parametrize("selector", [{"symbol": "BTC-USDT"}, {"symbol_id": 7}])
 async def test_trigger_modify_takes_the_sdk_selectors(selector: dict[str, Any]) -> None:
     built = pure.triggers.modify(MARKET, trigger_id=42, trigger_price="1", **selector)

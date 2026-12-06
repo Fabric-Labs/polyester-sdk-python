@@ -248,15 +248,24 @@ def _empty_catalogs() -> CatalogManager:
     [pytest.param(_empty_catalogs, id="empty"), pytest.param(lambda: None, id="none")],
 )
 @pytest.mark.parametrize(
-    "selector",
+    ("selector", "match"),
     [
-        pytest.param({"symbol_id": 1}, id="id-only"),
-        pytest.param({"symbol": "ETH-USDT", "symbol_id": 1}, id="matching-symbol-wrong-id"),
-        pytest.param({"symbol": "BTC-USDT", "symbol_id": 1}, id="other-symbol"),
+        pytest.param({"symbol_id": 1}, "price is bound to ETH-USDT", id="id-only"),
+        # A symbol beside the ID is refused first: nothing can check the pair.
+        pytest.param(
+            {"symbol": "ETH-USDT", "symbol_id": 1},
+            "hydrate the spot catalog to pass both",
+            id="matching-symbol-wrong-id",
+        ),
+        pytest.param(
+            {"symbol": "BTC-USDT", "symbol_id": 1},
+            "hydrate the spot catalog to pass both",
+            id="other-symbol",
+        ),
     ],
 )
 async def test_create_refuses_a_bound_price_the_catalogs_cannot_check(
-    catalogs: Any, selector: dict[str, Any]
+    catalogs: Any, selector: dict[str, Any], match: str
 ) -> None:
     # Without the catalogs nothing proves which market symbol_id 1 is: a
     # caller's symbol beside it is a claim, not proof, so the ETH-bound price
@@ -264,7 +273,7 @@ async def test_create_refuses_a_bound_price_the_catalogs_cannot_check(
     capture = CaptureUnary(pb.CreateAlertResponse(alert=_alert()))
     with (
         patch("polyester.services.alerts.unary_auth_decoded", capture),
-        pytest.raises(PolyesterValidationError, match="ETH-USDT"),
+        pytest.raises(PolyesterValidationError, match=match),
     ):
         await AsyncAlertsService(MagicMock(), catalogs()).create(
             **selector, direction="below", price=ETH_BOUND, channels=["in_app"]
@@ -350,18 +359,11 @@ async def test_create_sends_a_bound_price_for_its_own_catalogued_market(
     assert capture.request.symbol_id == 2
 
 
-@pytest.mark.parametrize(
-    "selector",
-    [
-        pytest.param({"symbol_id": 1}, id="id-only"),
-        pytest.param({"symbol": "ETH-USDT", "symbol_id": 1}, id="symbol-and-id"),
-    ],
-)
-async def test_create_keeps_an_unbound_price_with_empty_catalogs(selector: dict[str, Any]) -> None:
+async def test_create_keeps_an_unbound_price_with_empty_catalogs() -> None:
     capture = CaptureUnary(pb.CreateAlertResponse(alert=_alert()))
     with patch("polyester.services.alerts.unary_auth_decoded", capture):
         await AsyncAlertsService(MagicMock(), CatalogManager()).create(
-            **selector,
+            symbol_id=1,
             direction="below",
             price=Price.from_ticks(3_000_000_000_000),
             channels=["in_app"],

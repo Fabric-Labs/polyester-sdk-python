@@ -87,6 +87,11 @@ class CatalogManager:
         return self._unusable or self._funding_unusable
 
     @property
+    def _has_markets(self) -> bool:
+        """Whether a usable spot config with at least one market is loaded."""
+        return not self._unusable and bool(self._pairs())
+
+    @property
     def unusable_reason(self) -> str | None:
         return self._unusable_reason or self._funding_unusable_reason
 

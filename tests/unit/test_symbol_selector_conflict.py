@@ -110,7 +110,43 @@ def test_resolving_a_name_and_id_of_different_markets_is_refused(resolve: Any) -
     assert resolve(_catalogs(), symbol="LTC-USDT", symbol_id=2, label="trades.list") == 2
     # An ID the catalog doesn't know is sent when the name names no other market.
     assert resolve(_catalogs(), symbol="DOGE-USDT", symbol_id=7, label="trades.list") == 7
-    assert resolve(None, symbol="LTC-USDT", symbol_id=1, label="trades.list") == 1
+
+
+def _unusable_catalogs() -> CatalogManager:
+    catalogs = _catalogs()
+    catalogs.mark_spot_unusable("spot config failed")
+    return catalogs
+
+
+@pytest.mark.parametrize("resolve", [resolve_symbol_id, resolve_optional_symbol_id])
+@pytest.mark.parametrize(
+    "catalogs",
+    [lambda: None, CatalogManager, _unusable_catalogs],
+    ids=["no-manager", "not-loaded", "unusable"],
+)
+@pytest.mark.parametrize(
+    ("symbol", "symbol_id"),
+    [("LTC-USDT", 1), ("LTC-USDT", 2), ("DOGE-USDT", 7)],
+    ids=["other-market", "matching", "unknown"],
+)
+def test_a_name_and_an_id_without_catalogs_are_refused(
+    resolve: Any, catalogs: Any, symbol: str, symbol_id: int
+) -> None:
+    # Nothing can check the pair, so neither one is allowed to win.
+    with pytest.raises(PolyesterValidationError) as info:
+        resolve(catalogs(), symbol=symbol, symbol_id=symbol_id, label="pnl.get symbol")
+    assert str(info.value) == (
+        f"pnl.get symbol cannot check {symbol!r} against symbol_id {symbol_id} without "
+        "catalogs; hydrate the spot catalog to pass both, or pass one of them"
+    )
+    assert resolve(catalogs(), symbol=None, symbol_id=symbol_id, label="pnl.get") == symbol_id
+
+
+@pytest.mark.parametrize("symbol_id", [0, -1, True])
+def test_a_bad_id_beside_a_name_without_catalogs_is_refused_as_a_bad_id(symbol_id: Any) -> None:
+    with pytest.raises(PolyesterValidationError) as info:
+        resolve_symbol_id(None, symbol="LTC-USDT", symbol_id=symbol_id, label="trades.list")
+    assert "cannot check" not in str(info.value)
 
 
 def test_resolving_an_unknown_name_with_a_known_id_is_refused() -> None:

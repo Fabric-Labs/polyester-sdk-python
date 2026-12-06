@@ -8,15 +8,19 @@ loses or changes a member that the sync view doesn't follow.
 from __future__ import annotations
 
 import ast
+import collections.abc
 import inspect
 import re
 import textwrap
+import typing
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
 from polyester import AsyncPolyester, Polyester
 from polyester._sync_services import SyncMember, _SyncService, _SyncSubscribeService
+from polyester.models.pnl import DailyProfitAndLoss, ProfitAndLoss
 from polyester.services.orders import AsyncOrdersService
 
 CALLBACKS = ("on_event", "on_error")
@@ -157,3 +161,50 @@ def test_declared_members_forward_to_the_async_service(client: Polyester) -> Non
     assert client.orders.subscribe_sync.__sync_subscribes__ == "subscribe"  # type: ignore[attr-defined]
     with pytest.raises(TypeError, match="unexpected keyword argument 'acount_id'"):
         client.balances.subscribe_sync(on_event=print, acount_id=42)  # type: ignore[call-arg]
+
+
+def _sync_members(client: Polyester) -> Iterator[tuple[str, Any, Any]]:
+    for name, view in _views(client):
+        for member_name, member in vars(type(view)).items():
+            if isinstance(member, SyncMember):
+                label = f"{name}.{member_name}"
+                yield label, getattr(view, member_name), getattr(view._service, member_name)
+
+
+def test_sync_members_keep_the_async_name_docstring_and_parameters(client: Polyester) -> None:
+    checked = 0
+    for label, sync, asynchronous in _sync_members(client):
+        assert sync.__name__ == asynchronous.__name__, label
+        assert sync.__qualname__ == asynchronous.__qualname__, label
+        assert sync.__doc__ == asynchronous.__doc__, label
+        assert inspect.signature(sync).parameters == inspect.signature(asynchronous).parameters, (
+            label
+        )
+        checked += 1
+    assert checked > 150
+
+
+def test_sync_return_annotations_unwrap_the_coroutine_and_the_async_iterator(
+    client: Polyester,
+) -> None:
+    # A coroutine method returning T returns T.
+    assert inspect.signature(client.pnl.get).return_annotation == "ProfitAndLoss"
+    assert typing.get_type_hints(client.pnl.get)["return"] is ProfitAndLoss
+    # An async generator method of T returns an iterator of T.
+    assert (
+        inspect.signature(client.pnl.iter_daily).return_annotation
+        == (collections.abc.Iterator[DailyProfitAndLoss])
+    )
+    assert (
+        typing.get_type_hints(client.pnl.iter_daily)["return"]
+        == (collections.abc.Iterator[DailyProfitAndLoss])
+    )
+    assert (
+        typing.get_type_hints(client._client.pnl.iter_daily)["return"]
+        == (collections.abc.AsyncIterator[DailyProfitAndLoss])
+    )
+
+
+def test_each_sync_member_is_built_once(client: Polyester) -> None:
+    assert client.pnl.get.__func__ is client.pnl.get.__func__  # type: ignore[attr-defined]
+    assert client.pnl.iter_daily.__func__ is client.pnl.iter_daily.__func__  # type: ignore[attr-defined]

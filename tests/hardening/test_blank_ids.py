@@ -16,7 +16,6 @@ import polyester.services.lifecycle as lifecycle_module
 from polyester import AsyncPolyester, Polyester
 from polyester.codecs.orders import (
     create_order_to_proto,
-    create_order_to_wire,
     parse_optional_subaccount_id,
 )
 from polyester.codecs.scalars import format_id
@@ -86,10 +85,6 @@ def test_blank_sub_account_codecs_are_refused(blank: str) -> None:
         create_order_to_proto(
             CreateOrderRequest(**order, price="1", sub_account_id=blank), quantity_scale=8
         )
-    with pytest.raises(PolyesterValidationError, match="sub_account_id"):
-        create_order_to_wire(
-            CreateOrderRequest(**order, price="1", sub_account_id=blank), quantity_scale=8
-        )
 
 
 def test_absent_sub_account_codecs_name_no_sub_account() -> None:
@@ -97,9 +92,6 @@ def test_absent_sub_account_codecs_name_no_sub_account() -> None:
     assert parse_optional_subaccount_id(None) is None
     proto = create_order_to_proto(CreateOrderRequest(**order, price="1"), quantity_scale=8)
     assert not proto.HasField("subaccount_id")
-    assert "sub_account_id" not in create_order_to_wire(
-        CreateOrderRequest(**order, price="1"), quantity_scale=8
-    )
 
 
 # --- account IDs of private subscriptions --------------------------------------------------------

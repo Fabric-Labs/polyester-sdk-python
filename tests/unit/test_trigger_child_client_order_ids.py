@@ -126,12 +126,3 @@ async def test_a_trigger_child_is_still_reached_by_its_trg_name(
     assert not isinstance(error.value, PolyesterValidationError), error.value
     assert len(seen) >= 1
     assert b"trg:40:1" in seen[0].get_data()
-
-
-def test_the_order_wire_codec_refuses_it_too() -> None:
-    from polyester.codecs.orders import create_order_to_wire
-
-    request = CreateOrderRequest(**_ORDER, symbol_id=1, client_order_id="trg:1")
-    with pytest.raises(PolyesterValidationError) as error:
-        create_order_to_wire(request, quantity_scale=8)
-    assert error.value.code == INVALID_CLIENT_ORDER_ID

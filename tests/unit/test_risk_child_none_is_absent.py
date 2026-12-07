@@ -18,12 +18,14 @@ from polyester.codecs.orders import risk_policy_from_dict
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
+from polyester.pure import polyester as pure
 from tests.hardening_support import (
     MockHttpServer,
     ParsedRequest,
     connect_proto_response,
     make_test_credentials,
 )
+from tests.unit.pure_equivalence import MARKET
 
 LIMIT = {"price": "40000"}
 
@@ -102,6 +104,38 @@ def test_a_child_with_no_branch_set_is_refused(encode, child) -> None:
 def test_a_child_with_both_branches_set_is_refused(encode, child) -> None:
     with pytest.raises(PolyesterValidationError, match=EXACTLY_ONE):
         encode(child)
+
+
+# A market_ioc branch that is set but is not an empty object.
+MARKET_NOT_EMPTY = [
+    ({"market_ioc": {"x": 1}}, "child.market_ioc does not accept extra fields"),
+    ({"marketIoc": {"x": 1}}, "child.market_ioc does not accept extra fields"),
+    ({"market_ioc": 5}, "child.market_ioc must be an object"),
+    ({"market_ioc": False}, "child.market_ioc must be an object"),
+    ({"marketIoc": False}, "child.market_ioc must be an object"),
+]
+
+
+@pytest.mark.parametrize("encode", ENCODERS)
+@pytest.mark.parametrize(("child", "message"), MARKET_NOT_EMPTY)
+def test_a_market_child_that_is_not_an_empty_object_is_refused(encode, child, message) -> None:
+    with pytest.raises(PolyesterValidationError, match=message):
+        encode(child)
+
+
+@pytest.mark.parametrize(("child", "message"), MARKET_NOT_EMPTY)
+def test_pure_py_refuses_a_market_child_that_is_not_an_empty_object(child, message) -> None:
+    """pure.py builds the SDK's attached risk: a bot that uses the file
+    refuses the same child."""
+    with pytest.raises(ValueError, match=message):
+        pure.orders.create(
+            MARKET,
+            side="buy",
+            order_type="limit",
+            qty="0.01",
+            price="39000",
+            attached_risk={"take_profit": _leg(child)},
+        )
 
 
 @pytest.mark.parametrize("key", ["order_type", "orderType"])
@@ -236,6 +270,27 @@ async def test_preview_and_create_oco_refuse_both_branches_before_sending() -> N
                 qty="0.5",
                 take_profit=_leg(BOTH[0], "45000"),
                 stop_loss=_leg(BOTH[0], "35000"),
+                client_list_id="oco-1",
+            )
+    assert seen == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("child", NEITHER)
+async def test_create_preview_and_create_oco_refuse_no_branch_before_sending(child) -> None:
+    order = dict(symbol="BTC-USDT", side="buy", order_type="limit", price="39000", qty="0.01")
+    async with _client() as (client, seen):
+        with pytest.raises(PolyesterValidationError, match=EXACTLY_ONE):
+            await client.orders.create(**order, attached_risk={"take_profit": _leg(child)})
+        with pytest.raises(PolyesterValidationError, match=EXACTLY_ONE):
+            await client.orders.preview(**order, attached_risk={"take_profit": _leg(child)})
+        with pytest.raises(PolyesterValidationError, match=EXACTLY_ONE):
+            await client.triggers.create_oco(
+                symbol="BTC-USDT",
+                side="sell",
+                qty="0.5",
+                take_profit=_leg(child, "45000"),
+                stop_loss=_leg(child, "35000"),
                 client_list_id="oco-1",
             )
     assert seen == []

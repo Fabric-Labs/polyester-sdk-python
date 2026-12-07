@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 import msgspec
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -12,7 +12,6 @@ from polyester.catalogs import CatalogManager
 from polyester.codecs.correlation_id import (
     REQUEST_ID_MAX_LEN,
     check_correlation_id,
-    new_order_client_id,
     optional_request_id,
     refuse_trigger_child_prefix,
 )
@@ -22,7 +21,6 @@ from polyester.codecs.scalars import (
     exact_integer,
     market_id,
     market_ids,
-    omit_none,
     parse_account_id,
     refuse_item_scope,
 )
@@ -36,10 +34,6 @@ from polyester.models.trading import (
     OrderPeg,
     RiskLeg,
     TrailingStop,
-)
-from polyester.types.money import (
-    resolve_positive_price_ticks,
-    resolve_qty_scaled,
 )
 
 ORDER_SIDE_TO_PROTO: dict[str, str] = pure._SIDES
@@ -161,49 +155,6 @@ def _create_fields(request: CreateOrderRequest) -> dict[str, Any]:
 
 def _risk_input(value: object) -> object:
     return _attached_risk_to_dict(value) if isinstance(value, AttachedRisk) else value
-
-
-def create_order_to_wire(
-    request: CreateOrderRequest,
-    *,
-    quantity_scale: int | None = None,
-) -> dict[str, Any]:
-    if request.symbol is None and request.symbol_id is None:
-        raise PolyesterValidationError("orders.create requires symbol or symbol_id")
-    if request.side not in ORDER_SIDE_TO_PROTO:
-        raise PolyesterValidationError("side must be 'buy' or 'sell'")
-    if request.order_type not in ORDER_TYPE_TO_PROTO:
-        raise PolyesterValidationError("order_type must be 'limit' or 'market'")
-    if request.tif is not None and request.tif not in TIF_TO_PROTO:
-        raise PolyesterValidationError(f"tif must be one of '{pure._TIF_VALUES}'")
-
-    if request.sub_account_id is not None:
-        parse_account_id(request.sub_account_id, "sub_account_id")
-    payload = {
-        "symbol": request.symbol,
-        "symbol_id": request.symbol_id,
-        "side": ORDER_SIDE_TO_PROTO[request.side],
-        "order_type": ORDER_TYPE_TO_PROTO[request.order_type],
-        "timeInForce": TIF_TO_PROTO.get(request.tif) if request.tif else None,
-        "expireAt": (
-            gtd_expires_at_text(request.expires_at) if (request.tif or "gtc") == "gtd" else None
-        ),
-        "qty_scaled": resolve_qty_scaled(
-            cast(Any, request.qty),
-            _codec_quantity_scale(request.qty, quantity_scale),
-            symbol=request.symbol,
-            symbol_id=request.symbol_id,
-        ),
-        "limit_price_ticks": (
-            resolve_positive_price_ticks(request.price, "price", symbol=request.symbol)
-            if request.price is not None
-            else None
-        ),
-        # Checked above: only None leaves it out.
-        "sub_account_id": request.sub_account_id,
-        "client_order_id": new_order_client_id(request.client_order_id),
-    }
-    return omit_none(payload)
 
 
 def order_intent_from_request(

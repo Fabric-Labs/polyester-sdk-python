@@ -20,7 +20,7 @@ from google.protobuf.message import Message
 from polyester import AsyncPolyester
 from polyester.codecs.bps import validate_bps
 from polyester.codecs.oco import create_oco_to_proto
-from polyester.codecs.orders import create_order_to_proto, create_order_to_wire
+from polyester.codecs.orders import create_order_to_proto
 from polyester.codecs.scalars import (
     decimal_to_scaled,
     format_id,
@@ -332,12 +332,6 @@ def _order(**overrides: Any) -> CreateOrderRequest:
 def test_create_order_refuses_a_zero_limit_price(zero: Any, tif: str) -> None:
     with pytest.raises(PolyesterValidationError, match="price"):
         create_order_to_proto(_order(price=zero, tif=tif), quantity_scale=8)
-
-
-@pytest.mark.parametrize("zero", _ZEROS)
-def test_create_order_to_wire_refuses_a_zero_limit_price(zero: Any) -> None:
-    with pytest.raises(PolyesterValidationError, match="price"):
-        create_order_to_wire(_order(price=zero), quantity_scale=8)
 
 
 @pytest.mark.parametrize(

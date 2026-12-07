@@ -358,8 +358,9 @@ async def test_insufficient_funds_rest_problem_is_unchanged() -> None:
 )
 async def test_503_problem_is_unavailable_with_its_code(code: str) -> None:
     body = json.dumps({"code": code, "detail": "temporarily unavailable", "status": 503})
-    # A create may have reached the API: sent once, outcome unknown, as ConnectRPC
-    # unavailable reads.
+    # A create may have reached the API: sent once, outcome unknown. Orders
+    # UPSTREAM_ERROR can follow a forwarded write, and the order service
+    # defines neither of the other two codes.
     error, calls = await _call("write", 503, PROBLEM, body)
     assert type(error) is PolyesterServerError, repr(error)
     assert error.status_code == 503
@@ -417,7 +418,7 @@ async def test_edge_plain_text_failure_retries_a_read(status: int) -> None:
     assert calls == 3
 
 
-# --- a 504 stays an unknown outcome whatever its body names -------------------------------------
+# --- a 504 stays an unknown outcome whatever its body names, but an orders final limit -----------
 
 _RETRYABLE_AT_504 = [
     (PROBLEM, {"code": "RATE_LIMIT_EXCEEDED", "rateLimit": {"reason": "QUOTA_EXCEEDED"}}),
@@ -428,7 +429,6 @@ _RETRYABLE_AT_504 = [
     (PROBLEM, {"code": "AUTH_REPLAY_CAPACITY_EXHAUSTED"}),
     (PROBLEM, {"code": "AUTH_TEMPORARILY_UNAVAILABLE"}),
     (PROBLEM, {"code": "TIMESTAMP_SKEW"}),
-    (PROBLEM, {"code": "ORDER_SEQUENCE_EXHAUSTED"}),
     (JSON, {"code": "resource_exhausted", "message": "rate limit exceeded, retry later"}),
 ]
 
@@ -778,3 +778,19 @@ async def test_round5_status_is_the_answers_own(status: int, body: str) -> None:
     assert error is not None
     assert error.status_code == status, repr(error)
     assert error.retry_after == 30, repr(error)
+
+
+async def test_504_with_an_orders_final_limit_is_a_final_refusal() -> None:
+    # The orders final limits are refusals at any status: a write is sent
+    # once and is not retryable, and a read is not retried either.
+    body = json.dumps({"code": "ORDER_SEQUENCE_EXHAUSTED", "status": 504})
+    error, calls = await _call("write", 504, PROBLEM, body)
+    assert type(error) is PolyesterServerError, repr(error)
+    assert error.status_code == 504
+    assert not is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)
+    assert calls == 1
+    error, calls = await _call("read", 504, PROBLEM, body, fail_for=1)
+    assert error is not None
+    assert not mutation_outcome_unknown(error)
+    assert calls == 1

@@ -14,11 +14,8 @@ from google.protobuf.message import Message
 
 from polyester._wire import map_connect_error, retry_delay
 from polyester.errors import (
-    AUTH_TEMPORARILY_UNAVAILABLE,
-    PolyesterApiError,
     PolyesterRateLimitError,
-    PolyesterServerError,
-    PolyesterTransportError,
+    is_retryable_error,
     mutation_outcome_unknown,
 )
 from polyester.transport import TransportFactory
@@ -55,19 +52,17 @@ def _is_real_unavailability(exc: ConnectError) -> bool:
     """Whether a read may retry, by what the error means and not only its code.
 
     The Connect table gives HTTP 429 and 503 the code ``unavailable``, so a
-    typed REST refusal arrives with it too. That refusal is final for this read.
+    typed REST refusal arrives with it too. That refusal is final for this read
+    unless it is retryable, as a typed code answered unavailable is unless its
+    contract says a retry can't help. A read wrote nothing, so one whose
+    outcome would be unknown for a mutation is retried too.
     """
     if exc.code not in (Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED):
         return False
     mapped = map_connect_error(exc)
     if isinstance(mapped, PolyesterRateLimitError):
         return False
-    if isinstance(mapped, PolyesterApiError) and mapped.code == AUTH_TEMPORARILY_UNAVAILABLE:
-        # Authentication could not run; the read was not processed.
-        return True
-    return isinstance(
-        mapped, (PolyesterServerError, PolyesterTransportError)
-    ) or mutation_outcome_unknown(mapped)
+    return mutation_outcome_unknown(mapped) or is_retryable_error(mapped)
 
 
 async def unary_auth_decoded_retry_unavailable(

@@ -304,7 +304,8 @@ PAYOUT_DELAY_CODES = [
 @pytest.mark.parametrize("code", PAYOUT_DELAY_CODES)
 async def test_payout_delay_refusal_has_a_known_outcome(httpserver: HTTPServer, code: int) -> None:
     # Answered unavailable, but the contract states the outcome: nothing is
-    # paid now. A refusal, not a server error, sent once and not retryable.
+    # paid now. A refusal, not a server error, sent once. "Please try again
+    # later" is retryable; a paused payout keeps the claim, so it is not.
     detail = claims_pb2.ErrorDetail(code=code)  # type: ignore[arg-type]
     recorder = _Recorder(
         claims_pb2.ClaimDailyRewardRequest, _connect_error("unavailable", "refused", detail)
@@ -320,7 +321,9 @@ async def test_payout_delay_refusal_has_a_known_outcome(httpserver: HTTPServer, 
     assert caught.value.code == claims_pb2.ErrorCode.Name(code)
     assert caught.value.claim_id is None
     assert not mutation_outcome_unknown(caught.value)
-    assert not is_retryable_error(caught.value)
+    assert is_retryable_error(caught.value) is (
+        code == claims_pb2.ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE
+    )
 
 
 @pytest.mark.asyncio
@@ -342,7 +345,9 @@ async def test_rest_payout_delay_refusal_has_a_known_outcome(
     assert not isinstance(caught.value, PolyesterServerError)
     assert caught.value.code == name
     assert not mutation_outcome_unknown(caught.value)
-    assert not is_retryable_error(caught.value)
+    assert is_retryable_error(caught.value) is (
+        code == claims_pb2.ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE
+    )
 
 
 @pytest.mark.asyncio

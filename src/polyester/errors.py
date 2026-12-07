@@ -226,6 +226,11 @@ class PolyesterError(Exception):
     # only; ``status_code`` reports the answer's own.
     _admission_status: int | None = None
 
+    # How the answer behind the error reads, in the order every SDK reads an
+    # answer: "unknown", "definite" or "retry" (see polyester._precedence);
+    # None for an error no answer decided.
+    _verdict: str | None = None
+
 
 class PolyesterAuthError(PolyesterError):
     """Raised when credentials are missing or rejected."""
@@ -419,10 +424,14 @@ class PolyesterRateLimitError(PolyesterTransportError):
 class PolyesterServerError(PolyesterTransportError):
     """Raised for server-side failures and any HTTP error that can't prove a refusal.
 
-    That is a 5xx, or a 4xx other than 401 and 403 with no code the contract
-    defines: a gateway or an edge can send those too. ``code`` keeps the
-    answer's code (a 503 problem's ``UPSTREAM_ERROR``, or an unrecognised code
-    kept for diagnosis), and ``status_code`` the HTTP status. ``retry_after``
+    That is a 5xx, or a 4xx other than 401 and 403 with no code in the
+    contract's form: a gateway or an edge can send those too. It is also
+    raised for a code answered unavailable; whether that is the service's
+    retryable refusal or an unknown outcome is what
+    :func:`mutation_outcome_unknown` and :func:`is_retryable_error` say.
+    ``code`` keeps the answer's code (a 503 problem's ``UPSTREAM_ERROR``, or
+    an unrecognised code kept for diagnosis), and ``status_code`` the HTTP
+    status. ``retry_after``
     is the delay in seconds a temporary failure's ``Retry-After`` or
     ``Retry-After-Ms`` asked for (a ``Retry-After`` HTTP-date only when no
     clock-independent header names one), on an HTTP 503, 502 or 504 answer or
@@ -1007,14 +1016,105 @@ def _is_outcome_unknown_api_error(err: BaseException) -> bool:
 
 
 def is_retryable_error(err: BaseException) -> bool:
-    """True only when retrying may succeed and the mutation outcome is known.
+    """True only when the server refused the request, changed nothing, and
+    the same request may succeed later. Never true when
+    :func:`mutation_outcome_unknown` is: read back before sending a mutation
+    again.
 
-    Unknown outcomes, including client timeouts and bare server/transport
-    failures, always return False. Read back before sending a mutation again.
+    An answer is read in one fixed order, the same in every Polyester SDK
+    (see :mod:`polyester._precedence`). Retryable are:
+
+    - a rate or capacity refusal: a rate-limit detail or hint,
+      ``ERROR_CODE_RATE_LIMIT_EXCEEDED`` and the orders capacity codes such as
+      ``ERROR_CODE_TWAP_CAPACITY_REACHED`` from any service, and replay
+      capacity;
+    - a code whose own contract status is unavailable, answered ConnectRPC
+      ``unavailable`` or HTTP 503 by the orders, triggers, withdraw, internal
+      transfer, ledger or alerts service, such as
+      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or
+      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
+      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
+    - claims ``ERROR_CODE_CONFLICT`` answered ConnectRPC ``aborted`` or HTTP
+      409, and claims ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``;
+    - ``ERROR_CODE_ACCOUNT_REPAIRING`` and ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``
+      from the orders or triggers service and ``ERROR_CODE_DUST_BUSY`` from the
+      internal transfer service, under any ConnectRPC code but ``unavailable``
+      and at a REST 4xx other than 401 and 403 (or, with field violations, at
+      a REST 500);
+    - ``AUTH_TEMPORARILY_UNAVAILABLE``, a timestamp skew, and a price alert's
+      ``PRICE_UNAVAILABLE`` detail.
+
     Safe reads may retry explicitly from read context. A client order ID
     enables reconciliation, not exact replay of a single create.
     """
     if mutation_outcome_unknown(err):
+        return False
+    verdict = getattr(err, "_verdict", None)
+    if verdict is not None:
+        return bool(verdict == "retry")
+    return _legacy_retryable(err)
+
+
+def mutation_outcome_unknown(err: BaseException) -> bool:
+    """Return whether the server may have applied a failed mutation. It is
+    a property of the error alone: on a read, nothing was written.
+
+    True for:
+
+    - a code ending in ``_OUTCOME_UNKNOWN``, wherever it sits in the answer;
+    - a generic code with which a service can answer a write it may already
+      have applied, from that service, under every ConnectRPC code and HTTP
+      status: orders ``ERROR_CODE_UPSTREAM_ERROR`` and ``ERROR_CODE_UNAVAILABLE``
+      (on trigger calls too); ``ERROR_CODE_INTERNAL_ERROR`` from orders,
+      triggers, withdraw, internal transfers and claims; ``SERVICE_UNAVAILABLE``
+      from withdraw, internal transfers, Swap, the assistant and Strategies.
+      It is read before anything else the answer carries, so a rate-limit
+      hint, field violations or an HTTP 401, 403 or 501 does not change it.
+      Send the same request or idempotency key again, or read the mutation
+      back;
+    - a code the answering service does not define (a code number this SDK
+      can't name, a REST code the requested service does not define, or any
+      code of a procedure no service with typed codes answers), behind a
+      server failure: ConnectRPC ``unavailable``, ``internal``, ``unknown``,
+      ``data_loss``, ``canceled`` or ``deadline_exceeded``, or an HTTP 5xx;
+    - a code of any service but alerts and authentication answered ConnectRPC
+      ``unavailable`` or HTTP 503, other than those :func:`is_retryable_error`
+      names, ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, claims
+      ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE`` and the final order codes; over
+      REST, a code at 502 other than those, and a recognised code at 500 or a
+      later 5xx but 501 without field violations;
+    - a REST 504, but a final order code from the orders or triggers service;
+    - an answer with no code at a status other than 401 or 403, a transport
+      failure, a client timeout or deadline, a bare 404, a malformed answer (a
+      ConnectRPC error with a null detail, or a success response that breaks
+      the contract), and a refused redirect (:class:`PolyesterRedirectError`:
+      the origin that answered with it may have applied the request).
+
+    False for the five final order codes (``ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED``,
+    ``ERROR_CODE_TRIGGER_FIRE_LIMIT_REACHED``,
+    ``ERROR_CODE_QUICKSWAP_CAPACITY_REACHED``,
+    ``ERROR_CODE_ACCOUNT_RESERVATION_LIMIT_REACHED`` and
+    ``ERROR_CODE_TRIGGER_LIMIT_EXCEEDED``) from the orders or triggers service,
+    under every ConnectRPC code and HTTP status (named in a ConnectRPC message
+    alone, which names no service, not under ``unavailable``, ``internal``,
+    ``unknown``, ``data_loss``, ``canceled`` or ``deadline_exceeded``); for a
+    code the answering service does not define answered ConnectRPC
+    ``aborted`` or with an HTTP 4xx other than 401 and 403; and for every
+    other refusal, rate limits and a timestamp skew included. Read the order
+    or trigger back before retrying.
+    """
+    known = getattr(err, "_outcome_known", None)
+    if known is not None:
+        return not known
+    verdict = getattr(err, "_verdict", None)
+    if verdict is not None:
+        return bool(verdict == "unknown")
+    return _legacy_outcome_unknown(err)
+
+
+def _legacy_retryable(err: BaseException) -> bool:
+    """An error no answer decided, read by its type and code alone."""
+    if _legacy_outcome_unknown(err):
         return False
     if isinstance(err, PolyesterApiError) and err.code in (
         AUTH_TEMPORARILY_UNAVAILABLE,
@@ -1028,21 +1128,8 @@ def is_retryable_error(err: BaseException) -> bool:
     )
 
 
-def mutation_outcome_unknown(err: BaseException) -> bool:
-    """Return whether the server may have applied a failed mutation.
-
-    True for ambiguous transport and server errors (excluding known admission
-    refusals, rate limits and timestamp skew), for any HTTP error with no
-    recognised code except a 401 or 403, for a bare 404, for a malformed success
-    response, for a refused redirect (:class:`PolyesterRedirectError`: the
-    origin that answered with it may have applied the request), and for an
-    order or trigger create, cancel, modify or control that was sent but not
-    confirmed in time (``ERROR_CODE_*_OUTCOME_UNKNOWN``). Read the order or
-    trigger back before retrying.
-    """
-    known = getattr(err, "_outcome_known", None)
-    if known is not None:
-        return not known
+def _legacy_outcome_unknown(err: BaseException) -> bool:
+    """An error no answer decided, read by its type and code alone."""
     return (
         isinstance(
             err,

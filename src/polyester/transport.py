@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, Literal, NoReturn
+from urllib.parse import urlsplit
 
 import httpx
 import pyqwest
@@ -25,6 +26,7 @@ from polyester._answer import retry_after_from_headers
 from polyester._contract_codes import (
     carries_contract_code,
     decode_coded_detail,
+    final_order_code,
     future_code_label,
     has_future_code,
     is_placeholder_code,
@@ -96,8 +98,14 @@ class GatewayProblemError(ConnectError):
         timestamp_window: object | None = None,
         history_available_from: object | None = None,
         claim_id: str = "",
+        outcome_code: str = "",
+        answer_message: str = "",
     ) -> None:
         super().__init__(code, problem_code)
+        # At a 504, the outcome-unknown code the answer names (its code, its
+        # message or a typed detail) and the ConnectRPC message it sent.
+        self.outcome_code = outcome_code
+        self.answer_message = answer_message
         # A CLAIM_OUTCOME_UNKNOWN problem's ``claim_id``, when sent.
         self.claim_id = claim_id
         # A STATEMENT_HISTORY_UNAVAILABLE problem's ``historyAvailableFrom``,
@@ -170,8 +178,9 @@ _NO_RECOGNISED_CODE_STATUS_TO_CODE = {
 
 # Statuses that refuse a request whatever their code says.
 _REFUSAL_STATUSES = frozenset({401, 403})
-# A REST problem code in the contract's form. A new one at 429 is a refusal this
-# SDK version can't name yet; anything else there isn't a code at all.
+# A REST problem code in the contract's form. A new one at any 4xx is a
+# refusal this SDK version can't name yet, a definite answer; anything else
+# there isn't a code at all.
 _REST_CODE_FORM = re.compile(r"[A-Z][A-Z0-9_]*")
 _TYPE_URL_PREFIX = "type.googleapis.com/"
 
@@ -280,12 +289,18 @@ def _connect_code_for_status(status: int) -> Code:
     }.get(status, Code.UNKNOWN)
 
 
-def _raise_for_gateway_rejection(response: pyqwest.FullResponse) -> pyqwest.FullResponse:
+def _raise_for_gateway_rejection(
+    response: pyqwest.FullResponse, procedure: str = ""
+) -> pyqwest.FullResponse:
     """Classify a failed answer; whatever error it raises carries the answer's
-    metadata, its HTTP status and the delay it asked for, captured here once."""
+    metadata, its HTTP status and the delay it asked for, captured here once,
+    and the request's path as ``procedure``, which names the service whose
+    contract a REST problem's code belongs to."""
     try:
         return _classify_failed_answer(response)
     except ConnectError as exc:
+        if procedure and getattr(exc, "procedure", None) is None:
+            exc.procedure = procedure  # type: ignore[attr-defined]
         if getattr(exc, "http_status", None) is None:
             exc.http_status = response.status  # type: ignore[attr-defined]
         if getattr(exc, "retry_after", None) is None:
@@ -327,8 +342,18 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         decoded = _connect_error_details(body.get("details"))
         message = body.get("message")
         if decoded is None or not isinstance(message, str | None):
-            raise _unreadable_connect_error(status)
+            unreadable = _unreadable_connect_error(status)
+            raw_details = body.get("details")
+            if isinstance(raw_details, list) and any(item is None for item in raw_details):
+                # A null detail: a malformed answer, whose outcome is unknown at
+                # any status.
+                unreadable.malformed = True  # type: ignore[attr-defined]
+            raise unreadable
         details = decoded
+    elif isinstance(body, dict) and status == 504:
+        # A 504 problem's typed details are read for an outcome-unknown code,
+        # which comes before any code the problem names.
+        details = _connect_error_details(body.get("details")) or []
     if status == 504:
         # The HTTP status decides outcome certainty first. A 504 never proves
         # a refusal: the API answers it only where a write's outcome is
@@ -344,6 +369,16 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # deadline passed, read as the deadline it is, whatever its message
         # or detail says. Still an unknown outcome that reads retry.
         deadline = not outcome and code == "deadline_exceeded"
+        if not outcome and _final_order_code(details):
+            # The one exception: a typed orders detail naming one of the five
+            # final order codes. The ConnectRPC error goes to the ConnectRPC
+            # mapping, which reads an unknown outcome and the generic set
+            # before it.
+            raise _AnswerError(
+                Code(code) if has_connect_code else Code.UNAVAILABLE,
+                str((body.get("message") if isinstance(body, dict) else None) or ""),
+                details,
+            )
         _raise_problem(
             response,
             body,
@@ -351,6 +386,8 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             Code.DEADLINE_EXCEEDED if deadline else Code.UNAVAILABLE,
             retry_after,
             claim_id=_typed_claim_id(details),
+            outcome_code=outcome,
+            answer_message=str((body.get("message") if isinstance(body, dict) else None) or ""),
         )
     if has_connect_code:
         # These say nothing a 401 or 403 doesn't already say better.
@@ -369,7 +406,9 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     if has_no_code:
         return _answer_without_a_code(response, body, is_json, code, details)
     assert isinstance(code, str)
-    if is_recognised_rest_code(code) or (status == 429 and _REST_CODE_FORM.fullmatch(code)):
+    if is_recognised_rest_code(code) or (
+        400 <= status < 500 and status not in _REFUSAL_STATUSES and _REST_CODE_FORM.fullmatch(code)
+    ):
         fallback = Code.INTERNAL if status >= 500 else Code.FAILED_PRECONDITION
         _raise_problem(
             response, body, code, _HTTP_STATUS_TO_CODE.get(status, fallback), retry_after
@@ -442,6 +481,15 @@ def _answer_without_a_code(
     raise _no_recognised_code_error(response, body, code=_future_code(details))
 
 
+def _final_order_code(details: list[AnyMessage]) -> str:
+    """The orders final limit a typed orders detail names, or ``""``."""
+    for item in details:
+        name = final_order_code(item.type_url.removeprefix(_TYPE_URL_PREFIX), item.value)
+        if name:
+            return name
+    return ""
+
+
 def _future_code(details: list[AnyMessage]) -> str:
     """The label of a typed code this SDK can't name, kept for diagnosis only."""
     for item in details:
@@ -459,6 +507,8 @@ def _raise_problem(
     retry_after: float | None,
     *,
     claim_id: str = "",
+    outcome_code: str = "",
+    answer_message: str = "",
 ) -> NoReturn:
     if not isinstance(body, dict):
         body = {}
@@ -489,6 +539,8 @@ def _raise_problem(
         ),
         detail=detail if isinstance(detail, str) else "",
         claim_id=claim_id,
+        outcome_code=outcome_code,
+        answer_message=answer_message,
         violations=(
             [item for item in violations if isinstance(item, dict)]
             if isinstance(violations, list)
@@ -638,7 +690,8 @@ async def _full_answer(
     if failed_body is None:
         raise unread_answer_error(status, headers)
     return _raise_for_gateway_rejection(
-        pyqwest.FullResponse(status, headers, failed_body, response.trailers)
+        pyqwest.FullResponse(status, headers, failed_body, response.trailers),
+        urlsplit(target).path,
     )
 
 

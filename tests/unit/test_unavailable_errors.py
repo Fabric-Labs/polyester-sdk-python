@@ -18,7 +18,7 @@ from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
-from tests.unit.test_auth_error_codes import _rest_error
+from tests.unit.test_typed_codes_are_definite import _answer
 
 TEMPORARY_CODES = [
     (orders_pb2, "ERROR_CODE_RATE_LIMIT_POLICY_UNAVAILABLE"),
@@ -46,17 +46,20 @@ TEMPORARY_CODES = [
     (transfer_pb2, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"),
     (transfer_pb2, "ERROR_CODE_STEP_UP_UNAVAILABLE"),
 ]
-KNOWN_REFUSALS = {
-    "ERROR_CODE_UNAVAILABLE",
-    "ERROR_CODE_ORDER_MODIFY_IN_PROGRESS",
-    "ERROR_CODE_POLICY_UNAVAILABLE",
-    "ERROR_CODE_ORDER_PLACEMENT_PENDING",
-    "ERROR_CODE_PAIR_BACKLOGGED",
-    "ERROR_CODE_RATE_LIMIT_POLICY_UNAVAILABLE",
-    "ERROR_CODE_SETTLEMENT_BACKLOGGED",
-    "ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE",
-    "ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS",
-    "ERROR_CODE_TRIGGER_CONTROLS_BUSY",
+# The generic codes a service can still answer after it forwarded a write:
+# outcome unknown on any call. Every other typed code answered unavailable is
+# the server's decision, and retryable.
+GENERIC_OUTCOME_UNKNOWN = {
+    (orders_pb2, "ERROR_CODE_UNAVAILABLE"),
+    (orders_pb2, "ERROR_CODE_UPSTREAM_ERROR"),
+    (withdraw_pb2, "ERROR_CODE_SERVICE_UNAVAILABLE"),
+    (transfer_pb2, "ERROR_CODE_SERVICE_UNAVAILABLE"),
+}
+# The service each module's codes belong to, called over REST.
+REST_PROCEDURES = {
+    orders_pb2: "orders.v1.OrdersService/CreateOrder",
+    withdraw_pb2: "chain.withdraw.v1.WithdrawService/CreateTradingWithdraw",
+    transfer_pb2: "transfer.v1.InternalTransferService/CreateInternalTransfer",
 }
 DENIED_CODES = [
     "ERROR_CODE_POLICY_MARKET_DENY",
@@ -84,8 +87,9 @@ def test_connect_unavailable_preserves_service_code(module, name, packed):
         return
     assert isinstance(mapped, PolyesterServerError)
     assert not isinstance(mapped, PolyesterAuthError)
-    assert is_retryable_error(mapped) is (name in KNOWN_REFUSALS)
-    assert mutation_outcome_unknown(mapped) is (name not in KNOWN_REFUSALS)
+    unknown = (module, name) in GENERIC_OUTCOME_UNKNOWN
+    assert is_retryable_error(mapped) is not unknown
+    assert mutation_outcome_unknown(mapped) is unknown
     assert mapped.code == name
     assert mapped.status_code == 503
     assert mapped.raw == detail
@@ -93,14 +97,18 @@ def test_connect_unavailable_preserves_service_code(module, name, packed):
 
 
 @pytest.mark.parametrize("module,name", TEMPORARY_CODES)
-async def test_rest_unavailable_preserves_service_code(httpserver, module, name):
+@pytest.mark.parametrize("status", [502, 503])
+async def test_rest_unavailable_preserves_service_code(httpserver, module, name, status):
     code = name.removeprefix("ERROR_CODE_")
-    status = 502 if code == "UPSTREAM_ERROR" else 503
-    mapped = await _rest_error(
-        httpserver, status, {"code": code, "status": status, "detail": "retry later"}
+    mapped = await _answer(
+        httpserver,
+        REST_PROCEDURES[module],
+        status,
+        {"code": code, "status": status, "detail": "retry later"},
+        content_type="application/problem+json",
     )
 
-    if name == "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
+    if name == "ERROR_CODE_ACCOUNT_ROUTING_INVALID" and status == 503:
         assert isinstance(mapped, PolyesterApiError)
         assert not is_retryable_error(mapped)
         assert not mutation_outcome_unknown(mapped)
@@ -108,7 +116,9 @@ async def test_rest_unavailable_preserves_service_code(httpserver, module, name)
         return
     assert isinstance(mapped, PolyesterServerError)
     assert not isinstance(mapped, PolyesterAuthError)
-    known = name in KNOWN_REFUSALS and name != "ERROR_CODE_UNAVAILABLE"
+    # The same classification as the typed ConnectRPC detail; a 502 is the
+    # gateway's own failure, whatever code its body names.
+    known = status == 503 and (module, name) not in GENERIC_OUTCOME_UNKNOWN
     assert is_retryable_error(mapped) is known
     assert mutation_outcome_unknown(mapped) is (not known)
     # The same code as the typed ConnectRPC detail, whichever service names it.
@@ -192,8 +202,11 @@ def test_connect_unavailable_keeps_nested_rate_limit_delay(name):
 
     assert isinstance(mapped, PolyesterRateLimitError)
     assert mapped.retry_after == 1.25
-    assert is_retryable_error(mapped)
-    assert not mutation_outcome_unknown(mapped)
+    # Orders UNAVAILABLE can follow a forwarded write: its outcome is unknown,
+    # backoff hint or not.
+    generic = name == "ERROR_CODE_UNAVAILABLE"
+    assert is_retryable_error(mapped) is not generic
+    assert mutation_outcome_unknown(mapped) is generic
 
 
 @pytest.mark.parametrize("module", [orders_pb2, withdraw_pb2, transfer_pb2])

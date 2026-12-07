@@ -1,0 +1,362 @@
+"""What an error answer says about a call: an unknown outcome, a refusal, or
+a refusal the same request may get past later.
+
+Every Polyester SDK reads an answer in the same fixed order, and the first
+step that applies decides. Steps 1 to 4 are read from the whole answer before
+anything else, so nothing later (a backoff hint, ``Retry-After``, field
+violations, another detail, the status, a 401, 403 or 501) can turn an
+unknown outcome into a refusal or a retry.
+
+1. A malformed answer: an unknown outcome.
+2. An explicit unknown outcome: a code ending in ``_OUTCOME_UNKNOWN``.
+3. The generic set, from the answering service only (see
+   :data:`~polyester._contract_codes.GENERIC_OUTCOME_UNKNOWN_CODES`).
+4. The five final order codes, from the orders or triggers service: a
+   refusal under every status.
+5. HTTP 504 (REST): an unknown outcome.
+6. A code the answering service does not define, behind a server failure.
+7. Rate refusals.
+8. Codes whose reading the contract fixes.
+9. A code answered with its own unavailable status.
+10. Authentication answers.
+11. Field violations.
+12. ``aborted`` or HTTP 409.
+13. A recognised code at 501.
+14. Any other code: a refusal.
+15. No code: by the status.
+
+The mappings decide the exception class; these functions decide how
+:func:`~polyester.errors.mutation_outcome_unknown` and
+:func:`~polyester.errors.is_retryable_error` read it.
+"""
+
+from __future__ import annotations
+
+import re
+
+from google.protobuf.message import Message
+
+from polyester._contract_codes import (
+    RETRY,
+    RETRYABLE_ADMISSION_CODES,
+    SERVICE_READING,
+    SPECIFIC_ADMISSION_REFUSALS,
+    STATUS_ECHO_CODES,
+    UNKNOWN,
+    answer_code,
+    bare_code,
+    classify_code,
+    future_code_label,
+    has_future_code,
+    is_auth_code,
+    is_contract_rest_code,
+    is_final_order_code,
+    is_generic_outcome_unknown,
+    is_placeholder_code,
+    is_placeholder_detail,
+    names_code,
+    procedure_package,
+)
+from polyester.gen.auth.v1 import auth_pb2
+
+# A refusal: the server decided, and the same request is refused again.
+DEFINITE = "definite"
+
+_SERVER_FAILURES = frozenset(
+    {"internal", "unknown", "data_loss", "canceled", "unavailable", "deadline_exceeded"}
+)
+_REST_CODE_FORM = re.compile(r"[A-Z][A-Z0-9_]*")
+_ROUTE_NOT_FOUND = frozenset({"not found", "404 page not found", "404 not found"})
+_API_KEY_REFUSALS = frozenset(
+    {
+        "AUTH_SIGNATURE_INVALID",
+        "AUTH_MISSING_HEADERS",
+        "AUTH_KEY_EXPIRED",
+        "AUTH_KEY_DISABLED",
+        "AUTH_IP_NOT_ALLOWED",
+        "AUTH_API_KEY_NOT_ACCEPTED",
+        "AUTH_RECV_WINDOW_INVALID",
+        "AUTH_REPLAY_DETECTED",
+    }
+)
+_ORDER_CODES = frozenset(
+    __import__(
+        "polyester.gen.orders.v1.orders_pb2", fromlist=["ErrorCode"]
+    ).ErrorCode.DESCRIPTOR.values_by_name
+)
+
+
+def _code_of(detail: Message) -> tuple[str, str]:
+    """A decoded service or auth detail's proto package and code name."""
+    field = detail.DESCRIPTOR.fields_by_name["code"]
+    value = field.enum_type.values_by_number.get(detail.code)
+    name = value.name if value is not None else future_code_label(detail)
+    return detail.DESCRIPTOR.file.package, name
+
+
+def _auth_like(code: str, status: str) -> bool:
+    """Whether a service code refuses the caller's credentials or scope."""
+    if any(part in code for part in ("UNAUTHENTICATED", "PERMISSION", "API_KEY", "WALLET_BINDING")):
+        return True
+    return "POLICY" in code and status in ("permission_denied", "unauthenticated")
+
+
+def _retry_or_definite(package: str, code: str, status: str | None) -> str:
+    return RETRY if classify_code(package, code, status) == RETRY else DEFINITE
+
+
+def _unavailable_refusal(package: str, code: str, status: str) -> bool:
+    return status == "unavailable" and classify_code(package, code, status) == RETRY
+
+
+def connect_verdict(status: str, message: str, details: list[Message | None]) -> str:
+    """How a ConnectRPC error answer reads: ``UNKNOWN``, ``DEFINITE`` or
+    ``RETRY``. ``details`` are its decoded details, ``None`` for one this SDK
+    can't decode."""
+    text = message.strip()
+    typed = [d for d in details if d is not None and "code" in d.DESCRIPTOR.fields_by_name]
+    # Steps 2 and 3, over every detail.
+    for detail in typed:
+        package, code = _code_of(detail)
+        if package in ("orders.v1", "claims.v1") and code.endswith("_OUTCOME_UNKNOWN"):
+            return UNKNOWN
+    if text.endswith("_OUTCOME_UNKNOWN"):
+        return UNKNOWN
+    for detail in typed:
+        package, code = _code_of(detail)
+        if package != "auth.v1" and is_generic_outcome_unknown(package, code):
+            return UNKNOWN
+    if message == "TIMESTAMP_SKEW":
+        return RETRY
+    # Step 5 of the ConnectRPC order: a final order code in an orders detail.
+    for detail in typed:
+        package, code = _code_of(detail)
+        if is_final_order_code(package, code):
+            return DEFINITE
+    # The details, in the order sent.
+    for detail in details:
+        if detail is None or is_placeholder_detail(detail):
+            continue
+        name = detail.DESCRIPTOR.full_name
+        if status in _SERVER_FAILURES and has_future_code(detail):
+            continue
+        if name == "polyester.api.v1.RequestErrorDetail":
+            if detail.code == 1:  # REQUEST_TOO_LARGE
+                return DEFINITE if detail.limit_bytes else UNKNOWN
+            continue
+        if name == "auth.v1.AuthErrorDetail":
+            code = (
+                auth_pb2.AuthErrorCode.Name(detail.code)
+                if detail.code in (auth_pb2.AuthErrorCode.DESCRIPTOR.values_by_number)
+                else future_code_label(detail)
+            )
+            if code in ("AUTH_TIMESTAMP_SKEW", "AUTH_REPLAY_CAPACITY_EXHAUSTED"):
+                return RETRY
+            if code == "AUTH_TEMPORARILY_UNAVAILABLE":
+                return RETRY
+            return DEFINITE
+        if name == "polyester.ratelimit.v1.RateLimitDetail":
+            return RETRY
+        if name == "orders.v1.ErrorDetail":
+            _, code = _code_of(detail)
+            if detail.HasField("rate_limit") and detail.rate_limit.ByteSize() > 0:
+                return RETRY
+            if bare_code(code) in RETRYABLE_ADMISSION_CODES:
+                return RETRY
+            if _unavailable_refusal("orders.v1", code, status):
+                return RETRY
+            if status == "unavailable" and code != "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
+                return UNKNOWN
+            if len(detail.violations) > 0:
+                return _retry_or_definite("orders.v1", code, status)
+            if _auth_like(code, status):
+                return DEFINITE
+            return _retry_or_definite("orders.v1", code, status)
+        if name in ("chain.withdraw.v1.ErrorDetail", "transfer.v1.ErrorDetail"):
+            package, code = _code_of(detail)
+            if code == "ERROR_CODE_RATE_LIMIT_EXCEEDED":
+                return RETRY
+            if _unavailable_refusal(package, code, status):
+                return RETRY
+            if status == "unavailable":
+                return UNKNOWN
+            if _auth_like(code, status):
+                return DEFINITE
+            if package == "transfer.v1":
+                return _retry_or_definite(package, code, status)
+            return DEFINITE
+        if name == "alerts.v1.ErrorDetail":
+            package, code = _code_of(detail)
+            if _unavailable_refusal(package, code, status):
+                return RETRY
+            if code == "PRICE_UNAVAILABLE":
+                return RETRY
+            if code == "SERVICE_UNAVAILABLE":
+                return UNKNOWN
+            return DEFINITE
+        if name == "ledger.read.v1.ErrorDetail":
+            package, code = _code_of(detail)
+            if _unavailable_refusal(package, code, status):
+                return RETRY
+            if status == "unavailable":
+                return UNKNOWN
+            return DEFINITE
+        if name == "claims.v1.ErrorDetail":
+            package, code = _code_of(detail)
+            if code == "ERROR_CODE_RATE_LIMIT_EXCEEDED":
+                return RETRY
+            if code in (
+                "ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE",
+                "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE",
+            ):
+                return _retry_or_definite(package, code, status)
+            if status == "unavailable":
+                return UNKNOWN
+            if _auth_like(code, status):
+                return DEFINITE
+            return _retry_or_definite(package, code, status)
+        # Any other published service's detail reads by the status below.
+    return _status_verdict(status, message)
+
+
+def _status_verdict(status: str, message: str) -> str:
+    """How a ConnectRPC error no typed detail decided reads: by its message
+    and its code."""
+    from polyester.user_agent import is_cloudflare_browser_ban
+
+    if is_cloudflare_browser_ban(message or "request failed without server error details"):
+        return UNKNOWN
+    text = message.strip()
+    if is_placeholder_code(text):
+        text = ""
+    named = text if text.startswith("ERROR_CODE_") else f"ERROR_CODE_{text}" if text else ""
+    if named not in _ORDER_CODES:
+        named = text
+    if status == "unavailable" and bare_code(named) == "ACCOUNT_ROUTING_INVALID" and named:
+        return DEFINITE
+    if status == "unavailable" and named and bare_code(named) in SPECIFIC_ADMISSION_REFUSALS:
+        return RETRY
+    if status == "resource_exhausted":
+        if named and bare_code(named) in RETRYABLE_ADMISSION_CODES:
+            return RETRY
+        known = named in _ORDER_CODES
+        if known or (_REST_CODE_FORM.fullmatch(text) and text != "REQUEST_TOO_LARGE"):
+            return (
+                RETRY if known and classify_code("orders.v1", named, status) == RETRY else DEFINITE
+            )
+    if status in ("unauthenticated", "permission_denied"):
+        return DEFINITE
+    if status in (
+        "unavailable",
+        "internal",
+        "unknown",
+        "data_loss",
+        "canceled",
+        "deadline_exceeded",
+    ):
+        return UNKNOWN
+    if status == "resource_exhausted":
+        return RETRY
+    if status == "unimplemented":
+        return UNKNOWN if text.lower() in _ROUTE_NOT_FOUND else DEFINITE
+    return DEFINITE
+
+
+def rest_verdict(
+    status: int,
+    code: str,
+    procedure: str,
+    *,
+    message: str = "",
+    violations: bool = False,
+    outcome_code: str = "",
+) -> str:
+    """How a REST problem answer reads: ``UNKNOWN``, ``DEFINITE`` or ``RETRY``.
+    ``outcome_code`` is the ``_OUTCOME_UNKNOWN`` code a 504 answer names
+    elsewhere (a typed detail), and ``message`` its ConnectRPC message: both
+    are read only at 504."""
+    if is_placeholder_code(code):
+        code = ""
+    package = procedure_package(procedure)
+    service_code = bool(package) and names_code(package, code)
+    final = service_code and is_final_order_code(package, code)
+    if status == 504:
+        if (
+            outcome_code
+            or code.endswith("_OUTCOME_UNKNOWN")
+            or message.strip().endswith("_OUTCOME_UNKNOWN")
+        ):
+            return UNKNOWN
+        return DEFINITE if final else UNKNOWN
+    recognised = is_contract_rest_code(code)
+    form = bool(code) and _REST_CODE_FORM.fullmatch(code) is not None
+    bare = bare_code(code)
+    if code.endswith("_OUTCOME_UNKNOWN"):
+        return UNKNOWN
+    if service_code and is_generic_outcome_unknown(package, code):
+        return UNKNOWN
+    if status >= 500 and form and not service_code and not is_auth_code(code):
+        return UNKNOWN
+    if bare in RETRYABLE_ADMISSION_CODES:
+        return RETRY
+    if code in ("REPLAY_CAPACITY_EXHAUSTED", "AUTH_REPLAY_CAPACITY_EXHAUSTED"):
+        return RETRY
+    if final or code in ("ORDER_SEQUENCE_EXHAUSTED", "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED"):
+        return DEFINITE
+    if status == 503 and bare == "ACCOUNT_ROUTING_INVALID":
+        return DEFINITE
+    if status == 503 and code == "AUTH_TEMPORARILY_UNAVAILABLE":
+        return RETRY
+    if bare in ("CLAIM_TEMPORARILY_UNAVAILABLE", "CLAIM_PAYOUT_UNAVAILABLE"):
+        return _rest_retry(service_code, package, code, answer_code(status))
+    if status == 503 and form:
+        if service_code and classify_code(package, code, "unavailable") == RETRY:
+            return RETRY
+        return UNKNOWN
+    if status in (502, 503) and code and code == code.upper():
+        return UNKNOWN
+    if code in ("TIMESTAMP_SKEW", "AUTH_TIMESTAMP_SKEW"):
+        return RETRY
+    if code in ("AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED", "AUTH_SESSION_KIND_NOT_ALLOWED"):
+        return DEFINITE
+    if status in (401, 403) and (recognised or code == "PERMISSION_DENIED" or is_auth_code(code)):
+        return DEFINITE
+    if violations and recognised:
+        if _rest_auth_temporarily_unavailable(code):
+            return RETRY
+        return _rest_retry(service_code, package, code, answer_code(status))
+    if recognised and status == 501:
+        return DEFINITE
+    if recognised and status >= 500:
+        return UNKNOWN
+    if (
+        (recognised and status not in (401, 403))
+        or (status == 429 and form)
+        or (
+            400 <= status < 500
+            and status not in (401, 403)
+            and form
+            and code not in STATUS_ECHO_CODES
+        )
+    ):
+        if _rest_auth_temporarily_unavailable(code):
+            return RETRY
+        return _rest_retry(service_code, package, code, answer_code(status))
+    # Read by its status alone: a 401 or 403 refuses the credentials; any
+    # other status proves nothing.
+    if status in (401, 403):
+        return DEFINITE
+    return UNKNOWN
+
+
+def _rest_retry(service_code: bool, package: str, code: str, status: str | None) -> str:
+    if service_code and classify_code(package, code, status) == RETRY:
+        return RETRY
+    return DEFINITE
+
+
+def _rest_auth_temporarily_unavailable(code: str) -> bool:
+    return code == "AUTH_TEMPORARILY_UNAVAILABLE"
+
+
+__all__ = ["DEFINITE", "RETRY", "SERVICE_READING", "UNKNOWN", "connect_verdict", "rest_verdict"]

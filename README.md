@@ -147,7 +147,14 @@ list that changed an `{"added": [...], "removed": [...]}` or
 `{"addedIds": [...], "removedIds": [...]}` change; other fields are plain
 values, such as a sign-in `method` or a policy's `sourceTemplateId`. Keys are
 camelCase, enums their names, times RFC 3339, and IDs public IDs. A wallet
-sign-in is a `"session"` event, `"created"` or `"failed"`. An API key needs
+sign-in is a `"session"` event, `"created"` or `"failed"`. Guard signer
+(`"guard_signer"`), withdraw and internal transfer whitelist
+(`"withdraw_whitelist"`, `"internal_transfer_whitelist"`), auto-withdraw rule
+(`"auto_withdraw_rule"`) and bridge deposit (`"bridge_deposits"`) events appear
+as each kind is recorded, with `details` under `"guardSigner"`, `"whitelist"`,
+`"autoWithdrawRule"` or `"bridgeDeposits"`; a change the chain confirms carries
+its transaction under `"chain"`, whose `blockTime` can be earlier than the
+event's `created_at`. An API key needs
 `READ_ACCOUNT_ACTIVITY`.
 
 Private streams require an Account ID and the corresponding API-key permission.
@@ -1238,13 +1245,16 @@ sub-account it owns, and a sub-account key its own sub-account.
   `return_pct` (time-weighted, in percent), `max_drawdown_pct` and annualized
   `sharpe` over its closed UTC days, with `return_days`. `sharpe` uses the
   trailing 30 UTC days ending at the last final close and needs at least 14
-  usable daily returns: `sharpe_days` is its sample size. Completed sells:
+  usable daily returns: `sharpe_days` is its sample size. A full sample of
+  identical returns has no `sharpe` either, with notice
+  `"sharpe_zero_variance"`. Completed sells:
   `closed_trade_count`, `winning_trade_count`, `win_rate_pct`, the best and
   worst closed sell (`best_closed_trade_pnl_usd`, `worst_closed_trade_pnl_usd`),
   and the sells left out (`untracked_closed_trade_count`,
   `pre_coverage_closed_trade_count`, `unvalued_closed_trade_count`).
 - `pnl.list_daily(start=..., end=...)` returns one page of `DailyProfitAndLoss`
-  per UTC day, oldest first, days without activity included, with each day's
+  per UTC day through the current one, oldest first, days without activity
+  included (days after today are not listed), with each day's
   equity at its start and end, its net flow, its completed sells and win rate,
   and its drawdown since `start` and trailing `sharpe` at its close, and the
   page's own `as_of` and `closed_trades_as_of`. `pnl.iter_daily(...)` walks
@@ -1255,7 +1265,12 @@ sub-account it owns, and a sub-account key its own sub-account.
 Amounts, quantities, prices and percentages are exact `Decimal`s, never floats.
 A figure that needs a price that is not available is `None`, never 0, and
 `notices` says why (`"price_unavailable"`, `"mark_unavailable"`,
-`"equity_unavailable"`, `"sharpe_insufficient_days"` and others). `as_of` is
+`"equity_unavailable"`, `"sharpe_insufficient_days"`,
+`"sharpe_zero_variance"` and others). A holding carries its `mark_price_usd`
+whenever a price is available, even when its whole cost is unknown, while its
+`unrealized_pnl_usd` covers only the quantity of known cost. A dust conversion
+counts as a sale of the converted balances (in `realized_pnl_usd` and
+`fees_usd`, never in a market, and not a net flow). `as_of` is
 when the figures were last published: a trade settled just before it may not be
 included yet. The closed-sell figures have their own `closed_trades_as_of`, at
 or before `as_of`; show it beside the win rate. Before their first publication
@@ -2440,13 +2455,18 @@ sub-account's owner cannot be verified) for about 2 seconds, then raise.
 ### Dust conversion
 
 `client.dust_conversions` turns dust, Trading balances too small to trade (worth at most 10
-USD with no open market accepting them), into one target asset at index prices
+USD and below the estimated minimum of an immediate Market Sell on every open
+market), into one target asset at index prices
 less a disclosed fee. One conversion takes at most 20 balances worth at most
 200 USD together and moves them atomically, or nothing; an account converts
 once every 6 hours. `list_balances()` previews every balance's `eligibility`
 and reserves nothing; `quote(target_asset_id=...)` prices a conversion for 30
-seconds; `convert(quote_id=..., idempotency_key=...)` converts it; `get` and
-`list` / `iter_conversions` read conversions.
+seconds, of every eligible balance or, with `source_asset_ids=[...]` (at most 20
+distinct asset IDs), of the selected balances only; `convert(quote_id=...,
+idempotency_key=...)` converts it; `get` and `list` / `iter_conversions` read
+conversions. A selection with a balance that does not convert is refused whole
+with `ERROR_CODE_DUST_NOT_ELIGIBLE`, and the error message names each refused
+asset ID; a selected asset the account does not hold reads `"no_balance"`.
 Amounts are exact `AssetAmount`s, and USD values and prices exact `Decimal`s.
 Listing needs `READ_BALANCES`; the rest needs `CONVERT_DUST`, which an API key's
 policy (and a sub-account's) must grant explicitly.
@@ -2456,6 +2476,10 @@ import asyncio
 
 preview = await client.dust_conversions.list_balances()
 quote = await client.dust_conversions.quote(target_asset_id=preview.target_asset_id)
+# Or convert only some of them:
+# quote = await client.dust_conversions.quote(
+#     target_asset_id=preview.target_asset_id, source_asset_ids=[11, 10]
+# )
 if quote.quote_id:
     conversion = await client.dust_conversions.convert(
         quote_id=quote.quote_id, idempotency_key="dust-2026-11-14-1"
@@ -3115,6 +3139,9 @@ async with subscription:
   before relying on the stream. It comes once per server subscription, so
   again after a resubscribe or reconnect, and a consumer that joins an
   account that is already ready gets it right after its catch-up snapshot.
+  The server sends any unavailability that applies before ready on the same
+  subscription, so when no `PrivateOrdersStale(stale=True)` is outstanding at
+  ready, every order the view holds is current.
 - A sequence gap, an expired token or a dropped connection resumes from the
   last applied position. Consumers see `PrivateOrdersDisconnected` and then
   `PrivateOrdersConnected`; a position the server can no longer resume is
@@ -3413,10 +3440,18 @@ the flows it owns and the transfers it receives, including those no chain
 transaction started, such as a transfer between Trading accounts or a Trading
 withdrawal not yet sent to a chain. `account=` or `sub_account_id=` selects the
 account as in [Choosing the account](#choosing-the-account). An API key needs
-`READ_FUNDING_FLOWS`. `limit` is at most 500. They filter by `flow_kind`,
-`flow_state`, `tx_ref`, `polyester_chain_ids`, `zipped_asset_ids` and
-`unified_asset_ids` (each at most 100 unique positive IDs), ordered by
-`order_by` (`"last_activity"` or `"started_at"`).
+`READ_FUNDING_FLOWS`. `limit` is at most 500. They filter by `flow_kinds`
+and `flow_states` (lists of up to 100 labels: a flow matches one of the kinds
+and one of the states, within `scope`), `tx_ref`, `polyester_chain_ids`,
+`zipped_asset_ids` and `unified_asset_ids` (each at most 100 unique positive
+IDs), ordered by `order_by` (`"last_activity"` or `"started_at"`). The public
+`list_flows` takes `flow_kinds` and `flow_states` too.
+
+```python
+page = await client.lifecycle.list_account_flows(
+    flow_kinds=["deposit", "withdraw"], flow_states=["pending_source", "failed"]
+)
+```
 
 Each row's `participation` says how the account takes part: `"owner"` (its
 deposit, withdrawal, or a transfer it sent, including a move between its own
@@ -3452,6 +3487,10 @@ read `terminal_at`, not it, for when a flow ended) are aware UTC datetimes.
 `progress_timeline`, `current_step_sequence` and `current_progress` drive a
 progress bar. A transaction lookup carries the amount, asset, transactions,
 route and `last_activity_at`, but no fee, progress or other times.
+`zipper_request_id` names the Zipper request of a deposit or withdrawal, as
+text (an unsigned decimal; `"0"` is request zero), on every read and update, a
+transaction lookup included; `None` before the request is observed and for a
+flow without one.
 
 A deposit whose destination did not accept the credit, for example because
 deposits into it were paused, ends delivered as zTokens to the account's own

@@ -186,7 +186,6 @@ def _order_with_peg(peg: dict[str, Any]):
 # Two spellings whose values encode alike: accepted, and sent as the
 # snake_case spelling alone would be.
 ALIKE = [
-    ("trigger_price", "triggerPrice", "90", 90),
     ("trigger_price", "triggerPrice", "90", Decimal("90")),
     ("trigger_price", "triggerPrice", "90", "90.0"),
     ("trigger_price", "triggerPrice", "90", Price.from_ticks(90_000_000_000)),
@@ -257,13 +256,30 @@ def test_a_spelling_set_to_none_counts_as_absent(leg, name) -> None:
         ("trigger_price", "triggerPrice", "90", "90.5"),
         ("trigger_price", "triggerPrice", "90", Decimal("90.000000001")),
         ("trigger_price_source", "triggerPriceSource", "last", "index_price"),
-        ("order_type", "orderType", "limit", "limit_ioc"),
     ],
     ids=lambda v: repr(v),
 )
 def test_spellings_that_encode_differently_are_still_refused(snake, camel, a, b) -> None:
     with pytest.raises(PolyesterValidationError, match=_both_keys(snake, camel)):
         _oco(_leg(snake, camel, a, b))
+
+
+# A spelling refused alone is refused beside one that is accepted, with its
+# own error: an int price, or an order type a risk leg does not take.
+@pytest.mark.parametrize(
+    ("snake", "camel", "a", "b", "message"),
+    [
+        ("trigger_price", "triggerPrice", "90", 90, "trigger_price must be a decimal string"),
+        ("order_type", "orderType", "limit", "limit_ioc", "order_type must be 'market' or 'limit'"),
+    ],
+    ids=lambda v: repr(v),
+)
+def test_a_spelling_refused_alone_is_refused_with_its_own_error(
+    snake, camel, a, b, message
+) -> None:
+    for leg in (_leg(snake, camel, a, b), _leg(snake, camel, b, a)):
+        with pytest.raises(PolyesterValidationError, match=message):
+            _oco(leg)
 
 
 # A nested object whose key is not a string is compared like any other, and

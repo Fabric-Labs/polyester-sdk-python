@@ -10,12 +10,15 @@ import pytest
 
 from polyester import Price
 from polyester.codecs.orders import (
+    batch_create_orders_to_proto,
+    batch_replace_orders_to_proto,
     modify_order_to_proto,
     order_intent_from_request,
     risk_policy_from_dict,
 )
+from polyester.codecs.triggers import create_trigger_to_proto
 from polyester.errors import PolyesterValidationError
-from polyester.models import AttachedRisk, ClientOrderId, CreateOrderRequest
+from polyester.models import AttachedRisk, ClientOrderId, CreateOrderRequest, OrderId
 from polyester.models.trading import TrailingStop
 from polyester.pure import polyester as pure
 from tests.unit.pure_equivalence import MARKET
@@ -219,3 +222,134 @@ def test_a_maximum_that_is_not_positive_without_a_side_has_no_code(maximum: dict
             encode(maximum)
         assert err.value.code is None
         assert err.value.violations == []
+
+
+def _batch_create(side: str, trailing_stop: dict[str, Any]) -> Any:
+    item = CreateOrderRequest(
+        symbol="BTC-USDT",
+        symbol_id=1,
+        side=side,
+        order_type="limit",
+        tif="gtc",
+        qty="0.002",
+        price="100",
+        attached_risk={"trailing_stop": trailing_stop},
+    )
+    return batch_create_orders_to_proto(items=[item], quantity_scale=8)
+
+
+def _batch_replace(trailing_stop: dict[str, Any]) -> Any:
+    item = {"key": OrderId(42), "new_attached_risk": {"trailing_stop": trailing_stop}}
+    return batch_replace_orders_to_proto(
+        items=[item], symbol_id=1, symbol="BTC-USDT", quantity_scale=8
+    )
+
+
+def _refusal(encode: Any, stop: dict[str, Any], match: str) -> PolyesterValidationError:
+    with pytest.raises(PolyesterValidationError, match=match) as caught:
+        encode(stop)
+    return caught.value
+
+
+def _side_encoders(side: str) -> list[Any]:
+    return [
+        lambda s: risk_policy_from_dict({"trailing_stop": s}, symbol="BTC-USDT", side=side),
+        lambda s: _create(side, s),
+        lambda s: _batch_create(side, s),
+    ]
+
+
+def _assert_rule(error: PolyesterValidationError, code: str, rule_id: str) -> None:
+    assert error.code == code
+    [violation] = error.violations
+    assert violation.field_path.endswith("trailing_stop.limit_price_ticks")
+    assert violation.rule_id == rule_id
+
+
+# Batch create checks a maximum as create does.
+@pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
+def test_batch_create_codes_a_maximum_that_is_not_positive_by_side(maximum: dict[str, Any]) -> None:
+    stop = {"trailing_distance_bps": 100, **maximum}
+    sell = _refusal(lambda s: _batch_create("sell", s), stop, "must be positive")
+    _assert_rule(sell, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT", "buy_required")
+    buy = _refusal(lambda s: _batch_create("buy", s), stop, "unset when the order buys")
+    _assert_rule(buy, "ERROR_CODE_BAD_PRICE", "sell_unset")
+
+
+# Batch replace knows no side, as modify: no code and no violation.
+@pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
+def test_batch_replace_refuses_a_maximum_that_is_not_positive_without_a_code(
+    maximum: dict[str, Any],
+) -> None:
+    error = _refusal(_batch_replace, {"trailing_distance_bps": 100, **maximum}, "must be positive")
+    assert error.code is None
+    assert error.violations == []
+
+
+# On a buying order a maximum that parses is refused as set, before it is
+# compared with the activation price.
+@pytest.mark.parametrize(
+    "maximum",
+    [
+        {"limit_price": "90"},
+        {"limit_price": "110"},
+        {"limitPrice": "90"},
+        {"limit_price": Price.from_ticks(90_000_000_000)},
+        {"limit_price_ticks": 90_000_000_000},
+        {"limit_price_ticks": "110000000000"},
+    ],
+    ids=repr,
+)
+def test_any_maximum_on_a_buy_is_sell_unset_before_the_activation_check(
+    maximum: dict[str, Any],
+) -> None:
+    stop = {"trailing_distance_bps": 100, "activation_price": "100", **maximum}
+    for encode in _side_encoders("buy"):
+        error = _refusal(encode, stop, "unset when the order buys")
+        _assert_rule(error, "ERROR_CODE_BAD_PRICE", "sell_unset")
+
+
+TICK_SIZE = "ERROR_CODE_PRICE_TICK_SIZE"
+
+
+# A maximum that does not parse keeps its own error on a buying order.
+@pytest.mark.parametrize(
+    ("maximum", "message", "code"),
+    [
+        ({"limit_price": "abc"}, "limit_price must be a valid decimal string", None),
+        ({"limit_price": "90.0000000001"}, "at most 9 decimal places", TICK_SIZE),
+        ({"limit_price": 90}, "limit_price must be a decimal string", None),
+        ({"limit_price_ticks": 2**63}, "limit_price_ticks exceeds int64 range", None),
+        ({"limit_price_ticks": "1.5"}, "limit_price_ticks must be an integer", None),
+    ],
+    ids=repr,
+)
+def test_a_malformed_maximum_on_a_buy_keeps_its_error(
+    maximum: dict[str, Any], message: str, code: str | None
+) -> None:
+    for encode in _side_encoders("buy"):
+        error = _refusal(encode, {"trailing_distance_bps": 100, **maximum}, message)
+        assert error.code == code
+        assert all(v.rule_id != "sell_unset" for v in error.violations)
+
+
+# A refusal that echoes a negative price keeps its minus sign.
+def test_an_off_grid_negative_price_is_echoed_with_its_sign() -> None:
+    stop = {"trailing_distance_bps": 100, "limit_price": "-0.00000000001"}
+    _refusal(_sell_risk_stop, stop, r"places: -0\.00000000001$")
+    with pytest.raises(PolyesterValidationError, match=r"places: -0\.00000000001$"):
+        create_trigger_to_proto(
+            symbol="BTC-USDT",
+            symbol_id=1,
+            trigger_type="pov",
+            side="buy",
+            qty="1",
+            limit_price="-0.00000000001",
+            pov_participation_rate_bps=1000,
+            pov_duration_ms=3_600_000,
+            quantity_scale=8,
+        )
+
+
+def _sell_risk_stop(stop: dict[str, Any]) -> Any:
+    return risk_policy_from_dict({"trailing_stop": stop}, symbol="BTC-USDT", side="sell")

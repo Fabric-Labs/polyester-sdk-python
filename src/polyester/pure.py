@@ -785,45 +785,16 @@ def polyester(
       if values[name] is not None:
         raise _err(f"{name} is assigned by the host; leave it out")
 
-  # The value of a field given in snake_case, camelCase or both. A key set to
-  # None counts as absent; two spellings must encode alike (see _norm).
-  def _first(data, *names):
+  # A field given in snake_case, camelCase or both, as enc encodes it: each
+  # spelling is checked as it would be alone, and two must encode alike. A
+  # key set to None counts as absent.
+  def _first(data, enc, *names):
     keys = [key for name in names for key in (name, _camel(name)) if data.get(key) is not None]
-    value = data[keys[0]] if keys else None
-    for key in keys[1:]:
-      if _norm(data[key]) != _norm(value):
-        raise _err(f"{keys[0]} and {key} differ; pass one")
-      value = _merge(value, data[key])
-    return value
-
-  # Two objects key by key, at any depth, so an unknown key in either is
-  # refused; otherwise the first that is not None.
-  def _merge(a, b):
-    if isinstance(a, dict) and isinstance(b, dict):
-      return {**b, **{k: _merge(a[k], b.get(k)) for k in a}}
-    return b if a is None else a
-
-  # A value as encoded: numbers and prices by value, names in any case or
-  # synonym, objects field by field: two spellings in one must agree.
-  def _norm(v):
-    if isinstance(v, dict):
-      folded, named = {}, {}
-      for k in v:
-        if v[k] is not None:
-          key, value = str(k).replace("_", "").lower(), _norm(v[k])
-          if key in folded and folded[key] != value:
-            raise _err(f"{named[key]} and {k} differ; pass one")
-          folded[key], named[key] = value, k
-      return folded
-    v = v.as_decimal() if _is(v, "price") else v
-    if isinstance(v, str):
-      v = v.strip().lower()
-      v = _PRICE_SOURCES.get(v, {"market_ioc": "market", "limit_gtc": "limit"}.get(v, v))
-      try:
-        v = _Decimal(v)
-      except _InvalidOperation:
-        return v
-    return str(v) if isinstance(v, _Decimal) and not v.is_finite() else v
+    values = [enc(data[key]) for key in keys]
+    for i in range(1, len(keys)):
+      if values[i] != values[0]:
+        raise _err(f"{keys[0]} and {keys[i]} differ; pass one")
+    return values[0] if keys else None
 
   # Whether a field is given in either spelling; like _first, a key set to None
   # counts as absent.
@@ -1055,16 +1026,18 @@ def polyester(
     if "reference" not in value:
       raise _err("peg requires reference ('best_bid' or 'best_ask')")
     reference = value["reference"]
-    offset = _first(value, "offset_increments")
-    offset = 0 if offset is None else offset
     key = reference.strip().lower() if isinstance(reference, str) else ""
     if key not in _PEG_REFERENCES:
       raise _err(f"peg reference must be 'best_bid' or 'best_ask' (got {reference!r})")
+    offset = _first(value, _peg_offset, "offset_increments")
+    return _put({"reference": _PEG_REFERENCES[key]}, "offsetIncrements", str(offset) if offset else "")
+
+  def _peg_offset(offset):
     if isinstance(offset, bool) or not isinstance(offset, int):
       raise _err("peg offset_increments must be an integer")
     if not _INT64_MIN <= offset <= _INT64_MAX:
       raise _err("peg offset_increments is outside int64 range")
-    return _put({"reference": _PEG_REFERENCES[key]}, "offsetIncrements", str(_int(offset)) if offset else "")
+    return _int(offset)
 
   _RISK_POLICY_KEYS = "take_profit stop_loss trailing_stop oco"
   _RISK_LEG_KEYS = "trigger_price order_type limit_price trigger_price_source trigger_price_ticks child"
@@ -1080,32 +1053,33 @@ def polyester(
   # The ticks of a price given as name (a decimal) or name_ticks, not both; None
   # when neither is given.
   def _price_ticks(data, name, field, symbol, path, code):
-    price, ticks = _first(data, name), _first(data, name + "_ticks")
-    if price is not None and ticks is not None:
+    if _has(data, name) and _has(data, name + "_ticks"):
       raise _err(f"{field} accepts {name} or {name}_ticks, not both")
-    if price is not None:
-      return _coded(code, _exit_price, price, f"{field}.{name}", symbol, f"{path}.{name}_ticks")
-    return None if ticks is None else _coded(code, _tick_count, ticks, f"{field}.{name}_ticks")
+    ticks = _first(
+      data, lambda v: _coded(code, _exit_price, v, f"{field}.{name}", symbol, f"{path}.{name}_ticks"), name
+    )
+    if ticks is None:
+      ticks = _first(data, lambda v: _coded(code, _tick_count, v, f"{field}.{name}_ticks"), name + "_ticks")
+    return ticks
 
-  def _risk_child_friendly(order_type, limit_price, field, symbol, path, price_code):
-    label = str(order_type).strip().lower() if order_type is not None else "market"
-    if label in ("market", "market_ioc"):
-      if limit_price is not None:
+  def _child_kind(order_type, field):
+    label = str(order_type).strip().lower()
+    if label in ("market", "market_ioc", "limit", "limit_gtc"):
+      return "market" if label[0] == "m" else "limit"
+    raise _err(f"{field} order_type must be 'market' or 'limit' (got {order_type!r})")
+
+  def _risk_child_friendly(data, field, symbol, path, price_code):
+    if (_first(data, lambda v: _child_kind(v, field), "order_type") or "market") == "market":
+      if _has(data, "limit_price"):
         raise _err(f"{field} MARKET child must not set limit_price")
       return {"marketIoc": {}}
-    if label in ("limit", "limit_gtc"):
-      if limit_price is None:
-        raise _err(f"{field} LIMIT child requires limit_price", price_code)
-      ticks = _coded(
-        price_code,
-        _exit_price,
-        limit_price,
-        f"{field}.limit_price",
-        symbol,
-        f"{path}.child.limit_gtc.price_ticks",
-      )
-      return {"limitGtc": {"priceTicks": str(ticks)}}
-    raise _err(f"{field} order_type must be 'market' or 'limit' (got {order_type!r})")
+    path = f"{path}.child.limit_gtc.price_ticks"
+    ticks = _first(
+      data, lambda v: _coded(price_code, _exit_price, v, f"{field}.limit_price", symbol, path), "limit_price"
+    )
+    if ticks is None:
+      raise _err(f"{field} LIMIT child requires limit_price", price_code)
+    return {"limitGtc": {"priceTicks": str(ticks)}}
 
   def _risk_child(child, field, symbol, path, price_code):
     if not isinstance(child, dict):
@@ -1119,8 +1093,8 @@ def polyester(
     has_market, has_limit = _has(child, "market_ioc"), _has(child, "limit_gtc")
     if has_market == has_limit:
       raise _err(f"{field}.child must set exactly one of market_ioc or limit_gtc")
-    if has_limit:
-      limit = _first(child, "limit_gtc")
+
+    def limit_gtc(limit):
       if not isinstance(limit, dict):
         raise _err(f"{field}.child.limit_gtc must be an object")
       _reject_unknown(limit, _spellings("price_ticks price"), f"{field}.child.limit_gtc")
@@ -1128,40 +1102,40 @@ def polyester(
       if ticks is None:
         raise _err(f"{field} LIMIT child requires limit_price", price_code)
       return {"limitGtc": {"priceTicks": str(ticks)}}
-    market = _first(child, "market_ioc")
-    if market != {}:
-      if not isinstance(market, dict):
-        raise _err(f"{field}.child.market_ioc must be an object")
-      raise _err(f"{field}.child.market_ioc does not accept extra fields")
-    return {"marketIoc": {}}
+
+    def market_ioc(market):
+      if market != {}:
+        if not isinstance(market, dict):
+          raise _err(f"{field}.child.market_ioc must be an object")
+        raise _err(f"{field}.child.market_ioc does not accept extra fields")
+      return {"marketIoc": {}}
+
+    return _first(child, limit_gtc, "limit_gtc") if has_limit else _first(child, market_ioc, "market_ioc")
+
+  def _source(data, field):
+    return _first(data, lambda v: _price_source(v, f"{field}.trigger_price_source"), "trigger_price_source")
 
   def _risk_leg(data, field, symbol, risk_field, trigger_code, limit_code):
     if not isinstance(data, dict):
       raise _err(f"{field} must be an object")
     _reject_unknown(data, _spellings(_RISK_LEG_KEYS), field)
-    source = _price_source(_first(data, "trigger_price_source"), f"{field}.trigger_price_source")
+    source = _source(data, field)
     path = f"{risk_field}.{field}"
     ticks = _price_ticks(data, "trigger_price", field, symbol, path, trigger_code)
     if ticks is None:
       raise _err(f"{field} requires trigger_price")
-    order_type = _first(data, "order_type")
-    limit_price = _first(data, "limit_price")
     child = data.get("child")
-    if child is not None and (order_type is not None or limit_price is not None):
+    if child is not None and _has(data, "order_type", "limit_price"):
       raise _err(f"{field} accepts friendly order_type/limit_price or child, not both")
     if child is not None:
       child = _risk_child(child, field, symbol, path, limit_code)
     else:
-      child = _risk_child_friendly(order_type, limit_price, field, symbol, path, limit_code)
+      child = _risk_child_friendly(data, field, symbol, path, limit_code)
     return _put({"triggerPriceTicks": str(ticks), "child": child}, "triggerPriceSource", source)
 
   def _trailing_limit_error(message, code, rule, risk_field):
     path = f"{risk_field}.trailing_stop.limit_price_ticks"
     return _err(message, code, [_violation(path, rule, message)])
-
-  def _sell_unset(risk_field):
-    message = "attached_risk.trailing_stop.limit_price must be unset when the order buys"
-    return _trailing_limit_error(message, _BAD_PRICE, "sell_unset", risk_field)
 
   def _trailing_stop(data, symbol, risk_field, side):
     field = "attached_risk.trailing_stop"
@@ -1173,78 +1147,94 @@ def polyester(
         "attached trailing_stop takes no order_type: its child is a limit IOC at "
         "limit_price when the order sells, and a market order when it buys"
       )
-    dist_ticks = _first(data, "trailing_distance_ticks", "distance_ticks")
-    dist_bps = _first(data, "trailing_distance_bps", "distance_bps")
-    if dist_ticks is None and dist_bps is None:
-      raise _err("trailing_stop requires trailing_distance_ticks or trailing_distance_bps")
-    if dist_ticks is not None and dist_bps is not None:
-      raise _err("trailing_stop requires exactly one of trailing_distance_ticks or trailing_distance_bps")
-    stop = _put(
-      {},
-      "triggerPriceSource",
-      _price_source(_first(data, "trigger_price_source"), f"{field}.trigger_price_source"),
-    )
+    by_ticks = _has(data, "trailing_distance_ticks", "distance_ticks")
+    if by_ticks == _has(data, "trailing_distance_bps", "distance_bps"):
+      raise _err(
+        "trailing_stop requires exactly one of trailing_distance_ticks or trailing_distance_bps"
+        if by_ticks
+        else "trailing_stop requires trailing_distance_ticks or trailing_distance_bps"
+      )
+    stop = _put({}, "triggerPriceSource", _source(data, field))
     # A refused value carries the code a standalone trailing stop answers.
-    if dist_ticks is not None:
-      stop["trailingDistanceTicks"] = str(
-        _coded(_TRAILING_DISTANCE_INVALID, _tick_count, dist_ticks, "trailing_distance_ticks")
+    if by_ticks:
+      stop["trailingDistanceTicks"] = _first(
+        data,
+        lambda v: str(_coded(_TRAILING_DISTANCE_INVALID, _tick_count, v, "trailing_distance_ticks")),
+        "trailing_distance_ticks",
+        "distance_ticks",
       )
     else:
-      stop["trailingDistanceBps"] = _coded(_TRAILING_DISTANCE_INVALID, _bps, dist_bps, "trailing_distance_bps")
-    slip_ticks = _first(data, "max_slippage_ticks")
-    slip_bps = _first(data, "max_slippage_bps")
-    if slip_ticks is not None and slip_bps is not None:
-      raise _err("trailing_stop allows at most one of max_slippage_ticks or max_slippage_bps")
-    if slip_ticks is not None:
-      stop["maxSlippageTicks"] = str(_coded(_SLIPPAGE_TICKS_INVALID, _tick_count, slip_ticks, "max_slippage_ticks"))
-    if slip_bps is not None:
-      stop["maxSlippageBps"] = _slippage_bps(slip_bps, _MAX_SELL_BPS)
-    activation = _first(data, "activation_price")
-    active = _first(data, "activation_price_ticks")
-    if activation is not None and active is not None:
-      raise _err("trailing_stop accepts activation_price or activation_price_ticks, not both")
-    if activation is not None:
-      active = _coded(
-        _ACTIVATION_PRICE_INVALID,
-        _exit_price,
-        activation,
-        f"{field}.activation_price",
-        symbol,
-        f"{risk_field}.trailing_stop.activation_price_ticks",
+      stop["trailingDistanceBps"] = _first(
+        data,
+        lambda v: _coded(_TRAILING_DISTANCE_INVALID, _bps, v, "trailing_distance_bps"),
+        "trailing_distance_bps",
+        "distance_bps",
       )
-    elif active is not None:
-      active = _coded(_ACTIVATION_PRICE_INVALID, _tick_count, active, "activation_price_ticks")
+    if _has(data, "max_slippage_ticks") and _has(data, "max_slippage_bps"):
+      raise _err("trailing_stop allows at most one of max_slippage_ticks or max_slippage_bps")
+    slip = _first(
+      data, lambda v: str(_coded(_SLIPPAGE_TICKS_INVALID, _tick_count, v, "max_slippage_ticks")), "max_slippage_ticks"
+    )
+    _put(stop, "maxSlippageTicks", slip)
+    _put(stop, "maxSlippageBps", _first(data, lambda v: _slippage_bps(v, _MAX_SELL_BPS), "max_slippage_bps"))
+    if _has(data, "activation_price") and _has(data, "activation_price_ticks"):
+      raise _err("trailing_stop accepts activation_price or activation_price_ticks, not both")
+    path = f"{risk_field}.trailing_stop.activation_price_ticks"
+    active = _first(
+      data,
+      lambda v: _coded(_ACTIVATION_PRICE_INVALID, _exit_price, v, f"{field}.activation_price", symbol, path),
+      "activation_price",
+    )
+    if active is None:
+      active = _first(
+        data,
+        lambda v: _coded(_ACTIVATION_PRICE_INVALID, _tick_count, v, "activation_price_ticks"),
+        "activation_price_ticks",
+      )
     active = active or 0
     _put(stop, "activationPriceTicks", str(active) if active else "")
-    # The most a buy-back exit pays per unit; the order's side decides
-    # whether it is required.
-    limit = _first(data, "limit_price")
-    most = _first(data, "limit_price_ticks")
-    if limit is not None and most is not None:
+    # The most a buy-back exit pays per unit. One that parses is refused on a
+    # buying order; the order's side decides how one that is not positive is.
+    if _has(data, "limit_price") and _has(data, "limit_price_ticks"):
       raise _err("trailing_stop accepts limit_price or limit_price_ticks, not both")
-    # Not positive, however it is given: the order's side decides the refusal.
-    name, neg = "limit_price_ticks", False
-    if limit is not None:
-      name, (limit, neg) = "limit_price", _unsigned_price(limit)
-      most = _exit_price(limit, f"{field}.{name}", symbol, f"{risk_field}.trailing_stop.{name}_ticks", False)
-    elif most is not None:
-      most = _small_int(most, name)
-    if most is not None and (neg or most <= 0):
+    path = f"{risk_field}.trailing_stop.limit_price_ticks"
+
+    def maximum(value, name):
+      if name == "limit_price":
+        most = _signed_ticks(value, _exit_price, f"{field}.{name}", symbol, path, False)
+      else:
+        most = _signed_ticks(_small_int(value, name), _tick_count, name, True)
       if side == "buy":
-        raise _sell_unset(risk_field)
-      message = f"{field}.{name} must be positive"
+        message = f"{field}.limit_price must be unset when the order buys"
+        raise _trailing_limit_error(message, _BAD_PRICE, "sell_unset", risk_field)
+      if most <= 0:
+        message = f"{field}.{name} must be positive"
+        if side == "sell":
+          raise _trailing_limit_error(message, _BUY_REQUIRES_LIMIT, "buy_required", risk_field)
+        raise _err(message)
+      return most
+
+    most = _first(data, lambda v: maximum(v, "limit_price"), "limit_price")
+    if most is None:
+      most = _first(data, lambda v: maximum(v, "limit_price_ticks"), "limit_price_ticks")
+    if most is None:
       if side == "sell":
-        raise _trailing_limit_error(message, _BUY_REQUIRES_LIMIT, "buy_required", risk_field)
-      raise _err(message)
-    most = most and _tick_count(most, "limit_price_ticks")
-    if most and active > most:
+        raise _trailing_limit_error(
+          f"{field}.limit_price is required when the order sells: the trailing stop buys back and pays at most this price",
+          _BUY_REQUIRES_LIMIT,
+          "buy_required",
+          risk_field,
+        )
+      return stop
+    if active > most:
       raise _trailing_limit_error(
         f"{field}.limit_price must be at least activation_price",
         _BAD_PRICE,
         "buy_at_least_activation",
         risk_field,
       )
-    return _put(stop, "limitPriceTicks", str(most) if most else "")
+    stop["limitPriceTicks"] = str(most)
+    return stop
 
   def _risk_policy(data, symbol=None, side=None, risk_field="order.attached_risk"):
     if data is None:
@@ -1259,39 +1249,28 @@ def polyester(
         message += "; to remove the order's attached risk, pass clear_attached_risk=True"
       raise _err(message)
     _reject_unknown(data, _spellings(_RISK_POLICY_KEYS), "attached_risk")
-    take_profit = _first(data, "take_profit")
-    stop_loss = _first(data, "stop_loss")
-    trailing = _first(data, "trailing_stop")
-    if stop_loss is not None and trailing is not None:
+    take_profit, stop_loss, trailing = _has(data, "take_profit"), _has(data, "stop_loss"), _has(data, "trailing_stop")
+    if stop_loss and trailing:
       raise _err("attached_risk allows at most one of stop_loss or trailing_stop")
-    if take_profit is None and stop_loss is None and trailing is None:
+    if not (take_profit or stop_loss or trailing):
       raise _err("attached_risk requires take_profit and/or a stop leg")
     risk = {}
     oco = data.get("oco")
     if oco is not None:
       if not isinstance(oco, bool):
         raise _err("attached_risk.oco must be a boolean")
-      if oco and (take_profit is None or (stop_loss is None and trailing is None)):
+      if oco and not (take_profit and (stop_loss or trailing)):
         message = "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)"
         rule = "risk_policy.oco_requires_tp_and_one_stop"
         raise _err(message, violations=[_violation(risk_field, rule, message)])
       _put(risk, "oco", oco)
-    for key, leg in (("take_profit", take_profit), ("stop_loss", stop_loss)):
-      if leg is not None:
-        risk[_camel(key)] = _risk_leg(leg, key, symbol, risk_field, _TRIGGER_PRICE_INVALID, _BAD_PRICE)
-    if trailing is not None:
-      stop = _trailing_stop(trailing, symbol, risk_field, side)
-      if side == "sell" and "limitPriceTicks" not in stop:
-        raise _trailing_limit_error(
-          "attached_risk.trailing_stop.limit_price is required when the order sells: "
-          "the trailing stop buys back and pays at most this price",
-          _BUY_REQUIRES_LIMIT,
-          "buy_required",
-          risk_field,
-        )
-      if side == "buy" and "limitPriceTicks" in stop:
-        raise _sell_unset(risk_field)
-      risk["trailingStop"] = stop
+
+    def leg(key):
+      return _first(data, lambda v: _risk_leg(v, key, symbol, risk_field, _TRIGGER_PRICE_INVALID, _BAD_PRICE), key)
+
+    _put(risk, "takeProfit", leg("take_profit"))
+    _put(risk, "stopLoss", leg("stop_loss"))
+    _put(risk, "trailingStop", _first(data, lambda v: _trailing_stop(v, symbol, risk_field, side), "trailing_stop"))
     return risk
 
   def _replacement_risk(new_attached_risk, clear_attached_risk, symbol, risk_field="new_attached_risk"):
@@ -1697,22 +1676,32 @@ def polyester(
     twap["marketIoc"] = _market_slippage(slip_ticks, slip_bps, _max_slippage_bps_for_side(side))
     return twap
 
-  # A price without its sign, and whether it had one.
-  def _unsigned_price(price):
-    if isinstance(price, _Decimal) and price.is_finite() and price < 0:
-      return -price, True
-    if isinstance(price, str) and price.isascii() and _re.match(r"-[0-9]", price.strip()):
-      return price.strip()[1:], True
-    return price, False
+  # fn's ticks of a price, negative when the price is: a negative price is not
+  # positive, and one that does not parse keeps its own error.
+  def _signed_ticks(price, fn, *args):
+    number = type(price) is int or isinstance(price, _Decimal) and price.is_finite()
+    neg = number and price < 0
+    if neg:
+      price = -price
+    elif isinstance(price, str) and price.isascii() and _re.match(r"-[0-9]", price.strip()):
+      price, neg = price.strip()[1:], True
+    try:
+      ticks = fn(price, *args)
+    except ValueError as exc:
+      if not neg:
+        raise
+      # A refusal that echoes the value echoes it with its sign.
+      message = str(exc).replace("places: ", "places: -")
+      raise _err(message, getattr(exc, "code", None), getattr(exc, "violations", None)) from None
+    return -ticks if neg else ticks
 
   def _pov(wire_side, symbol, price, rate, duration):
     # Its slices are limit IOC orders at its limit price, which it requires.
     if price is None:
       raise _err("limit_price is required for a pov", _POV_PRICE_REQUIRED)
-    # A negative price is not positive; one that does not parse is BAD_PRICE.
-    price, neg = _unsigned_price(price)
-    ticks = _coded(_BAD_PRICE, _resolve_price_ticks, price, "limit_price", symbol)
-    if neg or ticks <= 0:
+    # One that does not parse is BAD_PRICE.
+    ticks = _signed_ticks(price, lambda p: _coded(_BAD_PRICE, _resolve_price_ticks, p, "limit_price", symbol))
+    if ticks <= 0:
       raise _err("limit_price must be positive for a pov", _POV_PRICE_REQUIRED)
     pov = {"side": wire_side, "limitPriceTicks": str(ticks)}
     for name, key, value, code, bounds in (

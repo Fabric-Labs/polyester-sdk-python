@@ -286,11 +286,11 @@ def risk_policy_from_dict(
     (``trigger_price_ticks``, ``child.market_ioc`` / ``child.limit_gtc``).
     Unknown fields and the extra ``child.execution`` wrapper are rejected.
     A dict may spell a field in snake_case or camelCase (``trigger_price`` or
-    ``triggerPrice``). A key set to ``None`` counts as absent. Two spellings of one
-    field must encode alike, or :class:`PolyesterValidationError` names both keys:
-    numbers and prices compare by exact value, names in any case and with
-    their synonyms (``last`` and ``last_price``, ``limit`` and ``limit_gtc``),
-    objects field by field. When they match, the snake_case spelling is sent.
+    ``triggerPrice``). A key set to ``None`` counts as absent. When a field or an
+    object is given in both spellings, each is checked as it would be alone, and
+    one that is refused raises its own error; two that pass must encode alike
+    (``"90"`` and ``"90.0"``, ``last`` and ``last_price``), or
+    :class:`PolyesterValidationError` names both keys. The one encoding is sent.
 
     ``side`` is the parent order's side when known. A selling order's trailing
     stop buys back, so it requires ``limit_price``; a buying order's must not
@@ -301,7 +301,7 @@ def risk_policy_from_dict(
     A refused trailing-stop maximum raises :class:`PolyesterValidationError`
     with the code and the violation (rule ID and ``field_path`` under
     ``risk_field``) the server answers for the same mistake: set on a buying
-    order, whatever its value, ``ERROR_CODE_BAD_PRICE`` / ``sell_unset``;
+    order, any maximum that parses, ``ERROR_CODE_BAD_PRICE`` / ``sell_unset``;
     missing or not positive on a selling order
     ``ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`` / ``buy_required``; below the
     activation price ``ERROR_CODE_BAD_PRICE`` / ``buy_at_least_activation``.

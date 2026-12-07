@@ -11,11 +11,12 @@ sent.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, Price
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import risk_policy_from_dict
 from polyester.errors import PolyesterValidationError
@@ -330,3 +331,186 @@ async def test_preview_refuses_an_unknown_key_in_either_spelling_before_sending(
         with pytest.raises(PolyesterValidationError, match=UNSUPPORTED):
             await _preview(client, UNKNOWN_CHILD)
     assert seen == []
+
+
+# The rule, at every level: when an object or a field is given in both
+# spellings, each one is checked as it would be alone and raises its own
+# refusal (snake_case first); two that pass must encode alike, or the pair is
+# refused as differing; otherwise the one encoding is sent.
+def _encode(risk: dict[str, Any]) -> tuple[str, Any]:
+    try:
+        built = risk_policy_from_dict(risk, symbol="BTC-USDT", side="sell")
+    except PolyesterValidationError as exc:
+        return ("refused", str(exc))
+    assert built is not None
+    return ("sent", built.SerializeToString())
+
+
+def _rule(snake: tuple[str, Any], camel: tuple[str, Any], keys: tuple[str, str]) -> tuple[str, Any]:
+    for alone in (snake, camel):
+        if alone[0] == "refused":
+            return alone
+    return snake if snake == camel else ("refused", f"{keys[0]} and {keys[1]} differ; pass one")
+
+
+LEGS = [
+    {"trigger_price_ticks": A},
+    {"trigger_price_ticks": int(A)},
+    {"triggerPriceTicks": "9000.0"},
+    {"trigger_price": "40000"},
+    {"trigger_price": 40000},
+    {"trigger_price": "41000"},
+    {"trigger_price": "40000", "bogus": 1},
+    {"trigger_price": "40000", "child": {"limitGtc": {"price": "39000"}}},
+    {"trigger_price": "40000", "trigger_price_source": None},
+]
+BRANCHES = [
+    {"price_ticks": A},
+    {"price": "40000"},
+    {"priceTicks": int(A)},
+    {"price_ticks": "40000000000000.0"},
+    {"price_ticks": A, "bogus": 1},
+    {"PriceTicks": A},
+    {"price_ticks": B},
+    {"price_ticks": None, "priceTicks": A},
+    {},
+]
+TRAILS = [
+    {"trailing_distance_bps": 100, "limit_price": "110"},
+    {"trailingDistanceBps": "100", "limitPrice": "110.0"},
+    {"trailingDistanceTicks": 5, "limitPrice": "110"},
+    {"trailing_distance_ticks": 5, "limit_price": 110},
+    {"distance_bps": 100, "limit_price_ticks": 110_000_000_000},
+    {"trailing_distance_bps": 100, "limit_price": "110", "bogus": 1},
+    {"trailing_distance_bps": 100},
+]
+PRICES = ["40000", "40000.0", Decimal("40000"), Price.from_ticks(int(A)), 40000, "41000", "abc"]
+MAXIMUMS = ["110", "110.0", Price.from_ticks(110_000_000_000), 110, "0", "-1", "abc"]
+
+
+def _in_leg(**fields: Any) -> Any:
+    return lambda d: {"take_profit": {**fields, **d}}
+
+
+def _in_trailing(**fields: Any) -> Any:
+    return lambda d: {"trailing_stop": {**fields, **d}}
+
+
+# (snake key, camel key, values, the risk that holds a dict of those keys).
+# A field's values are checked against each other, not against another field:
+# a check between two fields (a maximum below the activation price) applies
+# to the one value both spellings encode.
+LEVELS = [
+    ("take_profit", "takeProfit", LEGS, lambda d: d),
+    ("limit_gtc", "limitGtc", BRANCHES, lambda d: {"take_profit": _leg(d)}),
+    ("market_ioc", "marketIoc", [{}, {"x": 1}, {"x": None}, 5], lambda d: {"take_profit": _leg(d)}),
+    ("trailing_stop", "trailingStop", TRAILS, lambda d: d),
+    ("trigger_price", "triggerPrice", PRICES, _in_leg()),
+    ("trigger_price_ticks", "triggerPriceTicks", [A, int(A), f"{A}.0", 0, -1, True], _in_leg()),
+    (
+        "trigger_price_source",
+        "triggerPriceSource",
+        ["last", "LAST", "last_price", "index", "mark", 5],
+        _in_leg(trigger_price="40000"),
+    ),
+    (
+        "order_type",
+        "orderType",
+        ["limit", "LIMIT", "limit_gtc", "stop"],
+        _in_leg(trigger_price="40000", limit_price="39000"),
+    ),
+    (
+        "order_type",
+        "orderType",
+        ["market", "MARKET", "market_ioc", "stop"],
+        _in_leg(trigger_price="40000"),
+    ),
+    (
+        "limit_price",
+        "limitPrice",
+        ["39000", "39000.0", 39000, "0", "abc"],
+        _in_leg(trigger_price="40000", order_type="limit"),
+    ),
+    ("limit_price", "limitPrice", MAXIMUMS, _in_trailing(trailing_distance_bps=100)),
+    (
+        "limit_price_ticks",
+        "limitPriceTicks",
+        [110_000_000_000, "110000000000", 0, -1, "1.5"],
+        _in_trailing(trailing_distance_bps=100),
+    ),
+    (
+        "trailing_distance_ticks",
+        "trailingDistanceTicks",
+        [5, "5", "5.0", 0],
+        _in_trailing(limit_price="110"),
+    ),
+    (
+        "max_slippage_bps",
+        "maxSlippageBps",
+        [10, "10", 0, 10000],
+        _in_trailing(trailing_distance_bps=100, limit_price="110"),
+    ),
+    (
+        "activation_price",
+        "activationPrice",
+        ["100", "100.0", 100, "abc", "0"],
+        _in_trailing(trailing_distance_bps=100, limit_price="110"),
+    ),
+]
+CASES = [
+    pytest.param(snake, camel, a, b, wrap, id=f"{level}-{snake}-{i}-{j}")
+    for level, (snake, camel, values, wrap) in enumerate(LEVELS)
+    for i, a in enumerate(values)
+    for j, b in enumerate(values)
+]
+
+
+@pytest.mark.parametrize(("snake", "camel", "a", "b", "wrap"), CASES)
+def test_two_spellings_read_as_each_one_alone(snake, camel, a, b, wrap) -> None:
+    expected = _rule(_encode(wrap({snake: a})), _encode(wrap({camel: b})), (snake, camel))
+    assert _encode(wrap({snake: a, camel: b})) == expected
+    assert _encode(wrap({camel: b, snake: a})) == expected
+
+
+# The cases a review found: each one refused alone is refused beside a
+# spelling that is accepted, and an unknown key in either one is refused.
+@pytest.mark.parametrize(
+    ("risk", "alone"),
+    [
+        pytest.param(
+            {
+                "take_profit": {"triggerPriceTicks": "9000.0"},
+                "takeProfit": {"trigger_price_ticks": "9000"},
+            },
+            {"take_profit": {"triggerPriceTicks": "9000.0"}},
+            id="ticks-not-an-integer",
+        ),
+        pytest.param(
+            {
+                "trailing_stop": {"trailingDistanceTicks": 5, "limitPrice": "110"},
+                "trailingStop": {"trailing_distance_ticks": 5, "limit_price": 110},
+            },
+            {"trailingStop": {"trailing_distance_ticks": 5, "limit_price": 110}},
+            id="int-maximum",
+        ),
+        pytest.param(
+            {
+                "take_profit": _leg(
+                    {"limit_gtc": {"price_ticks": A}, "limitGtc": {"price_ticks": A, "bogus": 1}}
+                )
+            },
+            {"take_profit": _leg({"limitGtc": {"price_ticks": A, "bogus": 1}})},
+            id="unknown-key",
+        ),
+    ],
+)
+def test_a_spelling_refused_alone_is_refused_beside_another(risk, alone) -> None:
+    refused = _encode(alone)
+    assert refused[0] == "refused"
+    assert _encode(risk) == refused
+
+
+# Two objects that set one value through different fields encode alike.
+def test_two_objects_that_encode_alike_through_different_fields_are_accepted() -> None:
+    both = {"limit_gtc": {"price": "40000"}, "limitGtc": {"price_ticks": A}}
+    assert _risk(both) == _risk(CONTROL)

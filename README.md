@@ -574,7 +574,8 @@ admits or rejects each item on its own: a batch is never all-or-nothing, so
 one rejected item does not stop the others from being placed. Read each item's
 outcome in `results` (`status` `"accepted"` with `order_id`, or `"rejected"`
 with `code`). `batch_create`
-always sends `request_id` (caller value or a generated `batch-create-*` key);
+always sends `request_id` (the caller's value, exactly as given, or a
+generated `batch-create-*` key);
 that batch-level id is the idempotency boundary, so per-item `client_order_id`
 may be omitted. Treat a cancel
 response as an admission acknowledgement and reconcile with `list_open` before
@@ -1855,7 +1856,11 @@ an empty `action_taken` and its `code`). A retryable `PolyesterServerError`
 means the result can't be established yet: read again. A not-found error
 never proves a rejection: reconcile the order itself with `orders.get`, and
 never modify again because a result is not found. Use a fresh `request_id` for
-each distinct modification.
+each distinct modification, and pass it to `orders.modify` yourself: the one
+the SDK generates when you leave it out is not returned. A `request_id` is sent
+exactly as given on every orders and triggers call that takes one; an empty,
+blank or padded one, or any other that is not 1 to 64 of `[A-Za-z0-9._:/-]`,
+raises `PolyesterValidationError` before sending, never trimmed or replaced.
 
 ```python
 outcome = await client.orders.get_modify_result(request_id="quote-7:refresh/42")

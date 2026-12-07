@@ -612,10 +612,17 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
     ) -> CancelOcoResult:
         """Cancel an OCO by the ``order_list_id`` :meth:`create_oco` returned.
 
-        Both legs end canceled and the OCO's reserved quantity is released. An
-        ID that is not an OCO of the account, such as a trigger ID or a leg's
-        ID, is refused ``TRIGGER_NOT_FOUND`` and nothing is canceled. An OCO
-        that has already ended is refused ``TRIGGER_STATUS_INVALID``.
+        Both legs end canceled and the OCO's reserved quantity is released.
+
+        An OCO ID :meth:`create_oco` returned for the same account is refused
+        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` or
+        ``ERROR_CODE_TRIGGER_NOT_FOUND`` once the OCO has ended: treat either
+        as already done. An ID that is not an OCO of the account, such as a
+        trigger, leg or order ID or another account's OCO ID, is refused with
+        either code too, and nothing is canceled. Neither code alone shows
+        that the ID named an OCO: read the legs (:meth:`list` with
+        ``order_list_id``, or :meth:`get` by each leg's trigger ID) to tell an
+        ended OCO from an ID that names none.
         """
         request = CancelOcoRequest(order_list_id=id_to_int(order_list_id, "order_list_id"))
         parsed_sub = parse_optional_subaccount_id(
@@ -662,8 +669,11 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``trigger_ids`` again with it returns the original results and cancels
         nothing again, so retry a request that timed out unchanged. The same
         ``request_id`` with other ``trigger_ids`` rejects every item with
-        ``CONFLICT_IDEMPOTENCY_KEY_REUSE``. Left out or empty, the SDK
-        generates one; set one you keep when you may need to retry.
+        ``CONFLICT_IDEMPOTENCY_KEY_REUSE``. It is sent exactly as given: one
+        that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or padded
+        one included, raises ``PolyesterValidationError`` before sending,
+        never trimmed or replaced. Left out (``None``), the SDK generates one;
+        set one you keep when you may need to retry.
         """
         request = batch_cancel_triggers_to_proto(
             trigger_ids=trigger_ids,

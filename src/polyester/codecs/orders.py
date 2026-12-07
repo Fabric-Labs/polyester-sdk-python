@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import uuid
-from collections.abc import Mapping, Sequence
+import copy
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,7 +13,7 @@ from polyester.catalogs import CatalogManager
 from polyester.codecs.correlation_id import (
     REQUEST_ID_MAX_LEN,
     check_correlation_id,
-    optional_request_id,
+    exact_request_id,
     refuse_trigger_child_prefix,
 )
 from polyester.codecs.pure_bridge import call, message, pure
@@ -359,17 +360,51 @@ def replacement_risk_policy(
 _BATCH_CANCEL_ITEM_KEYS = frozenset({"key", "symbol_id"})
 
 
+@contextmanager
+def batch_item_refusals(index: int) -> Iterator[None]:
+    """Name a refusal raised inside under batch item ``index``.
+
+    A :class:`PolyesterValidationError` is raised again with ``items[i].``
+    before its message and before each violation's ``field_path``, unless
+    they already name the item, as the contract's ``FieldViolation.field_path``
+    does for a whole batch request. The class, code and every other attribute
+    are kept, and the item's own refusal is chained as its cause.
+    """
+    prefix = f"items[{index}]."
+    try:
+        yield
+    except PolyesterValidationError as exc:
+        message = str(exc)
+        named = message if prefix in message else prefix + message
+        violations = [
+            v
+            if v.field_path.startswith(prefix)
+            else msgspec.structs.replace(v, field_path=prefix + v.field_path)
+            for v in exc.violations
+        ]
+        if named == message and violations == exc.violations:
+            raise
+        renamed = copy.copy(exc)
+        renamed.args = (named,)
+        renamed.violations = violations
+        raise renamed from exc
+
+
 def batch_replace_item_to_proto(
     item: BatchReplaceItem | dict[str, Any],
     *,
     quantity_scale: int,
     symbol: str | None = None,
     symbol_id: int | None = None,
-    risk_field: str = "new_attached_risk",
+    field_prefix: str = "",
 ) -> orders_pb2.BatchReplaceOrderItem:
-    """One batch replace item. Refusals of its ``new_attached_risk`` name
-    ``risk_field``: the field alone by default, under the item's index when
-    :func:`batch_replace_orders_to_proto` encodes a whole request."""
+    """One batch replace item. A refusal of any of its fields names it under
+    ``field_prefix``: the field alone by default (``new_price_ticks``), under
+    the item's index (``items[i].new_price_ticks``) when
+    :func:`batch_replace_orders_to_proto` encodes a whole request, as the
+    contract's ``FieldViolation.field_path`` does. A tick or step violation
+    names the wire field (``new_price_ticks``, ``new_qty_scaled``), the
+    message the argument (``new_price``, ``new_qty``)."""
     if isinstance(item, BatchReplaceItem):
         item = {
             "key": item.key,
@@ -400,22 +435,25 @@ def batch_replace_item_to_proto(
     set_order_key(proto, key, op="each batch replace item")
     # The new price and quantity follow a modify's rules.
     if new_price is not None:
-        proto.new_price_ticks = call(pure._new_price_ticks, new_price, symbol)
+        proto.new_price_ticks = call(pure._new_price_ticks, new_price, symbol, field_prefix)
     if new_qty is not None:
         proto.new_qty_scaled = call(
-            pure._new_qty_scaled, new_qty, quantity_scale, symbol, symbol_id
+            pure._new_qty_scaled, new_qty, quantity_scale, symbol, symbol_id, field_prefix
         )
     # A modify's rule: None or "" keeps the ID; any other non-string is refused.
     new_client_order_id = call(
         pure._optional_client_id,
         item.get("new_client_order_id"),
-        "new_client_order_id",
+        f"{field_prefix}new_client_order_id",
         trim=False,
     )
     if new_client_order_id is not None:
         proto.new_client_order_id = new_client_order_id
     risk = replacement_risk_policy(
-        new_attached_risk, clear_attached_risk, symbol=symbol, risk_field=risk_field
+        new_attached_risk,
+        clear_attached_risk,
+        symbol=symbol,
+        risk_field=f"{field_prefix}new_attached_risk",
     )
     if risk is not None:
         proto.new_attached_risk.CopyFrom(risk)
@@ -432,7 +470,7 @@ def batch_create_orders_to_proto(
 ) -> orders_pb2.BatchCreateOrdersRequest:
     validate_batch_size("batch_create", len(items))
     proto = orders_pb2.BatchCreateOrdersRequest(
-        request_id=optional_request_id(request_id) or f"batch-create-{uuid.uuid4().hex[:12]}",
+        request_id=exact_request_id(request_id, "batch-create"),
     )
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
@@ -485,7 +523,7 @@ def batch_cancel_orders_to_proto(
 ) -> orders_pb2.BatchCancelOrdersRequest:
     validate_batch_size("batch_cancel", len(items))
     proto = orders_pb2.BatchCancelOrdersRequest(
-        request_id=optional_request_id(request_id) or f"batch-cancel-{uuid.uuid4().hex[:12]}",
+        request_id=exact_request_id(request_id, "batch-cancel"),
     )
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
@@ -558,7 +596,7 @@ def cancel_all_after_to_proto(
             f"received {timeout}"
         )
     proto = orders_pb2.CancelAllAfterRequest(
-        request_id=optional_request_id(request_id) or f"cancel-after-{uuid.uuid4().hex[:12]}",
+        request_id=exact_request_id(request_id, "cancel-after"),
         timeout_sec=timeout,
         include_triggers=_include_triggers(include_triggers, "cancel_all_after"),
     )
@@ -586,24 +624,28 @@ def batch_replace_orders_to_proto(
         raise PolyesterValidationError("batch_replace requires a resolved symbol_id")
     proto = orders_pb2.BatchReplaceOrdersRequest(
         symbol_id=symbol_id,
-        request_id=optional_request_id(request_id) or f"batch-replace-{uuid.uuid4().hex[:12]}",
+        request_id=exact_request_id(request_id, "batch-replace"),
     )
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     for index, item in enumerate(items):
-        new_qty = item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty")
-        item_scale = _codec_quantity_scale(new_qty, quantity_scale) if new_qty is not None else 0
         # A refusal of the whole request names the item's field under its
-        # index, as the contract's FieldViolation.field_path does.
-        proto.items.append(
-            batch_replace_item_to_proto(
-                item,
-                quantity_scale=item_scale,
-                symbol=symbol,
-                symbol_id=symbol_id,
-                risk_field=f"items[{index}].new_attached_risk",
+        # index, as the contract's FieldViolation.field_path does: the item's
+        # own fields by field_prefix, any other refusal of it by the wrapper.
+        with batch_item_refusals(index):
+            new_qty = item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty")
+            item_scale = (
+                _codec_quantity_scale(new_qty, quantity_scale) if new_qty is not None else 0
             )
-        )
+            proto.items.append(
+                batch_replace_item_to_proto(
+                    item,
+                    quantity_scale=item_scale,
+                    symbol=symbol,
+                    symbol_id=symbol_id,
+                    field_prefix=f"items[{index}].",
+                )
+            )
     return proto
 
 
@@ -622,13 +664,16 @@ def modify_order_to_proto(
     quantity_scale: int | None = None,
     clear_attached_risk: bool = False,
 ) -> orders_pb2.ModifyOrderRequest:
+    """Encode a modify. ``request_id`` is sent exactly as given (see
+    :func:`~polyester.codecs.correlation_id.exact_request_id`); left out, a
+    ``mod-*`` one is generated."""
     built = call(
         pure._modify_order,
         symbol,
         symbol_id,
         key,
         sub_account_id,
-        request_id,
+        exact_request_id(request_id, "mod"),
         new_price,
         new_qty,
         _risk_input(new_attached_risk),
@@ -637,22 +682,7 @@ def modify_order_to_proto(
         quantity_scale,
         clear_attached_risk,
     )
-    built.setdefault("requestId", f"mod-{uuid.uuid4().hex[:12]}")
     return message(built, orders_pb2.ModifyOrderRequest())
-
-
-def cancel_all_orders_request_id(request_id: object) -> str:
-    """``orders.cancel_all``'s idempotency key, sent exactly as given.
-
-    One that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty or padded one
-    included, is refused, never trimmed or replaced, so a retry cannot become
-    a new cancel. Left out (``None``), one is generated.
-    """
-    if request_id is None:
-        return f"cancel-all-{uuid.uuid4().hex[:12]}"
-    if not isinstance(request_id, str):
-        raise PolyesterValidationError("request_id must be a string")
-    return check_correlation_id(request_id, "request_id", REQUEST_ID_MAX_LEN)
 
 
 def modify_result_request_id(request_id: object) -> str:
@@ -678,10 +708,11 @@ def cancel_all_orders_to_proto(
 
     ``symbol_ids`` are resolved pair IDs (empty matches every pair).
     ``request_id`` is sent exactly as given (see
-    :func:`cancel_all_orders_request_id`); left out, one is generated.
+    :func:`~polyester.codecs.correlation_id.exact_request_id`); left out, one
+    is generated.
     """
     proto = orders_pb2.CancelAllOrdersRequest(
-        request_id=cancel_all_orders_request_id(request_id),
+        request_id=exact_request_id(request_id, "cancel-all"),
         dry_run=dry_run,
         include_triggers=_include_triggers(include_triggers, "cancel_all"),
     )

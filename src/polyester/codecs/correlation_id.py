@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from polyester.codecs.pure_bridge import call, pure
 from polyester.codecs.refusal_codes import INVALID_CLIENT_ORDER_ID
 from polyester.errors import PolyesterValidationError
@@ -9,10 +11,6 @@ REQUEST_ID_MAX_LEN: int = pure._REQUEST_ID_MAX_LEN
 # The API names the orders a trigger places "trg:<n>:<child_seq>" and refuses
 # the prefix in the client order ID of a new order.
 TRIGGER_CHILD_PREFIX = "trg:"
-
-
-def validate_correlation_id(value: str, field: str, max_len: int) -> str:
-    return check_correlation_id(value.strip(), field, max_len)
 
 
 def check_correlation_id(value: str, field: str, max_len: int) -> str:
@@ -55,5 +53,14 @@ def required_client_id(value: str, field: str) -> str:
     return call(pure._required_client_id, value, field)
 
 
-def optional_request_id(value: str | None) -> str | None:
-    return call(pure._optional_client_id, value, "request_id", REQUEST_ID_MAX_LEN)
+def exact_request_id(value: object, prefix: str) -> str:
+    """A request's idempotency key: ``value`` exactly as given, or, when it
+    is ``None``, a generated ``<prefix>-<12 hex digits>``.
+
+    One that is not 1 to 64 of ``[A-Za-z0-9._:/-]`` raises
+    :class:`PolyesterValidationError`, an empty, blank or padded one
+    included: never trimmed, so a read by the value given finds the request,
+    and never replaced, so a retry cannot become a new request.
+    """
+    checked: str | None = call(pure._request_id, value)
+    return f"{prefix}-{uuid.uuid4().hex[:12]}" if checked is None else checked

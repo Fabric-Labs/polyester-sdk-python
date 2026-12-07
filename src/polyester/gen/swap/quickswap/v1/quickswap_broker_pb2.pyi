@@ -1,8 +1,10 @@
 import datetime
 
+from polyester.gen.auth.v1 import subaccounts_pb2 as _subaccounts_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.chain.withdraw.v1 import auto_withdraw_pb2 as _auto_withdraw_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
+from polyester.gen.google.api import annotations_pb2 as _annotations_pb2_1
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
@@ -535,7 +537,7 @@ class SetVaultStatusResponse(_message.Message):
     def __init__(self, vault: _Optional[_Union[AffiliateVault, _Mapping]] = ...) -> None: ...
 
 class QuickSwapSummary(_message.Message):
-    __slots__ = ("swap_id", "idempotency_key", "status", "reason", "is_terminal", "terms", "fees", "charged_fees", "created_at", "updated_at", "deposited_value_usd", "delivered_value_usd")
+    __slots__ = ("swap_id", "idempotency_key", "status", "reason", "is_terminal", "terms", "fees", "charged_fees", "created_at", "updated_at", "deposited_value_usd", "delivered_value_usd", "terminal_at", "deposited_zipped_asset_id", "deposited_amount", "deposit_network_fee")
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -548,6 +550,10 @@ class QuickSwapSummary(_message.Message):
     UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
     DEPOSITED_VALUE_USD_FIELD_NUMBER: _ClassVar[int]
     DELIVERED_VALUE_USD_FIELD_NUMBER: _ClassVar[int]
+    TERMINAL_AT_FIELD_NUMBER: _ClassVar[int]
+    DEPOSITED_ZIPPED_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPOSITED_AMOUNT_FIELD_NUMBER: _ClassVar[int]
+    DEPOSIT_NETWORK_FEE_FIELD_NUMBER: _ClassVar[int]
     swap_id: int
     idempotency_key: str
     status: _quickswap_pb2.QuickSwapStatus
@@ -560,7 +566,11 @@ class QuickSwapSummary(_message.Message):
     updated_at: _timestamp_pb2.Timestamp
     deposited_value_usd: _quickswap_pb2.TokenAmount
     delivered_value_usd: _quickswap_pb2.TokenAmount
-    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., status: _Optional[_Union[_quickswap_pb2.QuickSwapStatus, str]] = ..., reason: _Optional[_Union[_quickswap_pb2.QuickSwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., terms: _Optional[_Union[_quickswap_pb2.QuickSwapTerms, _Mapping]] = ..., fees: _Optional[_Union[_quickswap_pb2.RequestedFees, _Mapping]] = ..., charged_fees: _Optional[_Iterable[_Union[_quickswap_pb2.ChargedFee, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deposited_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., delivered_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
+    terminal_at: _timestamp_pb2.Timestamp
+    deposited_zipped_asset_id: int
+    deposited_amount: _quickswap_pb2.TokenAmount
+    deposit_network_fee: _quickswap_pb2.TokenAmount
+    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., status: _Optional[_Union[_quickswap_pb2.QuickSwapStatus, str]] = ..., reason: _Optional[_Union[_quickswap_pb2.QuickSwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., terms: _Optional[_Union[_quickswap_pb2.QuickSwapTerms, _Mapping]] = ..., fees: _Optional[_Union[_quickswap_pb2.RequestedFees, _Mapping]] = ..., charged_fees: _Optional[_Iterable[_Union[_quickswap_pb2.ChargedFee, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deposited_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., delivered_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., terminal_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deposited_zipped_asset_id: _Optional[int] = ..., deposited_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., deposit_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
 
 class QuickSwapBrokerServiceGetQuickSwapRequest(_message.Message):
     __slots__ = ("broker", "swap_id")
@@ -1323,3 +1333,33 @@ class RequestVaultAllowlistChangeResponse(_message.Message):
     CHANGE_FIELD_NUMBER: _ClassVar[int]
     change: VaultAllowlistChange
     def __init__(self, change: _Optional[_Union[VaultAllowlistChange, _Mapping]] = ...) -> None: ...
+
+class ListBrokerActivityRequest(_message.Message):
+    __slots__ = ("broker", "limit", "page_token", "vault_account_ids", "include_broker_events", "entity_kinds", "event_actions", "start_time", "end_time")
+    BROKER_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    VAULT_ACCOUNT_IDS_FIELD_NUMBER: _ClassVar[int]
+    INCLUDE_BROKER_EVENTS_FIELD_NUMBER: _ClassVar[int]
+    ENTITY_KINDS_FIELD_NUMBER: _ClassVar[int]
+    EVENT_ACTIONS_FIELD_NUMBER: _ClassVar[int]
+    START_TIME_FIELD_NUMBER: _ClassVar[int]
+    END_TIME_FIELD_NUMBER: _ClassVar[int]
+    broker: str
+    limit: int
+    page_token: str
+    vault_account_ids: _containers.RepeatedScalarFieldContainer[int]
+    include_broker_events: bool
+    entity_kinds: _containers.RepeatedScalarFieldContainer[_subaccounts_pb2.ActivityEntityKind]
+    event_actions: _containers.RepeatedScalarFieldContainer[_subaccounts_pb2.ActivityEventAction]
+    start_time: _timestamp_pb2.Timestamp
+    end_time: _timestamp_pb2.Timestamp
+    def __init__(self, broker: _Optional[str] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., vault_account_ids: _Optional[_Iterable[int]] = ..., include_broker_events: _Optional[bool] = ..., entity_kinds: _Optional[_Iterable[_Union[_subaccounts_pb2.ActivityEntityKind, str]]] = ..., event_actions: _Optional[_Iterable[_Union[_subaccounts_pb2.ActivityEventAction, str]]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class ListBrokerActivityResponse(_message.Message):
+    __slots__ = ("events", "next_page_token")
+    EVENTS_FIELD_NUMBER: _ClassVar[int]
+    NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    events: _containers.RepeatedCompositeFieldContainer[_subaccounts_pb2.ActivityEvent]
+    next_page_token: str
+    def __init__(self, events: _Optional[_Iterable[_Union[_subaccounts_pb2.ActivityEvent, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...

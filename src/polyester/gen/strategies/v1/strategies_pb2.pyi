@@ -63,6 +63,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     BOT_NOT_STOPPED: _ClassVar[ErrorCode]
     BOT_NOT_PAUSED: _ClassVar[ErrorCode]
     FUNDING_BELOW_SPEND: _ClassVar[ErrorCode]
+    FUNDING_CHANGE_IN_PROGRESS: _ClassVar[ErrorCode]
+    BOT_FUNDING_CLOSED: _ClassVar[ErrorCode]
 
 class NotBacktestableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -119,6 +121,14 @@ class ReportReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SPAM: _ClassVar[ReportReason]
     COPIED_WITHOUT_CREDIT: _ClassVar[ReportReason]
     OTHER: _ClassVar[ReportReason]
+
+class FilmPane(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    PANE_UNSPECIFIED: _ClassVar[FilmPane]
+    CHART: _ClassVar[FilmPane]
+    WATCH: _ClassVar[FilmPane]
+    MEASURE: _ClassVar[FilmPane]
+    BALANCE: _ClassVar[FilmPane]
 ERROR_UNSPECIFIED: ErrorCode
 VERSION_NOT_FOUND: ErrorCode
 BACKTEST_NOT_FOUND: ErrorCode
@@ -166,6 +176,8 @@ FUNDING_SOURCE_IS_BOT: ErrorCode
 BOT_NOT_STOPPED: ErrorCode
 BOT_NOT_PAUSED: ErrorCode
 FUNDING_BELOW_SPEND: ErrorCode
+FUNDING_CHANGE_IN_PROGRESS: ErrorCode
+BOT_FUNDING_CLOSED: ErrorCode
 NOT_BACKTESTABLE_REASON_UNSPECIFIED: NotBacktestableReason
 REACTS_TO_TRADES_OR_QUOTES: NotBacktestableReason
 READS_SOCIAL_SIGNALS: NotBacktestableReason
@@ -201,6 +213,11 @@ HARMFUL_CODE: ReportReason
 SPAM: ReportReason
 COPIED_WITHOUT_CREDIT: ReportReason
 OTHER: ReportReason
+PANE_UNSPECIFIED: FilmPane
+CHART: FilmPane
+WATCH: FilmPane
+MEASURE: FilmPane
+BALANCE: FilmPane
 
 class BotCapDetail(_message.Message):
     __slots__ = ("vip_tier", "bot_cap", "bots", "next_vip_tier", "next_bot_cap")
@@ -393,7 +410,7 @@ class SkillDocument(_message.Message):
     def __init__(self, name: _Optional[str] = ..., markdown: _Optional[str] = ...) -> None: ...
 
 class StrategyTemplate(_message.Message):
-    __slots__ = ("template_id", "name", "description", "manifest", "code", "runtime_version", "money_card")
+    __slots__ = ("template_id", "name", "description", "manifest", "code", "runtime_version", "money_card", "version_id")
     TEMPLATE_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
@@ -401,6 +418,7 @@ class StrategyTemplate(_message.Message):
     CODE_FIELD_NUMBER: _ClassVar[int]
     RUNTIME_VERSION_FIELD_NUMBER: _ClassVar[int]
     MONEY_CARD_FIELD_NUMBER: _ClassVar[int]
+    VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     template_id: str
     name: str
     description: str
@@ -408,7 +426,8 @@ class StrategyTemplate(_message.Message):
     code: str
     runtime_version: str
     money_card: MoneyCard
-    def __init__(self, template_id: _Optional[str] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., manifest: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., code: _Optional[str] = ..., runtime_version: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ...) -> None: ...
+    version_id: str
+    def __init__(self, template_id: _Optional[str] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., manifest: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., code: _Optional[str] = ..., runtime_version: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., version_id: _Optional[str] = ...) -> None: ...
 
 class ListStrategyTemplatesRequest(_message.Message):
     __slots__ = ()
@@ -1101,14 +1120,16 @@ class BotActivityHour(_message.Message):
     def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., decisions: _Optional[int] = ..., fills: _Optional[int] = ..., expired: _Optional[int] = ...) -> None: ...
 
 class BotFunding(_message.Message):
-    __slots__ = ("subaccount_id", "subaccount_label", "initial_funding")
+    __slots__ = ("subaccount_id", "subaccount_label", "initial_funding", "added")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_LABEL_FIELD_NUMBER: _ClassVar[int]
     INITIAL_FUNDING_FIELD_NUMBER: _ClassVar[int]
+    ADDED_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     subaccount_label: str
     initial_funding: _containers.RepeatedCompositeFieldContainer[Money]
-    def __init__(self, subaccount_id: _Optional[int] = ..., subaccount_label: _Optional[str] = ..., initial_funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ...) -> None: ...
+    added: _containers.RepeatedCompositeFieldContainer[Money]
+    def __init__(self, subaccount_id: _Optional[int] = ..., subaccount_label: _Optional[str] = ..., initial_funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., added: _Optional[_Iterable[_Union[Money, _Mapping]]] = ...) -> None: ...
 
 class BotStatusCount(_message.Message):
     __slots__ = ("status", "count")
@@ -1241,6 +1262,118 @@ class GetBotFundsReturnResponse(_message.Message):
     FUNDS_RETURN_FIELD_NUMBER: _ClassVar[int]
     funds_return: BotFundsReturn
     def __init__(self, funds_return: _Optional[_Union[BotFundsReturn, _Mapping]] = ...) -> None: ...
+
+class BotFundingChange(_message.Message):
+    __slots__ = ("change_id", "bot_id", "status", "funding", "refusal", "requested_at", "completed_at", "delivery", "total_budget_before", "total_budget_requested")
+    class Status(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        STATUS_UNSPECIFIED: _ClassVar[BotFundingChange.Status]
+        FUNDING_CHANGE_PROCESSING: _ClassVar[BotFundingChange.Status]
+        FUNDING_CHANGE_COMPLETED: _ClassVar[BotFundingChange.Status]
+        FUNDING_CHANGE_REFUSED: _ClassVar[BotFundingChange.Status]
+    STATUS_UNSPECIFIED: BotFundingChange.Status
+    FUNDING_CHANGE_PROCESSING: BotFundingChange.Status
+    FUNDING_CHANGE_COMPLETED: BotFundingChange.Status
+    FUNDING_CHANGE_REFUSED: BotFundingChange.Status
+    class Refusal(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        REFUSAL_UNSPECIFIED: _ClassVar[BotFundingChange.Refusal]
+        SOURCE_INSUFFICIENT_FUNDS: _ClassVar[BotFundingChange.Refusal]
+        TRANSFER_NOT_SENT: _ClassVar[BotFundingChange.Refusal]
+        TRANSFER_NOT_READY: _ClassVar[BotFundingChange.Refusal]
+        ENVIRONMENT_RESET: _ClassVar[BotFundingChange.Refusal]
+        TRANSFER_REFUSED: _ClassVar[BotFundingChange.Refusal]
+    REFUSAL_UNSPECIFIED: BotFundingChange.Refusal
+    SOURCE_INSUFFICIENT_FUNDS: BotFundingChange.Refusal
+    TRANSFER_NOT_SENT: BotFundingChange.Refusal
+    TRANSFER_NOT_READY: BotFundingChange.Refusal
+    ENVIRONMENT_RESET: BotFundingChange.Refusal
+    TRANSFER_REFUSED: BotFundingChange.Refusal
+    class Delivery(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        DELIVERY_UNSPECIFIED: _ClassVar[BotFundingChange.Delivery]
+        DELIVERY_PENDING: _ClassVar[BotFundingChange.Delivery]
+        DELIVERED: _ClassVar[BotFundingChange.Delivery]
+        NOT_DELIVERED: _ClassVar[BotFundingChange.Delivery]
+    DELIVERY_UNSPECIFIED: BotFundingChange.Delivery
+    DELIVERY_PENDING: BotFundingChange.Delivery
+    DELIVERED: BotFundingChange.Delivery
+    NOT_DELIVERED: BotFundingChange.Delivery
+    CHANGE_ID_FIELD_NUMBER: _ClassVar[int]
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    FUNDING_FIELD_NUMBER: _ClassVar[int]
+    REFUSAL_FIELD_NUMBER: _ClassVar[int]
+    REQUESTED_AT_FIELD_NUMBER: _ClassVar[int]
+    COMPLETED_AT_FIELD_NUMBER: _ClassVar[int]
+    DELIVERY_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_BUDGET_BEFORE_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_BUDGET_REQUESTED_FIELD_NUMBER: _ClassVar[int]
+    change_id: int
+    bot_id: int
+    status: BotFundingChange.Status
+    funding: _containers.RepeatedCompositeFieldContainer[Money]
+    refusal: BotFundingChange.Refusal
+    requested_at: _timestamp_pb2.Timestamp
+    completed_at: _timestamp_pb2.Timestamp
+    delivery: BotFundingChange.Delivery
+    total_budget_before: Money
+    total_budget_requested: Money
+    def __init__(self, change_id: _Optional[int] = ..., bot_id: _Optional[int] = ..., status: _Optional[_Union[BotFundingChange.Status, str]] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., refusal: _Optional[_Union[BotFundingChange.Refusal, str]] = ..., requested_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., delivery: _Optional[_Union[BotFundingChange.Delivery, str]] = ..., total_budget_before: _Optional[_Union[Money, _Mapping]] = ..., total_budget_requested: _Optional[_Union[Money, _Mapping]] = ...) -> None: ...
+
+class AddBotFundsRequest(_message.Message):
+    __slots__ = ("bot_id", "funding", "idempotency_key", "total_budget", "validate_only")
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    FUNDING_FIELD_NUMBER: _ClassVar[int]
+    IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_BUDGET_FIELD_NUMBER: _ClassVar[int]
+    VALIDATE_ONLY_FIELD_NUMBER: _ClassVar[int]
+    bot_id: int
+    funding: _containers.RepeatedCompositeFieldContainer[Money]
+    idempotency_key: str
+    total_budget: Money
+    validate_only: bool
+    def __init__(self, bot_id: _Optional[int] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., idempotency_key: _Optional[str] = ..., total_budget: _Optional[_Union[Money, _Mapping]] = ..., validate_only: _Optional[bool] = ...) -> None: ...
+
+class AddBotFundsResponse(_message.Message):
+    __slots__ = ("change", "required_funding")
+    CHANGE_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_FUNDING_FIELD_NUMBER: _ClassVar[int]
+    change: BotFundingChange
+    required_funding: Money
+    def __init__(self, change: _Optional[_Union[BotFundingChange, _Mapping]] = ..., required_funding: _Optional[_Union[Money, _Mapping]] = ...) -> None: ...
+
+class GetBotFundingChangeRequest(_message.Message):
+    __slots__ = ("change_id", "bot_id")
+    CHANGE_ID_FIELD_NUMBER: _ClassVar[int]
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    change_id: int
+    bot_id: int
+    def __init__(self, change_id: _Optional[int] = ..., bot_id: _Optional[int] = ...) -> None: ...
+
+class GetBotFundingChangeResponse(_message.Message):
+    __slots__ = ("change",)
+    CHANGE_FIELD_NUMBER: _ClassVar[int]
+    change: BotFundingChange
+    def __init__(self, change: _Optional[_Union[BotFundingChange, _Mapping]] = ...) -> None: ...
+
+class ListBotFundingChangesRequest(_message.Message):
+    __slots__ = ("bot_id", "limit", "page_token")
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    bot_id: int
+    limit: int
+    page_token: str
+    def __init__(self, bot_id: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
+
+class ListBotFundingChangesResponse(_message.Message):
+    __slots__ = ("changes", "next_page_token")
+    CHANGES_FIELD_NUMBER: _ClassVar[int]
+    NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    changes: _containers.RepeatedCompositeFieldContainer[BotFundingChange]
+    next_page_token: str
+    def __init__(self, changes: _Optional[_Iterable[_Union[BotFundingChange, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class GetBotResponse(_message.Message):
     __slots__ = ("bot", "money_card", "settings", "decisions", "errors", "version")
@@ -1395,7 +1528,7 @@ class SourceSpan(_message.Message):
     def __init__(self, start_line: _Optional[int] = ..., end_line: _Optional[int] = ...) -> None: ...
 
 class Strategy(_message.Message):
-    __slots__ = ("strategy_id", "name", "revision", "head_version_id", "valid", "origin", "created_at", "updated_at", "bot", "markets", "summary", "listing")
+    __slots__ = ("strategy_id", "name", "revision", "head_version_id", "valid", "origin", "created_at", "updated_at", "bot", "markets", "summary", "listing", "scenarios")
     STRATEGY_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
@@ -1408,6 +1541,7 @@ class Strategy(_message.Message):
     MARKETS_FIELD_NUMBER: _ClassVar[int]
     SUMMARY_FIELD_NUMBER: _ClassVar[int]
     LISTING_FIELD_NUMBER: _ClassVar[int]
+    SCENARIOS_FIELD_NUMBER: _ClassVar[int]
     strategy_id: int
     name: str
     revision: int
@@ -1420,7 +1554,30 @@ class Strategy(_message.Message):
     markets: _containers.RepeatedScalarFieldContainer[str]
     summary: str
     listing: StrategyListing
-    def __init__(self, strategy_id: _Optional[int] = ..., name: _Optional[str] = ..., revision: _Optional[int] = ..., head_version_id: _Optional[str] = ..., valid: _Optional[bool] = ..., origin: _Optional[_Union[StrategyOrigin, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., bot: _Optional[_Union[StrategyBot, _Mapping]] = ..., markets: _Optional[_Iterable[str]] = ..., summary: _Optional[str] = ..., listing: _Optional[_Union[StrategyListing, _Mapping]] = ...) -> None: ...
+    scenarios: ScenarioTally
+    def __init__(self, strategy_id: _Optional[int] = ..., name: _Optional[str] = ..., revision: _Optional[int] = ..., head_version_id: _Optional[str] = ..., valid: _Optional[bool] = ..., origin: _Optional[_Union[StrategyOrigin, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., bot: _Optional[_Union[StrategyBot, _Mapping]] = ..., markets: _Optional[_Iterable[str]] = ..., summary: _Optional[str] = ..., listing: _Optional[_Union[StrategyListing, _Mapping]] = ..., scenarios: _Optional[_Union[ScenarioTally, _Mapping]] = ...) -> None: ...
+
+class ScenarioTally(_message.Message):
+    __slots__ = ("state", "total", "passed", "failed")
+    class State(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        STATE_UNSPECIFIED: _ClassVar[ScenarioTally.State]
+        NOT_RUN: _ClassVar[ScenarioTally.State]
+        RUNNING: _ClassVar[ScenarioTally.State]
+        DONE: _ClassVar[ScenarioTally.State]
+    STATE_UNSPECIFIED: ScenarioTally.State
+    NOT_RUN: ScenarioTally.State
+    RUNNING: ScenarioTally.State
+    DONE: ScenarioTally.State
+    STATE_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_FIELD_NUMBER: _ClassVar[int]
+    PASSED_FIELD_NUMBER: _ClassVar[int]
+    FAILED_FIELD_NUMBER: _ClassVar[int]
+    state: ScenarioTally.State
+    total: int
+    passed: int
+    failed: int
+    def __init__(self, state: _Optional[_Union[ScenarioTally.State, str]] = ..., total: _Optional[int] = ..., passed: _Optional[int] = ..., failed: _Optional[int] = ...) -> None: ...
 
 class StrategyListing(_message.Message):
     __slots__ = ("listing_id", "state", "version_id", "published_at", "hold_reason")
@@ -1483,7 +1640,7 @@ class StrategyDuplicateOrigin(_message.Message):
     def __init__(self, source_version_id: _Optional[str] = ...) -> None: ...
 
 class StrategyRevision(_message.Message):
-    __slots__ = ("revision", "version_id", "valid", "saved_at", "saved_by")
+    __slots__ = ("revision", "version_id", "valid", "saved_at", "saved_by", "scenarios")
     class SavedBy(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         SAVED_BY_UNSPECIFIED: _ClassVar[StrategyRevision.SavedBy]
@@ -1499,12 +1656,14 @@ class StrategyRevision(_message.Message):
     VALID_FIELD_NUMBER: _ClassVar[int]
     SAVED_AT_FIELD_NUMBER: _ClassVar[int]
     SAVED_BY_FIELD_NUMBER: _ClassVar[int]
+    SCENARIOS_FIELD_NUMBER: _ClassVar[int]
     revision: int
     version_id: str
     valid: bool
     saved_at: _timestamp_pb2.Timestamp
     saved_by: StrategyRevision.SavedBy
-    def __init__(self, revision: _Optional[int] = ..., version_id: _Optional[str] = ..., valid: _Optional[bool] = ..., saved_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., saved_by: _Optional[_Union[StrategyRevision.SavedBy, str]] = ...) -> None: ...
+    scenarios: ScenarioTally
+    def __init__(self, revision: _Optional[int] = ..., version_id: _Optional[str] = ..., valid: _Optional[bool] = ..., saved_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., saved_by: _Optional[_Union[StrategyRevision.SavedBy, str]] = ..., scenarios: _Optional[_Union[ScenarioTally, _Mapping]] = ...) -> None: ...
 
 class CreateStrategyRequest(_message.Message):
     __slots__ = ("name", "template_id", "version_id", "idempotency_key")
@@ -1967,3 +2126,923 @@ class GetCommunityStrategyResponse(_message.Message):
     STRATEGY_FIELD_NUMBER: _ClassVar[int]
     strategy: CommunityStrategy
     def __init__(self, strategy: _Optional[_Union[CommunityStrategy, _Mapping]] = ...) -> None: ...
+
+class GetStrategyFilmRequest(_message.Message):
+    __slots__ = ("version_id", "settings")
+    VERSION_ID_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_FIELD_NUMBER: _ClassVar[int]
+    version_id: str
+    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    def __init__(self, version_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ...) -> None: ...
+
+class GetStrategyFilmResponse(_message.Message):
+    __slots__ = ("film",)
+    FILM_FIELD_NUMBER: _ClassVar[int]
+    film: StrategyFilm
+    def __init__(self, film: _Optional[_Union[StrategyFilm, _Mapping]] = ...) -> None: ...
+
+class GetStrategyTemplateFilmRequest(_message.Message):
+    __slots__ = ("template_id",)
+    TEMPLATE_ID_FIELD_NUMBER: _ClassVar[int]
+    template_id: str
+    def __init__(self, template_id: _Optional[str] = ...) -> None: ...
+
+class GetStrategyTemplateFilmResponse(_message.Message):
+    __slots__ = ("film",)
+    FILM_FIELD_NUMBER: _ClassVar[int]
+    film: StrategyFilm
+    def __init__(self, film: _Optional[_Union[StrategyFilm, _Mapping]] = ...) -> None: ...
+
+class GetCommunityStrategyFilmRequest(_message.Message):
+    __slots__ = ("listing_id",)
+    LISTING_ID_FIELD_NUMBER: _ClassVar[int]
+    listing_id: int
+    def __init__(self, listing_id: _Optional[int] = ...) -> None: ...
+
+class GetCommunityStrategyFilmResponse(_message.Message):
+    __slots__ = ("film",)
+    FILM_FIELD_NUMBER: _ClassVar[int]
+    film: StrategyFilm
+    def __init__(self, film: _Optional[_Union[StrategyFilm, _Mapping]] = ...) -> None: ...
+
+class StrategyFilm(_message.Message):
+    __slots__ = ("status", "absent_reason", "version_id", "effective_settings", "default_settings_film", "film_id", "format", "data", "scenes")
+    class Status(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        STATUS_UNSPECIFIED: _ClassVar[StrategyFilm.Status]
+        READY: _ClassVar[StrategyFilm.Status]
+        PREPARING: _ClassVar[StrategyFilm.Status]
+        ABSENT: _ClassVar[StrategyFilm.Status]
+    STATUS_UNSPECIFIED: StrategyFilm.Status
+    READY: StrategyFilm.Status
+    PREPARING: StrategyFilm.Status
+    ABSENT: StrategyFilm.Status
+    class AbsentReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        ABSENT_REASON_UNSPECIFIED: _ClassVar[StrategyFilm.AbsentReason]
+        NOT_STARTED: _ClassVar[StrategyFilm.AbsentReason]
+        VERSION_NOT_READY: _ClassVar[StrategyFilm.AbsentReason]
+        SETTINGS_INCOMPLETE: _ClassVar[StrategyFilm.AbsentReason]
+        CANNOT_BE_SIMULATED: _ClassVar[StrategyFilm.AbsentReason]
+        NO_ACTION_ON_ANY_PATH: _ClassVar[StrategyFilm.AbsentReason]
+        FILM_CHECK_FAILED: _ClassVar[StrategyFilm.AbsentReason]
+        TOO_LARGE: _ClassVar[StrategyFilm.AbsentReason]
+        TIMED_OUT: _ClassVar[StrategyFilm.AbsentReason]
+        CHECKS_NOT_PASSED: _ClassVar[StrategyFilm.AbsentReason]
+        NARRATION_FAILED: _ClassVar[StrategyFilm.AbsentReason]
+        DAILY_LIMIT: _ClassVar[StrategyFilm.AbsentReason]
+    ABSENT_REASON_UNSPECIFIED: StrategyFilm.AbsentReason
+    NOT_STARTED: StrategyFilm.AbsentReason
+    VERSION_NOT_READY: StrategyFilm.AbsentReason
+    SETTINGS_INCOMPLETE: StrategyFilm.AbsentReason
+    CANNOT_BE_SIMULATED: StrategyFilm.AbsentReason
+    NO_ACTION_ON_ANY_PATH: StrategyFilm.AbsentReason
+    FILM_CHECK_FAILED: StrategyFilm.AbsentReason
+    TOO_LARGE: StrategyFilm.AbsentReason
+    TIMED_OUT: StrategyFilm.AbsentReason
+    CHECKS_NOT_PASSED: StrategyFilm.AbsentReason
+    NARRATION_FAILED: StrategyFilm.AbsentReason
+    DAILY_LIMIT: StrategyFilm.AbsentReason
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    ABSENT_REASON_FIELD_NUMBER: _ClassVar[int]
+    VERSION_ID_FIELD_NUMBER: _ClassVar[int]
+    EFFECTIVE_SETTINGS_FIELD_NUMBER: _ClassVar[int]
+    DEFAULT_SETTINGS_FILM_FIELD_NUMBER: _ClassVar[int]
+    FILM_ID_FIELD_NUMBER: _ClassVar[int]
+    FORMAT_FIELD_NUMBER: _ClassVar[int]
+    DATA_FIELD_NUMBER: _ClassVar[int]
+    SCENES_FIELD_NUMBER: _ClassVar[int]
+    status: StrategyFilm.Status
+    absent_reason: StrategyFilm.AbsentReason
+    version_id: str
+    effective_settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    default_settings_film: bool
+    film_id: str
+    format: int
+    data: FilmData
+    scenes: _containers.RepeatedCompositeFieldContainer[FilmScene]
+    def __init__(self, status: _Optional[_Union[StrategyFilm.Status, str]] = ..., absent_reason: _Optional[_Union[StrategyFilm.AbsentReason, str]] = ..., version_id: _Optional[str] = ..., effective_settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., default_settings_film: _Optional[bool] = ..., film_id: _Optional[str] = ..., format: _Optional[int] = ..., data: _Optional[_Union[FilmData, _Mapping]] = ..., scenes: _Optional[_Iterable[_Union[FilmScene, _Mapping]]] = ...) -> None: ...
+
+class FilmScene(_message.Message):
+    __slots__ = ("caption", "cue", "icon", "title", "duration_ms", "voice", "hook", "watch", "rule", "trade_moment", "fast_forward", "stretch", "primer", "close_up", "decision", "recap")
+    class Icon(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        ICON_UNSPECIFIED: _ClassVar[FilmScene.Icon]
+        BOT: _ClassVar[FilmScene.Icon]
+        WATCH: _ClassVar[FilmScene.Icon]
+        DIP: _ClassVar[FilmScene.Icon]
+        RISE: _ClassVar[FilmScene.Icon]
+        FALL: _ClassVar[FilmScene.Icon]
+        BUY: _ClassVar[FilmScene.Icon]
+        SELL: _ClassVar[FilmScene.Icon]
+        SWITCH: _ClassVar[FilmScene.Icon]
+        ZONE: _ClassVar[FilmScene.Icon]
+        CLOCK: _ClassVar[FilmScene.Icon]
+        FAST: _ClassVar[FilmScene.Icon]
+        WARNING: _ClassVar[FilmScene.Icon]
+        SHIELD: _ClassVar[FilmScene.Icon]
+        LOOP: _ClassVar[FilmScene.Icon]
+        CROWN: _ClassVar[FilmScene.Icon]
+        CASH: _ClassVar[FilmScene.Icon]
+        BOLT: _ClassVar[FilmScene.Icon]
+        FLAG: _ClassVar[FilmScene.Icon]
+    ICON_UNSPECIFIED: FilmScene.Icon
+    BOT: FilmScene.Icon
+    WATCH: FilmScene.Icon
+    DIP: FilmScene.Icon
+    RISE: FilmScene.Icon
+    FALL: FilmScene.Icon
+    BUY: FilmScene.Icon
+    SELL: FilmScene.Icon
+    SWITCH: FilmScene.Icon
+    ZONE: FilmScene.Icon
+    CLOCK: FilmScene.Icon
+    FAST: FilmScene.Icon
+    WARNING: FilmScene.Icon
+    SHIELD: FilmScene.Icon
+    LOOP: FilmScene.Icon
+    CROWN: FilmScene.Icon
+    CASH: FilmScene.Icon
+    BOLT: FilmScene.Icon
+    FLAG: FilmScene.Icon
+    CAPTION_FIELD_NUMBER: _ClassVar[int]
+    CUE_FIELD_NUMBER: _ClassVar[int]
+    ICON_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    VOICE_FIELD_NUMBER: _ClassVar[int]
+    HOOK_FIELD_NUMBER: _ClassVar[int]
+    WATCH_FIELD_NUMBER: _ClassVar[int]
+    RULE_FIELD_NUMBER: _ClassVar[int]
+    TRADE_MOMENT_FIELD_NUMBER: _ClassVar[int]
+    FAST_FORWARD_FIELD_NUMBER: _ClassVar[int]
+    STRETCH_FIELD_NUMBER: _ClassVar[int]
+    PRIMER_FIELD_NUMBER: _ClassVar[int]
+    CLOSE_UP_FIELD_NUMBER: _ClassVar[int]
+    DECISION_FIELD_NUMBER: _ClassVar[int]
+    RECAP_FIELD_NUMBER: _ClassVar[int]
+    caption: str
+    cue: str
+    icon: FilmScene.Icon
+    title: str
+    duration_ms: int
+    voice: FilmVoice
+    hook: FilmHookScene
+    watch: FilmWatchScene
+    rule: FilmRuleScene
+    trade_moment: FilmTradeMomentScene
+    fast_forward: FilmFastForwardScene
+    stretch: FilmStretchScene
+    primer: FilmPrimerScene
+    close_up: FilmCloseUpScene
+    decision: FilmDecisionScene
+    recap: FilmRecapScene
+    def __init__(self, caption: _Optional[str] = ..., cue: _Optional[str] = ..., icon: _Optional[_Union[FilmScene.Icon, str]] = ..., title: _Optional[str] = ..., duration_ms: _Optional[int] = ..., voice: _Optional[_Union[FilmVoice, _Mapping]] = ..., hook: _Optional[_Union[FilmHookScene, _Mapping]] = ..., watch: _Optional[_Union[FilmWatchScene, _Mapping]] = ..., rule: _Optional[_Union[FilmRuleScene, _Mapping]] = ..., trade_moment: _Optional[_Union[FilmTradeMomentScene, _Mapping]] = ..., fast_forward: _Optional[_Union[FilmFastForwardScene, _Mapping]] = ..., stretch: _Optional[_Union[FilmStretchScene, _Mapping]] = ..., primer: _Optional[_Union[FilmPrimerScene, _Mapping]] = ..., close_up: _Optional[_Union[FilmCloseUpScene, _Mapping]] = ..., decision: _Optional[_Union[FilmDecisionScene, _Mapping]] = ..., recap: _Optional[_Union[FilmRecapScene, _Mapping]] = ...) -> None: ...
+
+class FilmHookScene(_message.Message):
+    __slots__ = ("pictures",)
+    PICTURES_FIELD_NUMBER: _ClassVar[int]
+    pictures: _containers.RepeatedCompositeFieldContainer[FilmHookPicture]
+    def __init__(self, pictures: _Optional[_Iterable[_Union[FilmHookPicture, _Mapping]]] = ...) -> None: ...
+
+class FilmHookPicture(_message.Message):
+    __slots__ = ("icon", "coin", "label")
+    ICON_FIELD_NUMBER: _ClassVar[int]
+    COIN_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    icon: FilmScene.Icon
+    coin: str
+    label: str
+    def __init__(self, icon: _Optional[_Union[FilmScene.Icon, str]] = ..., coin: _Optional[str] = ..., label: _Optional[str] = ...) -> None: ...
+
+class FilmWatchScene(_message.Message):
+    __slots__ = ("pane", "series_ids", "level_ids", "range", "near_step_id", "tight")
+    PANE_FIELD_NUMBER: _ClassVar[int]
+    SERIES_IDS_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_IDS_FIELD_NUMBER: _ClassVar[int]
+    RANGE_FIELD_NUMBER: _ClassVar[int]
+    NEAR_STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    TIGHT_FIELD_NUMBER: _ClassVar[int]
+    pane: FilmPane
+    series_ids: _containers.RepeatedScalarFieldContainer[str]
+    level_ids: _containers.RepeatedScalarFieldContainer[str]
+    range: bool
+    near_step_id: str
+    tight: bool
+    def __init__(self, pane: _Optional[_Union[FilmPane, str]] = ..., series_ids: _Optional[_Iterable[str]] = ..., level_ids: _Optional[_Iterable[str]] = ..., range: _Optional[bool] = ..., near_step_id: _Optional[str] = ..., tight: _Optional[bool] = ...) -> None: ...
+
+class FilmRuleScene(_message.Message):
+    __slots__ = ("pane", "level_id", "side", "tone", "held")
+    class Side(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        SIDE_UNSPECIFIED: _ClassVar[FilmRuleScene.Side]
+        ABOVE: _ClassVar[FilmRuleScene.Side]
+        BELOW: _ClassVar[FilmRuleScene.Side]
+    SIDE_UNSPECIFIED: FilmRuleScene.Side
+    ABOVE: FilmRuleScene.Side
+    BELOW: FilmRuleScene.Side
+    class Tone(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        TONE_UNSPECIFIED: _ClassVar[FilmRuleScene.Tone]
+        BUY: _ClassVar[FilmRuleScene.Tone]
+        SELL: _ClassVar[FilmRuleScene.Tone]
+        NEUTRAL: _ClassVar[FilmRuleScene.Tone]
+    TONE_UNSPECIFIED: FilmRuleScene.Tone
+    BUY: FilmRuleScene.Tone
+    SELL: FilmRuleScene.Tone
+    NEUTRAL: FilmRuleScene.Tone
+    PANE_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    TONE_FIELD_NUMBER: _ClassVar[int]
+    HELD_FIELD_NUMBER: _ClassVar[int]
+    pane: FilmPane
+    level_id: str
+    side: FilmRuleScene.Side
+    tone: FilmRuleScene.Tone
+    held: bool
+    def __init__(self, pane: _Optional[_Union[FilmPane, str]] = ..., level_id: _Optional[str] = ..., side: _Optional[_Union[FilmRuleScene.Side, str]] = ..., tone: _Optional[_Union[FilmRuleScene.Tone, str]] = ..., held: _Optional[bool] = ...) -> None: ...
+
+class FilmTradeMomentScene(_message.Message):
+    __slots__ = ("pane", "step_id", "lead_step_id", "tight", "does")
+    class Does(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        DOES_UNSPECIFIED: _ClassVar[FilmTradeMomentScene.Does]
+        BUY: _ClassVar[FilmTradeMomentScene.Does]
+        SELL: _ClassVar[FilmTradeMomentScene.Does]
+        STOP_LOSS: _ClassVar[FilmTradeMomentScene.Does]
+        TAKE_PROFIT: _ClassVar[FilmTradeMomentScene.Does]
+    DOES_UNSPECIFIED: FilmTradeMomentScene.Does
+    BUY: FilmTradeMomentScene.Does
+    SELL: FilmTradeMomentScene.Does
+    STOP_LOSS: FilmTradeMomentScene.Does
+    TAKE_PROFIT: FilmTradeMomentScene.Does
+    PANE_FIELD_NUMBER: _ClassVar[int]
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    LEAD_STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    TIGHT_FIELD_NUMBER: _ClassVar[int]
+    DOES_FIELD_NUMBER: _ClassVar[int]
+    pane: FilmPane
+    step_id: str
+    lead_step_id: str
+    tight: bool
+    does: FilmTradeMomentScene.Does
+    def __init__(self, pane: _Optional[_Union[FilmPane, str]] = ..., step_id: _Optional[str] = ..., lead_step_id: _Optional[str] = ..., tight: _Optional[bool] = ..., does: _Optional[_Union[FilmTradeMomentScene.Does, str]] = ...) -> None: ...
+
+class FilmFastForwardScene(_message.Message):
+    __slots__ = ("pane",)
+    PANE_FIELD_NUMBER: _ClassVar[int]
+    pane: FilmPane
+    def __init__(self, pane: _Optional[_Union[FilmPane, str]] = ...) -> None: ...
+
+class FilmStretchScene(_message.Message):
+    __slots__ = ("pane", "stretch_id", "figure", "limit")
+    class Figure(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        FIGURE_UNSPECIFIED: _ClassVar[FilmStretchScene.Figure]
+        CHANGE: _ClassVar[FilmStretchScene.Figure]
+        LENGTH: _ClassVar[FilmStretchScene.Figure]
+    FIGURE_UNSPECIFIED: FilmStretchScene.Figure
+    CHANGE: FilmStretchScene.Figure
+    LENGTH: FilmStretchScene.Figure
+    class Limit(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        LIMIT_UNSPECIFIED: _ClassVar[FilmStretchScene.Limit]
+        STOP_LOSS: _ClassVar[FilmStretchScene.Limit]
+        NO_STOP_LOSS: _ClassVar[FilmStretchScene.Limit]
+    LIMIT_UNSPECIFIED: FilmStretchScene.Limit
+    STOP_LOSS: FilmStretchScene.Limit
+    NO_STOP_LOSS: FilmStretchScene.Limit
+    PANE_FIELD_NUMBER: _ClassVar[int]
+    STRETCH_ID_FIELD_NUMBER: _ClassVar[int]
+    FIGURE_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    pane: FilmPane
+    stretch_id: str
+    figure: FilmStretchScene.Figure
+    limit: FilmStretchScene.Limit
+    def __init__(self, pane: _Optional[_Union[FilmPane, str]] = ..., stretch_id: _Optional[str] = ..., figure: _Optional[_Union[FilmStretchScene.Figure, str]] = ..., limit: _Optional[_Union[FilmStretchScene.Limit, str]] = ...) -> None: ...
+
+class FilmPrimerScene(_message.Message):
+    __slots__ = ("primer",)
+    class Primer(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        PRIMER_UNSPECIFIED: _ClassVar[FilmPrimerScene.Primer]
+        MARKET_ORDER: _ClassVar[FilmPrimerScene.Primer]
+        LIMIT_ORDER: _ClassVar[FilmPrimerScene.Primer]
+        TAKE_PROFIT: _ClassVar[FilmPrimerScene.Primer]
+        STOP_LOSS: _ClassVar[FilmPrimerScene.Primer]
+        TRAILING_STOP: _ClassVar[FilmPrimerScene.Primer]
+        OCO: _ClassVar[FilmPrimerScene.Primer]
+        AVERAGE_PRICE: _ClassVar[FilmPrimerScene.Primer]
+        SHORT: _ClassVar[FilmPrimerScene.Primer]
+        FUNDING: _ClassVar[FilmPrimerScene.Primer]
+    PRIMER_UNSPECIFIED: FilmPrimerScene.Primer
+    MARKET_ORDER: FilmPrimerScene.Primer
+    LIMIT_ORDER: FilmPrimerScene.Primer
+    TAKE_PROFIT: FilmPrimerScene.Primer
+    STOP_LOSS: FilmPrimerScene.Primer
+    TRAILING_STOP: FilmPrimerScene.Primer
+    OCO: FilmPrimerScene.Primer
+    AVERAGE_PRICE: FilmPrimerScene.Primer
+    SHORT: FilmPrimerScene.Primer
+    FUNDING: FilmPrimerScene.Primer
+    PRIMER_FIELD_NUMBER: _ClassVar[int]
+    primer: FilmPrimerScene.Primer
+    def __init__(self, primer: _Optional[_Union[FilmPrimerScene.Primer, str]] = ...) -> None: ...
+
+class FilmCloseUpScene(_message.Message):
+    __slots__ = ("step_id",)
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    step_id: str
+    def __init__(self, step_id: _Optional[str] = ...) -> None: ...
+
+class FilmDecisionScene(_message.Message):
+    __slots__ = ("step_id", "readings")
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    READINGS_FIELD_NUMBER: _ClassVar[int]
+    step_id: str
+    readings: _containers.RepeatedCompositeFieldContainer[FilmReading]
+    def __init__(self, step_id: _Optional[str] = ..., readings: _Optional[_Iterable[_Union[FilmReading, _Mapping]]] = ...) -> None: ...
+
+class FilmReading(_message.Message):
+    __slots__ = ("label", "value_key", "limit_key", "pass_key", "bound", "unit")
+    class Bound(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        BOUND_UNSPECIFIED: _ClassVar[FilmReading.Bound]
+        AT_MOST: _ClassVar[FilmReading.Bound]
+        AT_LEAST: _ClassVar[FilmReading.Bound]
+    BOUND_UNSPECIFIED: FilmReading.Bound
+    AT_MOST: FilmReading.Bound
+    AT_LEAST: FilmReading.Bound
+    class Unit(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        UNIT_UNSPECIFIED: _ClassVar[FilmReading.Unit]
+        BPS: _ClassVar[FilmReading.Unit]
+        PERCENT: _ClassVar[FilmReading.Unit]
+    UNIT_UNSPECIFIED: FilmReading.Unit
+    BPS: FilmReading.Unit
+    PERCENT: FilmReading.Unit
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    VALUE_KEY_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_KEY_FIELD_NUMBER: _ClassVar[int]
+    PASS_KEY_FIELD_NUMBER: _ClassVar[int]
+    BOUND_FIELD_NUMBER: _ClassVar[int]
+    UNIT_FIELD_NUMBER: _ClassVar[int]
+    label: str
+    value_key: str
+    limit_key: str
+    pass_key: str
+    bound: FilmReading.Bound
+    unit: FilmReading.Unit
+    def __init__(self, label: _Optional[str] = ..., value_key: _Optional[str] = ..., limit_key: _Optional[str] = ..., pass_key: _Optional[str] = ..., bound: _Optional[_Union[FilmReading.Bound, str]] = ..., unit: _Optional[_Union[FilmReading.Unit, str]] = ...) -> None: ...
+
+class FilmRecapScene(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class FilmVoice(_message.Message):
+    __slots__ = ("url", "url_expires_at", "start_ms", "duration_ms", "word_start_ms", "word_end_ms")
+    URL_FIELD_NUMBER: _ClassVar[int]
+    URL_EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
+    START_MS_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    WORD_START_MS_FIELD_NUMBER: _ClassVar[int]
+    WORD_END_MS_FIELD_NUMBER: _ClassVar[int]
+    url: str
+    url_expires_at: _timestamp_pb2.Timestamp
+    start_ms: int
+    duration_ms: int
+    word_start_ms: _containers.RepeatedScalarFieldContainer[int]
+    word_end_ms: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, url: _Optional[str] = ..., url_expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., start_ms: _Optional[int] = ..., duration_ms: _Optional[int] = ..., word_start_ms: _Optional[_Iterable[int]] = ..., word_end_ms: _Optional[_Iterable[int]] = ...) -> None: ...
+
+class FilmData(_message.Message):
+    __slots__ = ("start_ts_sec", "end_ts_sec", "slots", "markets", "charts", "lines", "lines_left_out", "levels", "levels_left_out", "marks", "mark_counts", "steps", "biggest_fall", "longest_wait", "best_run", "biggest_held_fall", "recap", "stop_state", "risks", "coins", "checks", "not_shown", "tape")
+    class StopState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        STOP_STATE_UNSPECIFIED: _ClassVar[FilmData.StopState]
+        SEEN: _ClassVar[FilmData.StopState]
+        NONE: _ClassVar[FilmData.StopState]
+        UNKNOWN: _ClassVar[FilmData.StopState]
+        BOT_RUN: _ClassVar[FilmData.StopState]
+    STOP_STATE_UNSPECIFIED: FilmData.StopState
+    SEEN: FilmData.StopState
+    NONE: FilmData.StopState
+    UNKNOWN: FilmData.StopState
+    BOT_RUN: FilmData.StopState
+    class Risk(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        RISK_UNSPECIFIED: _ClassVar[FilmData.Risk]
+        FELL_WHILE_HOLDING: _ClassVar[FilmData.Risk]
+        FEES_ATE_THE_GAIN: _ClassVar[FilmData.Risk]
+        NO_STOP: _ClassVar[FilmData.Risk]
+        LONG_WAITS: _ClassVar[FilmData.Risk]
+        STOPPED_OUT_AT_A_LOSS: _ClassVar[FilmData.Risk]
+    RISK_UNSPECIFIED: FilmData.Risk
+    FELL_WHILE_HOLDING: FilmData.Risk
+    FEES_ATE_THE_GAIN: FilmData.Risk
+    NO_STOP: FilmData.Risk
+    LONG_WAITS: FilmData.Risk
+    STOPPED_OUT_AT_A_LOSS: FilmData.Risk
+    START_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    END_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    SLOTS_FIELD_NUMBER: _ClassVar[int]
+    MARKETS_FIELD_NUMBER: _ClassVar[int]
+    CHARTS_FIELD_NUMBER: _ClassVar[int]
+    LINES_FIELD_NUMBER: _ClassVar[int]
+    LINES_LEFT_OUT_FIELD_NUMBER: _ClassVar[int]
+    LEVELS_FIELD_NUMBER: _ClassVar[int]
+    LEVELS_LEFT_OUT_FIELD_NUMBER: _ClassVar[int]
+    MARKS_FIELD_NUMBER: _ClassVar[int]
+    MARK_COUNTS_FIELD_NUMBER: _ClassVar[int]
+    STEPS_FIELD_NUMBER: _ClassVar[int]
+    BIGGEST_FALL_FIELD_NUMBER: _ClassVar[int]
+    LONGEST_WAIT_FIELD_NUMBER: _ClassVar[int]
+    BEST_RUN_FIELD_NUMBER: _ClassVar[int]
+    BIGGEST_HELD_FALL_FIELD_NUMBER: _ClassVar[int]
+    RECAP_FIELD_NUMBER: _ClassVar[int]
+    STOP_STATE_FIELD_NUMBER: _ClassVar[int]
+    RISKS_FIELD_NUMBER: _ClassVar[int]
+    COINS_FIELD_NUMBER: _ClassVar[int]
+    CHECKS_FIELD_NUMBER: _ClassVar[int]
+    NOT_SHOWN_FIELD_NUMBER: _ClassVar[int]
+    TAPE_FIELD_NUMBER: _ClassVar[int]
+    start_ts_sec: int
+    end_ts_sec: int
+    slots: int
+    markets: _containers.RepeatedScalarFieldContainer[str]
+    charts: _containers.RepeatedCompositeFieldContainer[FilmChart]
+    lines: _containers.RepeatedCompositeFieldContainer[FilmLine]
+    lines_left_out: int
+    levels: _containers.RepeatedCompositeFieldContainer[FilmLevel]
+    levels_left_out: int
+    marks: _containers.RepeatedCompositeFieldContainer[FilmMark]
+    mark_counts: _containers.RepeatedCompositeFieldContainer[FilmMarkCount]
+    steps: _containers.RepeatedCompositeFieldContainer[FilmStep]
+    biggest_fall: FilmStretch
+    longest_wait: FilmStretch
+    best_run: FilmStretch
+    biggest_held_fall: FilmHeldFall
+    recap: FilmRecap
+    stop_state: FilmData.StopState
+    risks: _containers.RepeatedCompositeFieldContainer[FilmRisk]
+    coins: _containers.RepeatedCompositeFieldContainer[FilmCoin]
+    checks: _containers.RepeatedScalarFieldContainer[str]
+    not_shown: _containers.RepeatedCompositeFieldContainer[FilmNotShown]
+    tape: FilmTape
+    def __init__(self, start_ts_sec: _Optional[int] = ..., end_ts_sec: _Optional[int] = ..., slots: _Optional[int] = ..., markets: _Optional[_Iterable[str]] = ..., charts: _Optional[_Iterable[_Union[FilmChart, _Mapping]]] = ..., lines: _Optional[_Iterable[_Union[FilmLine, _Mapping]]] = ..., lines_left_out: _Optional[int] = ..., levels: _Optional[_Iterable[_Union[FilmLevel, _Mapping]]] = ..., levels_left_out: _Optional[int] = ..., marks: _Optional[_Iterable[_Union[FilmMark, _Mapping]]] = ..., mark_counts: _Optional[_Iterable[_Union[FilmMarkCount, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[FilmStep, _Mapping]]] = ..., biggest_fall: _Optional[_Union[FilmStretch, _Mapping]] = ..., longest_wait: _Optional[_Union[FilmStretch, _Mapping]] = ..., best_run: _Optional[_Union[FilmStretch, _Mapping]] = ..., biggest_held_fall: _Optional[_Union[FilmHeldFall, _Mapping]] = ..., recap: _Optional[_Union[FilmRecap, _Mapping]] = ..., stop_state: _Optional[_Union[FilmData.StopState, str]] = ..., risks: _Optional[_Iterable[_Union[FilmRisk, _Mapping]]] = ..., coins: _Optional[_Iterable[_Union[FilmCoin, _Mapping]]] = ..., checks: _Optional[_Iterable[str]] = ..., not_shown: _Optional[_Iterable[_Union[FilmNotShown, _Mapping]]] = ..., tape: _Optional[_Union[FilmTape, _Mapping]] = ...) -> None: ...
+
+class FilmChart(_message.Message):
+    __slots__ = ("id", "line_ids")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    LINE_IDS_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    line_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, id: _Optional[str] = ..., line_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class FilmLine(_message.Message):
+    __slots__ = ("id", "kind", "chart_id", "market", "indicator", "timeframe", "parameters", "extra", "drawn")
+    class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        KIND_UNSPECIFIED: _ClassVar[FilmLine.Kind]
+        PRICE: _ClassVar[FilmLine.Kind]
+        INDICATOR: _ClassVar[FilmLine.Kind]
+        BALANCE: _ClassVar[FilmLine.Kind]
+    KIND_UNSPECIFIED: FilmLine.Kind
+    PRICE: FilmLine.Kind
+    INDICATOR: FilmLine.Kind
+    BALANCE: FilmLine.Kind
+    ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    CHART_ID_FIELD_NUMBER: _ClassVar[int]
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    INDICATOR_FIELD_NUMBER: _ClassVar[int]
+    TIMEFRAME_FIELD_NUMBER: _ClassVar[int]
+    PARAMETERS_FIELD_NUMBER: _ClassVar[int]
+    EXTRA_FIELD_NUMBER: _ClassVar[int]
+    DRAWN_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    kind: FilmLine.Kind
+    chart_id: str
+    market: str
+    indicator: str
+    timeframe: str
+    parameters: _containers.RepeatedScalarFieldContainer[str]
+    extra: str
+    drawn: FilmDrawn
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[_Union[FilmLine.Kind, str]] = ..., chart_id: _Optional[str] = ..., market: _Optional[str] = ..., indicator: _Optional[str] = ..., timeframe: _Optional[str] = ..., parameters: _Optional[_Iterable[str]] = ..., extra: _Optional[str] = ..., drawn: _Optional[_Union[FilmDrawn, _Mapping]] = ...) -> None: ...
+
+class FilmDrawn(_message.Message):
+    __slots__ = ("mins", "maxs", "max_first", "at_steps", "from_slot")
+    MINS_FIELD_NUMBER: _ClassVar[int]
+    MAXS_FIELD_NUMBER: _ClassVar[int]
+    MAX_FIRST_FIELD_NUMBER: _ClassVar[int]
+    AT_STEPS_FIELD_NUMBER: _ClassVar[int]
+    FROM_SLOT_FIELD_NUMBER: _ClassVar[int]
+    mins: _containers.RepeatedScalarFieldContainer[str]
+    maxs: _containers.RepeatedScalarFieldContainer[str]
+    max_first: _containers.RepeatedScalarFieldContainer[bool]
+    at_steps: _containers.RepeatedScalarFieldContainer[str]
+    from_slot: int
+    def __init__(self, mins: _Optional[_Iterable[str]] = ..., maxs: _Optional[_Iterable[str]] = ..., max_first: _Optional[_Iterable[bool]] = ..., at_steps: _Optional[_Iterable[str]] = ..., from_slot: _Optional[int] = ...) -> None: ...
+
+class FilmLevel(_message.Message):
+    __slots__ = ("id", "kind", "oco_leg", "market", "side", "above", "chart_id", "reason", "placed_ts_sec", "spans", "moving", "end", "end_ts_sec", "line_id", "condition")
+    class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        KIND_UNSPECIFIED: _ClassVar[FilmLevel.Kind]
+        WATCH: _ClassVar[FilmLevel.Kind]
+        LIMIT: _ClassVar[FilmLevel.Kind]
+        STOP_LOSS: _ClassVar[FilmLevel.Kind]
+        TAKE_PROFIT: _ClassVar[FilmLevel.Kind]
+        TRAILING_STOP: _ClassVar[FilmLevel.Kind]
+        TWAP: _ClassVar[FilmLevel.Kind]
+        THRESHOLD: _ClassVar[FilmLevel.Kind]
+        BOT_STOP: _ClassVar[FilmLevel.Kind]
+        BOT_TAKE_PROFIT: _ClassVar[FilmLevel.Kind]
+    KIND_UNSPECIFIED: FilmLevel.Kind
+    WATCH: FilmLevel.Kind
+    LIMIT: FilmLevel.Kind
+    STOP_LOSS: FilmLevel.Kind
+    TAKE_PROFIT: FilmLevel.Kind
+    TRAILING_STOP: FilmLevel.Kind
+    TWAP: FilmLevel.Kind
+    THRESHOLD: FilmLevel.Kind
+    BOT_STOP: FilmLevel.Kind
+    BOT_TAKE_PROFIT: FilmLevel.Kind
+    class End(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        END_UNSPECIFIED: _ClassVar[FilmLevel.End]
+        FILLED: _ClassVar[FilmLevel.End]
+        FIRED: _ClassVar[FilmLevel.End]
+        COMPLETED: _ClassVar[FilmLevel.End]
+        CANCELLED: _ClassVar[FilmLevel.End]
+        EXPIRED: _ClassVar[FilmLevel.End]
+        FAILED: _ClassVar[FilmLevel.End]
+        CROSSED: _ClassVar[FilmLevel.End]
+        REMOVED: _ClassVar[FilmLevel.End]
+        WINDOW_END: _ClassVar[FilmLevel.End]
+    END_UNSPECIFIED: FilmLevel.End
+    FILLED: FilmLevel.End
+    FIRED: FilmLevel.End
+    COMPLETED: FilmLevel.End
+    CANCELLED: FilmLevel.End
+    EXPIRED: FilmLevel.End
+    FAILED: FilmLevel.End
+    CROSSED: FilmLevel.End
+    REMOVED: FilmLevel.End
+    WINDOW_END: FilmLevel.End
+    ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    OCO_LEG_FIELD_NUMBER: _ClassVar[int]
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    ABOVE_FIELD_NUMBER: _ClassVar[int]
+    CHART_ID_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    PLACED_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    SPANS_FIELD_NUMBER: _ClassVar[int]
+    MOVING_FIELD_NUMBER: _ClassVar[int]
+    END_FIELD_NUMBER: _ClassVar[int]
+    END_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    LINE_ID_FIELD_NUMBER: _ClassVar[int]
+    CONDITION_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    kind: FilmLevel.Kind
+    oco_leg: bool
+    market: str
+    side: OrderSide
+    above: bool
+    chart_id: str
+    reason: str
+    placed_ts_sec: int
+    spans: _containers.RepeatedCompositeFieldContainer[FilmSpan]
+    moving: FilmDrawn
+    end: FilmLevel.End
+    end_ts_sec: int
+    line_id: str
+    condition: str
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[_Union[FilmLevel.Kind, str]] = ..., oco_leg: _Optional[bool] = ..., market: _Optional[str] = ..., side: _Optional[_Union[OrderSide, str]] = ..., above: _Optional[bool] = ..., chart_id: _Optional[str] = ..., reason: _Optional[str] = ..., placed_ts_sec: _Optional[int] = ..., spans: _Optional[_Iterable[_Union[FilmSpan, _Mapping]]] = ..., moving: _Optional[_Union[FilmDrawn, _Mapping]] = ..., end: _Optional[_Union[FilmLevel.End, str]] = ..., end_ts_sec: _Optional[int] = ..., line_id: _Optional[str] = ..., condition: _Optional[str] = ...) -> None: ...
+
+class FilmSpan(_message.Message):
+    __slots__ = ("from_ts_sec", "to_ts_sec", "price")
+    FROM_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    TO_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    PRICE_FIELD_NUMBER: _ClassVar[int]
+    from_ts_sec: int
+    to_ts_sec: int
+    price: str
+    def __init__(self, from_ts_sec: _Optional[int] = ..., to_ts_sec: _Optional[int] = ..., price: _Optional[str] = ...) -> None: ...
+
+class FilmMark(_message.Message):
+    __slots__ = ("ts_sec", "market", "side", "price", "qty", "step_id")
+    TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    PRICE_FIELD_NUMBER: _ClassVar[int]
+    QTY_FIELD_NUMBER: _ClassVar[int]
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    ts_sec: int
+    market: int
+    side: OrderSide
+    price: str
+    qty: str
+    step_id: str
+    def __init__(self, ts_sec: _Optional[int] = ..., market: _Optional[int] = ..., side: _Optional[_Union[OrderSide, str]] = ..., price: _Optional[str] = ..., qty: _Optional[str] = ..., step_id: _Optional[str] = ...) -> None: ...
+
+class FilmMarkCount(_message.Message):
+    __slots__ = ("slot", "market", "side", "fills")
+    SLOT_FIELD_NUMBER: _ClassVar[int]
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    FILLS_FIELD_NUMBER: _ClassVar[int]
+    slot: int
+    market: int
+    side: OrderSide
+    fills: int
+    def __init__(self, slot: _Optional[int] = ..., market: _Optional[int] = ..., side: _Optional[_Union[OrderSide, str]] = ..., fills: _Optional[int] = ...) -> None: ...
+
+class FilmStep(_message.Message):
+    __slots__ = ("id", "kind", "ts_sec", "last_ts_sec", "actions", "log", "placed_by_step_id", "level_id", "causes")
+    class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        KIND_UNSPECIFIED: _ClassVar[FilmStep.Kind]
+        BUY: _ClassVar[FilmStep.Kind]
+        SELL: _ClassVar[FilmStep.Kind]
+        SWITCH: _ClassVar[FilmStep.Kind]
+        PLACE: _ClassVar[FilmStep.Kind]
+        SKIP: _ClassVar[FilmStep.Kind]
+        LIMIT_FILL: _ClassVar[FilmStep.Kind]
+        STOP_LOSS: _ClassVar[FilmStep.Kind]
+        TAKE_PROFIT: _ClassVar[FilmStep.Kind]
+        TRAILING_STOP: _ClassVar[FilmStep.Kind]
+        TWAP: _ClassVar[FilmStep.Kind]
+    KIND_UNSPECIFIED: FilmStep.Kind
+    BUY: FilmStep.Kind
+    SELL: FilmStep.Kind
+    SWITCH: FilmStep.Kind
+    PLACE: FilmStep.Kind
+    SKIP: FilmStep.Kind
+    LIMIT_FILL: FilmStep.Kind
+    STOP_LOSS: FilmStep.Kind
+    TAKE_PROFIT: FilmStep.Kind
+    TRAILING_STOP: FilmStep.Kind
+    TWAP: FilmStep.Kind
+    ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    LAST_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    ACTIONS_FIELD_NUMBER: _ClassVar[int]
+    LOG_FIELD_NUMBER: _ClassVar[int]
+    PLACED_BY_STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
+    CAUSES_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    kind: FilmStep.Kind
+    ts_sec: int
+    last_ts_sec: int
+    actions: _containers.RepeatedCompositeFieldContainer[FilmStepAction]
+    log: str
+    placed_by_step_id: str
+    level_id: str
+    causes: _containers.RepeatedCompositeFieldContainer[FilmCause]
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[_Union[FilmStep.Kind, str]] = ..., ts_sec: _Optional[int] = ..., last_ts_sec: _Optional[int] = ..., actions: _Optional[_Iterable[_Union[FilmStepAction, _Mapping]]] = ..., log: _Optional[str] = ..., placed_by_step_id: _Optional[str] = ..., level_id: _Optional[str] = ..., causes: _Optional[_Iterable[_Union[FilmCause, _Mapping]]] = ...) -> None: ...
+
+class FilmStepAction(_message.Message):
+    __slots__ = ("side", "market", "what", "reason", "level_id")
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    WHAT_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
+    side: OrderSide
+    market: str
+    what: str
+    reason: str
+    level_id: str
+    def __init__(self, side: _Optional[_Union[OrderSide, str]] = ..., market: _Optional[str] = ..., what: _Optional[str] = ..., reason: _Optional[str] = ..., level_id: _Optional[str] = ...) -> None: ...
+
+class FilmCause(_message.Message):
+    __slots__ = ("line_id", "level_id", "other_line_id", "above")
+    LINE_ID_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
+    OTHER_LINE_ID_FIELD_NUMBER: _ClassVar[int]
+    ABOVE_FIELD_NUMBER: _ClassVar[int]
+    line_id: str
+    level_id: str
+    other_line_id: str
+    above: bool
+    def __init__(self, line_id: _Optional[str] = ..., level_id: _Optional[str] = ..., other_line_id: _Optional[str] = ..., above: _Optional[bool] = ...) -> None: ...
+
+class FilmStretch(_message.Message):
+    __slots__ = ("from_ts_sec", "from_value", "to_ts_sec", "to_value")
+    FROM_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    FROM_VALUE_FIELD_NUMBER: _ClassVar[int]
+    TO_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    TO_VALUE_FIELD_NUMBER: _ClassVar[int]
+    from_ts_sec: int
+    from_value: str
+    to_ts_sec: int
+    to_value: str
+    def __init__(self, from_ts_sec: _Optional[int] = ..., from_value: _Optional[str] = ..., to_ts_sec: _Optional[int] = ..., to_value: _Optional[str] = ...) -> None: ...
+
+class FilmHeldFall(_message.Message):
+    __slots__ = ("market", "fall")
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    FALL_FIELD_NUMBER: _ClassVar[int]
+    market: int
+    fall: FilmStretch
+    def __init__(self, market: _Optional[int] = ..., fall: _Optional[_Union[FilmStretch, _Mapping]] = ...) -> None: ...
+
+class FilmRecap(_message.Message):
+    __slots__ = ("filled_orders", "closes_held", "closes", "upside")
+    FILLED_ORDERS_FIELD_NUMBER: _ClassVar[int]
+    CLOSES_HELD_FIELD_NUMBER: _ClassVar[int]
+    CLOSES_FIELD_NUMBER: _ClassVar[int]
+    UPSIDE_FIELD_NUMBER: _ClassVar[int]
+    filled_orders: int
+    closes_held: int
+    closes: int
+    upside: bool
+    def __init__(self, filled_orders: _Optional[int] = ..., closes_held: _Optional[int] = ..., closes: _Optional[int] = ..., upside: _Optional[bool] = ...) -> None: ...
+
+class FilmRisk(_message.Message):
+    __slots__ = ("risk", "title", "sentence")
+    RISK_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    SENTENCE_FIELD_NUMBER: _ClassVar[int]
+    risk: FilmData.Risk
+    title: str
+    sentence: str
+    def __init__(self, risk: _Optional[_Union[FilmData.Risk, str]] = ..., title: _Optional[str] = ..., sentence: _Optional[str] = ...) -> None: ...
+
+class FilmCoin(_message.Message):
+    __slots__ = ("asset", "market")
+    ASSET_FIELD_NUMBER: _ClassVar[int]
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    asset: str
+    market: str
+    def __init__(self, asset: _Optional[str] = ..., market: _Optional[str] = ...) -> None: ...
+
+class FilmNotShown(_message.Message):
+    __slots__ = ("label",)
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    label: str
+    def __init__(self, label: _Optional[str] = ...) -> None: ...
+
+class FilmTape(_message.Message):
+    __slots__ = ("tick_size", "step_size", "base_ticks", "feed_latency_ms", "order_latency_ms", "settlement_delay_ms", "interval_ms", "counts", "tape", "close_ups", "moments", "levels", "mark_offset_ms", "step_offset_ms", "start_ms", "end_ms", "settings", "trades_read", "snapshots", "plot_keys")
+    TICK_SIZE_FIELD_NUMBER: _ClassVar[int]
+    STEP_SIZE_FIELD_NUMBER: _ClassVar[int]
+    BASE_TICKS_FIELD_NUMBER: _ClassVar[int]
+    FEED_LATENCY_MS_FIELD_NUMBER: _ClassVar[int]
+    ORDER_LATENCY_MS_FIELD_NUMBER: _ClassVar[int]
+    SETTLEMENT_DELAY_MS_FIELD_NUMBER: _ClassVar[int]
+    INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
+    COUNTS_FIELD_NUMBER: _ClassVar[int]
+    TAPE_FIELD_NUMBER: _ClassVar[int]
+    CLOSE_UPS_FIELD_NUMBER: _ClassVar[int]
+    MOMENTS_FIELD_NUMBER: _ClassVar[int]
+    LEVELS_FIELD_NUMBER: _ClassVar[int]
+    MARK_OFFSET_MS_FIELD_NUMBER: _ClassVar[int]
+    STEP_OFFSET_MS_FIELD_NUMBER: _ClassVar[int]
+    START_MS_FIELD_NUMBER: _ClassVar[int]
+    END_MS_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_FIELD_NUMBER: _ClassVar[int]
+    TRADES_READ_FIELD_NUMBER: _ClassVar[int]
+    SNAPSHOTS_FIELD_NUMBER: _ClassVar[int]
+    PLOT_KEYS_FIELD_NUMBER: _ClassVar[int]
+    tick_size: str
+    step_size: str
+    base_ticks: int
+    feed_latency_ms: int
+    order_latency_ms: int
+    settlement_delay_ms: int
+    interval_ms: int
+    counts: FilmTapeCounts
+    tape: _containers.RepeatedScalarFieldContainer[int]
+    close_ups: _containers.RepeatedCompositeFieldContainer[FilmCloseUp]
+    moments: _containers.RepeatedCompositeFieldContainer[FilmTapeMoment]
+    levels: _containers.RepeatedCompositeFieldContainer[FilmTapeLevel]
+    mark_offset_ms: _containers.RepeatedScalarFieldContainer[int]
+    step_offset_ms: _containers.RepeatedScalarFieldContainer[int]
+    start_ms: int
+    end_ms: int
+    settings: _containers.RepeatedCompositeFieldContainer[FilmTapeSetting]
+    trades_read: int
+    snapshots: _containers.RepeatedCompositeFieldContainer[FilmTapeSnapshot]
+    plot_keys: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, tick_size: _Optional[str] = ..., step_size: _Optional[str] = ..., base_ticks: _Optional[int] = ..., feed_latency_ms: _Optional[int] = ..., order_latency_ms: _Optional[int] = ..., settlement_delay_ms: _Optional[int] = ..., interval_ms: _Optional[int] = ..., counts: _Optional[_Union[FilmTapeCounts, _Mapping]] = ..., tape: _Optional[_Iterable[int]] = ..., close_ups: _Optional[_Iterable[_Union[FilmCloseUp, _Mapping]]] = ..., moments: _Optional[_Iterable[_Union[FilmTapeMoment, _Mapping]]] = ..., levels: _Optional[_Iterable[_Union[FilmTapeLevel, _Mapping]]] = ..., mark_offset_ms: _Optional[_Iterable[int]] = ..., step_offset_ms: _Optional[_Iterable[int]] = ..., start_ms: _Optional[int] = ..., end_ms: _Optional[int] = ..., settings: _Optional[_Iterable[_Union[FilmTapeSetting, _Mapping]]] = ..., trades_read: _Optional[int] = ..., snapshots: _Optional[_Iterable[_Union[FilmTapeSnapshot, _Mapping]]] = ..., plot_keys: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class FilmTapeCounts(_message.Message):
+    __slots__ = ("quotes", "trades", "calls", "replaced", "dropped")
+    QUOTES_FIELD_NUMBER: _ClassVar[int]
+    TRADES_FIELD_NUMBER: _ClassVar[int]
+    CALLS_FIELD_NUMBER: _ClassVar[int]
+    REPLACED_FIELD_NUMBER: _ClassVar[int]
+    DROPPED_FIELD_NUMBER: _ClassVar[int]
+    quotes: int
+    trades: int
+    calls: int
+    replaced: int
+    dropped: int
+    def __init__(self, quotes: _Optional[int] = ..., trades: _Optional[int] = ..., calls: _Optional[int] = ..., replaced: _Optional[int] = ..., dropped: _Optional[int] = ...) -> None: ...
+
+class FilmCloseUp(_message.Message):
+    __slots__ = ("step_id", "start_ms", "end_ms", "counts", "quotes", "trades", "calls", "slots", "call_step_ids", "readings")
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    START_MS_FIELD_NUMBER: _ClassVar[int]
+    END_MS_FIELD_NUMBER: _ClassVar[int]
+    COUNTS_FIELD_NUMBER: _ClassVar[int]
+    QUOTES_FIELD_NUMBER: _ClassVar[int]
+    TRADES_FIELD_NUMBER: _ClassVar[int]
+    CALLS_FIELD_NUMBER: _ClassVar[int]
+    SLOTS_FIELD_NUMBER: _ClassVar[int]
+    CALL_STEP_IDS_FIELD_NUMBER: _ClassVar[int]
+    READINGS_FIELD_NUMBER: _ClassVar[int]
+    step_id: str
+    start_ms: int
+    end_ms: int
+    counts: FilmTapeCounts
+    quotes: _containers.RepeatedScalarFieldContainer[int]
+    trades: _containers.RepeatedScalarFieldContainer[int]
+    calls: _containers.RepeatedScalarFieldContainer[int]
+    slots: _containers.RepeatedScalarFieldContainer[int]
+    call_step_ids: _containers.RepeatedScalarFieldContainer[str]
+    readings: _containers.RepeatedCompositeFieldContainer[FilmCallReadings]
+    def __init__(self, step_id: _Optional[str] = ..., start_ms: _Optional[int] = ..., end_ms: _Optional[int] = ..., counts: _Optional[_Union[FilmTapeCounts, _Mapping]] = ..., quotes: _Optional[_Iterable[int]] = ..., trades: _Optional[_Iterable[int]] = ..., calls: _Optional[_Iterable[int]] = ..., slots: _Optional[_Iterable[int]] = ..., call_step_ids: _Optional[_Iterable[str]] = ..., readings: _Optional[_Iterable[_Union[FilmCallReadings, _Mapping]]] = ...) -> None: ...
+
+class FilmCallReadings(_message.Message):
+    __slots__ = ("call_index", "values")
+    CALL_INDEX_FIELD_NUMBER: _ClassVar[int]
+    VALUES_FIELD_NUMBER: _ClassVar[int]
+    call_index: int
+    values: _containers.RepeatedCompositeFieldContainer[FilmTapeReading]
+    def __init__(self, call_index: _Optional[int] = ..., values: _Optional[_Iterable[_Union[FilmTapeReading, _Mapping]]] = ...) -> None: ...
+
+class FilmTapeReading(_message.Message):
+    __slots__ = ("key_index", "value")
+    KEY_INDEX_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    key_index: int
+    value: str
+    def __init__(self, key_index: _Optional[int] = ..., value: _Optional[str] = ...) -> None: ...
+
+class FilmTapeMoment(_message.Message):
+    __slots__ = ("step_id", "at_ms", "reason", "fill_ms", "fill_price", "fill_qty", "limit_price", "arrival_touch", "outcome", "level_id", "settled_ms")
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    AT_MS_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    FILL_MS_FIELD_NUMBER: _ClassVar[int]
+    FILL_PRICE_FIELD_NUMBER: _ClassVar[int]
+    FILL_QTY_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_PRICE_FIELD_NUMBER: _ClassVar[int]
+    ARRIVAL_TOUCH_FIELD_NUMBER: _ClassVar[int]
+    OUTCOME_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
+    SETTLED_MS_FIELD_NUMBER: _ClassVar[int]
+    step_id: str
+    at_ms: int
+    reason: str
+    fill_ms: int
+    fill_price: str
+    fill_qty: str
+    limit_price: str
+    arrival_touch: str
+    outcome: str
+    level_id: str
+    settled_ms: int
+    def __init__(self, step_id: _Optional[str] = ..., at_ms: _Optional[int] = ..., reason: _Optional[str] = ..., fill_ms: _Optional[int] = ..., fill_price: _Optional[str] = ..., fill_qty: _Optional[str] = ..., limit_price: _Optional[str] = ..., arrival_touch: _Optional[str] = ..., outcome: _Optional[str] = ..., level_id: _Optional[str] = ..., settled_ms: _Optional[int] = ...) -> None: ...
+
+class FilmTapeLevel(_message.Message):
+    __slots__ = ("level_id", "installed_ms", "fired_ms", "ended_ms")
+    LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
+    INSTALLED_MS_FIELD_NUMBER: _ClassVar[int]
+    FIRED_MS_FIELD_NUMBER: _ClassVar[int]
+    ENDED_MS_FIELD_NUMBER: _ClassVar[int]
+    level_id: str
+    installed_ms: int
+    fired_ms: int
+    ended_ms: int
+    def __init__(self, level_id: _Optional[str] = ..., installed_ms: _Optional[int] = ..., fired_ms: _Optional[int] = ..., ended_ms: _Optional[int] = ...) -> None: ...
+
+class FilmTapeSetting(_message.Message):
+    __slots__ = ("name", "kind", "value")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    kind: str
+    value: str
+    def __init__(self, name: _Optional[str] = ..., kind: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+
+class FilmTapeSnapshot(_message.Message):
+    __slots__ = ("step_id", "quote", "trades")
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    QUOTE_FIELD_NUMBER: _ClassVar[int]
+    TRADES_FIELD_NUMBER: _ClassVar[int]
+    step_id: str
+    quote: _containers.RepeatedScalarFieldContainer[int]
+    trades: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, step_id: _Optional[str] = ..., quote: _Optional[_Iterable[int]] = ..., trades: _Optional[_Iterable[int]] = ...) -> None: ...

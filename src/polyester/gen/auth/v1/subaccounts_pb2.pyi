@@ -107,6 +107,11 @@ class ActivityEntityKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ACTIVITY_ENTITY_INVITE: _ClassVar[ActivityEntityKind]
     ACTIVITY_ENTITY_SECURITY: _ClassVar[ActivityEntityKind]
     ACTIVITY_ENTITY_DESTINATION: _ClassVar[ActivityEntityKind]
+    ACTIVITY_ENTITY_GUARD_SIGNER: _ClassVar[ActivityEntityKind]
+    ACTIVITY_ENTITY_WITHDRAW_WHITELIST: _ClassVar[ActivityEntityKind]
+    ACTIVITY_ENTITY_INTERNAL_TRANSFER_WHITELIST: _ClassVar[ActivityEntityKind]
+    ACTIVITY_ENTITY_AUTO_WITHDRAW_RULE: _ClassVar[ActivityEntityKind]
+    ACTIVITY_ENTITY_BRIDGE_DEPOSITS: _ClassVar[ActivityEntityKind]
 
 class ActivityEventAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -127,6 +132,8 @@ class ActivityEventAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ACTIVITY_ACTION_HOLD_RELEASED: _ClassVar[ActivityEventAction]
     ACTIVITY_ACTION_REQUESTED: _ClassVar[ActivityEventAction]
     ACTIVITY_ACTION_APPLIED: _ClassVar[ActivityEventAction]
+    ACTIVITY_ACTION_EXPORTED: _ClassVar[ActivityEventAction]
+    ACTIVITY_ACTION_ADDED: _ClassVar[ActivityEventAction]
 
 class ActivityEventSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -171,6 +178,8 @@ class ActivitySystemReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ACTIVITY_SYSTEM_QUICKSWAP_BROKER_PROVISIONED: _ClassVar[ActivitySystemReason]
     ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING: _ClassVar[ActivitySystemReason]
     ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED: _ClassVar[ActivitySystemReason]
+    ACTIVITY_SYSTEM_CHAIN_CONFIRMED: _ClassVar[ActivitySystemReason]
+    ACTIVITY_SYSTEM_AUTO_WITHDRAW_RULE_PAUSED: _ClassVar[ActivitySystemReason]
 
 class ActivitySignInMethod(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -265,6 +274,11 @@ ACTIVITY_ENTITY_POLICY: ActivityEntityKind
 ACTIVITY_ENTITY_INVITE: ActivityEntityKind
 ACTIVITY_ENTITY_SECURITY: ActivityEntityKind
 ACTIVITY_ENTITY_DESTINATION: ActivityEntityKind
+ACTIVITY_ENTITY_GUARD_SIGNER: ActivityEntityKind
+ACTIVITY_ENTITY_WITHDRAW_WHITELIST: ActivityEntityKind
+ACTIVITY_ENTITY_INTERNAL_TRANSFER_WHITELIST: ActivityEntityKind
+ACTIVITY_ENTITY_AUTO_WITHDRAW_RULE: ActivityEntityKind
+ACTIVITY_ENTITY_BRIDGE_DEPOSITS: ActivityEntityKind
 ACTIVITY_ACTION_UNSPECIFIED: ActivityEventAction
 ACTIVITY_ACTION_CREATED: ActivityEventAction
 ACTIVITY_ACTION_UPDATED: ActivityEventAction
@@ -282,6 +296,8 @@ ACTIVITY_ACTION_HOLD_PLACED: ActivityEventAction
 ACTIVITY_ACTION_HOLD_RELEASED: ActivityEventAction
 ACTIVITY_ACTION_REQUESTED: ActivityEventAction
 ACTIVITY_ACTION_APPLIED: ActivityEventAction
+ACTIVITY_ACTION_EXPORTED: ActivityEventAction
+ACTIVITY_ACTION_ADDED: ActivityEventAction
 ACTIVITY_SOURCE_UNSPECIFIED: ActivityEventSource
 ACTIVITY_SOURCE_WEB: ActivityEventSource
 ACTIVITY_SOURCE_MOBILE: ActivityEventSource
@@ -311,6 +327,8 @@ ACTIVITY_SYSTEM_QUICKSWAP_POOL_PROVISIONED: ActivitySystemReason
 ACTIVITY_SYSTEM_QUICKSWAP_BROKER_PROVISIONED: ActivitySystemReason
 ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING: ActivitySystemReason
 ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED: ActivitySystemReason
+ACTIVITY_SYSTEM_CHAIN_CONFIRMED: ActivitySystemReason
+ACTIVITY_SYSTEM_AUTO_WITHDRAW_RULE_PAUSED: ActivitySystemReason
 ACTIVITY_SIGN_IN_UNSPECIFIED: ActivitySignInMethod
 ACTIVITY_SIGN_IN_WALLET: ActivitySignInMethod
 ACTIVITY_SIGN_IN_CONNECTED_APP: ActivitySignInMethod
@@ -994,8 +1012,74 @@ class ActivitySecurityDetails(_message.Message):
     recovery_codes_rotated: bool
     def __init__(self, factor_type: _Optional[_Union[_mfa_pb2.MFAFactorType, str]] = ..., label: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., challenge_purpose: _Optional[_Union[_mfa_pb2.MFAChallengePurpose, str]] = ..., recovery_codes_rotated: _Optional[bool] = ...) -> None: ...
 
+class ActivityChainConfirmation(_message.Message):
+    __slots__ = ("transaction_hash", "block_time")
+    TRANSACTION_HASH_FIELD_NUMBER: _ClassVar[int]
+    BLOCK_TIME_FIELD_NUMBER: _ClassVar[int]
+    transaction_hash: str
+    block_time: _timestamp_pb2.Timestamp
+    def __init__(self, transaction_hash: _Optional[str] = ..., block_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class ActivityGuardSignerDetails(_message.Message):
+    __slots__ = ("signer_address", "previous_signer_address", "chain")
+    SIGNER_ADDRESS_FIELD_NUMBER: _ClassVar[int]
+    PREVIOUS_SIGNER_ADDRESS_FIELD_NUMBER: _ClassVar[int]
+    CHAIN_FIELD_NUMBER: _ClassVar[int]
+    signer_address: str
+    previous_signer_address: str
+    chain: ActivityChainConfirmation
+    def __init__(self, signer_address: _Optional[str] = ..., previous_signer_address: _Optional[str] = ..., chain: _Optional[_Union[ActivityChainConfirmation, _Mapping]] = ...) -> None: ...
+
+class ActivityWhitelistDetails(_message.Message):
+    __slots__ = ("address", "destination_chain_id", "required", "chain")
+    ADDRESS_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_CHAIN_ID_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_FIELD_NUMBER: _ClassVar[int]
+    CHAIN_FIELD_NUMBER: _ClassVar[int]
+    address: str
+    destination_chain_id: int
+    required: ActivityBoolChange
+    chain: ActivityChainConfirmation
+    def __init__(self, address: _Optional[str] = ..., destination_chain_id: _Optional[int] = ..., required: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., chain: _Optional[_Union[ActivityChainConfirmation, _Mapping]] = ...) -> None: ...
+
+class ActivityAutoWithdrawDestination(_message.Message):
+    __slots__ = ("asset_id", "destination_chain_id", "destination_address")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_CHAIN_ID_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_ADDRESS_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    destination_chain_id: int
+    destination_address: str
+    def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ...) -> None: ...
+
+class ActivityAutoWithdrawRuleDetails(_message.Message):
+    __slots__ = ("version", "enabled", "destinations_added", "destinations_removed", "schedule_changed", "limits_changed", "pause_asset_id", "pause_reason")
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    ENABLED_FIELD_NUMBER: _ClassVar[int]
+    DESTINATIONS_ADDED_FIELD_NUMBER: _ClassVar[int]
+    DESTINATIONS_REMOVED_FIELD_NUMBER: _ClassVar[int]
+    SCHEDULE_CHANGED_FIELD_NUMBER: _ClassVar[int]
+    LIMITS_CHANGED_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_REASON_FIELD_NUMBER: _ClassVar[int]
+    version: ActivityUintChange
+    enabled: ActivityBoolChange
+    destinations_added: _containers.RepeatedCompositeFieldContainer[ActivityAutoWithdrawDestination]
+    destinations_removed: _containers.RepeatedCompositeFieldContainer[ActivityAutoWithdrawDestination]
+    schedule_changed: bool
+    limits_changed: bool
+    pause_asset_id: int
+    pause_reason: str
+    def __init__(self, version: _Optional[_Union[ActivityUintChange, _Mapping]] = ..., enabled: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., destinations_added: _Optional[_Iterable[_Union[ActivityAutoWithdrawDestination, _Mapping]]] = ..., destinations_removed: _Optional[_Iterable[_Union[ActivityAutoWithdrawDestination, _Mapping]]] = ..., schedule_changed: _Optional[bool] = ..., limits_changed: _Optional[bool] = ..., pause_asset_id: _Optional[int] = ..., pause_reason: _Optional[str] = ...) -> None: ...
+
+class ActivityBridgeDepositsDetails(_message.Message):
+    __slots__ = ("chain",)
+    CHAIN_FIELD_NUMBER: _ClassVar[int]
+    chain: ActivityChainConfirmation
+    def __init__(self, chain: _Optional[_Union[ActivityChainConfirmation, _Mapping]] = ...) -> None: ...
+
 class ActivityDetails(_message.Message):
-    __slots__ = ("account", "session", "api_key", "policy", "subaccount", "member", "invite", "destination", "broker_allowlist", "security")
+    __slots__ = ("account", "session", "api_key", "policy", "subaccount", "member", "invite", "destination", "broker_allowlist", "security", "guard_signer", "whitelist", "auto_withdraw_rule", "bridge_deposits")
     ACCOUNT_FIELD_NUMBER: _ClassVar[int]
     SESSION_FIELD_NUMBER: _ClassVar[int]
     API_KEY_FIELD_NUMBER: _ClassVar[int]
@@ -1006,6 +1090,10 @@ class ActivityDetails(_message.Message):
     DESTINATION_FIELD_NUMBER: _ClassVar[int]
     BROKER_ALLOWLIST_FIELD_NUMBER: _ClassVar[int]
     SECURITY_FIELD_NUMBER: _ClassVar[int]
+    GUARD_SIGNER_FIELD_NUMBER: _ClassVar[int]
+    WHITELIST_FIELD_NUMBER: _ClassVar[int]
+    AUTO_WITHDRAW_RULE_FIELD_NUMBER: _ClassVar[int]
+    BRIDGE_DEPOSITS_FIELD_NUMBER: _ClassVar[int]
     account: ActivityAccountDetails
     session: ActivitySessionDetails
     api_key: ActivityApiKeyDetails
@@ -1016,7 +1104,11 @@ class ActivityDetails(_message.Message):
     destination: ActivityDestinationDetails
     broker_allowlist: ActivityBrokerAllowlistDetails
     security: ActivitySecurityDetails
-    def __init__(self, account: _Optional[_Union[ActivityAccountDetails, _Mapping]] = ..., session: _Optional[_Union[ActivitySessionDetails, _Mapping]] = ..., api_key: _Optional[_Union[ActivityApiKeyDetails, _Mapping]] = ..., policy: _Optional[_Union[ActivityPolicyDetails, _Mapping]] = ..., subaccount: _Optional[_Union[ActivitySubaccountDetails, _Mapping]] = ..., member: _Optional[_Union[ActivityMemberDetails, _Mapping]] = ..., invite: _Optional[_Union[ActivityInviteDetails, _Mapping]] = ..., destination: _Optional[_Union[ActivityDestinationDetails, _Mapping]] = ..., broker_allowlist: _Optional[_Union[ActivityBrokerAllowlistDetails, _Mapping]] = ..., security: _Optional[_Union[ActivitySecurityDetails, _Mapping]] = ...) -> None: ...
+    guard_signer: ActivityGuardSignerDetails
+    whitelist: ActivityWhitelistDetails
+    auto_withdraw_rule: ActivityAutoWithdrawRuleDetails
+    bridge_deposits: ActivityBridgeDepositsDetails
+    def __init__(self, account: _Optional[_Union[ActivityAccountDetails, _Mapping]] = ..., session: _Optional[_Union[ActivitySessionDetails, _Mapping]] = ..., api_key: _Optional[_Union[ActivityApiKeyDetails, _Mapping]] = ..., policy: _Optional[_Union[ActivityPolicyDetails, _Mapping]] = ..., subaccount: _Optional[_Union[ActivitySubaccountDetails, _Mapping]] = ..., member: _Optional[_Union[ActivityMemberDetails, _Mapping]] = ..., invite: _Optional[_Union[ActivityInviteDetails, _Mapping]] = ..., destination: _Optional[_Union[ActivityDestinationDetails, _Mapping]] = ..., broker_allowlist: _Optional[_Union[ActivityBrokerAllowlistDetails, _Mapping]] = ..., security: _Optional[_Union[ActivitySecurityDetails, _Mapping]] = ..., guard_signer: _Optional[_Union[ActivityGuardSignerDetails, _Mapping]] = ..., whitelist: _Optional[_Union[ActivityWhitelistDetails, _Mapping]] = ..., auto_withdraw_rule: _Optional[_Union[ActivityAutoWithdrawRuleDetails, _Mapping]] = ..., bridge_deposits: _Optional[_Union[ActivityBridgeDepositsDetails, _Mapping]] = ...) -> None: ...
 
 class ActivityEvent(_message.Message):
     __slots__ = ("created_at", "entity_kind", "event_action", "source", "ip", "user_agent", "subaccount_id", "actor", "item", "details")

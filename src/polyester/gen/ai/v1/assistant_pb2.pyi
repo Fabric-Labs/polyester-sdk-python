@@ -46,6 +46,10 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     IMAGE_NOT_FOUND: _ClassVar[ErrorCode]
     CONVERSATION_SUBJECT_MISMATCH: _ClassVar[ErrorCode]
     APPROVAL_RUN_ENDED: _ClassVar[ErrorCode]
+    UI_TOOL_CALL_NOT_FOUND: _ClassVar[ErrorCode]
+    UI_TOOL_ALREADY_RESOLVED: _ClassVar[ErrorCode]
+    UI_TOOL_SESSION_MISMATCH: _ClassVar[ErrorCode]
+    UI_TOOL_RESULT_TOO_LARGE: _ClassVar[ErrorCode]
 
 class MessageRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -182,6 +186,24 @@ class TriggerChangeAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     MODIFY: _ClassVar[TriggerChangeAction]
     PAUSE: _ClassVar[TriggerChangeAction]
     RESUME: _ClassVar[TriggerChangeAction]
+
+class UiTool(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    UI_TOOL_UNSPECIFIED: _ClassVar[UiTool]
+    UI_SNAPSHOT: _ClassVar[UiTool]
+    UI_QUERY: _ClassVar[UiTool]
+    UI_OPEN_DESTINATION: _ClassVar[UiTool]
+    UI_ACT: _ClassVar[UiTool]
+
+class UiToolStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    UI_TOOL_STATUS_UNSPECIFIED: _ClassVar[UiToolStatus]
+    TOOL_DONE: _ClassVar[UiToolStatus]
+    TOOL_FAILED: _ClassVar[UiToolStatus]
+    TOOL_DECLINED: _ClassVar[UiToolStatus]
+    TOOL_INTERRUPTED: _ClassVar[UiToolStatus]
+    TOOL_TIMED_OUT: _ClassVar[UiToolStatus]
+    TOOL_CANCELLED: _ClassVar[UiToolStatus]
 ERROR_UNSPECIFIED: ErrorCode
 CONVERSATION_NOT_FOUND: ErrorCode
 RUN_NOT_FOUND: ErrorCode
@@ -205,6 +227,10 @@ TOO_MANY_IMAGES: ErrorCode
 IMAGE_NOT_FOUND: ErrorCode
 CONVERSATION_SUBJECT_MISMATCH: ErrorCode
 APPROVAL_RUN_ENDED: ErrorCode
+UI_TOOL_CALL_NOT_FOUND: ErrorCode
+UI_TOOL_ALREADY_RESOLVED: ErrorCode
+UI_TOOL_SESSION_MISMATCH: ErrorCode
+UI_TOOL_RESULT_TOO_LARGE: ErrorCode
 ROLE_UNSPECIFIED: MessageRole
 USER: MessageRole
 ASSISTANT: MessageRole
@@ -287,14 +313,28 @@ TRIGGER_CHANGE_UNSPECIFIED: TriggerChangeAction
 MODIFY: TriggerChangeAction
 PAUSE: TriggerChangeAction
 RESUME: TriggerChangeAction
+UI_TOOL_UNSPECIFIED: UiTool
+UI_SNAPSHOT: UiTool
+UI_QUERY: UiTool
+UI_OPEN_DESTINATION: UiTool
+UI_ACT: UiTool
+UI_TOOL_STATUS_UNSPECIFIED: UiToolStatus
+TOOL_DONE: UiToolStatus
+TOOL_FAILED: UiToolStatus
+TOOL_DECLINED: UiToolStatus
+TOOL_INTERRUPTED: UiToolStatus
+TOOL_TIMED_OUT: UiToolStatus
+TOOL_CANCELLED: UiToolStatus
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "pending_approval_id")
+    __slots__ = ("code", "pending_approval_id", "ui_tool_status")
     CODE_FIELD_NUMBER: _ClassVar[int]
     PENDING_APPROVAL_ID_FIELD_NUMBER: _ClassVar[int]
+    UI_TOOL_STATUS_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     pending_approval_id: int
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., pending_approval_id: _Optional[int] = ...) -> None: ...
+    ui_tool_status: UiToolStatus
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., pending_approval_id: _Optional[int] = ..., ui_tool_status: _Optional[_Union[UiToolStatus, str]] = ...) -> None: ...
 
 class Conversation(_message.Message):
     __slots__ = ("conversation_id", "title", "created_at", "updated_at", "subject", "last_account")
@@ -321,20 +361,22 @@ class ConversationAccount(_message.Message):
     def __init__(self, account_selection: _Optional[_Union[AccountSelection, str]] = ..., subaccount_id: _Optional[int] = ...) -> None: ...
 
 class Message(_message.Message):
-    __slots__ = ("message_id", "role", "text", "created_at", "run_id", "images")
+    __slots__ = ("message_id", "role", "text", "created_at", "run_id", "images", "choices")
     MESSAGE_ID_FIELD_NUMBER: _ClassVar[int]
     ROLE_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     IMAGES_FIELD_NUMBER: _ClassVar[int]
+    CHOICES_FIELD_NUMBER: _ClassVar[int]
     message_id: int
     role: MessageRole
     text: str
     created_at: _timestamp_pb2.Timestamp
     run_id: int
     images: _containers.RepeatedCompositeFieldContainer[MessageImage]
-    def __init__(self, message_id: _Optional[int] = ..., role: _Optional[_Union[MessageRole, str]] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., run_id: _Optional[int] = ..., images: _Optional[_Iterable[_Union[MessageImage, _Mapping]]] = ...) -> None: ...
+    choices: ChoicesOffered
+    def __init__(self, message_id: _Optional[int] = ..., role: _Optional[_Union[MessageRole, str]] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., run_id: _Optional[int] = ..., images: _Optional[_Iterable[_Union[MessageImage, _Mapping]]] = ..., choices: _Optional[_Union[ChoicesOffered, _Mapping]] = ...) -> None: ...
 
 class MessageImage(_message.Message):
     __slots__ = ("image_id", "mime_type", "width", "height", "size_bytes")
@@ -570,6 +612,24 @@ class DisplaySettingAction(_message.Message):
     value: str
     def __init__(self, tool_call_id: _Optional[str] = ..., setting: _Optional[_Union[DisplaySetting, str]] = ..., value: _Optional[str] = ...) -> None: ...
 
+class ChoiceOption(_message.Message):
+    __slots__ = ("label",)
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    label: str
+    def __init__(self, label: _Optional[str] = ...) -> None: ...
+
+class ChoicesOffered(_message.Message):
+    __slots__ = ("tool_call_id", "options", "allow_other", "multi_select")
+    TOOL_CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    OPTIONS_FIELD_NUMBER: _ClassVar[int]
+    ALLOW_OTHER_FIELD_NUMBER: _ClassVar[int]
+    MULTI_SELECT_FIELD_NUMBER: _ClassVar[int]
+    tool_call_id: str
+    options: _containers.RepeatedCompositeFieldContainer[ChoiceOption]
+    allow_other: bool
+    multi_select: bool
+    def __init__(self, tool_call_id: _Optional[str] = ..., options: _Optional[_Iterable[_Union[ChoiceOption, _Mapping]]] = ..., allow_other: _Optional[bool] = ..., multi_select: _Optional[bool] = ...) -> None: ...
+
 class SkillLoaded(_message.Message):
     __slots__ = ("name",)
     NAME_FIELD_NUMBER: _ClassVar[int]
@@ -653,24 +713,32 @@ class RelativePrice(_message.Message):
     def __init__(self, field: _Optional[_Union[OrderPriceField, str]] = ..., price: _Optional[str] = ..., direction: _Optional[_Union[PriceOffsetDirection, str]] = ..., offset_bps: _Optional[int] = ..., market: _Optional[_Union[ReferencePrice, _Mapping]] = ..., limit_price: _Optional[str] = ..., rounding: _Optional[_Union[PriceRounding, str]] = ..., tick_size: _Optional[str] = ...) -> None: ...
 
 class AttachedExit(_message.Message):
-    __slots__ = ("trigger_price", "limit_price")
+    __slots__ = ("trigger_price", "limit_price", "trigger_price_source")
     TRIGGER_PRICE_FIELD_NUMBER: _ClassVar[int]
     LIMIT_PRICE_FIELD_NUMBER: _ClassVar[int]
+    TRIGGER_PRICE_SOURCE_FIELD_NUMBER: _ClassVar[int]
     trigger_price: str
     limit_price: str
-    def __init__(self, trigger_price: _Optional[str] = ..., limit_price: _Optional[str] = ...) -> None: ...
+    trigger_price_source: _orders_pb2.TriggerPriceSource
+    def __init__(self, trigger_price: _Optional[str] = ..., limit_price: _Optional[str] = ..., trigger_price_source: _Optional[_Union[_orders_pb2.TriggerPriceSource, str]] = ...) -> None: ...
 
 class AttachedTrailingStop(_message.Message):
-    __slots__ = ("distance", "distance_bps", "activation_price", "limit_price")
+    __slots__ = ("distance", "distance_bps", "activation_price", "limit_price", "trigger_price_source", "max_slippage_bps", "max_slippage")
     DISTANCE_FIELD_NUMBER: _ClassVar[int]
     DISTANCE_BPS_FIELD_NUMBER: _ClassVar[int]
     ACTIVATION_PRICE_FIELD_NUMBER: _ClassVar[int]
     LIMIT_PRICE_FIELD_NUMBER: _ClassVar[int]
+    TRIGGER_PRICE_SOURCE_FIELD_NUMBER: _ClassVar[int]
+    MAX_SLIPPAGE_BPS_FIELD_NUMBER: _ClassVar[int]
+    MAX_SLIPPAGE_FIELD_NUMBER: _ClassVar[int]
     distance: str
     distance_bps: int
     activation_price: str
     limit_price: str
-    def __init__(self, distance: _Optional[str] = ..., distance_bps: _Optional[int] = ..., activation_price: _Optional[str] = ..., limit_price: _Optional[str] = ...) -> None: ...
+    trigger_price_source: _orders_pb2.TriggerPriceSource
+    max_slippage_bps: int
+    max_slippage: str
+    def __init__(self, distance: _Optional[str] = ..., distance_bps: _Optional[int] = ..., activation_price: _Optional[str] = ..., limit_price: _Optional[str] = ..., trigger_price_source: _Optional[_Union[_orders_pb2.TriggerPriceSource, str]] = ..., max_slippage_bps: _Optional[int] = ..., max_slippage: _Optional[str] = ...) -> None: ...
 
 class AttachedExits(_message.Message):
     __slots__ = ("take_profit", "stop_loss", "trailing_stop", "oco")
@@ -685,31 +753,35 @@ class AttachedExits(_message.Message):
     def __init__(self, take_profit: _Optional[_Union[AttachedExit, _Mapping]] = ..., stop_loss: _Optional[_Union[AttachedExit, _Mapping]] = ..., trailing_stop: _Optional[_Union[AttachedTrailingStop, _Mapping]] = ..., oco: _Optional[bool] = ...) -> None: ...
 
 class MarketOrderPreview(_message.Message):
-    __slots__ = ("max_slippage_bps", "attached")
+    __slots__ = ("max_slippage_bps", "attached", "max_slippage")
     MAX_SLIPPAGE_BPS_FIELD_NUMBER: _ClassVar[int]
     ATTACHED_FIELD_NUMBER: _ClassVar[int]
+    MAX_SLIPPAGE_FIELD_NUMBER: _ClassVar[int]
     max_slippage_bps: int
     attached: AttachedExits
-    def __init__(self, max_slippage_bps: _Optional[int] = ..., attached: _Optional[_Union[AttachedExits, _Mapping]] = ...) -> None: ...
+    max_slippage: str
+    def __init__(self, max_slippage_bps: _Optional[int] = ..., attached: _Optional[_Union[AttachedExits, _Mapping]] = ..., max_slippage: _Optional[str] = ...) -> None: ...
 
 class LimitOrderPreview(_message.Message):
-    __slots__ = ("price", "time_in_force", "expire_at", "post_only", "attached")
+    __slots__ = ("price", "time_in_force", "expire_at", "post_only", "attached", "display_quantity")
     PRICE_FIELD_NUMBER: _ClassVar[int]
     TIME_IN_FORCE_FIELD_NUMBER: _ClassVar[int]
     EXPIRE_AT_FIELD_NUMBER: _ClassVar[int]
     POST_ONLY_FIELD_NUMBER: _ClassVar[int]
     ATTACHED_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_QUANTITY_FIELD_NUMBER: _ClassVar[int]
     price: str
     time_in_force: _orders_pb2.TimeInForce
     expire_at: _timestamp_pb2.Timestamp
     post_only: bool
     attached: AttachedExits
-    def __init__(self, price: _Optional[str] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., expire_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., post_only: _Optional[bool] = ..., attached: _Optional[_Union[AttachedExits, _Mapping]] = ...) -> None: ...
+    display_quantity: str
+    def __init__(self, price: _Optional[str] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., expire_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., post_only: _Optional[bool] = ..., attached: _Optional[_Union[AttachedExits, _Mapping]] = ..., display_quantity: _Optional[str] = ...) -> None: ...
 
 class PeggedLimitOrderPreview(_message.Message):
-    __slots__ = ("reference", "offset_ticks", "tick_size", "current_price", "bound_price", "time_in_force", "expire_at", "post_only")
+    __slots__ = ("reference", "offset_increments", "tick_size", "current_price", "bound_price", "time_in_force", "expire_at", "post_only")
     REFERENCE_FIELD_NUMBER: _ClassVar[int]
-    OFFSET_TICKS_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_INCREMENTS_FIELD_NUMBER: _ClassVar[int]
     TICK_SIZE_FIELD_NUMBER: _ClassVar[int]
     CURRENT_PRICE_FIELD_NUMBER: _ClassVar[int]
     BOUND_PRICE_FIELD_NUMBER: _ClassVar[int]
@@ -717,14 +789,14 @@ class PeggedLimitOrderPreview(_message.Message):
     EXPIRE_AT_FIELD_NUMBER: _ClassVar[int]
     POST_ONLY_FIELD_NUMBER: _ClassVar[int]
     reference: _orders_pb2.PegReference
-    offset_ticks: int
+    offset_increments: int
     tick_size: str
     current_price: str
     bound_price: str
     time_in_force: _orders_pb2.TimeInForce
     expire_at: _timestamp_pb2.Timestamp
     post_only: bool
-    def __init__(self, reference: _Optional[_Union[_orders_pb2.PegReference, str]] = ..., offset_ticks: _Optional[int] = ..., tick_size: _Optional[str] = ..., current_price: _Optional[str] = ..., bound_price: _Optional[str] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., expire_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., post_only: _Optional[bool] = ...) -> None: ...
+    def __init__(self, reference: _Optional[_Union[_orders_pb2.PegReference, str]] = ..., offset_increments: _Optional[int] = ..., tick_size: _Optional[str] = ..., current_price: _Optional[str] = ..., bound_price: _Optional[str] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., expire_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., post_only: _Optional[bool] = ...) -> None: ...
 
 class StopOrderPreview(_message.Message):
     __slots__ = ("trigger_price", "trigger_price_source", "direction", "limit_price", "time_in_force", "post_only", "max_slippage_bps", "funds_reserved")
@@ -808,6 +880,16 @@ class LadderPreview(_message.Message):
     all_levels_at_once: bool
     def __init__(self, low_price: _Optional[str] = ..., high_price: _Optional[str] = ..., levels: _Optional[_Iterable[_Union[LadderLevel, _Mapping]]] = ..., post_only: _Optional[bool] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., all_levels_at_once: _Optional[bool] = ...) -> None: ...
 
+class PovPreview(_message.Message):
+    __slots__ = ("limit_price", "participation_rate_bps", "duration_ms")
+    LIMIT_PRICE_FIELD_NUMBER: _ClassVar[int]
+    PARTICIPATION_RATE_BPS_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    limit_price: str
+    participation_rate_bps: int
+    duration_ms: int
+    def __init__(self, limit_price: _Optional[str] = ..., participation_rate_bps: _Optional[int] = ..., duration_ms: _Optional[int] = ...) -> None: ...
+
 class OcoLegPreview(_message.Message):
     __slots__ = ("trigger_price", "trigger_price_source", "direction", "limit_price")
     TRIGGER_PRICE_FIELD_NUMBER: _ClassVar[int]
@@ -831,7 +913,7 @@ class OcoPreview(_message.Message):
     def __init__(self, take_profit: _Optional[_Union[OcoLegPreview, _Mapping]] = ..., stop_loss: _Optional[_Union[OcoLegPreview, _Mapping]] = ..., reserved_asset: _Optional[str] = ...) -> None: ...
 
 class OrderPreview(_message.Message):
-    __slots__ = ("symbol_id", "symbol", "base_asset", "quote_asset", "side", "quantity", "quote_amount", "quote_proceeds", "estimated_value", "reserved_amount", "reference_price", "market", "limit", "stop_loss", "take_profit", "trailing_stop", "twap", "ladder", "oco", "pegged_limit", "relative_prices")
+    __slots__ = ("symbol_id", "symbol", "base_asset", "quote_asset", "side", "quantity", "quote_amount", "quote_proceeds", "estimated_value", "reserved_amount", "reference_price", "market", "limit", "stop_loss", "take_profit", "trailing_stop", "twap", "ladder", "oco", "pegged_limit", "pov", "relative_prices")
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_FIELD_NUMBER: _ClassVar[int]
     BASE_ASSET_FIELD_NUMBER: _ClassVar[int]
@@ -852,6 +934,7 @@ class OrderPreview(_message.Message):
     LADDER_FIELD_NUMBER: _ClassVar[int]
     OCO_FIELD_NUMBER: _ClassVar[int]
     PEGGED_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    POV_FIELD_NUMBER: _ClassVar[int]
     RELATIVE_PRICES_FIELD_NUMBER: _ClassVar[int]
     symbol_id: int
     symbol: str
@@ -873,8 +956,9 @@ class OrderPreview(_message.Message):
     ladder: LadderPreview
     oco: OcoPreview
     pegged_limit: PeggedLimitOrderPreview
+    pov: PovPreview
     relative_prices: _containers.RepeatedCompositeFieldContainer[RelativePrice]
-    def __init__(self, symbol_id: _Optional[int] = ..., symbol: _Optional[str] = ..., base_asset: _Optional[str] = ..., quote_asset: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., quantity: _Optional[str] = ..., quote_amount: _Optional[str] = ..., quote_proceeds: _Optional[str] = ..., estimated_value: _Optional[str] = ..., reserved_amount: _Optional[str] = ..., reference_price: _Optional[_Union[ReferencePrice, _Mapping]] = ..., market: _Optional[_Union[MarketOrderPreview, _Mapping]] = ..., limit: _Optional[_Union[LimitOrderPreview, _Mapping]] = ..., stop_loss: _Optional[_Union[StopOrderPreview, _Mapping]] = ..., take_profit: _Optional[_Union[StopOrderPreview, _Mapping]] = ..., trailing_stop: _Optional[_Union[TrailingStopPreview, _Mapping]] = ..., twap: _Optional[_Union[TwapPreview, _Mapping]] = ..., ladder: _Optional[_Union[LadderPreview, _Mapping]] = ..., oco: _Optional[_Union[OcoPreview, _Mapping]] = ..., pegged_limit: _Optional[_Union[PeggedLimitOrderPreview, _Mapping]] = ..., relative_prices: _Optional[_Iterable[_Union[RelativePrice, _Mapping]]] = ...) -> None: ...
+    def __init__(self, symbol_id: _Optional[int] = ..., symbol: _Optional[str] = ..., base_asset: _Optional[str] = ..., quote_asset: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., quantity: _Optional[str] = ..., quote_amount: _Optional[str] = ..., quote_proceeds: _Optional[str] = ..., estimated_value: _Optional[str] = ..., reserved_amount: _Optional[str] = ..., reference_price: _Optional[_Union[ReferencePrice, _Mapping]] = ..., market: _Optional[_Union[MarketOrderPreview, _Mapping]] = ..., limit: _Optional[_Union[LimitOrderPreview, _Mapping]] = ..., stop_loss: _Optional[_Union[StopOrderPreview, _Mapping]] = ..., take_profit: _Optional[_Union[StopOrderPreview, _Mapping]] = ..., trailing_stop: _Optional[_Union[TrailingStopPreview, _Mapping]] = ..., twap: _Optional[_Union[TwapPreview, _Mapping]] = ..., ladder: _Optional[_Union[LadderPreview, _Mapping]] = ..., oco: _Optional[_Union[OcoPreview, _Mapping]] = ..., pegged_limit: _Optional[_Union[PeggedLimitOrderPreview, _Mapping]] = ..., pov: _Optional[_Union[PovPreview, _Mapping]] = ..., relative_prices: _Optional[_Iterable[_Union[RelativePrice, _Mapping]]] = ...) -> None: ...
 
 class QuoteValue(_message.Message):
     __slots__ = ("quote_asset", "value")
@@ -911,7 +995,7 @@ class SwapLegPreview(_message.Message):
     def __init__(self, symbol: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., average_price: _Optional[str] = ..., price_impact_bps: _Optional[int] = ..., taker_fee_rate_percent: _Optional[str] = ..., fee: _Optional[str] = ..., fee_asset: _Optional[str] = ...) -> None: ...
 
 class SwapPreview(_message.Message):
-    __slots__ = ("source_asset", "destination_asset", "amount", "expected_amount_out", "min_amount_out", "max_slippage_bps", "legs", "quoted_at", "expires_at")
+    __slots__ = ("source_asset", "destination_asset", "amount", "expected_amount_out", "min_amount_out", "max_slippage_bps", "legs", "quoted_at", "expires_at", "twap")
     SOURCE_ASSET_FIELD_NUMBER: _ClassVar[int]
     DESTINATION_ASSET_FIELD_NUMBER: _ClassVar[int]
     AMOUNT_FIELD_NUMBER: _ClassVar[int]
@@ -921,6 +1005,7 @@ class SwapPreview(_message.Message):
     LEGS_FIELD_NUMBER: _ClassVar[int]
     QUOTED_AT_FIELD_NUMBER: _ClassVar[int]
     EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
+    TWAP_FIELD_NUMBER: _ClassVar[int]
     source_asset: str
     destination_asset: str
     amount: str
@@ -930,39 +1015,56 @@ class SwapPreview(_message.Message):
     legs: _containers.RepeatedCompositeFieldContainer[SwapLegPreview]
     quoted_at: _timestamp_pb2.Timestamp
     expires_at: _timestamp_pb2.Timestamp
-    def __init__(self, source_asset: _Optional[str] = ..., destination_asset: _Optional[str] = ..., amount: _Optional[str] = ..., expected_amount_out: _Optional[str] = ..., min_amount_out: _Optional[str] = ..., max_slippage_bps: _Optional[int] = ..., legs: _Optional[_Iterable[_Union[SwapLegPreview, _Mapping]]] = ..., quoted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    twap: SwapTwapPreview
+    def __init__(self, source_asset: _Optional[str] = ..., destination_asset: _Optional[str] = ..., amount: _Optional[str] = ..., expected_amount_out: _Optional[str] = ..., min_amount_out: _Optional[str] = ..., max_slippage_bps: _Optional[int] = ..., legs: _Optional[_Iterable[_Union[SwapLegPreview, _Mapping]]] = ..., quoted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., twap: _Optional[_Union[SwapTwapPreview, _Mapping]] = ...) -> None: ...
+
+class SwapTwapPreview(_message.Message):
+    __slots__ = ("duration_ms", "slice_interval_ms", "slice_count", "jitter_enabled")
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    SLICE_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
+    SLICE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    JITTER_ENABLED_FIELD_NUMBER: _ClassVar[int]
+    duration_ms: int
+    slice_interval_ms: int
+    slice_count: int
+    jitter_enabled: bool
+    def __init__(self, duration_ms: _Optional[int] = ..., slice_interval_ms: _Optional[int] = ..., slice_count: _Optional[int] = ..., jitter_enabled: _Optional[bool] = ...) -> None: ...
 
 class OrderToCancel(_message.Message):
-    __slots__ = ("order_id", "symbol", "side", "price", "quantity", "filled_quantity")
+    __slots__ = ("order_id", "symbol", "side", "price", "quantity", "filled_quantity", "client_order_id")
     ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
     PRICE_FIELD_NUMBER: _ClassVar[int]
     QUANTITY_FIELD_NUMBER: _ClassVar[int]
     FILLED_QUANTITY_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     order_id: int
     symbol: str
     side: _orders_pb2.Side
     price: str
     quantity: str
     filled_quantity: str
-    def __init__(self, order_id: _Optional[int] = ..., symbol: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., price: _Optional[str] = ..., quantity: _Optional[str] = ..., filled_quantity: _Optional[str] = ...) -> None: ...
+    client_order_id: str
+    def __init__(self, order_id: _Optional[int] = ..., symbol: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., price: _Optional[str] = ..., quantity: _Optional[str] = ..., filled_quantity: _Optional[str] = ..., client_order_id: _Optional[str] = ...) -> None: ...
 
 class CancelOrdersPreview(_message.Message):
-    __slots__ = ("orders", "cancel_all", "symbols", "side", "live_triggers_kept", "live_triggers_kept_lower_bound")
+    __slots__ = ("orders", "cancel_all", "symbols", "side", "live_triggers_kept", "live_triggers_kept_lower_bound", "triggers")
     ORDERS_FIELD_NUMBER: _ClassVar[int]
     CANCEL_ALL_FIELD_NUMBER: _ClassVar[int]
     SYMBOLS_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
     LIVE_TRIGGERS_KEPT_FIELD_NUMBER: _ClassVar[int]
     LIVE_TRIGGERS_KEPT_LOWER_BOUND_FIELD_NUMBER: _ClassVar[int]
+    TRIGGERS_FIELD_NUMBER: _ClassVar[int]
     orders: _containers.RepeatedCompositeFieldContainer[OrderToCancel]
     cancel_all: bool
     symbols: _containers.RepeatedScalarFieldContainer[str]
     side: _orders_pb2.Side
     live_triggers_kept: int
     live_triggers_kept_lower_bound: bool
-    def __init__(self, orders: _Optional[_Iterable[_Union[OrderToCancel, _Mapping]]] = ..., cancel_all: _Optional[bool] = ..., symbols: _Optional[_Iterable[str]] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., live_triggers_kept: _Optional[int] = ..., live_triggers_kept_lower_bound: _Optional[bool] = ...) -> None: ...
+    triggers: _containers.RepeatedCompositeFieldContainer[CancelTriggerPreview]
+    def __init__(self, orders: _Optional[_Iterable[_Union[OrderToCancel, _Mapping]]] = ..., cancel_all: _Optional[bool] = ..., symbols: _Optional[_Iterable[str]] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., live_triggers_kept: _Optional[int] = ..., live_triggers_kept_lower_bound: _Optional[bool] = ..., triggers: _Optional[_Iterable[_Union[CancelTriggerPreview, _Mapping]]] = ...) -> None: ...
 
 class CancelTriggerPreview(_message.Message):
     __slots__ = ("trigger_id", "symbol_id", "symbol", "type", "side", "quantity", "trigger_price", "filled_quantity", "slices_done", "slice_count", "levels_filled", "level_count", "cancels_open_orders")
@@ -1001,7 +1103,7 @@ class CancelTriggersPreview(_message.Message):
     def __init__(self, triggers: _Optional[_Iterable[_Union[CancelTriggerPreview, _Mapping]]] = ...) -> None: ...
 
 class OrderChange(_message.Message):
-    __slots__ = ("order_id", "side", "price", "new_price", "quantity", "new_quantity", "filled_quantity", "replaced")
+    __slots__ = ("order_id", "side", "price", "new_price", "quantity", "new_quantity", "filled_quantity", "replaced", "attached", "new_attached", "changes_attached")
     ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
     PRICE_FIELD_NUMBER: _ClassVar[int]
@@ -1010,6 +1112,9 @@ class OrderChange(_message.Message):
     NEW_QUANTITY_FIELD_NUMBER: _ClassVar[int]
     FILLED_QUANTITY_FIELD_NUMBER: _ClassVar[int]
     REPLACED_FIELD_NUMBER: _ClassVar[int]
+    ATTACHED_FIELD_NUMBER: _ClassVar[int]
+    NEW_ATTACHED_FIELD_NUMBER: _ClassVar[int]
+    CHANGES_ATTACHED_FIELD_NUMBER: _ClassVar[int]
     order_id: int
     side: _orders_pb2.Side
     price: str
@@ -1018,21 +1123,26 @@ class OrderChange(_message.Message):
     new_quantity: str
     filled_quantity: str
     replaced: bool
-    def __init__(self, order_id: _Optional[int] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., price: _Optional[str] = ..., new_price: _Optional[str] = ..., quantity: _Optional[str] = ..., new_quantity: _Optional[str] = ..., filled_quantity: _Optional[str] = ..., replaced: _Optional[bool] = ...) -> None: ...
+    attached: AttachedExits
+    new_attached: AttachedExits
+    changes_attached: bool
+    def __init__(self, order_id: _Optional[int] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., price: _Optional[str] = ..., new_price: _Optional[str] = ..., quantity: _Optional[str] = ..., new_quantity: _Optional[str] = ..., filled_quantity: _Optional[str] = ..., replaced: _Optional[bool] = ..., attached: _Optional[_Union[AttachedExits, _Mapping]] = ..., new_attached: _Optional[_Union[AttachedExits, _Mapping]] = ..., changes_attached: _Optional[bool] = ...) -> None: ...
 
 class OrderChangePreview(_message.Message):
-    __slots__ = ("symbol_id", "symbol", "base_asset", "quote_asset", "orders")
+    __slots__ = ("symbol_id", "symbol", "base_asset", "quote_asset", "orders", "behavior")
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_FIELD_NUMBER: _ClassVar[int]
     BASE_ASSET_FIELD_NUMBER: _ClassVar[int]
     QUOTE_ASSET_FIELD_NUMBER: _ClassVar[int]
     ORDERS_FIELD_NUMBER: _ClassVar[int]
+    BEHAVIOR_FIELD_NUMBER: _ClassVar[int]
     symbol_id: int
     symbol: str
     base_asset: str
     quote_asset: str
     orders: _containers.RepeatedCompositeFieldContainer[OrderChange]
-    def __init__(self, symbol_id: _Optional[int] = ..., symbol: _Optional[str] = ..., base_asset: _Optional[str] = ..., quote_asset: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[OrderChange, _Mapping]]] = ...) -> None: ...
+    behavior: _orders_pb2.ModifyBehavior
+    def __init__(self, symbol_id: _Optional[int] = ..., symbol: _Optional[str] = ..., base_asset: _Optional[str] = ..., quote_asset: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[OrderChange, _Mapping]]] = ..., behavior: _Optional[_Union[_orders_pb2.ModifyBehavior, str]] = ...) -> None: ...
 
 class TriggerSettings(_message.Message):
     __slots__ = ("status", "trigger_price", "trailing_distance_price", "trailing_distance_bps", "activation_price", "max_slippage_bps", "max_slippage_price", "limit_price")
@@ -1128,6 +1238,71 @@ class ApprovalResolved(_message.Message):
     status: ApprovalStatus
     def __init__(self, approval_id: _Optional[int] = ..., status: _Optional[_Union[ApprovalStatus, str]] = ...) -> None: ...
 
+class UiSnapshot(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class UiQuery(_message.Message):
+    __slots__ = ("text", "within", "kind", "closed")
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    WITHIN_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    CLOSED_FIELD_NUMBER: _ClassVar[int]
+    FROM_FIELD_NUMBER: _ClassVar[int]
+    text: str
+    within: str
+    kind: str
+    closed: bool
+    def __init__(self, text: _Optional[str] = ..., within: _Optional[str] = ..., kind: _Optional[str] = ..., closed: _Optional[bool] = ..., **kwargs) -> None: ...
+
+class UiOpenDestination(_message.Message):
+    __slots__ = ("destination_id",)
+    DESTINATION_ID_FIELD_NUMBER: _ClassVar[int]
+    destination_id: str
+    def __init__(self, destination_id: _Optional[str] = ...) -> None: ...
+
+class UiStep(_message.Message):
+    __slots__ = ("ref", "action", "args")
+    REF_FIELD_NUMBER: _ClassVar[int]
+    ACTION_FIELD_NUMBER: _ClassVar[int]
+    ARGS_FIELD_NUMBER: _ClassVar[int]
+    ref: str
+    action: str
+    args: _struct_pb2.ListValue
+    def __init__(self, ref: _Optional[str] = ..., action: _Optional[str] = ..., args: _Optional[_Union[_struct_pb2.ListValue, _Mapping]] = ...) -> None: ...
+
+class UiAct(_message.Message):
+    __slots__ = ("steps",)
+    STEPS_FIELD_NUMBER: _ClassVar[int]
+    steps: _containers.RepeatedCompositeFieldContainer[UiStep]
+    def __init__(self, steps: _Optional[_Iterable[_Union[UiStep, _Mapping]]] = ...) -> None: ...
+
+class UiToolRequested(_message.Message):
+    __slots__ = ("tool_call_id", "client_session_id", "expires_at", "snapshot", "query", "open_destination", "act")
+    TOOL_CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_SESSION_ID_FIELD_NUMBER: _ClassVar[int]
+    EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
+    QUERY_FIELD_NUMBER: _ClassVar[int]
+    OPEN_DESTINATION_FIELD_NUMBER: _ClassVar[int]
+    ACT_FIELD_NUMBER: _ClassVar[int]
+    tool_call_id: str
+    client_session_id: str
+    expires_at: _timestamp_pb2.Timestamp
+    snapshot: UiSnapshot
+    query: UiQuery
+    open_destination: UiOpenDestination
+    act: UiAct
+    def __init__(self, tool_call_id: _Optional[str] = ..., client_session_id: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., snapshot: _Optional[_Union[UiSnapshot, _Mapping]] = ..., query: _Optional[_Union[UiQuery, _Mapping]] = ..., open_destination: _Optional[_Union[UiOpenDestination, _Mapping]] = ..., act: _Optional[_Union[UiAct, _Mapping]] = ...) -> None: ...
+
+class UiToolResolved(_message.Message):
+    __slots__ = ("tool_call_id", "status")
+    TOOL_CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    tool_call_id: str
+    status: UiToolStatus
+    def __init__(self, tool_call_id: _Optional[str] = ..., status: _Optional[_Union[UiToolStatus, str]] = ...) -> None: ...
+
 class RunCompleted(_message.Message):
     __slots__ = ("usage",)
     USAGE_FIELD_NUMBER: _ClassVar[int]
@@ -1145,7 +1320,7 @@ class RunFailed(_message.Message):
     def __init__(self, category: _Optional[_Union[FailureCategory, str]] = ..., message: _Optional[str] = ..., usage: _Optional[_Union[Usage, _Mapping]] = ...) -> None: ...
 
 class RunEvent(_message.Message):
-    __slots__ = ("seq", "created_at", "text_delta", "discard_partial", "tool_started", "tool_finished", "skill_loaded", "subagent_started", "subagent_finished", "approval_requested", "approval_resolved", "view", "run_completed", "run_failed", "memories_recalled", "destinations_suggested", "display_setting_action")
+    __slots__ = ("seq", "created_at", "text_delta", "discard_partial", "tool_started", "tool_finished", "skill_loaded", "subagent_started", "subagent_finished", "approval_requested", "approval_resolved", "view", "run_completed", "run_failed", "memories_recalled", "destinations_suggested", "display_setting_action", "ui_tool_requested", "ui_tool_resolved", "choices_offered")
     SEQ_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     TEXT_DELTA_FIELD_NUMBER: _ClassVar[int]
@@ -1163,6 +1338,9 @@ class RunEvent(_message.Message):
     MEMORIES_RECALLED_FIELD_NUMBER: _ClassVar[int]
     DESTINATIONS_SUGGESTED_FIELD_NUMBER: _ClassVar[int]
     DISPLAY_SETTING_ACTION_FIELD_NUMBER: _ClassVar[int]
+    UI_TOOL_REQUESTED_FIELD_NUMBER: _ClassVar[int]
+    UI_TOOL_RESOLVED_FIELD_NUMBER: _ClassVar[int]
+    CHOICES_OFFERED_FIELD_NUMBER: _ClassVar[int]
     seq: int
     created_at: _timestamp_pb2.Timestamp
     text_delta: TextDelta
@@ -1180,7 +1358,10 @@ class RunEvent(_message.Message):
     memories_recalled: MemoriesRecalled
     destinations_suggested: DestinationsSuggested
     display_setting_action: DisplaySettingAction
-    def __init__(self, seq: _Optional[int] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., text_delta: _Optional[_Union[TextDelta, _Mapping]] = ..., discard_partial: _Optional[_Union[DiscardPartial, _Mapping]] = ..., tool_started: _Optional[_Union[ToolStarted, _Mapping]] = ..., tool_finished: _Optional[_Union[ToolFinished, _Mapping]] = ..., skill_loaded: _Optional[_Union[SkillLoaded, _Mapping]] = ..., subagent_started: _Optional[_Union[SubagentStarted, _Mapping]] = ..., subagent_finished: _Optional[_Union[SubagentFinished, _Mapping]] = ..., approval_requested: _Optional[_Union[ApprovalRequested, _Mapping]] = ..., approval_resolved: _Optional[_Union[ApprovalResolved, _Mapping]] = ..., view: _Optional[_Union[View, _Mapping]] = ..., run_completed: _Optional[_Union[RunCompleted, _Mapping]] = ..., run_failed: _Optional[_Union[RunFailed, _Mapping]] = ..., memories_recalled: _Optional[_Union[MemoriesRecalled, _Mapping]] = ..., destinations_suggested: _Optional[_Union[DestinationsSuggested, _Mapping]] = ..., display_setting_action: _Optional[_Union[DisplaySettingAction, _Mapping]] = ...) -> None: ...
+    ui_tool_requested: UiToolRequested
+    ui_tool_resolved: UiToolResolved
+    choices_offered: ChoicesOffered
+    def __init__(self, seq: _Optional[int] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., text_delta: _Optional[_Union[TextDelta, _Mapping]] = ..., discard_partial: _Optional[_Union[DiscardPartial, _Mapping]] = ..., tool_started: _Optional[_Union[ToolStarted, _Mapping]] = ..., tool_finished: _Optional[_Union[ToolFinished, _Mapping]] = ..., skill_loaded: _Optional[_Union[SkillLoaded, _Mapping]] = ..., subagent_started: _Optional[_Union[SubagentStarted, _Mapping]] = ..., subagent_finished: _Optional[_Union[SubagentFinished, _Mapping]] = ..., approval_requested: _Optional[_Union[ApprovalRequested, _Mapping]] = ..., approval_resolved: _Optional[_Union[ApprovalResolved, _Mapping]] = ..., view: _Optional[_Union[View, _Mapping]] = ..., run_completed: _Optional[_Union[RunCompleted, _Mapping]] = ..., run_failed: _Optional[_Union[RunFailed, _Mapping]] = ..., memories_recalled: _Optional[_Union[MemoriesRecalled, _Mapping]] = ..., destinations_suggested: _Optional[_Union[DestinationsSuggested, _Mapping]] = ..., display_setting_action: _Optional[_Union[DisplaySettingAction, _Mapping]] = ..., ui_tool_requested: _Optional[_Union[UiToolRequested, _Mapping]] = ..., ui_tool_resolved: _Optional[_Union[UiToolResolved, _Mapping]] = ..., choices_offered: _Optional[_Union[ChoicesOffered, _Mapping]] = ...) -> None: ...
 
 class AssistantKey(_message.Message):
     __slots__ = ("subaccount_id", "key_id", "public_key_ed25519", "state", "label")
@@ -1227,14 +1408,16 @@ class PreparedAssistantKey(_message.Message):
     def __init__(self, subaccount_id: _Optional[int] = ..., public_key_ed25519: _Optional[bytes] = ..., registration_proof: _Optional[bytes] = ..., registration_deadline: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class Destination(_message.Message):
-    __slots__ = ("id", "title", "description")
+    __slots__ = ("id", "title", "description", "assistant_may_open")
     ID_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    ASSISTANT_MAY_OPEN_FIELD_NUMBER: _ClassVar[int]
     id: str
     title: str
     description: str
-    def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
+    assistant_may_open: bool
+    def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., description: _Optional[str] = ..., assistant_may_open: _Optional[bool] = ...) -> None: ...
 
 class CurrentPage(_message.Message):
     __slots__ = ("destination_id", "route", "title")
@@ -1259,7 +1442,7 @@ class StrategySubject(_message.Message):
     def __init__(self, strategy_id: _Optional[int] = ...) -> None: ...
 
 class SendMessageRequest(_message.Message):
-    __slots__ = ("conversation_id", "text", "idempotency_key", "subaccount_id", "destinations", "page", "display_settings", "account_selection", "expected_latest_run_id", "images", "subject")
+    __slots__ = ("conversation_id", "text", "idempotency_key", "subaccount_id", "destinations", "page", "display_settings", "account_selection", "expected_latest_run_id", "images", "subject", "ui_tools", "client_session_id")
     CONVERSATION_ID_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
@@ -1271,6 +1454,8 @@ class SendMessageRequest(_message.Message):
     EXPECTED_LATEST_RUN_ID_FIELD_NUMBER: _ClassVar[int]
     IMAGES_FIELD_NUMBER: _ClassVar[int]
     SUBJECT_FIELD_NUMBER: _ClassVar[int]
+    UI_TOOLS_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_SESSION_ID_FIELD_NUMBER: _ClassVar[int]
     conversation_id: int
     text: str
     idempotency_key: str
@@ -1282,7 +1467,9 @@ class SendMessageRequest(_message.Message):
     expected_latest_run_id: int
     images: _containers.RepeatedCompositeFieldContainer[ImageAttachment]
     subject: Subject
-    def __init__(self, conversation_id: _Optional[int] = ..., text: _Optional[str] = ..., idempotency_key: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., destinations: _Optional[_Iterable[_Union[Destination, _Mapping]]] = ..., page: _Optional[_Union[CurrentPage, _Mapping]] = ..., display_settings: _Optional[_Iterable[_Union[DisplaySetting, str]]] = ..., account_selection: _Optional[_Union[AccountSelection, str]] = ..., expected_latest_run_id: _Optional[int] = ..., images: _Optional[_Iterable[_Union[ImageAttachment, _Mapping]]] = ..., subject: _Optional[_Union[Subject, _Mapping]] = ...) -> None: ...
+    ui_tools: _containers.RepeatedScalarFieldContainer[UiTool]
+    client_session_id: str
+    def __init__(self, conversation_id: _Optional[int] = ..., text: _Optional[str] = ..., idempotency_key: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., destinations: _Optional[_Iterable[_Union[Destination, _Mapping]]] = ..., page: _Optional[_Union[CurrentPage, _Mapping]] = ..., display_settings: _Optional[_Iterable[_Union[DisplaySetting, str]]] = ..., account_selection: _Optional[_Union[AccountSelection, str]] = ..., expected_latest_run_id: _Optional[int] = ..., images: _Optional[_Iterable[_Union[ImageAttachment, _Mapping]]] = ..., subject: _Optional[_Union[Subject, _Mapping]] = ..., ui_tools: _Optional[_Iterable[_Union[UiTool, str]]] = ..., client_session_id: _Optional[str] = ...) -> None: ...
 
 class SendMessageResponse(_message.Message):
     __slots__ = ("run_id", "conversation_id")
@@ -1329,6 +1516,30 @@ class DecideApprovalResponse(_message.Message):
     STATUS_FIELD_NUMBER: _ClassVar[int]
     status: ApprovalStatus
     def __init__(self, status: _Optional[_Union[ApprovalStatus, str]] = ...) -> None: ...
+
+class SubmitUiToolResultRequest(_message.Message):
+    __slots__ = ("run_id", "tool_call_id", "client_session_id", "outcome", "result", "error_message", "page")
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    TOOL_CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_SESSION_ID_FIELD_NUMBER: _ClassVar[int]
+    OUTCOME_FIELD_NUMBER: _ClassVar[int]
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    ERROR_MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    PAGE_FIELD_NUMBER: _ClassVar[int]
+    run_id: int
+    tool_call_id: str
+    client_session_id: str
+    outcome: UiToolStatus
+    result: _struct_pb2.Struct
+    error_message: str
+    page: CurrentPage
+    def __init__(self, run_id: _Optional[int] = ..., tool_call_id: _Optional[str] = ..., client_session_id: _Optional[str] = ..., outcome: _Optional[_Union[UiToolStatus, str]] = ..., result: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., error_message: _Optional[str] = ..., page: _Optional[_Union[CurrentPage, _Mapping]] = ...) -> None: ...
+
+class SubmitUiToolResultResponse(_message.Message):
+    __slots__ = ("status",)
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    status: UiToolStatus
+    def __init__(self, status: _Optional[_Union[UiToolStatus, str]] = ...) -> None: ...
 
 class ListConversationsRequest(_message.Message):
     __slots__ = ("limit", "page_token", "subject")

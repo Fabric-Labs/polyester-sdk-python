@@ -39,6 +39,7 @@ class ProfitAndLossNotice(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS: _ClassVar[ProfitAndLossNotice]
     PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE: _ClassVar[ProfitAndLossNotice]
     PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION: _ClassVar[ProfitAndLossNotice]
+    PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE: _ClassVar[ProfitAndLossNotice]
 PROFIT_AND_LOSS_WINDOW_UNSPECIFIED: ProfitAndLossWindow
 PROFIT_AND_LOSS_WINDOW_TODAY: ProfitAndLossWindow
 PROFIT_AND_LOSS_WINDOW_DAYS_7: ProfitAndLossWindow
@@ -56,6 +57,7 @@ PROFIT_AND_LOSS_NOTICE_FLOW_UNVALUED: ProfitAndLossNotice
 PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS: ProfitAndLossNotice
 PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE: ProfitAndLossNotice
 PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION: ProfitAndLossNotice
+PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE: ProfitAndLossNotice
 
 class MarketProfitAndLoss(_message.Message):
     __slots__ = ("symbol_id", "product", "realized_pnl_usd", "fees_usd", "volume_usd", "trade_count")

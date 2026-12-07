@@ -24,6 +24,7 @@ class DustAssetEligibility(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     DUST_ASSET_ELIGIBILITY_NO_PRICE: _ClassVar[DustAssetEligibility]
     DUST_ASSET_ELIGIBILITY_UNSUPPORTED_ASSET: _ClassVar[DustAssetEligibility]
     DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT: _ClassVar[DustAssetEligibility]
+    DUST_ASSET_ELIGIBILITY_NO_BALANCE: _ClassVar[DustAssetEligibility]
 
 class DustConversionState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -39,6 +40,7 @@ DUST_ASSET_ELIGIBILITY_ABOVE_VALUE_LIMIT: DustAssetEligibility
 DUST_ASSET_ELIGIBILITY_NO_PRICE: DustAssetEligibility
 DUST_ASSET_ELIGIBILITY_UNSUPPORTED_ASSET: DustAssetEligibility
 DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT: DustAssetEligibility
+DUST_ASSET_ELIGIBILITY_NO_BALANCE: DustAssetEligibility
 DUST_CONVERSION_STATE_UNSPECIFIED: DustConversionState
 DUST_CONVERSION_STATE_PROCESSING: DustConversionState
 DUST_CONVERSION_STATE_COMPLETED: DustConversionState
@@ -131,12 +133,14 @@ class ListDustBalancesResponse(_message.Message):
     def __init__(self, target_asset_id: _Optional[int] = ..., targets: _Optional[_Iterable[int]] = ..., fee_bps: _Optional[int] = ..., balances: _Optional[_Iterable[_Union[DustBalance, _Mapping]]] = ..., gross_usd_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., payout_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., target_available: _Optional[bool] = ...) -> None: ...
 
 class QuoteDustConversionRequest(_message.Message):
-    __slots__ = ("subaccount_id", "target_asset_id")
+    __slots__ = ("subaccount_id", "target_asset_id", "source_asset_ids")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     TARGET_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_ASSET_IDS_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     target_asset_id: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., target_asset_id: _Optional[int] = ...) -> None: ...
+    source_asset_ids: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, subaccount_id: _Optional[int] = ..., target_asset_id: _Optional[int] = ..., source_asset_ids: _Optional[_Iterable[int]] = ...) -> None: ...
 
 class QuoteDustConversionResponse(_message.Message):
     __slots__ = ("quote_id", "expires_at", "target_asset_id", "fee_bps", "gross_usd_e18", "payout_e18", "balances", "prices")
@@ -173,6 +177,22 @@ class CreateDustConversionResponse(_message.Message):
     CONVERSION_FIELD_NUMBER: _ClassVar[int]
     conversion: DustConversion
     def __init__(self, conversion: _Optional[_Union[DustConversion, _Mapping]] = ...) -> None: ...
+
+class DustNotEligibleDetail(_message.Message):
+    __slots__ = ("sources", "payout_rounds_to_zero")
+    SOURCES_FIELD_NUMBER: _ClassVar[int]
+    PAYOUT_ROUNDS_TO_ZERO_FIELD_NUMBER: _ClassVar[int]
+    sources: _containers.RepeatedCompositeFieldContainer[DustIneligibleSource]
+    payout_rounds_to_zero: bool
+    def __init__(self, sources: _Optional[_Iterable[_Union[DustIneligibleSource, _Mapping]]] = ..., payout_rounds_to_zero: _Optional[bool] = ...) -> None: ...
+
+class DustIneligibleSource(_message.Message):
+    __slots__ = ("asset_id", "eligibility")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    ELIGIBILITY_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    eligibility: DustAssetEligibility
+    def __init__(self, asset_id: _Optional[int] = ..., eligibility: _Optional[_Union[DustAssetEligibility, str]] = ...) -> None: ...
 
 class GetDustConversionRequest(_message.Message):
     __slots__ = ("subaccount_id", "conversion_id")

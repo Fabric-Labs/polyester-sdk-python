@@ -2001,10 +2001,12 @@ as `TrailingStop.limit_price`, `None` when there is none.
 Create, preview and batch create check this before sending and raise
 `PolyesterValidationError` with the server's `code` and `violations` (field
 `order.attached_risk.trailing_stop.limit_price_ticks`): set on a buying order,
-any maximum that parses, `ERROR_CODE_BAD_PRICE` / `sell_unset`, missing or not
+any maximum that parses, `ERROR_CODE_BAD_PRICE` / `sell_unset`; missing or not
 positive on a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
-`buy_required`, below the activation price `ERROR_CODE_BAD_PRICE` /
-`buy_at_least_activation`. `modify` sends a positive maximum as given: it does
+`buy_required`; below the activation price on an order that does not buy
+`ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A maximum that does not
+parse, is finer than the price tick or is beyond int64 keeps its own error, on
+every side. `modify` sends a positive maximum as given: it does
 not know the order's side, so the server applies the side rule and answers
 `ERROR_CODE_BAD_PRICE` with no violation. It refuses one that is not positive
 before sending, with no code and no violation.

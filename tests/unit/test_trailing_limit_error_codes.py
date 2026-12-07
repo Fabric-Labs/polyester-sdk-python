@@ -3,6 +3,7 @@ codes, rule IDs and field paths (contract note 1812Z)."""
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -16,6 +17,7 @@ from polyester.codecs.orders import (
     order_intent_from_request,
     risk_policy_from_dict,
 )
+from polyester.codecs.scalars import FractionalDigitsError
 from polyester.codecs.triggers import create_trigger_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.models import AttachedRisk, ClientOrderId, CreateOrderRequest, OrderId
@@ -333,23 +335,51 @@ def test_a_malformed_maximum_on_a_buy_keeps_its_error(
         assert all(v.rule_id != "sell_unset" for v in error.violations)
 
 
-# A refusal that echoes a negative price keeps its minus sign.
-def test_an_off_grid_negative_price_is_echoed_with_its_sign() -> None:
-    stop = {"trailing_distance_bps": 100, "limit_price": "-0.00000000001"}
-    _refusal(_sell_risk_stop, stop, r"places: -0\.00000000001$")
-    with pytest.raises(PolyesterValidationError, match=r"places: -0\.00000000001$"):
-        create_trigger_to_proto(
+# A refusal that echoes a negative price keeps its minus sign, and is the
+# same refusal, of the same class, as for the price without it.
+@pytest.mark.parametrize("digits", ["0.00000000001", "1.0000000001"])
+def test_an_off_grid_negative_price_is_echoed_with_its_sign(digits: str) -> None:
+    def pov(price: str) -> Any:
+        return create_trigger_to_proto(
             symbol="BTC-USDT",
             symbol_id=1,
             trigger_type="pov",
             side="buy",
             qty="1",
-            limit_price="-0.00000000001",
+            limit_price=price,
             pov_participation_rate_bps=1000,
             pov_duration_ms=3_600_000,
             quantity_scale=8,
         )
 
+    def trailing(price: str) -> Any:
+        return _sell_risk_stop({"trailing_distance_bps": 100, "limit_price": price})
+
+    for encode in (pov, trailing):
+        negative = _refusal(encode, f"-{digits}", rf"places: -{re.escape(digits)}$")
+        positive = _refusal(encode, digits, rf"places: {re.escape(digits)}$")
+        assert type(negative) is type(positive)
+        assert (negative.code, negative.violations) == (positive.code, positive.violations)
+    assert isinstance(_refusal(pov, f"-{digits}", "places"), FractionalDigitsError)
+    assert isinstance(_refusal(pov, digits, "places"), FractionalDigitsError)
+
 
 def _sell_risk_stop(stop: dict[str, Any]) -> Any:
     return risk_policy_from_dict({"trailing_stop": stop}, symbol="BTC-USDT", side="sell")
+
+
+# A refused limit_price_ticks names the field as limit_price does, under the
+# trailing stop, whatever its sign.
+@pytest.mark.parametrize(
+    ("ticks", "reason"),
+    [
+        (-(2**70), "exceeds int64 range"),
+        (2**63, "exceeds int64 range"),
+        ("abc", "must be an integer"),
+        (-1, "must be positive"),
+    ],
+    ids=repr,
+)
+def test_a_refused_maximum_in_ticks_names_the_trailing_stop_field(ticks: Any, reason: str) -> None:
+    stop = {"trailing_distance_bps": 100, "limit_price_ticks": ticks}
+    _refusal(_sell_risk_stop, stop, rf"^attached_risk\.trailing_stop\.limit_price_ticks {reason}$")

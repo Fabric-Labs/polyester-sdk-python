@@ -304,7 +304,9 @@ def risk_policy_from_dict(
     order, any maximum that parses, ``ERROR_CODE_BAD_PRICE`` / ``sell_unset``;
     missing or not positive on a selling order
     ``ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`` / ``buy_required``; below the
-    activation price ``ERROR_CODE_BAD_PRICE`` / ``buy_at_least_activation``.
+    activation price on an order that does not buy ``ERROR_CODE_BAD_PRICE`` /
+    ``buy_at_least_activation``. A maximum that does not parse, is finer than
+    the price tick or is beyond int64 keeps its own error, on every side.
 
     ``oco`` needs ``take_profit`` and one stop leg: a one-leg OCO policy
     raises :class:`PolyesterValidationError` with the contract's

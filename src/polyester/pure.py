@@ -1200,15 +1200,16 @@ def polyester(
     path = f"{risk_field}.trailing_stop.limit_price_ticks"
 
     def maximum(value, name):
+      label = f"{field}.{name}"
       if name == "limit_price":
-        most = _signed_ticks(value, _exit_price, f"{field}.{name}", symbol, path, False)
+        most = _signed_ticks(value, _exit_price, label, symbol, path, False)
       else:
-        most = _signed_ticks(_small_int(value, name), _tick_count, name, True)
+        most = _signed_ticks(_small_int(value, label), _tick_count, label, True)
       if side == "buy":
         message = f"{field}.limit_price must be unset when the order buys"
         raise _trailing_limit_error(message, _BAD_PRICE, "sell_unset", risk_field)
       if most <= 0:
-        message = f"{field}.{name} must be positive"
+        message = f"{label} must be positive"
         if side == "sell":
           raise _trailing_limit_error(message, _BUY_REQUIRES_LIMIT, "buy_required", risk_field)
         raise _err(message)
@@ -1692,7 +1693,9 @@ def polyester(
         raise
       # A refusal that echoes the value echoes it with its sign.
       message = str(exc).replace("places: ", "places: -")
-      raise _err(message, getattr(exc, "code", None), getattr(exc, "violations", None)) from None
+      raise _err(
+        message, getattr(exc, "code", None), getattr(exc, "violations", None), getattr(exc, "fractional", False)
+      ) from None
     return -ticks if neg else ticks
 
   def _pov(wire_side, symbol, price, rate, duration):

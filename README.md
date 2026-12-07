@@ -1858,9 +1858,9 @@ never proves a rejection: reconcile the order itself with `orders.get`, and
 never modify again because a result is not found. Use a fresh `request_id` for
 each distinct modification, and pass it to `orders.modify` yourself: the one
 the SDK generates when you leave it out is not returned. A `request_id` is sent
-exactly as given on every call that takes one; an empty, blank or padded one,
-or any other that is not 1 to 64 of `[A-Za-z0-9._:/-]`, raises
-`PolyesterValidationError` before sending, never trimmed or replaced.
+exactly as given on every orders and triggers call that takes one; an empty,
+blank or padded one, or any other that is not 1 to 64 of `[A-Za-z0-9._:/-]`,
+raises `PolyesterValidationError` before sending, never trimmed or replaced.
 
 ```python
 outcome = await client.orders.get_modify_result(request_id="quote-7:refresh/42")

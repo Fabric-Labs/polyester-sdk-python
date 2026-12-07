@@ -11,14 +11,15 @@ Only a ``request_id`` left out (``None``) is generated.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, Polyester
 from polyester.codecs.orders import (
     batch_cancel_orders_to_proto,
     batch_create_orders_to_proto,
@@ -28,7 +29,7 @@ from polyester.codecs.orders import (
     modify_order_to_proto,
 )
 from polyester.codecs.triggers import batch_cancel_triggers_to_proto, cancel_all_triggers_to_proto
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterCatalogHydrationError, PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.models import ClientOrderId, CreateOrderRequest
 from tests.hardening_support import make_test_credentials
@@ -136,7 +137,7 @@ _SPOT_CONFIG = {
 }
 _CREDS = make_test_credentials()
 
-Send = Callable[[AsyncPolyester, Any], Any]
+Send = Callable[[Any, Any], Any]
 
 _CALLS: dict[str, Send] = {
     "orders.modify": lambda c, r: c.orders.modify(
@@ -149,8 +150,11 @@ _CALLS: dict[str, Send] = {
     "orders.batch_cancel": lambda c, r: c.orders.batch_cancel(items=[{"key": _KEY}], request_id=r),
     "orders.cancel_all_after": lambda c, r: c.orders.cancel_all_after(timeout_sec=10, request_id=r),
     "orders.get_modify_result": lambda c, r: c.orders.get_modify_result(request_id=r),
+    "orders.cancel_all": lambda c, r: c.orders.cancel_all(dry_run=True, request_id=r),
     "triggers.batch_cancel": lambda c, r: c.triggers.batch_cancel(trigger_ids=[1], request_id=r),
+    "triggers.cancel_all": lambda c, r: c.triggers.cancel_all(dry_run=True, request_id=r),
 }
+_PADDED_OR_BLANK = ["", "   ", " X", "X ", " X "]
 
 
 def _recording(httpserver: HTTPServer) -> list[Request]:
@@ -175,7 +179,7 @@ def _client(httpserver: HTTPServer) -> AsyncPolyester:
     return client
 
 
-@pytest.mark.parametrize("value", ["", "   ", " X", "X ", " X "], ids=repr)
+@pytest.mark.parametrize("value", _PADDED_OR_BLANK, ids=repr)
 @pytest.mark.parametrize("call", list(_CALLS))
 async def test_every_call_refuses_a_padded_or_blank_request_id_before_sending(
     httpserver: HTTPServer, call: str, value: str
@@ -184,6 +188,53 @@ async def test_every_call_refuses_a_padded_or_blank_request_id_before_sending(
     async with _client(httpserver) as client:
         with pytest.raises(PolyesterValidationError, match=r"^request_id "):
             await _CALLS[call](client, value)
+    assert seen == []
+
+
+@pytest.mark.parametrize("call", list(_CALLS))
+def test_the_sync_client_refuses_a_padded_or_blank_request_id_before_sending(
+    httpserver: HTTPServer, call: str
+) -> None:
+    seen = _recording(httpserver)
+    with Polyester(
+        api_url=httpserver.url_for("").rstrip("/"),
+        api_key_id=_CREDS.key_id,
+        api_private_key=_CREDS.private_key,
+        hydrate_catalogs=False,
+    ) as client:
+        client.catalogs.hydrate_spot_config(_SPOT_CONFIG)
+        for value in _PADDED_OR_BLANK:
+            with pytest.raises(PolyesterValidationError, match=r"^request_id "):
+                _CALLS[call](client, value)
+    assert seen == []
+
+
+def _catalog_wait(outcome: str, waits: list[str]) -> Callable[[], Awaitable[None]]:
+    """A catalog wait that records each call, then fails or never ends."""
+
+    async def wait() -> None:
+        waits.append(outcome)
+        if outcome == "failed":
+            raise PolyesterCatalogHydrationError("spot config unavailable")
+        await asyncio.Event().wait()
+
+    return wait
+
+
+# The calls that load the catalogs check request_id first, as modify checks
+# its behavior: a failed or pending catalog load never hides the refusal.
+@pytest.mark.parametrize("catalogs", ["failed", "pending"])
+@pytest.mark.parametrize("call", ["orders.modify", "orders.batch_replace", "orders.batch_create"])
+async def test_a_refused_request_id_is_not_hidden_by_the_catalogs(
+    httpserver: HTTPServer, call: str, catalogs: str
+) -> None:
+    seen = _recording(httpserver)
+    waits: list[str] = []
+    async with _client(httpserver) as client:
+        client.orders._wait_for_catalogs = _catalog_wait(catalogs, waits)
+        with pytest.raises(PolyesterValidationError, match=r"^request_id "):
+            await asyncio.wait_for(_CALLS[call](client, " X "), timeout=5)
+    assert waits == []
     assert seen == []
 
 

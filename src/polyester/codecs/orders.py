@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import copy
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -358,6 +360,36 @@ def replacement_risk_policy(
 _BATCH_CANCEL_ITEM_KEYS = frozenset({"key", "symbol_id"})
 
 
+@contextmanager
+def batch_item_refusals(index: int) -> Iterator[None]:
+    """Name a refusal raised inside under batch item ``index``.
+
+    A :class:`PolyesterValidationError` is raised again with ``items[i].``
+    before its message and before each violation's ``field_path``, unless
+    they already name the item, as the contract's ``FieldViolation.field_path``
+    does for a whole batch request. The class, code and every other attribute
+    are kept, and the item's own refusal is chained as its cause.
+    """
+    prefix = f"items[{index}]."
+    try:
+        yield
+    except PolyesterValidationError as exc:
+        message = str(exc)
+        named = message if prefix in message else prefix + message
+        violations = [
+            v
+            if v.field_path.startswith(prefix)
+            else msgspec.structs.replace(v, field_path=prefix + v.field_path)
+            for v in exc.violations
+        ]
+        if named == message and violations == exc.violations:
+            raise
+        renamed = copy.copy(exc)
+        renamed.args = (named,)
+        renamed.violations = violations
+        raise renamed from exc
+
+
 def batch_replace_item_to_proto(
     item: BatchReplaceItem | dict[str, Any],
     *,
@@ -597,19 +629,23 @@ def batch_replace_orders_to_proto(
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     for index, item in enumerate(items):
-        new_qty = item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty")
-        item_scale = _codec_quantity_scale(new_qty, quantity_scale) if new_qty is not None else 0
         # A refusal of the whole request names the item's field under its
-        # index, as the contract's FieldViolation.field_path does.
-        proto.items.append(
-            batch_replace_item_to_proto(
-                item,
-                quantity_scale=item_scale,
-                symbol=symbol,
-                symbol_id=symbol_id,
-                field_prefix=f"items[{index}].",
+        # index, as the contract's FieldViolation.field_path does: the item's
+        # own fields by field_prefix, any other refusal of it by the wrapper.
+        with batch_item_refusals(index):
+            new_qty = item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty")
+            item_scale = (
+                _codec_quantity_scale(new_qty, quantity_scale) if new_qty is not None else 0
             )
-        )
+            proto.items.append(
+                batch_replace_item_to_proto(
+                    item,
+                    quantity_scale=item_scale,
+                    symbol=symbol,
+                    symbol_id=symbol_id,
+                    field_prefix=f"items[{index}].",
+                )
+            )
     return proto
 
 

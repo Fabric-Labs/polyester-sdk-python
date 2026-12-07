@@ -29,6 +29,7 @@ from polyester.codecs.decode.orders import (
 from polyester.codecs.orders import (
     batch_cancel_orders_to_proto,
     batch_create_orders_to_proto,
+    batch_item_refusals,
     batch_replace_orders_to_proto,
     cancel_all_after_to_proto,
     cancel_all_orders_to_proto,
@@ -677,8 +678,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         follow.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
-        # load never hides a refused behavior.
+        # load never hides a refused behavior or request_id.
         check_modify_behavior(behavior)
+        request_id = exact_request_id(request_id, "mod")
         await self._ensure_catalogs()
         symbol_id: int | None = None
         if self._wait_for_catalogs is not None:
@@ -932,25 +934,30 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         never trimmed or replaced. Left out (``None``), the SDK generates one
         but does not return it, so such a batch cannot be retried safely.
 
-        A refusal of an item's field before sending names the field under the
-        item's index, as the contract's ``FieldViolation.field_path`` does: a
+        Every refusal of an item before sending names it under the item's
+        index, as the contract's ``FieldViolation.field_path`` does: a
         violation's ``field_path`` is ``items[i].new_price_ticks``,
         ``items[i].new_qty_scaled`` or under ``items[i].new_attached_risk``,
-        and the message names ``items[i].new_price``, ``items[i].new_qty`` or
-        ``items[i].new_client_order_id``.
+        and the message starts with ``items[i].`` (``items[i].new_price must
+        be positive...``, ``items[i].quantity scale mismatch: ...``). The
+        error's class and code are those of the item's own refusal.
         """
+        # Checked before the catalogs are awaited: a failed or pending catalog
+        # load never hides a refused request_id.
+        request_id = exact_request_id(request_id, "batch-replace")
         await self._ensure_catalogs()
         symbol_id = resolve_symbol_id(
             self._catalogs, symbol=symbol, symbol_id=None, label="batch_replace"
         )
-        scale = resolve_quantity_scale(
-            self._catalogs,
-            symbol,
-            *(
-                item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty")
-                for item in items
-            ),
-        )
+        scale = resolve_quantity_scale(self._catalogs, symbol)
+        for index, item in enumerate(items):
+            # Each item's quantity is checked on its own, so a refusal names it.
+            with batch_item_refusals(index):
+                resolve_quantity_scale(
+                    self._catalogs,
+                    symbol,
+                    item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty"),
+                )
         proto_request = batch_replace_orders_to_proto(
             items=items,
             symbol_id=symbol_id,
@@ -1143,6 +1150,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         generates a ``batch-create-*`` one but does not return it, so such a
         batch cannot be retried safely.
         """
+        # Checked before the catalogs are awaited: a failed or pending catalog
+        # load never hides a refused request_id.
+        request_id = exact_request_id(request_id, "batch-create")
         await self._ensure_catalogs()
         resolved_items: list[CreateOrderRequest] = []
         item_scales: list[tuple[int, int]] = []

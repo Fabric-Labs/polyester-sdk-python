@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from polyester import Price
+from polyester import AsyncPolyester, Price, Quantity
 from polyester.codecs.orders import (
     batch_replace_item_to_proto,
     batch_replace_orders_to_proto,
@@ -16,6 +16,7 @@ from polyester.codecs.orders import (
 from polyester.errors import PolyesterValidationError
 from polyester.models import AttachedRisk, BatchReplaceItem, ClientOrderId
 from polyester.models.trading import TrailingStop
+from tests.hardening_support import make_test_credentials
 
 _BELOW_ACTIVATION = AttachedRisk(
     trailing_stop=TrailingStop(
@@ -177,3 +178,147 @@ def test_an_item_encoded_alone_names_its_risk_alone() -> None:
         )
     [violation] = caught.value.violations
     assert violation.field_path == "new_attached_risk.trailing_stop.limit_price_ticks"
+
+
+# Every other refusal of an item, wherever its rule lives, is named under the
+# item's index too: the item's own refusal, with ``items[i].`` before its
+# message and its violations' paths, the same class and code, chained from it.
+_TP = {"trigger_price": "90000", "child": {"market_ioc": {}}}
+_SL = {"trigger_price": "50000", "child": {"market_ioc": {}}}
+_ITEM_REFUSALS: dict[str, tuple[dict[str, object], str]] = {
+    "price of another symbol": (
+        {"new_price": Price.from_ticks(5, symbol="ETH-USDT")},
+        "price symbol mismatch",
+    ),
+    "quantity of another scale": (
+        {"new_qty": Quantity.from_scaled(5, scale=3)},
+        "quantity scale mismatch",
+    ),
+    "quote quantity": (
+        {"new_qty": Quantity.from_quote_scaled(5, scale=6)},
+        "quantity domain mismatch",
+    ),
+    "risk trigger price not a decimal": (
+        {"new_attached_risk": {"take_profit": {**_TP, "trigger_price": "abc"}}},
+        "take_profit.trigger_price must be a valid decimal string",
+    ),
+    "risk unknown field": (
+        {"new_attached_risk": {"take_profit": _TP, "foo": 1}},
+        "attached_risk has unsupported fields: foo",
+    ),
+    "risk with two stops": (
+        {"new_attached_risk": {"stop_loss": _SL, "trailing_stop": {"trailing_distance_bps": 100}}},
+        "attached_risk allows at most one",
+    ),
+    "key": (
+        {"key": ClientOrderId("bad id"), "new_price": "2"},
+        "client_order_id contains invalid characters",
+    ),
+    "clear_attached_risk not a bool": (
+        {"new_price": "2", "clear_attached_risk": 1},
+        "clear_attached_risk must be a bool",
+    ),
+}
+
+
+def _item_alone(fields: dict[str, object]) -> PolyesterValidationError:
+    with pytest.raises(PolyesterValidationError) as caught:
+        batch_replace_item_to_proto(
+            {"key": ClientOrderId("cid-x"), **fields},
+            quantity_scale=8,
+            symbol="BTC-USDT",
+            symbol_id=1,
+        )
+    return caught.value
+
+
+@pytest.mark.parametrize("index", [0, 2])
+@pytest.mark.parametrize("case", list(_ITEM_REFUSALS))
+def test_batch_replace_names_every_item_refusal_under_its_index(case: str, index: int) -> None:
+    fields, starts = _ITEM_REFUSALS[case]
+    alone = _item_alone(fields)
+    # The item alone names the fields alone.
+    assert str(alone).startswith(starts), str(alone)
+    with pytest.raises(PolyesterValidationError) as caught:
+        batch_replace_orders_to_proto(
+            items=_items(index, {"key": ClientOrderId(f"cid-{index}"), **fields}),
+            symbol_id=1,
+            symbol="BTC-USDT",
+            quantity_scale=8,
+        )
+    batch = caught.value
+    assert type(batch) is type(alone)
+    assert str(batch) == f"items[{index}].{alone}"
+    assert batch.code == alone.code
+    assert [(v.field_path, v.rule_id) for v in batch.violations] == [
+        (f"items[{index}].{v.field_path}", v.rule_id) for v in alone.violations
+    ]
+    assert isinstance(batch.__cause__, PolyesterValidationError)
+    assert str(batch.__cause__) == str(alone)
+
+
+def test_a_refusal_that_already_names_the_item_is_not_named_twice() -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        _batch(
+            BatchReplaceItem(
+                key=ClientOrderId("cid-1"),
+                new_attached_risk=_BELOW_ACTIVATION,
+                clear_attached_risk=True,
+            )
+        )
+    assert str(caught.value) == (
+        "pass items[1].new_attached_risk or clear_attached_risk=True, not both"
+    )
+
+
+# The client resolves each item's quantity scale before encoding: a refusal
+# there names the item too, and nothing is sent.
+_SPOT_CONFIG = {
+    "pairs": [
+        {
+            "symbol": "BTC-USDT",
+            "symbol_id": 1,
+            "base_asset": "BTC",
+            "base_quantity_scale": 8,
+            "quote_quantity_scale": 6,
+            "reference_price_scale": 2,
+        }
+    ],
+    "assets": [{"asset": "BTC", "market_data_volume_scale": 8}],
+}
+
+
+# The client checks every quantity's scale before the items are encoded, so
+# a quote quantity is refused for its scale there, before its domain.
+_CLIENT_REFUSALS = {
+    "quantity of another scale": "quantity scale mismatch: value scale is 3, destination is 8",
+    "quote quantity": "quantity scale mismatch: value scale is 6, destination is 8",
+    "price of another symbol": (
+        "price symbol mismatch: value is for ETH-USDT, destination is BTC-USDT"
+    ),
+}
+
+
+@pytest.mark.parametrize("index", [0, 2])
+@pytest.mark.parametrize("case", list(_CLIENT_REFUSALS))
+async def test_the_client_names_the_refused_items_index(case: str, index: int) -> None:
+    fields, _ = _ITEM_REFUSALS[case]
+    creds = make_test_credentials()
+    # Nothing may be sent: a request would fail on this closed port.
+    client = AsyncPolyester(
+        api_url="http://127.0.0.1:9",
+        api_key_id=creds.key_id,
+        api_private_key=creds.private_key,
+        hydrate_catalogs=False,
+    )
+    client.catalogs.hydrate_spot_config(_SPOT_CONFIG)
+    async with client:
+        with pytest.raises(PolyesterValidationError) as caught:
+            await client.orders.batch_replace(
+                symbol="BTC-USDT",
+                items=_items(index, {"key": ClientOrderId(f"cid-{index}"), **fields}),
+            )
+    assert type(caught.value) is PolyesterValidationError
+    assert str(caught.value) == f"items[{index}].{_CLIENT_REFUSALS[case]}"
+    assert caught.value.code is None
+    assert isinstance(caught.value.__cause__, PolyesterValidationError)

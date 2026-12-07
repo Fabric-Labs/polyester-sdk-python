@@ -180,8 +180,8 @@ DEFINITE_FINAL_UNAVAILABLE = [
     ("claims", "CLAIM_PAYOUT_UNAVAILABLE"),
 ]
 
-# Contract-form codes this SDK's enums do not name yet.
-UNRECOGNISED_NAMES = ["TRIGGER_WRITE_VERSION_MISMATCH", "BOT_PAUSE_ID_MISMATCH"]
+# A contract-form code no service of this SDK defines.
+UNRECOGNISED_NAME = "UNDEFINED_EXAMPLE_CODE"
 
 
 def _enum_name(service: str, name: str) -> str:
@@ -298,8 +298,8 @@ def _assert_definite(error: BaseException, *, retryable: bool) -> None:
 @pytest.mark.parametrize(
     "service,name",
     [
-        ("triggers", "TRIGGER_WRITE_VERSION_MISMATCH"),
-        ("strategies", "BOT_PAUSE_ID_MISMATCH"),
+        ("triggers", UNRECOGNISED_NAME),
+        ("strategies", UNRECOGNISED_NAME),
         ("quickswap", "ADDRESS_CONFLICT"),
         ("orders", "NOPE_NOT_A_CODE"),
     ],
@@ -323,15 +323,12 @@ async def test_unrecognised_rest_code_at_4xx_is_a_definite_api_error(
         httpserver.clear()
 
 
-@pytest.mark.parametrize(
-    "service,name", [("triggers", UNRECOGNISED_NAMES[0]), ("strategies", UNRECOGNISED_NAMES[1])]
-)
+@pytest.mark.parametrize("service", ["triggers", "strategies"])
 @pytest.mark.parametrize("connect_code", ["aborted", "failed_precondition"])
 async def test_unknown_code_number_outside_unavailable_is_definite(
-    httpserver, service, name, connect_code
+    httpserver, service, connect_code
 ):
-    # A code such as TRIGGER_WRITE_VERSION_MISMATCH or BOT_PAUSE_ID_MISMATCH,
-    # whose number this SDK's enum lacks.
+    # A code number this SDK's enum does not name.
     number = _unknown_number(service)
     for path in _paths(service):
         error = await _answer(
@@ -366,9 +363,9 @@ async def test_unknown_code_number_under_a_server_failure_stays_outcome_unknown(
         httpserver.clear()
 
 
-@pytest.mark.parametrize("name", UNRECOGNISED_NAMES)
 @pytest.mark.parametrize("status", [500, 502, 503, 520])
-async def test_unrecognised_rest_code_at_a_5xx_stays_outcome_unknown(httpserver, name, status):
+async def test_unrecognised_rest_code_at_a_5xx_stays_outcome_unknown(httpserver, status):
+    name = UNRECOGNISED_NAME
     for service in ("triggers", "withdraw", "transfer", "strategies"):
         for path in _paths(service):
             error = await _answer(
@@ -1352,9 +1349,8 @@ async def test_a_recognised_code_answered_409_is_a_final_refusal(httpserver, ser
 
 
 @pytest.mark.parametrize("hint", [False, True])
-def test_bot_pause_id_mismatch_answered_aborted_is_a_final_refusal(hint):
-    # The number a later Strategies enum names BOT_PAUSE_ID_MISMATCH, which
-    # this SDK can't name.
+def test_an_unnamed_strategies_code_number_answered_aborted_is_a_final_refusal(hint):
+    # A code number the Strategies enum of this SDK does not name.
     detail = _detail("strategies", _unknown_number("strategies"))
     if hint:
         detail.retry_after.seconds = 1
@@ -1457,7 +1453,7 @@ def _rest_problem(name: str, status: int, variant: str) -> tuple[dict, dict]:
         body["violations"] = [{"fieldPath": "price", "ruleId": "required", "message": "m"}]
     if variant == "rate_limit":
         body["rateLimit"] = {
-            "reason": "QUOTA_EXHAUSTED",
+            "reason": "ip",
             "retryAfterMs": "1500",
             "scope": "ACCOUNT",
         }

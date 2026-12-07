@@ -3684,10 +3684,10 @@ on its status alone (`PolyesterAuthError`). Every other status raises
 `is_retryable_error(error)` false, and keeps any code it did send in `error.code`.
 Read back before sending a mutation again. Trigger reads retry 429, 502, 503 and 504 for you; retry other reads yourself if you want to.
 A code in the contract's form that this SDK can't name, such as
-`TRIGGER_WRITE_VERSION_MISMATCH`, raises `PolyesterApiError` with that code as
-sent at a 4xx other than 401 and 403: known and not retryable, as is a
-ConnectRPC code number this SDK can't name answered `aborted`. A version or ID
-mismatch means re-read, then decide. At a 5xx such a code raises
+`UNDEFINED_EXAMPLE_CODE`, raises `PolyesterApiError` with that code as sent at
+a 4xx other than 401 and 403: known and not retryable, as is a ConnectRPC code
+number this SDK can't name answered `aborted`. Re-read, then decide. At a 5xx
+such a code raises
 `PolyesterServerError` with an unknown outcome, as does a typed ConnectRPC code
 number this SDK can't name behind a server failure.
 

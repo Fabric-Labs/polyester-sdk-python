@@ -11,6 +11,9 @@ from polyester.errors import PolyesterAuthError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
 from tests.unit.test_auth_error_codes import _rest_error
+from tests.unit.test_typed_codes_are_definite import _answer
+
+CREATE_ORDER = "orders.v1.OrdersService/CreateOrder"
 
 
 @pytest.mark.parametrize("typed", [False, True])
@@ -28,7 +31,8 @@ async def test_connect_admission_classification(httpserver, name, retryable, typ
                 "value": base64.b64encode(detail.SerializeToString()).decode(),
             }
         ]
-    error = await _rest_error(httpserver, 429, body, content_type="application/json")
+    # The orders service defines these codes.
+    error = await _answer(httpserver, CREATE_ORDER, 429, body)
     assert is_retryable_error(error) is retryable
     assert not mutation_outcome_unknown(error)
     assert error.code == "ERROR_CODE_" + name
@@ -43,7 +47,13 @@ async def test_connect_admission_classification(httpserver, name, retryable, typ
     ],
 )
 async def test_rest_admission_classification(httpserver, name, status, retryable):
-    error = await _rest_error(httpserver, status, {"code": name, "detail": "admission refused"})
+    error = await _answer(
+        httpserver,
+        CREATE_ORDER,
+        status,
+        {"code": name, "detail": "admission refused"},
+        content_type="application/problem+json",
+    )
     assert is_retryable_error(error) is retryable
     assert not mutation_outcome_unknown(error)
     assert error.code == "ERROR_CODE_" + name

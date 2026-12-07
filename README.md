@@ -3819,9 +3819,13 @@ service answers with the orders codes): price alert `SERVICE_UNAVAILABLE` and
 ledger `UPSTREAM_ERROR` keep their own readings. A code the requested service
 does not define, or any code on a procedure no service with typed codes
 answers, is unrecognised there: at a 5xx its outcome is unknown, at a 4xx
-other than 401 and 403 it is a known refusal. So a REST 503 `UNAVAILABLE`
-from a withdrawal, or `ACCOUNT_SHARD_UNAVAILABLE` from an order create, is an
-unknown outcome. A ConnectRPC `unavailable` answer whose message is only a
+other than 401 and 403 it is a known refusal that is not retryable. So a REST
+503 `UNAVAILABLE` from a withdrawal, or `ACCOUNT_SHARD_UNAVAILABLE` from an
+order create, is an unknown outcome, and a 400 `ACCOUNT_REPAIRING` from a
+withdrawal or a 429 `DUST_BUSY` from an order create is not retryable. The
+same holds for a ConnectRPC answer whose message alone names such a code.
+`RATE_LIMIT_EXCEEDED` stays a retryable rate limit from any service: the
+gateway answers it on any procedure. A ConnectRPC `unavailable` answer whose message is only a
 code name, with no typed detail, does not establish its source either: outcome
 unknown and non-retryable, except the orders codes listed above, and
 `ACCOUNT_ROUTING_INVALID`.

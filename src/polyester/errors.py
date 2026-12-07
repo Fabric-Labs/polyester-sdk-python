@@ -271,6 +271,11 @@ class PolyesterError(Exception):
     # code itself says otherwise.
     _typed_unavailable: bool = False
 
+    # A code read as retryable by its name alone, answered by a service that
+    # does not define it: unrecognised there, so a refusal that is not
+    # retryable.
+    _unrecognised_code: bool = False
+
 
 class PolyesterAuthError(PolyesterError):
     """Raised when credentials are missing or rejected."""
@@ -1094,14 +1099,18 @@ def is_retryable_error(err: BaseException) -> bool:
     ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``,
     ``AUTH_TEMPORARILY_UNAVAILABLE``, ``ERROR_CODE_ACCOUNT_REPAIRING`` and
     ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``, and for rate limits and a
-    timestamp skew.
+    timestamp skew. A code that is retryable by its name, such as
+    ``ERROR_CODE_ACCOUNT_REPAIRING`` or ``ERROR_CODE_DUST_BUSY``, is retryable
+    only from a service that defines it; from another it is unrecognised,
+    and not retryable. ``ERROR_CODE_RATE_LIMIT_EXCEEDED`` is retryable from
+    any service, since the gateway answers it on any procedure.
 
     Never true when :func:`mutation_outcome_unknown` is: read back before
     sending a mutation again. Safe reads may retry explicitly from read
     context. A client order ID enables reconciliation, not exact replay of a
     single create.
     """
-    if mutation_outcome_unknown(err):
+    if mutation_outcome_unknown(err) or getattr(err, "_unrecognised_code", False):
         return False
     if getattr(err, "_typed_unavailable", False):
         return not _code_in(err, _FINAL_UNAVAILABLE_CODES, any_service=True)

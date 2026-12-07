@@ -189,6 +189,48 @@ _RETRYABLE_RESOURCE_CODES = frozenset(
 )
 
 
+# Codes read as retryable by their name alone: a retryable resource refusal
+# or one of the orders refusals is_retryable_error names. RATE_LIMIT_EXCEEDED
+# is left out: the gateway answers it on any procedure.
+_RETRYABLE_BY_NAME = frozenset(
+    {
+        "ACCOUNT_REPAIRING",
+        "REQUEST_DEADLINE_EXCEEDED",
+        *(
+            code.removeprefix("ERROR_CODE_")
+            for code in _RETRYABLE_RESOURCE_CODES
+            if code != "ERROR_CODE_RATE_LIMIT_EXCEEDED"
+        ),
+    }
+)
+
+
+def _retryable_by_name(err: PolyesterError) -> bool:
+    code = getattr(err, "code", None)
+    return isinstance(code, str) and (
+        code.removeprefix("ERROR_CODE_") in _RETRYABLE_BY_NAME or _is_known_admission_refusal(code)
+    )
+
+
+def _check_name_only_code(exc: ConnectError, mapped: PolyesterError) -> None:
+    """A ConnectRPC answer whose message alone names a code, with no typed
+    detail, read as retryable by that name: unrecognised when the answering
+    service does not define it, so an unknown outcome behind a server
+    failure and a refusal that is not retryable otherwise."""
+    if isinstance(exc, GatewayProblemError) or mapped._service is not None:
+        return
+    service = service_of_procedure(getattr(exc, "procedure", "") or "")
+    if service is None or not _retryable_by_name(mapped):
+        return
+    code = str(getattr(mapped, "code", ""))
+    if service_names_code(service, code.removeprefix("ERROR_CODE_")):
+        return
+    if exc.code.value in _SERVER_FAILURE_CODES:
+        mapped._outcome_known = False
+    else:
+        mapped._unrecognised_code = True
+
+
 def _error_detail_priority(detail: Message) -> int:
     full_name = detail.DESCRIPTOR.full_name
     if full_name not in _SERVICE_ERROR_ENUMS:
@@ -291,6 +333,8 @@ def _map_gateway_problem(exc: GatewayProblemError):
     if not service_names_code(service, code):
         if exc.http_status >= 500:
             mapped._outcome_known = False
+        elif _retryable_by_name(mapped):
+            mapped._unrecognised_code = True
         return mapped
     if exc.http_status == 503 and is_own_unavailable_code(service, code):
         # A code whose own status is unavailable, answered so: the server's
@@ -435,6 +479,7 @@ def map_connect_error(exc: ConnectError):
         if http_status is not None:
             mapped._admission_status = mapped.status_code
             mapped.status_code = http_status
+        _check_name_only_code(exc, mapped)
     if isinstance(exc, GatewayProblemError):
         mapped.problem = exc.problem
     # The mapped error holds what it decoded from the answer too, such as a

@@ -16,11 +16,36 @@ from tests.unit.test_typed_codes_are_definite import _answer
 CATALOG = json.loads((Path(__file__).parents[1] / "fixtures/retry_contract.json").read_text())
 
 
+# A procedure of the service each catalog belongs to: a code is read as the
+# answering service's own.
+CATALOG_PROCEDURES = {
+    "core:generic": "marketdata.v1.MarketDataService/GetSpotConfig",
+    "internal-transfer-api:transfererrors": (
+        "transfer.v1.InternalTransferService/CreateInternalTransfer"
+    ),
+    "ledger-api-read:ledgererrors": "ledger.read.v1.LedgerReadService/GetBalances",
+    "marketdata-api-read:marketdataerrors": "marketdata.v1.MarketDataService/GetSpotConfig",
+    "md-market-overview:marketoverviewerrors": (
+        "marketoverview.v1.MarketOverviewService/ListMarketOverview"
+    ),
+    "md-orderbook:orderbookerrors": "orderbook.v1.OrderbookService/GetOrderBook",
+    "orders-api-write:ordererrors": "orders.v1.OrdersService/CreateOrder",
+    "ordersread:ordererrors": "orders.v1.OrdersReadService/GetOrder",
+    "withdraw-api:withdrawerrors": "chain.withdraw.v1.WithdrawService/CreateTradingWithdraw",
+}
+
+
 @pytest.mark.parametrize(
     "case", CATALOG["bad_requests"], ids=lambda c: c["catalog"] + "/" + c["code"]
 )
 async def test_contract_bad_requests_are_definite_refusals(httpserver, case):
-    error = await _rest_error(httpserver, 400, {"code": case["code"], "detail": "refused"})
+    error = await _answer(
+        httpserver,
+        CATALOG_PROCEDURES[case["catalog"]],
+        400,
+        {"code": case["code"], "detail": "refused"},
+        content_type="application/problem+json",
+    )
     assert is_retryable_error(error) is case["retryable"]
     assert not mutation_outcome_unknown(error)
 

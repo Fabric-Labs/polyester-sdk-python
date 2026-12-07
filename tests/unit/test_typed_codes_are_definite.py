@@ -869,3 +869,120 @@ async def test_service_unavailable_without_a_status_of_its_own_stays_outcome_unk
         assert mutation_outcome_unknown(error)
         assert not is_retryable_error(error)
         httpserver.clear()
+
+
+# 9. A code read as retryable by its name alone counts only where the
+# answering service defines it. Anywhere else it is unrecognised: a refusal
+# that is not retryable at a 4xx, an unknown outcome at a 5xx.
+
+NAME_RETRYABLE = [
+    # (code, the status it is answered with, a money write whose service
+    # does not define it)
+    ("ACCOUNT_REPAIRING", 400, "withdraw"),
+    ("ACCOUNT_REPAIRING", 400, "transfer"),
+    ("REQUEST_DEADLINE_EXCEEDED", 400, "withdraw"),
+    ("REQUEST_DEADLINE_EXCEEDED", 400, "transfer"),
+    ("DUST_BUSY", 429, "orders"),
+    ("DUST_BUSY", 429, "triggers"),
+    ("DUST_BUSY", 429, "withdraw"),
+    ("TWAP_CAPACITY_REACHED", 429, "withdraw"),
+    ("SYSTEM_RATE_LIMITED", 429, "transfer"),
+]
+
+
+@pytest.mark.parametrize("name,status,service", NAME_RETRYABLE)
+@pytest.mark.parametrize("shape", ["rest", "message"])
+async def test_a_retryable_name_another_service_defines_is_a_final_refusal_at_a_4xx(
+    httpserver, name, status, service, shape
+):
+    if shape == "rest":
+        body = {"code": name, "status": status, "detail": "d"}
+    else:
+        connect = "resource_exhausted" if status == 429 else "failed_precondition"
+        body = {"code": connect, "message": name}
+    error = await _answer(httpserver, MONEY_WRITES[service], status, body)
+    _assert_definite(error, retryable=False)
+
+
+@pytest.mark.parametrize("name,status,service", NAME_RETRYABLE)
+@pytest.mark.parametrize("shape", ["rest", "message"])
+async def test_a_retryable_name_another_service_defines_at_a_5xx_is_outcome_unknown(
+    httpserver, name, status, service, shape
+):
+    if shape == "rest":
+        body = {"code": name, "status": 503, "detail": "d"}
+    else:
+        body = {"code": "unavailable", "message": name}
+    error = await _answer(httpserver, MONEY_WRITES[service], 503, body)
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error)
+
+
+@pytest.mark.parametrize(
+    "name,status,service,shape",
+    [
+        ("ACCOUNT_REPAIRING", 400, "orders", "rest"),
+        ("REQUEST_DEADLINE_EXCEEDED", 400, "triggers", "rest"),
+        ("DUST_BUSY", 429, "transfer", "rest"),
+        ("TWAP_CAPACITY_REACHED", 429, "orders", "rest"),
+        # A ConnectRPC message names a code only under resource_exhausted.
+        ("DUST_BUSY", 429, "transfer", "message"),
+        ("TWAP_CAPACITY_REACHED", 429, "orders", "message"),
+    ],
+)
+async def test_a_retryable_name_of_the_answering_service_stays_retryable(
+    httpserver, name, status, service, shape
+):
+    if shape == "rest":
+        body = {"code": name, "status": status, "detail": "d"}
+    else:
+        body = {"code": "resource_exhausted", "message": name}
+    error = await _answer(httpserver, MONEY_WRITES[service], status, body)
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("service", ["withdraw", "orders"])
+@pytest.mark.parametrize("name,status", [("AUTH_TEMPORARILY_UNAVAILABLE", 503)])
+async def test_auth_temporarily_unavailable_stays_retryable_on_any_service(
+    httpserver, service, name, status
+):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        status,
+        {"code": name, "status": status, "detail": "d"},
+        content_type="application/problem+json",
+    )
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("service", ["withdraw", "orders"])
+@pytest.mark.parametrize("status", [400, 500, 503])
+async def test_auth_internal_error_problem_keeps_its_reading(httpserver, service, status):
+    # AUTH_INTERNAL_ERROR is an authentication code: whatever reading it had,
+    # it keeps (a server failure at a 5xx, a refusal at a 4xx).
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        status,
+        {"code": "AUTH_INTERNAL_ERROR", "status": status, "detail": "d"},
+        content_type="application/problem+json",
+    )
+    assert mutation_outcome_unknown(error) is (status >= 500), repr(error)
+    assert not is_retryable_error(error)
+
+
+@pytest.mark.parametrize("status", [400, 409, 500, 503])
+async def test_internal_error_from_the_auth_service_keeps_its_reading(httpserver, status):
+    # REST names AUTH_INTERNAL_ERROR without its prefix. Answered by the auth
+    # service, it is an auth code: a refusal at a 4xx, a server failure at a
+    # 5xx.
+    error = await _answer(
+        httpserver,
+        "auth.v1.AuthService/AcceptTerms",
+        status,
+        {"code": "INTERNAL_ERROR", "status": status, "detail": "d"},
+        content_type="application/problem+json",
+    )
+    assert mutation_outcome_unknown(error) is (status >= 500), repr(error)
+    assert not is_retryable_error(error)

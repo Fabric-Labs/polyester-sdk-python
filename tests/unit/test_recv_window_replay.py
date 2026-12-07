@@ -25,6 +25,7 @@ from polyester import (
 from polyester.gen.auth.v1 import auth_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from tests.unit.test_auth_error_codes import _rest_error
+from tests.unit.test_typed_codes_are_definite import _answer
 
 
 def _connect_body(code: str, message: str, type_name: str, detail) -> dict:
@@ -123,7 +124,10 @@ async def test_request_deadline_exceeded_is_retryable_and_known(
     else:
         body = {"status": 400, "code": "REQUEST_DEADLINE_EXCEEDED", "detail": message}
         content_type = "application/problem+json"
-    error = await _rest_error(httpserver, 400, body, content_type=content_type)
+    # An order write: the orders service defines the code.
+    error = await _answer(
+        httpserver, "orders.v1.OrdersService/CreateOrder", 400, body, content_type=content_type
+    )
     assert isinstance(error, PolyesterApiError), repr(error)
     assert error.code == REQUEST_DEADLINE_EXCEEDED
     assert is_request_deadline_exceeded(error)

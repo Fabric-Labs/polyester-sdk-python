@@ -6,9 +6,10 @@ from its last applied cursor after a sequence gap, an expired token or a
 reconnect; a snapshot is staged and installed only at ``snapshotEnd``.
 
 Reconnects back off from 0.5 s, doubling to 10 s, jittered. A server at
-capacity asks for more: a refused upgrade's ``Retry-After`` sets the least
-the next reconnect waits, and a connection it closes with 1013 (try again
-later) reconnects no sooner than one second.
+capacity asks for more: the ``Retry-After`` of a refused upgrade or connect
+token sets the least the next reconnect waits (at most 24 hours), and a
+connection it closes with 1013 (try again later) reconnects no sooner than
+one second.
 """
 
 from __future__ import annotations
@@ -63,6 +64,9 @@ PRIVATE_WS_SUBPROTOCOL = "polyester.v1.proto"
 HEARTBEAT_TIMEOUT = 3.0
 RECONNECT_BASE_DELAY = 0.5
 RECONNECT_MAX_DELAY = 10.0
+# The longest a refusal's Retry-After holds a reconnect back: a longer one, or a
+# far-future HTTP-date read on a skewed clock, waits this long instead.
+RETRY_AFTER_MAX_DELAY = 24 * 60 * 60.0
 # A connection that stayed up this long resets the reconnect backoff.
 STABLE_CONNECTION = 10.0
 OPEN_TIMEOUT = 10.0
@@ -107,6 +111,12 @@ def _backoff_delay(attempt: int) -> float:
     """0.5 s doubling to 10 s, jittered over the upper half of each step."""
     ceiling = min(RECONNECT_MAX_DELAY, RECONNECT_BASE_DELAY * 2 ** (min(attempt, 16) + 1))
     return ceiling / 2 + (secrets.randbelow(1_000_001) / 1_000_000) * (ceiling / 2)
+
+
+def _refused_delay(error: BaseException, attempt: int) -> float:
+    """The reconnect delay after ``error``: the backoff, or the ``Retry-After``
+    the refusal asked for when longer, up to ``RETRY_AFTER_MAX_DELAY``."""
+    return min(retry_delay(error, _backoff_delay(attempt)), RETRY_AFTER_MAX_DELAY)
 
 
 def _is_terminal_token_error(exc: BaseException) -> bool:
@@ -455,7 +465,8 @@ class PrivateOrderStream:
                     self._fail_all("connection_token", exc, terminal=_is_terminal_token_error(exc))
                     if not self._owns_connection():
                         return
-                    await _sleep(_backoff_delay(attempt))
+                    # Never sooner than the Retry-After the token answer asked for.
+                    await _sleep(_refused_delay(exc, attempt))
                     attempt += 1
                     continue
                 if not self._owns_connection():
@@ -484,7 +495,7 @@ class PrivateOrderStream:
                     if not self._owns_connection():
                         return
                     # Never sooner than the Retry-After the refusal asked for.
-                    await _sleep(retry_delay(error, _backoff_delay(attempt)))
+                    await _sleep(_refused_delay(error, attempt))
                     attempt += 1
                     continue
                 served_at = time.monotonic()

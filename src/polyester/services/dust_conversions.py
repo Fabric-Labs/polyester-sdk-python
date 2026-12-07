@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 
 from polyester.codecs.contract_limits import (
+    contract_repeated_items,
     contract_string_length,
     contract_string_pattern,
     contract_uint32_max,
@@ -44,6 +45,10 @@ CONVERSION_ID_MIN_LEN, CONVERSION_ID_MAX_LEN = contract_string_length(
 _CONVERSION_ID_PATTERN = re.compile(
     contract_string_pattern(dust_pb2.GetDustConversionRequest, "conversion_id")
 )
+# The most balances one quote selects, from the contract.
+QUOTE_MAX_SOURCES = contract_repeated_items(
+    dust_pb2.QuoteDustConversionRequest, "source_asset_ids"
+)[1]
 LIST_CONVERSIONS_MAX_LIMIT = contract_uint32_max(dust_pb2.ListDustConversionsRequest, "limit")
 _PAGE_TOKEN_MAX_LEN = contract_string_length(dust_pb2.ListDustConversionsRequest, "page_token")[1]
 
@@ -54,14 +59,35 @@ def _bounded_text(value: object, name: str, low: int, high: int) -> str:
     return value
 
 
+def _source_asset_ids(ids: Sequence[int] | None) -> list[int]:
+    """A quote's selection as the contract takes it: at most
+    ``QUOTE_MAX_SOURCES`` distinct positive asset IDs, sent in the order
+    given. ``None`` or an empty list selects nothing."""
+    if ids is None:
+        return []
+    if isinstance(ids, (str, bytes)) or not isinstance(ids, Sequence):
+        raise PolyesterValidationError("source_asset_ids must be a list of asset IDs")
+    if len(ids) > QUOTE_MAX_SOURCES:
+        raise PolyesterValidationError(
+            f"source_asset_ids holds at most {QUOTE_MAX_SOURCES} IDs, not {len(ids)}"
+        )
+    out = [
+        exact_integer(value, "source_asset_ids", min_value=1, max_value=UINT32_MAX) for value in ids
+    ]
+    if len(set(out)) != len(out):
+        raise PolyesterValidationError("source_asset_ids repeats an asset ID")
+    return out
+
+
 class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
     """Dust conversion (``transfer.v1.DustConversionService``): turn Trading
     balances too small to trade into one target asset at index prices, less a
     disclosed fee. One conversion moves every source and credits the payout
     atomically, or moves nothing.
 
-    A balance is dust when no open market accepts an order for it and it is
-    worth at most 10 USD; one conversion takes at most 20 balances worth at
+    A balance is dust when it falls below the estimated minimum of an
+    immediate Market Sell on every open market (``"tradable"`` otherwise) and
+    is worth at most 10 USD; one conversion takes at most 20 balances worth at
     most 200 USD together; an account converts once every 6 hours (refused
     conversions excepted), and each target has a daily limit.
 
@@ -122,16 +148,33 @@ class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         target_asset_id: int,
+        source_asset_ids: Sequence[int] | None = None,
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
     ) -> DustQuote:
         """Price the account's dust into ``target_asset_id``, one of
         ``list_balances``'s targets. The quote is valid for 30 seconds and
-        reserves nothing; its ``quote_id`` is "" when nothing converts."""
+        reserves nothing; its ``quote_id`` is "" when nothing converts.
+
+        ``source_asset_ids`` selects the balances to convert: at most
+        ``QUOTE_MAX_SOURCES`` (20) distinct positive asset IDs, refused with
+        :class:`~polyester.errors.PolyesterValidationError` before sending
+        otherwise. ``None`` or ``[]`` quotes every eligible balance, the
+        highest-valued 20 first. A selected balance is judged as without a
+        selection, except that the 20-balance limit applies to the selection
+        itself, so a balance listed ``"source_limit"`` can be selected. The
+        quote then lists, prices and pays only the selected balances. When
+        any selected balance does not convert, the whole quote is refused
+        with ``ERROR_CODE_DUST_NOT_ELIGIBLE``, and the error message names
+        every refused asset ID. The per-balance reasons
+        (``transfer.v1.DustNotEligibleDetail``) are not exposed on the SDK's
+        API error; read the refused IDs from the message.
+        """
         request = dust_pb2.QuoteDustConversionRequest(
             target_asset_id=exact_integer(
                 target_asset_id, "target_asset_id", min_value=1, max_value=UINT32_MAX
             ),
+            source_asset_ids=_source_asset_ids(source_asset_ids),
             subaccount_id=self._subaccount(account, sub_account_id),
         )
         return await unary_auth_decoded(

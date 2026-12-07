@@ -1198,8 +1198,8 @@ async def test_batch_create_reads_each_legs_resolved_destination() -> None:
 async def test_list_account_flows_sends_every_filter() -> None:
     async with _client(_ok(lr.ListAccountFlowsResponse())) as (client, requests):
         await client.lifecycle.list_account_flows(
-            flow_kind="withdraw",
-            flow_state="PENDING_LEDGER",
+            flow_kinds=["withdraw"],
+            flow_states=["PENDING_LEDGER"],
             order_by="started_at",
             tx_ref="0xabc",
             polyester_chain_ids=[7],
@@ -1207,8 +1207,8 @@ async def test_list_account_flows_sends_every_filter() -> None:
             unified_asset_ids=list(range(1, 101)),
         )
     sent = lr.ListAccountFlowsRequest.FromString(requests[0].body)
-    assert sent.flow_kind == types_pb2.KIND_WITHDRAW
-    assert sent.flow_state == types_pb2.STATE_PENDING_LEDGER
+    assert list(sent.flow_kinds) == [types_pb2.KIND_WITHDRAW]
+    assert list(sent.flow_states) == [types_pb2.STATE_PENDING_LEDGER]
     assert sent.order_by == lr.ORDER_BY_STARTED_AT
     assert sent.tx_ref == "0xabc"
     assert list(sent.polyester_chain_ids) == [7]
@@ -1219,9 +1219,9 @@ async def test_list_account_flows_sends_every_filter() -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"flow_kind": "sideways"},
-        {"flow_kind": "unspecified"},
-        {"flow_state": "sideways"},
+        {"flow_kinds": ["sideways"]},
+        {"flow_kinds": ["unspecified"]},
+        {"flow_states": ["sideways"]},
         {"order_by": "sideways"},
         {"polyester_chain_ids": [0]},
         {"zipped_asset_ids": [3, 3]},

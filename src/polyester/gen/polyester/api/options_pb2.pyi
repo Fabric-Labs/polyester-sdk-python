@@ -66,6 +66,8 @@ class IdKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ID_KIND_DUST_QUOTE: _ClassVar[IdKind]
     ID_KIND_WITHDRAW_BATCH: _ClassVar[IdKind]
     ID_KIND_DAILY_CLAIM: _ClassVar[IdKind]
+    ID_KIND_FUNDING_CHANGE: _ClassVar[IdKind]
+    ID_KIND_AUTO_WITHDRAW_RULE: _ClassVar[IdKind]
 MFA_UNSPECIFIED: MFARequirement
 MFA_RECENT: MFARequirement
 MFA_FRESH_STEP_UP: MFARequirement
@@ -119,6 +121,8 @@ ID_KIND_API_KEY: IdKind
 ID_KIND_DUST_QUOTE: IdKind
 ID_KIND_WITHDRAW_BATCH: IdKind
 ID_KIND_DAILY_CLAIM: IdKind
+ID_KIND_FUNDING_CHANGE: IdKind
+ID_KIND_AUTO_WITHDRAW_RULE: IdKind
 PUBLIC_FIELD_NUMBER: _ClassVar[int]
 public: _descriptor.FieldDescriptor
 HIDDEN_FIELD_NUMBER: _ClassVar[int]

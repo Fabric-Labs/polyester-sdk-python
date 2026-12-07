@@ -129,7 +129,10 @@ class SubAccountActivityEvent(msgspec.Struct, kw_only=True, omit_defaults=True):
     what changed. ``details`` is the change in its REST JSON form: one key
     naming the kind of item (``"account"``, ``"session"``, ``"apiKey"``,
     ``"policy"``, ``"subaccount"``, ``"member"``, ``"invite"``,
-    ``"destination"``, ``"brokerAllowlist"`` or ``"security"``) holding only
+    ``"destination"``, ``"brokerAllowlist"``, ``"security"``,
+    ``"guardSigner"``, ``"whitelist"``, ``"autoWithdrawRule"`` or
+    ``"bridgeDeposits"``; a kind newer than this SDK reads as ``{}``)
+    holding only
     the fields the event set: a ``{"from": ..., "to": ...}`` pair for a changed
     value, ``{"fromId": ..., "toId": ...}`` for a changed ID,
     ``{"added": [...], "removed": [...]}`` or
@@ -137,6 +140,12 @@ class SubAccountActivityEvent(msgspec.Struct, kw_only=True, omit_defaults=True):
     plain value, with camelCase keys, enum names, RFC 3339 times and public
     IDs.
     It is ``None`` when the event carries no details.
+
+    Changes the chain confirms (guard signer, withdraw and internal transfer
+    whitelists, bridge deposits) carry the confirming transaction under
+    ``"chain"``; its ``blockTime`` can be earlier than ``created_at``, the
+    time the event was recorded. A category, action or system reason newer
+    than this SDK reads as its number.
     """
 
     created_at: datetime | None = None

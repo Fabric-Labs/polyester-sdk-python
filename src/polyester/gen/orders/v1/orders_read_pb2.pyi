@@ -71,6 +71,7 @@ class OrderOriginScope(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ATTACHED_RISK: _ClassVar[OrderOriginScope]
     STANDALONE_TRIGGER: _ClassVar[OrderOriginScope]
     SYSTEM: _ClassVar[OrderOriginScope]
+    SWAP: _ClassVar[OrderOriginScope]
 
 class OrderTriggerType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -123,6 +124,7 @@ DIRECT: OrderOriginScope
 ATTACHED_RISK: OrderOriginScope
 STANDALONE_TRIGGER: OrderOriginScope
 SYSTEM: OrderOriginScope
+SWAP: OrderOriginScope
 ORDER_TRIGGER_TYPE_UNSPECIFIED: OrderTriggerType
 STOP_LOSS: OrderTriggerType
 TAKE_PROFIT: OrderTriggerType
@@ -132,18 +134,20 @@ LADDER: OrderTriggerType
 POV: OrderTriggerType
 
 class OrderOrigin(_message.Message):
-    __slots__ = ("scope", "trigger_type", "trigger_id", "parent_order_id", "child_seq")
+    __slots__ = ("scope", "trigger_type", "trigger_id", "parent_order_id", "child_seq", "swap_id")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
     TRIGGER_TYPE_FIELD_NUMBER: _ClassVar[int]
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     PARENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     CHILD_SEQ_FIELD_NUMBER: _ClassVar[int]
+    SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     scope: OrderOriginScope
     trigger_type: OrderTriggerType
     trigger_id: int
     parent_order_id: int
     child_seq: int
-    def __init__(self, scope: _Optional[_Union[OrderOriginScope, str]] = ..., trigger_type: _Optional[_Union[OrderTriggerType, str]] = ..., trigger_id: _Optional[int] = ..., parent_order_id: _Optional[int] = ..., child_seq: _Optional[int] = ...) -> None: ...
+    swap_id: int
+    def __init__(self, scope: _Optional[_Union[OrderOriginScope, str]] = ..., trigger_type: _Optional[_Union[OrderTriggerType, str]] = ..., trigger_id: _Optional[int] = ..., parent_order_id: _Optional[int] = ..., child_seq: _Optional[int] = ..., swap_id: _Optional[int] = ...) -> None: ...
 
 class AttachedRiskLegState(_message.Message):
     __slots__ = ("status", "armed_ts_ns", "terminal_ts_ns", "trigger_id", "child_order_id")

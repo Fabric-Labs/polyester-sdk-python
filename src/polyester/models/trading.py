@@ -292,8 +292,9 @@ class OrderLineage(msgspec.Struct, kw_only=True, omit_defaults=True):
 class OrderOrigin(msgspec.Struct, kw_only=True, omit_defaults=True):
     """How an order was created.
 
-    ``scope`` is ``direct``, ``attached_risk``, ``standalone_trigger`` or
-    ``system`` (a scope newer than this SDK reads as its number).
+    ``scope`` is ``direct``, ``attached_risk``, ``standalone_trigger``,
+    ``system`` or ``swap`` (a scope newer than this SDK reads as its number:
+    treat it as an order the user did not place by hand).
     ``trigger_type`` names the trigger strategy that placed the order
     (``stop_loss``, ``take_profit``, ``trailing_stop``, ``twap``, ``ladder``
     or ``pov``) and is empty for a direct order. ``trigger_id`` is that
@@ -303,6 +304,13 @@ class OrderOrigin(msgspec.Struct, kw_only=True, omit_defaults=True):
     trigger's child to its trigger with ``trigger_id`` and ``child_seq``: the
     child's client order ID (``trg:<n>:<child_seq>``) is an opaque name whose
     middle part is not the trigger ID.
+
+    ``swap_id`` names the Swap a ``swap`` order was placed for (every leg of
+    a routed Swap and every slice of a TWAP Swap), the ID the Swap's own
+    reads take, from the order's first, pending version on; "" for any other
+    scope. Such an order has no trigger, parent or child sequence: show it
+    under its Swap rather than as an order the user placed. Orders placed
+    before Swaps were named keep their earlier origin.
     """
 
     scope: str = ""
@@ -310,6 +318,7 @@ class OrderOrigin(msgspec.Struct, kw_only=True, omit_defaults=True):
     trigger_id: str = ""
     parent_order_id: str = ""
     child_seq: int = 0
+    swap_id: str = ""
 
 
 class OrderTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -631,6 +640,12 @@ class LifecycleFlowSummary(msgspec.Struct, kw_only=True, omit_defaults=True):
     # transaction hash or another reference, such as a decimal ID, depending
     # on the step. Empty when there is none.
     latest_tx_ref: str = ""
+    # The Zipper request behind a deposit or withdrawal, to cross-reference
+    # the flow with it: an unsigned base-10 integer as text, kept as text so
+    # it stays exact ("0" is request zero). None before the request is
+    # observed and for a flow without a Zipper request. Every flow read
+    # carries it, transaction lookups and flow updates included.
+    zipper_request_id: str | None = None
     # The product domains where the whole flow starts and where it ends or
     # currently settles, for route labels such as Funding to Trading:
     # "external_chain", "zipper", "funding", "trading" or "lending";

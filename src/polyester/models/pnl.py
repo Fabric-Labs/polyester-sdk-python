@@ -35,7 +35,8 @@ class MarketProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``symbol`` is the pair's name the loaded catalogs know, ``""`` before they
     load. ``realized_pnl_usd`` is after fees: each sale realizes its proceeds
     minus the average cost of what it sold, and each fee is a realized
-    expense. ``trade_count`` counts the account's fills.
+    expense. ``trade_count`` counts the account's fills. A dust conversion is
+    in no market: it counts in the totals only.
     """
 
     symbol_id: int = 0
@@ -55,8 +56,14 @@ class HoldingProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     coins, for example), which never counts toward profit and loss.
     ``cost_usd`` is the cost of the quantity with a known cost.
     ``entry_price_usd`` (average entry price) is ``None`` when no quantity has
-    a known cost; ``mark_price_usd`` and ``unrealized_pnl_usd`` are ``None``
-    when no current price is available.
+    a known cost. ``mark_price_usd`` is the current USD price whenever one is
+    available, even when no quantity has a known cost, so
+    ``position_quantity * mark_price_usd`` values the whole holding;
+    ``None`` when no current price is available. ``unrealized_pnl_usd``
+    covers only the quantity with a known cost: ``None`` when no quantity has
+    a known cost or no current price is available, and ``Decimal(0)`` for a
+    calculated zero. The asset a dust conversion pays is quantity with a
+    known cost, its USD value when the conversion completed.
     """
 
     asset_id: int = 0
@@ -75,6 +82,13 @@ class ProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     the change in unrealized profit and loss since ``window_start``, with
     deposits, withdrawals and transfers neutral. ``unrealized_pnl_usd`` is
     the holdings' unrealized profit and loss now, valued at ``mark_time``.
+    A dust conversion counts as a sale of the balances it converted: its
+    proceeds, the asset paid plus the conversion's fee valued at the paid
+    asset's USD price when it completed, are shared among the converted
+    balances by their quoted values. Each share realizes its proceeds minus
+    the balance's average cost (nothing for quantity of unknown cost), the
+    fee counts in ``realized_pnl_usd`` and ``fees_usd``, and nothing enters
+    or leaves the account.
     The three are ``None`` when a price they need is not available.
     ``as_of`` is when the figures were last published: a trade settled just
     before it may not be included yet. ``markets`` is ordered by symbol ID,
@@ -116,7 +130,11 @@ class DailyProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     (``None`` before a final close, before funding, or without equity or net
     flow). ``sharpe`` is the annualized Sharpe ratio at this close over the
     trailing 30 UTC days from ``start`` on, and ``sharpe_days`` the usable
-    daily returns in its sample (0 to 30); it needs at least 14.
+    daily returns in its sample (0 to 30); it needs at least 14
+    (``"sharpe_insufficient_days"``), and is ``None`` with
+    ``"sharpe_zero_variance"`` when they are all equal. Today's row lists
+    neither closing figure until the day closes, and ``"mark_unavailable"``
+    always means prices are missing, never a day that has not started.
     """
 
     day: datetime | None = None
@@ -143,8 +161,11 @@ class DailyProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
 
 class DailyProfitAndLossPage(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One page of ``pnl.list_daily``, oldest day first. Every day of the
-    range is listed, days without activity included. Pass
-    ``next_page_token`` back as ``page_token``; empty on the last page.
+    range through the current UTC day is listed, days without activity
+    included; days after it are not, and a range that starts after it has no
+    days and no ``next_page_token``, with ``as_of`` set. Read each row's
+    ``day`` rather than counting rows. Pass ``next_page_token`` back as
+    ``page_token``; empty on the last page.
     ``as_of`` is when realized profit and loss was last published, and
     ``closed_trades_as_of`` (at or before it) the closed-sell figures;
     ``None`` until those are first published."""
@@ -169,8 +190,11 @@ class TradingStatistics(msgspec.Struct, kw_only=True, omit_defaults=True):
     the trailing 30 UTC days ending at the last final close (never before a
     range's ``start``), and ``sharpe_days`` counts the usable daily returns
     in its sample (0 to 30): below 14 it is ``None`` with notice
-    ``"sharpe_insufficient_days"``, and a constant return leaves it ``None``
-    too. Each is ``None`` when it cannot be computed.
+    ``"sharpe_insufficient_days"``, and a full sample of identical daily
+    returns leaves it ``None`` with notice ``"sharpe_zero_variance"``: show it
+    as undefined, the returns did not vary. Each is ``None`` when it cannot
+    be computed. Without a market filter, the trading figures include dust
+    conversions, as sales.
 
     Completed sells: ``closed_trade_count`` counts the closed sells with a
     known cost and a USD value (break-even ones included),

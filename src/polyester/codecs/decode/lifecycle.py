@@ -196,8 +196,9 @@ def _flow_timeline(msg: lifecycle_read_pb2.FlowSummaryView) -> list[LifecycleFlo
 
 
 def _flow_tx_fields(msg: FlowSummaryView | FlowTxMatchView) -> dict[str, Any]:
-    """The asset, chain, amount, transaction and route fields a flow summary
-    and a transaction match both carry, and the time lists order by."""
+    """The asset, chain, amount, transaction, route and Zipper request fields
+    a flow summary and a transaction match both carry, and the time lists
+    order by."""
     unified_asset_id = int(msg.asset_ids.unified_asset_id)
     return {
         "zipped_asset_id": int(msg.asset_ids.zipped_asset_id),
@@ -207,6 +208,9 @@ def _flow_tx_fields(msg: FlowSummaryView | FlowTxMatchView) -> dict[str, Any]:
         "source_tx_hash": str(msg.source_tx_hash or ""),
         "tx_occurrence_index": int(msg.tx_occurrence_index),
         "latest_tx_ref": str(msg.latest_tx_ref or ""),
+        "zipper_request_id": (
+            str(msg.zipper_request_id) if has_field(msg, "zipper_request_id") else None
+        ),
         "source_domain": flow_domain_label(msg.source_domain),
         "destination_domain": flow_domain_label(msg.destination_domain),
         "last_activity_at": unix_ms_to_datetime(msg.last_activity_at_unix_ms),

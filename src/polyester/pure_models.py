@@ -53,6 +53,7 @@ def polyester_models(
     trigger_id: str = ""
     parent_order_id: str = ""
     child_seq: int = 0
+    swap_id: str = ""
 
   @_dataclass
   class AttachedRiskLegState:
@@ -368,6 +369,7 @@ def polyester_models(
       _id_if_set(data, "triggerId"),
       _id_if_set(data, "parentOrderId"),
       _num(data, "childSeq"),
+      _id_if_set(data, "swapId"),
     )
     return None if origin == OrderOrigin() else origin
 

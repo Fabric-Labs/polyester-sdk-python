@@ -22,14 +22,21 @@ class DustBalance(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``quantity`` is the whole available balance, what no open order or other
     reservation holds. ``eligibility`` is ``"eligible"`` (the balance is dust
     and converts), ``"target_asset"`` (the conversion's target, never a
-    source), ``"tradable"`` (an open market accepts an order for it: sell or
-    spend it instead), ``"above_value_limit"`` (worth more than 10 USD),
-    ``"no_price"`` (no current index price; never valued at zero),
-    ``"unsupported_asset"`` or ``"source_limit"`` (one conversion takes at
-    most 20 balances, the highest-valued first; this one waits for the next).
-    "" when the server names none; ``"UNKNOWN(n)"`` for a value this SDK does
-    not know. ``usd_value`` is the balance's USD value, rounded down, or
-    ``None`` when the asset has no current price.
+    source), ``"tradable"`` (the balance meets the estimated minimum of an
+    immediate Market Sell on an open market, from the market's default sell
+    slippage, price tick, quantity step and minimums at current index prices:
+    sell it instead; the live bid can give a higher or lower minimum),
+    ``"above_value_limit"`` (worth more than 10 USD), ``"no_price"`` (the
+    balance's own asset has no current USD index price; never valued at
+    zero), ``"unsupported_asset"``, ``"source_limit"`` (one conversion takes
+    at most 20 balances, the highest-valued first; this one waits for the
+    next, or a quote's ``source_asset_ids`` selects it) or ``"no_balance"``
+    (the account holds no available Trading balance of a selected asset; only
+    a refused selection names it, never a balance list). "" when the server
+    names none; ``"UNKNOWN(n)"`` for a value this SDK does not know.
+    ``usd_value`` is the balance's USD value, rounded down, or ``None`` when
+    the asset has no current price. Every priced balance carries it, the
+    target's included.
     """
 
     asset_id: int = 0
@@ -47,7 +54,10 @@ class DustBalances(msgspec.Struct, kw_only=True, omit_defaults=True):
     for. ``gross_usd`` is the eligible balances' total USD value, rounded
     down, and ``payout`` what they would bring now in the target asset, after
     the ``fee_bps`` fee. ``target_available`` is false when the target cannot
-    be paid now; a quote is then refused with ``ERROR_CODE_DUST_TARGET_UNAVAILABLE``.
+    be paid now, an unpriced target included; a quote is then refused with
+    ``ERROR_CODE_DUST_TARGET_UNAVAILABLE``. A missing price on another market
+    blocks nothing. At the same prices, a quote judges each balance as this
+    list does.
     """
 
     target_asset_id: int = 0
@@ -79,7 +89,9 @@ class DustQuote(msgspec.Struct, kw_only=True, omit_defaults=True):
     balance is eligible or their payout rounds to zero, and ``balances`` still
     says why. ``payout`` is in the target asset, after the ``fee_bps`` fee and
     rounded down to the target's quantity precision. ``prices`` holds the
-    prices of the sources and the target.
+    prices of the sources and the target. A quote of selected balances
+    (``source_asset_ids``) lists only those, every one a source, and its
+    ``prices``, ``gross_usd`` and ``payout`` cover only them.
     """
 
     quote_id: str = ""

@@ -105,6 +105,15 @@ class StrategiesService(Protocol):
     async def get_bot_funds_return(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def add_bot_funds(self, request: strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_bot_funding_change(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def list_bot_funding_changes(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def stop_bot(self, request: strategies_dot_v1_dot_strategies__pb2.StopBotRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.StopBotResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -127,6 +136,15 @@ class StrategiesService(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
     async def get_community_strategy(self, request: strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_strategy_film(self, request: strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_strategy_template_film(self, request: strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_community_strategy_film(self, request: strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -425,6 +443,36 @@ class StrategiesServiceASGIApplication(ConnectASGIApplication[StrategiesService]
                     ),
                     function=svc.get_bot_funds_return,
                 ),
+                "/strategies.v1.StrategiesService/AddBotFunds": Endpoint.unary(
+                    method=MethodInfo(
+                        name="AddBotFunds",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=svc.add_bot_funds,
+                ),
+                "/strategies.v1.StrategiesService/GetBotFundingChange": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetBotFundingChange",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.get_bot_funding_change,
+                ),
+                "/strategies.v1.StrategiesService/ListBotFundingChanges": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListBotFundingChanges",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.list_bot_funding_changes,
+                ),
                 "/strategies.v1.StrategiesService/StopBot": Endpoint.unary(
                     method=MethodInfo(
                         name="StopBot",
@@ -504,6 +552,36 @@ class StrategiesServiceASGIApplication(ConnectASGIApplication[StrategiesService]
                         idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=svc.get_community_strategy,
+                ),
+                "/strategies.v1.StrategiesService/GetStrategyFilm": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetStrategyFilm",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.get_strategy_film,
+                ),
+                "/strategies.v1.StrategiesService/GetStrategyTemplateFilm": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetStrategyTemplateFilm",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.get_strategy_template_film,
+                ),
+                "/strategies.v1.StrategiesService/GetCommunityStrategyFilm": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetCommunityStrategyFilm",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.get_community_strategy_film,
                 ),
             },
             interceptors=interceptors,
@@ -1137,6 +1215,70 @@ class StrategiesServiceClient(ConnectClient):
             use_get=use_get,
         )
 
+    async def add_bot_funds(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="AddBotFunds",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def get_bot_funding_change(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetBotFundingChange",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    async def list_bot_funding_changes(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBotFundingChanges",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
     async def stop_bot(
         self,
         request: strategies_dot_v1_dot_strategies__pb2.StopBotRequest,
@@ -1301,6 +1443,72 @@ class StrategiesServiceClient(ConnectClient):
             use_get=use_get,
         )
 
+    async def get_strategy_film(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStrategyFilm",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    async def get_strategy_template_film(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStrategyTemplateFilm",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    async def get_community_strategy_film(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetCommunityStrategyFilm",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
 
 
 
@@ -1364,6 +1572,12 @@ class StrategiesServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_bot_funds_return(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def add_bot_funds(self, request: strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_bot_funding_change(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_bot_funding_changes(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def stop_bot(self, request: strategies_dot_v1_dot_strategies__pb2.StopBotRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.StopBotResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def resume_bot(self, request: strategies_dot_v1_dot_strategies__pb2.ResumeBotRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ResumeBotResponse:
@@ -1379,6 +1593,12 @@ class StrategiesServiceSync(Protocol):
     def fork_strategy(self, request: strategies_dot_v1_dot_strategies__pb2.ForkStrategyRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ForkStrategyResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_community_strategy(self, request: strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_strategy_film(self, request: strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_strategy_template_film(self, request: strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_community_strategy_film(self, request: strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -1676,6 +1896,36 @@ class StrategiesServiceWSGIApplication(ConnectWSGIApplication):
                     ),
                     function=service.get_bot_funds_return,
                 ),
+                "/strategies.v1.StrategiesService/AddBotFunds": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="AddBotFunds",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=service.add_bot_funds,
+                ),
+                "/strategies.v1.StrategiesService/GetBotFundingChange": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetBotFundingChange",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.get_bot_funding_change,
+                ),
+                "/strategies.v1.StrategiesService/ListBotFundingChanges": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListBotFundingChanges",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.list_bot_funding_changes,
+                ),
                 "/strategies.v1.StrategiesService/StopBot": EndpointSync.unary(
                     method=MethodInfo(
                         name="StopBot",
@@ -1755,6 +2005,36 @@ class StrategiesServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=service.get_community_strategy,
+                ),
+                "/strategies.v1.StrategiesService/GetStrategyFilm": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetStrategyFilm",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.get_strategy_film,
+                ),
+                "/strategies.v1.StrategiesService/GetStrategyTemplateFilm": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetStrategyTemplateFilm",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.get_strategy_template_film,
+                ),
+                "/strategies.v1.StrategiesService/GetCommunityStrategyFilm": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetCommunityStrategyFilm",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.get_community_strategy_film,
                 ),
             },
             interceptors=interceptors,
@@ -2388,6 +2668,70 @@ class StrategiesServiceClientSync(ConnectClientSync):
             use_get=use_get,
         )
 
+    def add_bot_funds(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="AddBotFunds",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.AddBotFundsRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.AddBotFundsResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_bot_funding_change(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetBotFundingChange",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetBotFundingChangeResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def list_bot_funding_changes(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBotFundingChanges",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ListBotFundingChangesResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
     def stop_bot(
         self,
         request: strategies_dot_v1_dot_strategies__pb2.StopBotRequest,
@@ -2545,6 +2889,72 @@ class StrategiesServiceClientSync(ConnectClientSync):
                 service_name="strategies.v1.StrategiesService",
                 input=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyRequest,
                 output=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def get_strategy_film(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStrategyFilm",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetStrategyFilmResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def get_strategy_template_film(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStrategyTemplateFilm",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetStrategyTemplateFilmResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def get_community_strategy_film(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetCommunityStrategyFilm",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetCommunityStrategyFilmResponse,
                 idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
             ),
             headers=headers,

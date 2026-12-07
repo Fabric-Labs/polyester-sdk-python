@@ -403,6 +403,11 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         price a stop-loss, take-profit or trailing stop watches; unset means
         the last trade price.
 
+        A stop-loss or take-profit with a market child whose protection price
+        at its trigger price is not positive (its slippage cap leaves none) is
+        refused at creation with ``ERROR_CODE_MAX_SLIPPAGE_INVALID``, for a
+        sell as for a buy, rather than failing when it fires.
+
         ``self_trade_prevention_mode`` is ``expire_taker``, ``expire_maker``
         (the server's default when unset), ``expire_both`` or ``decrement``,
         and applies to the orders the trigger places.
@@ -528,11 +533,11 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``limit`` places a resting limit order (GTC) at ``limit_price``) and
         ``trigger_price_source`` (``last``, the default, or ``index``).
         A dict may spell a field in snake_case or camelCase (``trigger_price`` or
-        ``triggerPrice``). A key set to ``None`` counts as absent. Two spellings of one
-        field must encode alike, or :class:`PolyesterValidationError` names both keys:
-        numbers and prices compare by exact value, names in any case and with
-        their synonyms (``last`` and ``last_price``, ``limit`` and ``limit_gtc``),
-        objects field by field. When they match, the snake_case spelling is sent.
+        ``triggerPrice``). A key set to ``None`` counts as absent. When a field or an
+        object is given in both spellings, each is checked as it would be alone, and
+        one that is refused raises its own error; two that pass must encode alike
+        (``"90"`` and ``"90.0"``, ``last`` and ``last_price``), or
+        :class:`PolyesterValidationError` names both keys. The one encoding is sent.
 
         The first leg to reach its trigger price places its order for the
         OCO's remaining quantity. If that order fills only partly, the other

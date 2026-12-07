@@ -30,6 +30,9 @@ class AssistantService(Protocol):
     async def decide_approval(self, request: ai_dot_v1_dot_assistant__pb2.DecideApprovalRequest, ctx: RequestContext) -> ai_dot_v1_dot_assistant__pb2.DecideApprovalResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def submit_ui_tool_result(self, request: ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest, ctx: RequestContext) -> ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def list_conversations(self, request: ai_dot_v1_dot_assistant__pb2.ListConversationsRequest, ctx: RequestContext) -> ai_dot_v1_dot_assistant__pb2.ListConversationsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -117,6 +120,16 @@ class AssistantServiceASGIApplication(ConnectASGIApplication[AssistantService]):
                         idempotency_level=IdempotencyLevel.IDEMPOTENT,
                     ),
                     function=svc.decide_approval,
+                ),
+                "/ai.v1.AssistantService/SubmitUiToolResult": Endpoint.unary(
+                    method=MethodInfo(
+                        name="SubmitUiToolResult",
+                        service_name="ai.v1.AssistantService",
+                        input=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest,
+                        output=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=svc.submit_ui_tool_result,
                 ),
                 "/ai.v1.AssistantService/ListConversations": Endpoint.unary(
                     method=MethodInfo(
@@ -346,6 +359,26 @@ class AssistantServiceClient(ConnectClient):
                 service_name="ai.v1.AssistantService",
                 input=ai_dot_v1_dot_assistant__pb2.DecideApprovalRequest,
                 output=ai_dot_v1_dot_assistant__pb2.DecideApprovalResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def submit_ui_tool_result(
+        self,
+        request: ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SubmitUiToolResult",
+                service_name="ai.v1.AssistantService",
+                input=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest,
+                output=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse,
                 idempotency_level=IdempotencyLevel.IDEMPOTENT,
             ),
             headers=headers,
@@ -661,6 +694,8 @@ class AssistantServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def decide_approval(self, request: ai_dot_v1_dot_assistant__pb2.DecideApprovalRequest, ctx: RequestContext) -> ai_dot_v1_dot_assistant__pb2.DecideApprovalResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def submit_ui_tool_result(self, request: ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest, ctx: RequestContext) -> ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_conversations(self, request: ai_dot_v1_dot_assistant__pb2.ListConversationsRequest, ctx: RequestContext) -> ai_dot_v1_dot_assistant__pb2.ListConversationsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_messages(self, request: ai_dot_v1_dot_assistant__pb2.ListMessagesRequest, ctx: RequestContext) -> ai_dot_v1_dot_assistant__pb2.ListMessagesResponse:
@@ -734,6 +769,16 @@ class AssistantServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.IDEMPOTENT,
                     ),
                     function=service.decide_approval,
+                ),
+                "/ai.v1.AssistantService/SubmitUiToolResult": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="SubmitUiToolResult",
+                        service_name="ai.v1.AssistantService",
+                        input=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest,
+                        output=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=service.submit_ui_tool_result,
                 ),
                 "/ai.v1.AssistantService/ListConversations": EndpointSync.unary(
                     method=MethodInfo(
@@ -963,6 +1008,26 @@ class AssistantServiceClientSync(ConnectClientSync):
                 service_name="ai.v1.AssistantService",
                 input=ai_dot_v1_dot_assistant__pb2.DecideApprovalRequest,
                 output=ai_dot_v1_dot_assistant__pb2.DecideApprovalResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def submit_ui_tool_result(
+        self,
+        request: ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SubmitUiToolResult",
+                service_name="ai.v1.AssistantService",
+                input=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultRequest,
+                output=ai_dot_v1_dot_assistant__pb2.SubmitUiToolResultResponse,
                 idempotency_level=IdempotencyLevel.IDEMPOTENT,
             ),
             headers=headers,

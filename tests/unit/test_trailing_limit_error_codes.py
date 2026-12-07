@@ -174,3 +174,48 @@ def test_a_malformed_maximum_keeps_its_error(maximum: dict[str, Any], message: s
 )
 def test_a_positive_maximum_on_a_sell_still_encodes(maximum: dict[str, Any], ticks: int) -> None:
     assert _sell_risk(maximum).trailing_stop.limit_price_ticks == ticks
+
+
+# On a buying order any maximum is one too many: a maximum that is not
+# positive reads as a positive one does there, BAD_PRICE / sell_unset.
+@pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
+def test_a_maximum_that_is_not_positive_on_a_buy_is_sell_unset(maximum: dict[str, Any]) -> None:
+    def risk(m: dict[str, Any]) -> Any:
+        return risk_policy_from_dict(
+            {"trailing_stop": {"trailing_distance_bps": 100, **m}}, symbol="BTC-USDT", side="buy"
+        )
+
+    for encode in (risk, lambda m: _create("buy", {"trailing_distance_bps": 100, **m})):
+        with pytest.raises(PolyesterValidationError, match="unset when the order buys") as caught:
+            encode(maximum)
+        assert caught.value.code == "ERROR_CODE_BAD_PRICE"
+        [violation] = caught.value.violations
+        assert (violation.field_path, violation.rule_id) == (CREATE_PATH, "sell_unset")
+
+
+# Without the order's side (modify, batch replace) the server applies the
+# side rule; a maximum that is not positive is refused before sending, with
+# no code and no violation, in either spelling.
+@pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
+def test_a_maximum_that_is_not_positive_without_a_side_has_no_code(maximum: dict[str, Any]) -> None:
+    def risk(m: dict[str, Any]) -> Any:
+        return risk_policy_from_dict(
+            {"trailing_stop": {"trailing_distance_bps": 100, **m}},
+            symbol="BTC-USDT",
+            risk_field="new_attached_risk",
+        )
+
+    def modify(m: dict[str, Any]) -> Any:
+        return modify_order_to_proto(
+            symbol="BTC-USDT",
+            symbol_id=1,
+            key=ClientOrderId("cid-1"),
+            new_attached_risk={"trailing_stop": {"trailing_distance_bps": 100, **m}},
+        )
+
+    name = "limit_price_ticks" if "limit_price" not in maximum else "limit_price"
+    for encode in (risk, modify):
+        with pytest.raises(PolyesterValidationError, match=rf"\.{name} must be positive$") as err:
+            encode(maximum)
+        assert err.value.code is None
+        assert err.value.violations == []

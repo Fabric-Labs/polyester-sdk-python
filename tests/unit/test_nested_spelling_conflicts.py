@@ -235,3 +235,98 @@ async def test_preview_sends_a_child_spelled_twice_alike_as_the_control() -> Non
     assert len(seen) == 2
     assert seen[0].order.attached_risk.take_profit.child.limit_gtc.price_ticks == int(A)
     assert seen[0] == seen[1]
+
+
+# An unknown key is refused whichever spelling carries it, at every level,
+# with the error the spelling that carries it raises alone: two spellings
+# that agree once folded used to send the first and never look at the other.
+# (spelled twice, the spelling with the unknown key alone)
+UNKNOWN_IN_A_SPELLING = [
+    pytest.param(
+        {"take_profit": _leg({"limit_gtc": {"price_ticks": A}, "limitGtc": {"PriceTicks": A}})},
+        {"take_profit": _leg({"limitGtc": {"PriceTicks": A}})},
+        id="child-branch",
+    ),
+    pytest.param(
+        {"take_profit": _leg({"limitGtc": {"PriceTicks": A}, "limit_gtc": {"price_ticks": A}})},
+        {"take_profit": _leg({"limitGtc": {"PriceTicks": A}})},
+        id="child-branch-unknown-first",
+    ),
+    pytest.param(
+        {
+            "take_profit": _leg(CONTROL),
+            "takeProfit": _leg({"limit_gtc": {"PriceTicks": A}}),
+        },
+        {"takeProfit": _leg({"limit_gtc": {"PriceTicks": A}})},
+        id="leg-child-branch",
+    ),
+    pytest.param(
+        {
+            "take_profit": _leg({"limit_gtc": None, "limitGtc": {"price_ticks": A}}),
+            "takeProfit": _leg({"limit_gtc": {"PriceTicks": A}}),
+        },
+        {"takeProfit": _leg({"limit_gtc": {"PriceTicks": A}})},
+        id="leg-child-branch-beside-none",
+    ),
+    pytest.param(
+        {
+            "take_profit": _leg(CONTROL),
+            "takeProfit": {"Trigger_Price_Ticks": A, "child": CONTROL},
+        },
+        {"takeProfit": {"Trigger_Price_Ticks": A, "child": CONTROL}},
+        id="leg",
+    ),
+    pytest.param(
+        {
+            "take_profit": _leg(CONTROL),
+            "takeProfit": {"trigger_price_ticks": A, "Child": CONTROL},
+        },
+        {"takeProfit": {"trigger_price_ticks": A, "Child": CONTROL}},
+        id="leg-child-key",
+    ),
+    pytest.param(
+        {
+            "trailing_stop": {"trailing_distance_bps": 100, "limit_price": "30000"},
+            "trailingStop": {"TrailingDistanceBps": 100, "limit_price": "30000"},
+        },
+        {"trailingStop": {"TrailingDistanceBps": 100, "limit_price": "30000"}},
+        id="trailing-stop",
+    ),
+]
+
+
+def _refusal(risk: dict[str, Any]) -> str:
+    with pytest.raises(PolyesterValidationError, match="has unsupported fields") as caught:
+        risk_policy_from_dict(risk, symbol="BTC-USDT", side="sell")
+    return str(caught.value)
+
+
+@pytest.mark.parametrize(("risk", "alone"), UNKNOWN_IN_A_SPELLING)
+def test_an_unknown_key_in_either_spelling_is_refused(risk, alone) -> None:
+    assert _refusal(risk) == _refusal(alone)
+
+
+UNKNOWN_CHILD = {"limit_gtc": {"price_ticks": A}, "limitGtc": {"PriceTicks": A}}
+UNSUPPORTED = "take_profit.child.limit_gtc has unsupported fields: PriceTicks"
+
+
+def test_oco_and_pure_py_refuse_an_unknown_key_in_either_spelling() -> None:
+    with pytest.raises(PolyesterValidationError, match=UNSUPPORTED):
+        _oco(UNKNOWN_CHILD)
+    with pytest.raises(ValueError, match=UNSUPPORTED):
+        pure.orders.create(
+            MARKET,
+            side="sell",
+            order_type="limit",
+            qty="0.01",
+            price="39000",
+            attached_risk={"take_profit": _leg(UNKNOWN_CHILD)},
+        )
+
+
+@pytest.mark.asyncio
+async def test_preview_refuses_an_unknown_key_in_either_spelling_before_sending() -> None:
+    async with _client() as (client, seen):
+        with pytest.raises(PolyesterValidationError, match=UNSUPPORTED):
+            await _preview(client, UNKNOWN_CHILD)
+    assert seen == []

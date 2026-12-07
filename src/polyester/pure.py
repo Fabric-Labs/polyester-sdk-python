@@ -789,10 +789,19 @@ def polyester(
   # None counts as absent; two spellings must encode alike (see _norm).
   def _first(data, *names):
     keys = [key for name in names for key in (name, _camel(name)) if data.get(key) is not None]
+    value = data[keys[0]] if keys else None
     for key in keys[1:]:
-      if _norm(data[key]) != _norm(data[keys[0]]):
+      if _norm(data[key]) != _norm(value):
         raise _err(f"{keys[0]} and {key} differ; pass one")
-    return data[keys[0]] if keys else None
+      value = _merge(value, data[key])
+    return value
+
+  # Two objects key by key, at any depth, so an unknown key in either is
+  # refused; otherwise the first that is not None.
+  def _merge(a, b):
+    if isinstance(a, dict) and isinstance(b, dict):
+      return {**b, **{k: _merge(a[k], b.get(k)) for k in a}}
+    return b if a is None else a
 
   # A value as encoded: numbers and prices by value, names in any case or
   # synonym, objects field by field: two spellings in one must agree.
@@ -1150,7 +1159,11 @@ def polyester(
     path = f"{risk_field}.trailing_stop.limit_price_ticks"
     return _err(message, code, [_violation(path, rule, message)])
 
-  def _trailing_stop(data, symbol, risk_field):
+  def _sell_unset(risk_field):
+    message = "attached_risk.trailing_stop.limit_price must be unset when the order buys"
+    return _trailing_limit_error(message, _BAD_PRICE, "sell_unset", risk_field)
+
+  def _trailing_stop(data, symbol, risk_field, side):
     field = "attached_risk.trailing_stop"
     if not isinstance(data, dict):
       raise _err(f"{field} must be an object")
@@ -1209,7 +1222,7 @@ def polyester(
     most = _first(data, "limit_price_ticks")
     if limit is not None and most is not None:
       raise _err("trailing_stop accepts limit_price or limit_price_ticks, not both")
-    # Not positive, however it is given, is the server's buy_required.
+    # Not positive, however it is given: the order's side decides the refusal.
     name, neg = "limit_price_ticks", False
     if limit is not None:
       name, (limit, neg) = "limit_price", _unsigned_price(limit)
@@ -1217,7 +1230,12 @@ def polyester(
     elif most is not None:
       most = _small_int(most, name)
     if most is not None and (neg or most <= 0):
-      raise _trailing_limit_error(f"{field}.{name} must be positive", _BUY_REQUIRES_LIMIT, "buy_required", risk_field)
+      if side == "buy":
+        raise _sell_unset(risk_field)
+      message = f"{field}.{name} must be positive"
+      if side == "sell":
+        raise _trailing_limit_error(message, _BUY_REQUIRES_LIMIT, "buy_required", risk_field)
+      raise _err(message)
     most = most and _tick_count(most, "limit_price_ticks")
     if most and active > most:
       raise _trailing_limit_error(
@@ -1262,7 +1280,7 @@ def polyester(
       if leg is not None:
         risk[_camel(key)] = _risk_leg(leg, key, symbol, risk_field, _TRIGGER_PRICE_INVALID, _BAD_PRICE)
     if trailing is not None:
-      stop = _trailing_stop(trailing, symbol, risk_field)
+      stop = _trailing_stop(trailing, symbol, risk_field, side)
       if side == "sell" and "limitPriceTicks" not in stop:
         raise _trailing_limit_error(
           "attached_risk.trailing_stop.limit_price is required when the order sells: "
@@ -1272,12 +1290,7 @@ def polyester(
           risk_field,
         )
       if side == "buy" and "limitPriceTicks" in stop:
-        raise _trailing_limit_error(
-          "attached_risk.trailing_stop.limit_price must be unset when the order buys",
-          _BAD_PRICE,
-          "sell_unset",
-          risk_field,
-        )
+        raise _sell_unset(risk_field)
       risk["trailingStop"] = stop
     return risk
 

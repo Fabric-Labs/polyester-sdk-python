@@ -295,15 +295,16 @@ def risk_policy_from_dict(
     ``side`` is the parent order's side when known. A selling order's trailing
     stop buys back, so it requires ``limit_price``; a buying order's must not
     set one. Without a side (modify), the server applies that rule and answers
-    ``ERROR_CODE_BAD_PRICE`` with no violation either way.
+    ``ERROR_CODE_BAD_PRICE`` with no violation either way; a maximum that is
+    not positive is refused before sending, with no code and no violation.
 
     A refused trailing-stop maximum raises :class:`PolyesterValidationError`
     with the code and the violation (rule ID and ``field_path`` under
     ``risk_field``) the server answers for the same mistake: set on a buying
-    order ``ERROR_CODE_BAD_PRICE`` / ``sell_unset``; missing or not positive
-    on a selling order ``ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`` /
-    ``buy_required``; below the activation price ``ERROR_CODE_BAD_PRICE`` /
-    ``buy_at_least_activation``.
+    order, whatever its value, ``ERROR_CODE_BAD_PRICE`` / ``sell_unset``;
+    missing or not positive on a selling order
+    ``ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`` / ``buy_required``; below the
+    activation price ``ERROR_CODE_BAD_PRICE`` / ``buy_at_least_activation``.
 
     ``oco`` needs ``take_profit`` and one stop leg: a one-leg OCO policy
     raises :class:`PolyesterValidationError` with the contract's

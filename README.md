@@ -2000,12 +2000,14 @@ takes none and exits with a market child. `orders.get`, `orders.list_open` and
 as `TrailingStop.limit_price`, `None` when there is none.
 Create, preview and batch create check this before sending and raise
 `PolyesterValidationError` with the server's `code` and `violations` (field
-`order.attached_risk.trailing_stop.limit_price_ticks`): set on a buying order
-`ERROR_CODE_BAD_PRICE` / `sell_unset`, missing or not positive on a selling
-order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`, below the
-activation price `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. `modify`
-sends the maximum as given: it does not know the order's side, so the server
-applies the side rule and answers `ERROR_CODE_BAD_PRICE` with no violation.
+`order.attached_risk.trailing_stop.limit_price_ticks`): set on a buying order,
+whatever its value, `ERROR_CODE_BAD_PRICE` / `sell_unset`, missing or not
+positive on a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
+`buy_required`, below the activation price `ERROR_CODE_BAD_PRICE` /
+`buy_at_least_activation`. `modify` sends a positive maximum as given: it does
+not know the order's side, so the server applies the side rule and answers
+`ERROR_CODE_BAD_PRICE` with no violation. It refuses one that is not positive
+before sending, with no code and no violation.
 
 ```python
 await client.orders.create(

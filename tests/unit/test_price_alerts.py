@@ -699,15 +699,15 @@ def test_price_unavailable_is_retryable_and_changed_nothing() -> None:
     assert not mutation_outcome_unknown(err)
 
 
-def test_service_unavailable_leaves_a_mutation_outcome_unknown() -> None:
-    # As for every other service: the alert may have changed. Send the create
-    # or update again with the same idempotency key, cancel again, or read back.
+def test_service_unavailable_is_a_retryable_refusal() -> None:
+    # A typed code answered unavailable is the server's decision: "retry the
+    # same request". Nothing changed.
     err = _alert_error(pb.SERVICE_UNAVAILABLE, Code.UNAVAILABLE)
     assert isinstance(err, PolyesterServerError)
     assert err.code == "SERVICE_UNAVAILABLE"
     assert err.status_code == 503
-    assert mutation_outcome_unknown(err)
-    assert not is_retryable_error(err)
+    assert not mutation_outcome_unknown(err)
+    assert is_retryable_error(err)
 
 
 @pytest.mark.parametrize(

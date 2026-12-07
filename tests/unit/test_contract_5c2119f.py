@@ -358,14 +358,16 @@ async def test_insufficient_funds_rest_problem_is_unchanged() -> None:
 )
 async def test_503_problem_is_unavailable_with_its_code(code: str) -> None:
     body = json.dumps({"code": code, "detail": "temporarily unavailable", "status": 503})
-    # A create may have reached the API: sent once, outcome unknown, as ConnectRPC
-    # unavailable reads.
+    # Sent once. SERVICE_UNAVAILABLE and UPSTREAM_ERROR can follow a create the
+    # API already forwarded, so its outcome is unknown; any other contract code
+    # answered unavailable is the server's decision, retryable.
     error, calls = await _call("write", 503, PROBLEM, body)
     assert type(error) is PolyesterServerError, repr(error)
     assert error.status_code == 503
     assert code in (error.code or "")
-    assert not is_retryable_error(error)
-    assert mutation_outcome_unknown(error)
+    unknown = code != "WALLET_RESOLUTION_UNAVAILABLE"
+    assert is_retryable_error(error) is not unknown
+    assert mutation_outcome_unknown(error) is unknown
     assert calls == 1
     connect = map_connect_error(ConnectError(Code.UNAVAILABLE, "unavailable"))
     assert type(connect) is type(error)

@@ -1,6 +1,6 @@
 """GetBatchReplaceStatus errors and the exact 64-bit batch identity
-(contract 1bf038e): UNAVAILABLE is retryable, NOT_FOUND is a not-found error
-and never a rejected batch."""
+(contract 1bf038e): UNAVAILABLE is a server error that a status wait polls
+through, NOT_FOUND is a not-found error and never a rejected batch."""
 
 from __future__ import annotations
 
@@ -9,7 +9,12 @@ import base64
 import pytest
 from pytest_httpserver import HTTPServer
 
-from polyester import PolyesterServerError, is_not_found, is_retryable_error
+from polyester import (
+    PolyesterServerError,
+    is_not_found,
+    is_retryable_error,
+    mutation_outcome_unknown,
+)
 from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from tests.unit.test_wait_batch_replace import STATUS_PATH, _orders_service, _status, _working
@@ -18,7 +23,7 @@ MAX_ID = (1 << 64) - 1
 
 
 @pytest.mark.asyncio
-async def test_unavailable_is_the_retryable_server_error(httpserver: HTTPServer) -> None:
+async def test_unavailable_is_a_server_error_with_outcome_unknown(httpserver: HTTPServer) -> None:
     detail = orders_pb2.ErrorDetail(code=orders_pb2.ErrorCode.Value("ERROR_CODE_UNAVAILABLE"))
     httpserver.expect_request(STATUS_PATH, method="POST").respond_with_json(
         {
@@ -39,7 +44,11 @@ async def test_unavailable_is_the_retryable_server_error(httpserver: HTTPServer)
             await orders.get_batch_replace_status(batch_request_id=format_id(MAX_ID))
     finally:
         await transport.aclose()
-    assert is_retryable_error(caught.value)
+    # Orders UNAVAILABLE can follow a write the service already forwarded, so
+    # it is never retryable on its own, on any call; a read wrote nothing, and
+    # wait_batch_replace polls through it.
+    assert not is_retryable_error(caught.value)
+    assert mutation_outcome_unknown(caught.value)
     assert not is_not_found(caught.value)
 
 

@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, Literal, NoReturn
+from urllib.parse import urlsplit
 
 import httpx
 import pyqwest
@@ -170,8 +171,9 @@ _NO_RECOGNISED_CODE_STATUS_TO_CODE = {
 
 # Statuses that refuse a request whatever their code says.
 _REFUSAL_STATUSES = frozenset({401, 403})
-# A REST problem code in the contract's form. A new one at 429 is a refusal this
-# SDK version can't name yet; anything else there isn't a code at all.
+# A REST problem code in the contract's form. A new one at any 4xx is a
+# refusal this SDK version can't name yet, a definite answer; anything else
+# there isn't a code at all.
 _REST_CODE_FORM = re.compile(r"[A-Z][A-Z0-9_]*")
 _TYPE_URL_PREFIX = "type.googleapis.com/"
 
@@ -280,12 +282,18 @@ def _connect_code_for_status(status: int) -> Code:
     }.get(status, Code.UNKNOWN)
 
 
-def _raise_for_gateway_rejection(response: pyqwest.FullResponse) -> pyqwest.FullResponse:
+def _raise_for_gateway_rejection(
+    response: pyqwest.FullResponse, procedure: str = ""
+) -> pyqwest.FullResponse:
     """Classify a failed answer; whatever error it raises carries the answer's
-    metadata, its HTTP status and the delay it asked for, captured here once."""
+    metadata, its HTTP status and the delay it asked for, captured here once,
+    and the request's path as ``procedure``, which names the service whose
+    contract a REST problem's code belongs to."""
     try:
         return _classify_failed_answer(response)
     except ConnectError as exc:
+        if procedure and getattr(exc, "procedure", None) is None:
+            exc.procedure = procedure  # type: ignore[attr-defined]
         if getattr(exc, "http_status", None) is None:
             exc.http_status = response.status  # type: ignore[attr-defined]
         if getattr(exc, "retry_after", None) is None:
@@ -369,7 +377,9 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     if has_no_code:
         return _answer_without_a_code(response, body, is_json, code, details)
     assert isinstance(code, str)
-    if is_recognised_rest_code(code) or (status == 429 and _REST_CODE_FORM.fullmatch(code)):
+    if is_recognised_rest_code(code) or (
+        400 <= status < 500 and status not in _REFUSAL_STATUSES and _REST_CODE_FORM.fullmatch(code)
+    ):
         fallback = Code.INTERNAL if status >= 500 else Code.FAILED_PRECONDITION
         _raise_problem(
             response, body, code, _HTTP_STATUS_TO_CODE.get(status, fallback), retry_after
@@ -638,7 +648,8 @@ async def _full_answer(
     if failed_body is None:
         raise unread_answer_error(status, headers)
     return _raise_for_gateway_rejection(
-        pyqwest.FullResponse(status, headers, failed_body, response.trailers)
+        pyqwest.FullResponse(status, headers, failed_body, response.trailers),
+        urlsplit(target).path,
     )
 
 

@@ -155,7 +155,6 @@ def _assert_flags(error: BaseException | None, *, retryable: bool, unknown: bool
     [
         *NO_CODE_BODIES,
         *BARE_BODIES,
-        "unrecognised",
         "connect-unknown",
         "connect-data-loss",
         "connect-canceled",
@@ -167,7 +166,6 @@ async def test_no_recognised_code_is_a_server_error_with_outcome_unknown(
     content_type, body = {
         **NO_CODE_BODIES,
         **BARE_BODIES,
-        "unrecognised": UNRECOGNISED,
         "connect-unknown": (JSON, '{"code":"unknown","message":"m"}'),
         "connect-data-loss": (JSON, '{"code":"data_loss","message":"m"}'),
         "connect-canceled": (JSON, '{"code":"canceled","message":"m"}'),
@@ -177,10 +175,38 @@ async def test_no_recognised_code_is_a_server_error_with_outcome_unknown(
     _assert_flags(error, retryable=False, unknown=True)
     # Not unavailable, so a read doesn't retry it either.
     assert calls == 1
-    if shape == "unrecognised":
-        assert error.code == "NOPE_NOT_A_CODE"
-        assert error.status_code == status
-        assert error.problem is not None and error.problem.status == status
+
+
+@pytest.mark.parametrize("op", ["read", "write"])
+@pytest.mark.parametrize("status", [s for s in INTERNAL_STATUSES if s >= 500])
+async def test_unrecognised_code_at_a_5xx_is_a_server_error_with_outcome_unknown(
+    op: str, status: int
+) -> None:
+    # A code this SDK can't name proves nothing behind a server failure: it
+    # could be one that leaves a mutation's outcome unknown.
+    error, calls = await _call(op, status, *UNRECOGNISED)
+    assert type(error) is PolyesterServerError, repr(error)
+    _assert_flags(error, retryable=False, unknown=True)
+    assert calls == 1
+    assert error.code == "NOPE_NOT_A_CODE"
+    assert error.status_code == status
+    assert error.problem is not None and error.problem.status == status
+
+
+@pytest.mark.parametrize("op", ["read", "write"])
+@pytest.mark.parametrize("status", [s for s in INTERNAL_STATUSES if s < 500] + [404])
+async def test_unrecognised_contract_form_code_at_a_4xx_is_a_definite_refusal(
+    op: str, status: int
+) -> None:
+    # A code in the contract's form that this SDK version can't name yet is
+    # still the server's decision: a refusal, whose code is kept as sent.
+    error, calls = await _call(op, status, *UNRECOGNISED)
+    assert isinstance(error, PolyesterApiError), repr(error)
+    assert not isinstance(error, PolyesterServerError)
+    assert (error.code, error.status_code) == ("NOPE_NOT_A_CODE", status)
+    assert error.problem is not None and error.problem.status == status
+    _assert_flags(error, retryable=False, unknown=False)
+    assert calls == 1
 
 
 @pytest.mark.parametrize("op", ["read", "write"])
@@ -211,15 +237,6 @@ async def test_bare_404_stays_a_missing_route_with_outcome_unknown(
     assert type(error) is PolyesterRouteNotFoundError, repr(error)
     assert isinstance(error, PolyesterNotImplementedError)
     assert not is_not_found(error)
-    _assert_flags(error, retryable=False, unknown=True)
-    assert calls == 1
-
-
-@pytest.mark.parametrize("op", ["read", "write"])
-async def test_unrecognised_404_code_is_kept_on_a_server_error(op: str) -> None:
-    error, calls = await _call(op, 404, *UNRECOGNISED)
-    assert type(error) is PolyesterServerError, repr(error)
-    assert (error.code, error.status_code) == ("NOPE_NOT_A_CODE", 404)
     _assert_flags(error, retryable=False, unknown=True)
     assert calls == 1
 

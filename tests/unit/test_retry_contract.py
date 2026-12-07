@@ -11,6 +11,7 @@ from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
 from tests.unit.test_auth_error_codes import _rest_error
+from tests.unit.test_typed_codes_are_definite import _answer
 
 CATALOG = json.loads((Path(__file__).parents[1] / "fixtures/retry_contract.json").read_text())
 
@@ -77,10 +78,16 @@ async def test_contract_unavailable_is_known_refusal(httpserver, case, shape):
                 }
             ],
         }
-    error = await _rest_error(
-        httpserver, 502 if shape == "rest502" else 503, body, content_type="application/json"
+    error = await _answer(
+        httpserver,
+        "orders.v1.OrdersService/CreateOrder",
+        502 if shape == "rest502" else 503,
+        body,
     )
-    unknown = shape == "rest502" or (name == "UNAVAILABLE" and shape != "detail")
+    # Orders UNAVAILABLE can follow a write the service already forwarded, so
+    # it leaves the outcome unknown however it arrives; the contract will
+    # split it into precise outcome-unknown codes.
+    unknown = shape == "rest502" or name == "UNAVAILABLE"
     assert is_retryable_error(error) is (case["retryable"] and not unknown)
     assert mutation_outcome_unknown(error) is unknown
     if not unknown:

@@ -195,6 +195,47 @@ AUTH_SOCIAL_CHANGE_LIMIT_REACHED = "AUTH_SOCIAL_CHANGE_LIMIT_REACHED"
 # covers codes added to the enum later.
 _OUTCOME_UNKNOWN_SUFFIX = "_OUTCOME_UNKNOWN"
 
+# Generic codes a service can still answer after it already forwarded a write,
+# so they leave a mutation's outcome unknown on any call; keyed by the protobuf
+# package of the service that answered, by code name without ``ERROR_CODE_``.
+# The contract will split them into precise ``*_OUTCOME_UNKNOWN`` codes. Until
+# then, send such a write again only with the same request or idempotency key.
+# Any other service's code of the same name is a definite answer.
+_GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
+    "orders.v1": frozenset({"UNAVAILABLE", "UPSTREAM_ERROR"}),
+    "chain.withdraw.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    "transfer.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+}
+
+# Typed codes answered unavailable (HTTP 503) that the contract says a retry
+# can't help: definite, and not retryable. ACCOUNT_ROUTING_INVALID needs
+# support; the orders resource codes are final limits; a paused claim payout
+# and a QuickSwap without a deposit address were both recorded already.
+_FINAL_UNAVAILABLE_CODES: dict[str, frozenset[str]] = {
+    "orders.v1": frozenset(
+        {
+            "ACCOUNT_ROUTING_INVALID",
+            "ORDER_SEQUENCE_EXHAUSTED",
+            "TRIGGER_FIRE_LIMIT_REACHED",
+            "QUICKSWAP_CAPACITY_REACHED",
+            "ACCOUNT_RESERVATION_LIMIT_REACHED",
+            "TRIGGER_LIMIT_EXCEEDED",
+        }
+    ),
+    "claims.v1": frozenset({"CLAIM_PAYOUT_UNAVAILABLE"}),
+    "swap.quickswap.v1": frozenset({"ADDRESS_UNAVAILABLE"}),
+}
+
+# Typed codes whose contract says to retry, whatever status answers them.
+_RETRYABLE_CODES: dict[str, frozenset[str]] = {
+    # "The request encountered concurrent claim activity. Retry the request."
+    # and "The claim reward is temporarily unavailable. Please try again later."
+    "claims.v1": frozenset({"CONFLICT", "CLAIM_TEMPORARILY_UNAVAILABLE"}),
+}
+
 
 class PolyesterError(Exception):
     """Base class for all SDK-raised errors.
@@ -225,6 +266,16 @@ class PolyesterError(Exception):
     # The status the error mapping read a code as, kept for classification
     # only; ``status_code`` reports the answer's own.
     _admission_status: int | None = None
+
+    # The protobuf package of the service whose contract code the error
+    # carries: its typed detail's, or for a REST problem the requested
+    # service's when that service's contract defines the code.
+    _service: str | None = None
+
+    # A contract code answered unavailable (HTTP 503): a typed detail, or a
+    # REST problem code the contract defines. A definite answer that a retry
+    # may change, unless the code itself says otherwise.
+    _typed_unavailable: bool = False
 
 
 class PolyesterAuthError(PolyesterError):
@@ -419,10 +470,14 @@ class PolyesterRateLimitError(PolyesterTransportError):
 class PolyesterServerError(PolyesterTransportError):
     """Raised for server-side failures and any HTTP error that can't prove a refusal.
 
-    That is a 5xx, or a 4xx other than 401 and 403 with no code the contract
-    defines: a gateway or an edge can send those too. ``code`` keeps the
-    answer's code (a 503 problem's ``UPSTREAM_ERROR``, or an unrecognised code
-    kept for diagnosis), and ``status_code`` the HTTP status. ``retry_after``
+    That is a 5xx, or a 4xx other than 401 and 403 with no code in the
+    contract's form: a gateway or an edge can send those too. A typed code
+    answered unavailable (HTTP 503) is raised as this error too, as the
+    server's decision: :func:`mutation_outcome_unknown` is false for it,
+    unless its code is one a service can answer after it forwarded a write.
+    ``code`` keeps the answer's code (a 503 problem's ``UPSTREAM_ERROR``, or
+    an unrecognised code kept for diagnosis), and ``status_code`` the HTTP
+    status. ``retry_after``
     is the delay in seconds a temporary failure's ``Retry-After`` or
     ``Retry-After-Ms`` asked for (a ``Retry-After`` HTTP-date only when no
     clock-independent header names one), on an HTTP 503, 502 or 504 answer or
@@ -1006,20 +1061,60 @@ def _is_outcome_unknown_api_error(err: BaseException) -> bool:
     )
 
 
-def is_retryable_error(err: BaseException) -> bool:
-    """True only when retrying may succeed and the mutation outcome is known.
+def _code_in(
+    err: BaseException, table: dict[str, frozenset[str]], *, any_service: bool = False
+) -> bool:
+    """Whether the contract code ``err`` carries is in ``table`` for its
+    service. An error that names no service matches any service's codes when
+    ``any_service`` is set, so the cautious reading wins."""
+    code = getattr(err, "code", None)
+    if not isinstance(err, (PolyesterApiError, PolyesterServerError)) or not isinstance(code, str):
+        return False
+    name = code.removeprefix("ERROR_CODE_")
+    service = err._service
+    if service is None:
+        return any_service and any(name in codes for codes in table.values())
+    return name in table.get(service, frozenset())
 
-    Unknown outcomes, including client timeouts and bare server/transport
-    failures, always return False. Read back before sending a mutation again.
-    Safe reads may retry explicitly from read context. A client order ID
-    enables reconciliation, not exact replay of a single create.
+
+def _is_generic_outcome_unknown(err: BaseException) -> bool:
+    """Whether ``err`` carries a code of ``_GENERIC_OUTCOME_UNKNOWN_CODES``."""
+    return _code_in(err, _GENERIC_OUTCOME_UNKNOWN_CODES, any_service=True)
+
+
+def is_retryable_error(err: BaseException) -> bool:
+    """True only when the server decided the request changed nothing and the
+    same request may succeed later.
+
+    A reply that carries one of the contract's typed error codes is the
+    server's decision. It is retryable when its status is unavailable (HTTP
+    503), which says "try again later", unless its contract says a retry
+    can't help (``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, a final orders limit
+    such as ``ERROR_CODE_TRIGGER_LIMIT_EXCEEDED``, claims
+    ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE``, QuickSwap ``ADDRESS_UNAVAILABLE``).
+    Under any other status it is retryable only where its contract says to
+    retry: claims ``ERROR_CODE_CONFLICT`` and
+    ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``, ``AUTH_TEMPORARILY_UNAVAILABLE``,
+    ``ERROR_CODE_ACCOUNT_REPAIRING`` and ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``.
+    Rate limits and a timestamp skew are retryable too.
+
+    Never true when :func:`mutation_outcome_unknown` is: read back before
+    sending a mutation again. Safe reads may retry explicitly from read
+    context. A client order ID enables reconciliation, not exact replay of a
+    single create.
     """
     if mutation_outcome_unknown(err):
         return False
-    if isinstance(err, PolyesterApiError) and err.code in (
-        AUTH_TEMPORARILY_UNAVAILABLE,
-        "ERROR_CODE_ACCOUNT_REPAIRING",
-        REQUEST_DEADLINE_EXCEEDED,
+    if getattr(err, "_typed_unavailable", False):
+        return not _code_in(err, _FINAL_UNAVAILABLE_CODES, any_service=True)
+    if isinstance(err, PolyesterApiError) and (
+        err.code
+        in (
+            AUTH_TEMPORARILY_UNAVAILABLE,
+            "ERROR_CODE_ACCOUNT_REPAIRING",
+            REQUEST_DEADLINE_EXCEEDED,
+        )
+        or _code_in(err, _RETRYABLE_CODES)
     ):
         return True
     return isinstance(
@@ -1031,48 +1126,50 @@ def is_retryable_error(err: BaseException) -> bool:
 def mutation_outcome_unknown(err: BaseException) -> bool:
     """Return whether the server may have applied a failed mutation.
 
-    True for ambiguous transport and server errors (excluding known admission
-    refusals, rate limits and timestamp skew), for any HTTP error with no
-    recognised code except a 401 or 403, for a bare 404, for a malformed success
-    response, for a refused redirect (:class:`PolyesterRedirectError`: the
-    origin that answered with it may have applied the request), and for an
-    order or trigger create, cancel, modify or control that was sent but not
-    confirmed in time (``ERROR_CODE_*_OUTCOME_UNKNOWN``). Read the order or
-    trigger back before retrying.
+    A reply that carries one of the contract's typed error codes is the
+    server's decision, whatever its HTTP or ConnectRPC status, so its outcome
+    is known: a typed ConnectRPC error detail, a REST problem code the
+    contract defines at a 503, or one in the contract's form at any 4xx (a
+    code this SDK version can't name yet included). Only two kinds of typed
+    code leave
+    the outcome unknown. One is ``*_OUTCOME_UNKNOWN``: the mutation was sent
+    but not confirmed in time. The other is a generic code a service can
+    still answer after it forwarded a write: orders ``ERROR_CODE_UNAVAILABLE``
+    and ``ERROR_CODE_UPSTREAM_ERROR``, and ``SERVICE_UNAVAILABLE`` of withdraw,
+    internal transfer, swap, assistant and strategies. Send such a write again
+    only with the same request or idempotency key. On a read nothing was
+    written, so retrying the read is safe.
+
+    With no typed code the outcome is unknown: a transport failure, a client
+    timeout or deadline, an unavailable or internal answer without a code, a
+    502 or 504 whatever its body names, an answer with no code in the
+    contract's form (other than a 401 or 403), a code this SDK can't name
+    behind a server failure (it may be a precise outcome-unknown code a later
+    contract adds), a bare 404, a malformed success
+    response, and a refused redirect (:class:`PolyesterRedirectError`: the
+    origin that answered with it may have applied the request). Rate limits
+    and a timestamp skew are known refusals. Read the order or trigger back
+    before retrying.
     """
     known = getattr(err, "_outcome_known", None)
     if known is not None:
         return not known
+    if isinstance(
+        err, (PolyesterResponseContractError, PolyesterRouteNotFoundError, PolyesterRedirectError)
+    ):
+        return True
+    if _is_outcome_unknown_api_error(err) or _is_generic_outcome_unknown(err):
+        return True
+    if getattr(err, "_typed_unavailable", False):
+        return False
     return (
-        isinstance(
-            err,
-            (PolyesterResponseContractError, PolyesterRouteNotFoundError, PolyesterRedirectError),
-        )
-        or _is_outcome_unknown_api_error(err)
-        or (
-            isinstance(err, (PolyesterTransportError, PolyesterServerError))
-            and not isinstance(err, (PolyesterRateLimitError, PolyesterTimestampSkewError))
-            and not (
-                isinstance(err, PolyesterServerError)
-                and (
-                    err._admission_status if err._admission_status is not None else err.status_code
-                )
-                == 503
-                and (
-                    _is_known_admission_refusal(err.code)
-                    or (
-                        err.code == "ERROR_CODE_UNAVAILABLE"
-                        and getattr(getattr(err.raw, "DESCRIPTOR", None), "full_name", None)
-                        == "orders.v1.ErrorDetail"
-                    )
-                    # A price alert refused PRICE_UNAVAILABLE changed nothing.
-                    or (
-                        err.code == "PRICE_UNAVAILABLE"
-                        and getattr(getattr(err.raw, "DESCRIPTOR", None), "full_name", None)
-                        == "alerts.v1.ErrorDetail"
-                    )
-                )
-            )
+        isinstance(err, (PolyesterTransportError, PolyesterServerError))
+        and not isinstance(err, (PolyesterRateLimitError, PolyesterTimestampSkewError))
+        and not (
+            isinstance(err, PolyesterServerError)
+            and (err._admission_status if err._admission_status is not None else err.status_code)
+            == 503
+            and _is_known_admission_refusal(err.code)
         )
     )
 
@@ -1090,4 +1187,6 @@ def _is_known_admission_refusal(code: str | None) -> bool:
         "TRIGGER_CONTROLS_BUSY",
         "TRIGGER_CONTROL_IN_PROGRESS",
         "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
+        "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
+        "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
     }

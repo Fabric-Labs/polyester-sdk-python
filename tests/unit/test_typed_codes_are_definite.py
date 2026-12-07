@@ -1,0 +1,580 @@
+"""A reply that carries one of the contract's typed error codes is a definite
+server decision, whatever its Connect or HTTP status.
+
+Only these leave a mutation's outcome unknown: a ``*_OUTCOME_UNKNOWN`` code,
+and the generic codes a service can still answer after it forwarded a write
+(orders ``UNAVAILABLE`` and ``UPSTREAM_ERROR``; withdraw, internal transfer,
+swap, assistant and strategies ``SERVICE_UNAVAILABLE``). A typed code answered
+unavailable (HTTP 503) is retryable, unless its contract says retrying cannot
+help. Every case goes through a local server on its service's own procedure,
+over a REST problem body and over a ConnectRPC error detail.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+
+import pytest
+from connectrpc.code import Code
+from connectrpc.errors import ConnectError
+from connectrpc.method import IdempotencyLevel, MethodInfo
+from google.protobuf import descriptor_pool, message_factory
+from google.protobuf.any_pb2 import Any
+from google.protobuf.message import Message
+
+import polyester.gen.ai.v1.assistant_connect  # noqa: F401  (registers the service)
+import polyester.gen.alerts.v1.price_alerts_connect  # noqa: F401
+import polyester.gen.chain.withdraw.v1.withdraw_connect  # noqa: F401
+import polyester.gen.claims.v1.claims_connect  # noqa: F401
+import polyester.gen.ledger.read.v1.ledger_read_connect  # noqa: F401
+import polyester.gen.marketdata.v1.marketdata_connect  # noqa: F401
+import polyester.gen.marketoverview.v1.marketoverview_connect  # noqa: F401
+import polyester.gen.notifications.v1.notifications_connect  # noqa: F401
+import polyester.gen.orderbook.v1.orderbook_connect  # noqa: F401
+import polyester.gen.orders.v1.orders_read_connect  # noqa: F401
+import polyester.gen.strategies.v1.strategies_connect  # noqa: F401
+import polyester.gen.swap.quickswap.v1.quickswap_connect  # noqa: F401
+import polyester.gen.swap.v1.swap_connect  # noqa: F401
+import polyester.gen.transfer.v1.internal_transfer_connect  # noqa: F401
+import polyester.gen.triggers.v1.triggers_connect  # noqa: F401
+from polyester._wire import map_connect_error
+from polyester.errors import (
+    PolyesterApiError,
+    PolyesterServerError,
+    auth_error_code,
+    is_retryable_error,
+    mutation_outcome_unknown,
+)
+from polyester.gen.ai.v1 import assistant_pb2
+from polyester.gen.alerts.v1 import price_alerts_pb2
+from polyester.gen.auth.v1 import auth_pb2, profile_pb2
+from polyester.gen.chain.withdraw.v1 import withdraw_pb2
+from polyester.gen.claims.v1 import claims_pb2
+from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.gen.marketoverview.v1 import marketoverview_pb2
+from polyester.gen.notifications.v1 import notifications_pb2
+from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.strategies.v1 import strategies_pb2
+from polyester.gen.swap.quickswap.v1 import quickswap_pb2
+from polyester.gen.swap.v1 import swap_pb2
+from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
+from polyester.transport import TransportConfig, TransportFactory
+
+# One write and one read procedure of each service, where it has both.
+PROCEDURES = {
+    "orders": (
+        "orders.v1.OrdersService/CreateOrder",
+        "orders.v1.OrdersReadService/GetOrder",
+    ),
+    "triggers": (
+        "triggers.v1.TriggersService/CreateTrigger",
+        "triggers.v1.TriggersService/GetTrigger",
+    ),
+    "withdraw": (
+        "chain.withdraw.v1.WithdrawService/CreateTradingWithdraw",
+        "chain.withdraw.v1.WithdrawService/GetWalletBalances",
+    ),
+    "transfer": (
+        "transfer.v1.InternalTransferService/CreateInternalTransfer",
+        "transfer.v1.InternalTransferService/GetInternalTransferBatch",
+    ),
+    "swap": ("swap.v1.SwapService/CancelSwap", "swap.v1.SwapService/GetSwap"),
+    "ai": ("ai.v1.AssistantService/DeleteMemory", "ai.v1.AssistantService/ListMemories"),
+    "strategies": (
+        "strategies.v1.StrategiesService/ReturnBotFunds",
+        "strategies.v1.StrategiesService/GetBot",
+    ),
+    "ledger": (None, "ledger.read.v1.LedgerReadService/GetBalances"),
+    "claims": (
+        "claims.v1.ClaimsService/ClaimDailyReward",
+        "claims.v1.ClaimsService/GetDailyClaimStatus",
+    ),
+    "alerts": (
+        "alerts.v1.PriceAlertService/CreateAlert",
+        "alerts.v1.PriceAlertService/ListAlerts",
+    ),
+    "notifications": (
+        "notifications.v1.NotificationService/MarkNotificationsRead",
+        "notifications.v1.NotificationService/ListNotifications",
+    ),
+    "marketoverview": (None, "marketoverview.v1.MarketOverviewService/ListMarketOverview"),
+    "marketdata": (None, "marketdata.v1.MarketDataService/GetPriceBand"),
+    "orderbook": (None, "orderbook.v1.OrderbookService/GetOrderBook"),
+    "quickswap": (
+        "swap.quickswap.v1.QuickSwapService/CreateQuickSwap",
+        "swap.quickswap.v1.QuickSwapService/GetQuickSwap",
+    ),
+    "system": (None, "system.v1.SystemService/GetTime"),
+}
+
+# The error detail and enum of each service that has one.
+DETAILS: dict[str, type[Message]] = {
+    "orders": orders_pb2.ErrorDetail,
+    "triggers": orders_pb2.ErrorDetail,
+    "withdraw": withdraw_pb2.ErrorDetail,
+    "transfer": transfer_pb2.ErrorDetail,
+    "swap": swap_pb2.ErrorDetail,
+    "ai": assistant_pb2.ErrorDetail,
+    "strategies": strategies_pb2.ErrorDetail,
+    "ledger": ledger_read_pb2.ErrorDetail,
+    "claims": claims_pb2.ErrorDetail,
+    "alerts": price_alerts_pb2.ErrorDetail,
+    "notifications": notifications_pb2.ErrorDetail,
+    "marketoverview": marketoverview_pb2.ErrorDetail,
+    "quickswap": quickswap_pb2.ErrorDetail,
+}
+
+# The generic codes a service can still answer after it forwarded a write:
+# outcome unknown, never retryable, on any call.
+GENERIC_OUTCOME_UNKNOWN = [
+    ("orders", "UNAVAILABLE"),
+    ("orders", "UPSTREAM_ERROR"),
+    ("triggers", "UNAVAILABLE"),
+    ("triggers", "UPSTREAM_ERROR"),
+    ("withdraw", "SERVICE_UNAVAILABLE"),
+    ("transfer", "SERVICE_UNAVAILABLE"),
+    ("swap", "SERVICE_UNAVAILABLE"),
+    ("ai", "SERVICE_UNAVAILABLE"),
+    ("strategies", "SERVICE_UNAVAILABLE"),
+]
+
+# Typed codes answered unavailable (HTTP 503): definite, and retryable.
+DEFINITE_RETRYABLE_UNAVAILABLE = [
+    ("withdraw", "ACCOUNT_SHARD_UNAVAILABLE"),
+    ("withdraw", "CAPITAL_VIEW_UNAVAILABLE"),
+    ("withdraw", "CHAIN_METADATA_UNAVAILABLE"),
+    ("withdraw", "DESTINATION_VALIDATION_UNAVAILABLE"),
+    ("withdraw", "FEE_UNAVAILABLE"),
+    ("withdraw", "STEP_UP_UNAVAILABLE"),
+    ("withdraw", "SUPPLY_UNAVAILABLE"),
+    ("transfer", "ACCOUNT_SHARD_UNAVAILABLE"),
+    ("transfer", "CAPITAL_VIEW_UNAVAILABLE"),
+    ("transfer", "STEP_UP_UNAVAILABLE"),
+    ("ledger", "UPSTREAM_ERROR"),
+    ("ledger", "WALLET_RESOLUTION_UNAVAILABLE"),
+    ("orders", "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE"),
+    ("orders", "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE"),
+    ("orders", "FEE_SCHEDULE_UNAVAILABLE"),
+    ("claims", "SERVICE_UNAVAILABLE"),
+    ("claims", "CLAIM_TEMPORARILY_UNAVAILABLE"),
+    ("alerts", "SERVICE_UNAVAILABLE"),
+    ("alerts", "PRICE_UNAVAILABLE"),
+    ("notifications", "SERVICE_UNAVAILABLE"),
+    ("marketoverview", "UNAVAILABLE"),
+    ("marketoverview", "UPSTREAM_ERROR"),
+    ("swap", "QUOTE_UNAVAILABLE"),
+    ("quickswap", "QUOTE_UNAVAILABLE"),
+]
+
+# Typed codes answered unavailable whose contract says retrying cannot help:
+# definite, and not retryable.
+DEFINITE_FINAL_UNAVAILABLE = [
+    ("orders", "ACCOUNT_ROUTING_INVALID"),
+    ("claims", "CLAIM_PAYOUT_UNAVAILABLE"),
+    ("quickswap", "ADDRESS_UNAVAILABLE"),
+]
+
+# Contract-form codes this SDK's enums do not name yet.
+UNRECOGNISED_NAMES = ["TRIGGER_WRITE_VERSION_MISMATCH", "BOT_PAUSE_ID_MISMATCH"]
+
+
+def _enum_name(service: str, name: str) -> str:
+    """The name a code has in its service's enum, as ``error.code`` reports it."""
+    names = DETAILS[service].DESCRIPTOR.fields_by_name["code"].enum_type.values_by_name
+    return f"ERROR_CODE_{name}" if f"ERROR_CODE_{name}" in names else name
+
+
+def _code_name(error: BaseException, shape: str) -> str:
+    """``error.code``; for a REST problem without the ``ERROR_CODE_`` prefix,
+    which it reads with wherever any service's enum has it."""
+    code = getattr(error, "code", None)
+    assert isinstance(code, str), repr(error)
+    return code if shape == "connect" else code.removeprefix("ERROR_CODE_")
+
+
+def _detail(service: str, code: int | str) -> Message:
+    detail_type = DETAILS[service]
+    enum = detail_type.DESCRIPTOR.fields_by_name["code"].enum_type
+    number = (
+        code if isinstance(code, int) else enum.values_by_name[_enum_name(service, code)].number
+    )
+    return detail_type(code=number)
+
+
+def _unknown_number(service: str) -> int:
+    enum = DETAILS[service].DESCRIPTOR.fields_by_name["code"].enum_type
+    return max(enum.values_by_number) + 1000
+
+
+def _connect_body(detail: Message, connect_code: str = "unavailable") -> dict:
+    return {
+        "code": connect_code,
+        "message": "m",
+        "details": [
+            {
+                "type": detail.DESCRIPTOR.full_name,
+                "value": base64.b64encode(detail.SerializeToString()).decode(),
+            }
+        ],
+    }
+
+
+async def _answer(
+    httpserver,
+    procedure: str,
+    status: int,
+    body: dict,
+    *,
+    content_type: str = "application/json",
+) -> BaseException:
+    """Call ``procedure`` once, answered with ``body`` at ``status``, and return its error."""
+    service_name, method_name = procedure.split("/")
+    method = descriptor_pool.Default().FindServiceByName(service_name).methods_by_name[method_name]
+    request = message_factory.GetMessageClass(method.input_type)()
+    httpserver.expect_request("/" + procedure, method="POST").respond_with_data(
+        json.dumps(body), status=status, content_type=content_type
+    )
+    transport = TransportFactory(TransportConfig(api_url=httpserver.url_for("").rstrip("/")))
+    try:
+        client = transport.create_public_client(
+            polyester.gen.orders.v1.orders_read_connect.OrdersReadServiceClient
+        )
+        with pytest.raises(ConnectError) as caught:
+            await client.execute_unary(
+                request=request,
+                method=MethodInfo(
+                    name=method_name,
+                    service_name=service_name,
+                    input=type(request),
+                    output=message_factory.GetMessageClass(method.output_type),
+                    idempotency_level=IdempotencyLevel.UNKNOWN,
+                ),
+            )
+    finally:
+        await transport.aclose()
+    return map_connect_error(caught.value)
+
+
+def _paths(service: str) -> list[str]:
+    return [path for path in PROCEDURES[service] if path is not None]
+
+
+def _cases(table: list[tuple[str, str]]) -> list:
+    return [
+        pytest.param(service, name, path, id=f"{service}/{name}/{path.split('/')[1]}")
+        for service, name in table
+        for path in _paths(service)
+    ]
+
+
+def _assert_definite(error: BaseException, *, retryable: bool) -> None:
+    assert not mutation_outcome_unknown(error), repr(error)
+    assert is_retryable_error(error) is retryable, repr(error)
+
+
+# 1. A contract-form code at a 4xx (other than 401 and 403) is a definite refusal.
+
+
+@pytest.mark.parametrize("status", [400, 404, 405, 409, 410, 412, 413, 418, 422])
+@pytest.mark.parametrize(
+    "service,name",
+    [
+        ("triggers", "TRIGGER_WRITE_VERSION_MISMATCH"),
+        ("strategies", "BOT_PAUSE_ID_MISMATCH"),
+        ("quickswap", "ADDRESS_CONFLICT"),
+        ("orders", "NOPE_NOT_A_CODE"),
+    ],
+)
+async def test_unrecognised_rest_code_at_4xx_is_a_definite_api_error(
+    httpserver, status, service, name
+):
+    for path in _paths(service):
+        error = await _answer(
+            httpserver,
+            path,
+            status,
+            {"code": name, "status": status, "detail": "refused"},
+            content_type="application/problem+json",
+        )
+        assert isinstance(error, PolyesterApiError), repr(error)
+        assert not isinstance(error, PolyesterServerError)
+        assert error.code == name
+        assert error.status_code == status
+        _assert_definite(error, retryable=False)
+        httpserver.clear()
+
+
+@pytest.mark.parametrize(
+    "service,name", [("triggers", UNRECOGNISED_NAMES[0]), ("strategies", UNRECOGNISED_NAMES[1])]
+)
+@pytest.mark.parametrize("connect_code", ["aborted", "failed_precondition"])
+async def test_unknown_code_number_outside_unavailable_is_definite(
+    httpserver, service, name, connect_code
+):
+    # The code a later contract names TRIGGER_WRITE_VERSION_MISMATCH or
+    # BOT_PAUSE_ID_MISMATCH arrives as a number this SDK's enum lacks.
+    number = _unknown_number(service)
+    for path in _paths(service):
+        error = await _answer(
+            httpserver, path, 409, _connect_body(_detail(service, number), connect_code)
+        )
+        assert isinstance(error, PolyesterApiError), repr(error)
+        assert error.code == f"UNKNOWN_ERROR_CODE({number})"
+        _assert_definite(error, retryable=False)
+        httpserver.clear()
+
+
+@pytest.mark.parametrize(
+    "service", ["orders", "triggers", "withdraw", "transfer", "strategies", "quickswap"]
+)
+@pytest.mark.parametrize(
+    "status,connect_code", [(503, "unavailable"), (500, "internal"), (502, "unavailable")]
+)
+async def test_unknown_code_number_under_a_server_failure_stays_outcome_unknown(
+    httpserver, service, status, connect_code
+):
+    # Its meaning can't be known: it may be a precise outcome-unknown code a
+    # later contract adds, so it is never taken for a refusal.
+    number = _unknown_number(service)
+    for path in _paths(service):
+        error = await _answer(
+            httpserver, path, status, _connect_body(_detail(service, number), connect_code)
+        )
+        assert isinstance(error, PolyesterServerError), repr(error)
+        assert error.code == f"UNKNOWN_ERROR_CODE({number})"
+        assert mutation_outcome_unknown(error)
+        assert not is_retryable_error(error)
+        httpserver.clear()
+
+
+@pytest.mark.parametrize("name", UNRECOGNISED_NAMES)
+@pytest.mark.parametrize("status", [500, 502, 503, 520])
+async def test_unrecognised_rest_code_at_a_5xx_stays_outcome_unknown(httpserver, name, status):
+    for service in ("triggers", "withdraw", "transfer", "strategies"):
+        for path in _paths(service):
+            error = await _answer(
+                httpserver,
+                path,
+                status,
+                {"code": name, "status": status, "detail": "d"},
+                content_type="application/problem+json",
+            )
+            assert isinstance(error, PolyesterServerError), repr(error)
+            assert error.code == name
+            assert mutation_outcome_unknown(error)
+            assert not is_retryable_error(error)
+            httpserver.clear()
+
+
+# 2. Typed codes answered unavailable.
+
+
+@pytest.mark.parametrize("service,name,path", _cases(GENERIC_OUTCOME_UNKNOWN))
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_generic_codes_after_a_forwarded_write_stay_outcome_unknown(
+    httpserver, service, name, path, shape
+):
+    body = (
+        {"code": name, "status": 503, "detail": "d"}
+        if shape == "rest"
+        else _connect_body(_detail(service, name))
+    )
+    error = await _answer(httpserver, path, 503, body)
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error), repr(error)
+    assert _code_name(error, shape) == (_enum_name(service, name) if shape == "connect" else name)
+
+
+@pytest.mark.parametrize("service,name,path", _cases(DEFINITE_RETRYABLE_UNAVAILABLE))
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_typed_unavailable_codes_are_definite_and_retryable(
+    httpserver, service, name, path, shape
+):
+    body = (
+        {"code": name, "status": 503, "detail": "d"}
+        if shape == "rest"
+        else _connect_body(_detail(service, name))
+    )
+    error = await _answer(httpserver, path, 503, body)
+    assert _code_name(error, shape) == (_enum_name(service, name) if shape == "connect" else name)
+    assert error.status_code == 503
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("service,name,path", _cases(DEFINITE_FINAL_UNAVAILABLE))
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_typed_unavailable_codes_that_retrying_cannot_help_are_final(
+    httpserver, service, name, path, shape
+):
+    body = (
+        {"code": name, "status": 503, "detail": "d"}
+        if shape == "rest"
+        else _connect_body(_detail(service, name))
+    )
+    error = await _answer(httpserver, path, 503, body)
+    assert _code_name(error, shape) == (_enum_name(service, name) if shape == "connect" else name)
+    _assert_definite(error, retryable=False)
+
+
+@pytest.mark.parametrize(
+    "service,name",
+    [("marketdata", "PRICE_BAND_STALE"), ("marketdata", "PRICE_BAND_UNKNOWN")],
+)
+async def test_rest_only_typed_unavailable_codes_are_definite_and_retryable(
+    httpserver, service, name
+):
+    error = await _answer(
+        httpserver, _paths(service)[0], 503, {"code": name, "status": 503, "detail": "d"}
+    )
+    assert error.code == name
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("service", ["marketoverview", "marketdata", "orderbook"])
+async def test_rest_unavailable_of_a_service_that_names_it_is_definite(httpserver, service):
+    error = await _answer(
+        httpserver, _paths(service)[0], 503, {"code": "UNAVAILABLE", "status": 503, "detail": "d"}
+    )
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("service", ["withdraw", "claims", "alerts", "system"])
+async def test_generic_rest_unavailable_echo_stays_outcome_unknown(httpserver, service):
+    # A service with no UNAVAILABLE code of its own: the shared catalog's
+    # status echo, which any layer can send.
+    for path in _paths(service):
+        error = await _answer(
+            httpserver, path, 503, {"code": "UNAVAILABLE", "status": 503, "detail": "d"}
+        )
+        assert mutation_outcome_unknown(error), repr(error)
+        assert not is_retryable_error(error)
+        httpserver.clear()
+
+
+@pytest.mark.parametrize(
+    "service", ["alerts", "ai", "swap", "strategies", "claims", "notifications"]
+)
+async def test_same_named_service_unavailable_does_not_collide_over_rest(httpserver, service):
+    # SERVICE_UNAVAILABLE names a different code in each service: the request
+    # path, not the name, says whose it is.
+    unknown = service in ("ai", "swap", "strategies")
+    for path in _paths(service):
+        error = await _answer(
+            httpserver, path, 503, {"code": "SERVICE_UNAVAILABLE", "status": 503, "detail": "d"}
+        )
+        assert error.code.removeprefix("ERROR_CODE_") == "SERVICE_UNAVAILABLE"
+        assert mutation_outcome_unknown(error) is unknown, repr(error)
+        assert is_retryable_error(error) is (not unknown), repr(error)
+        httpserver.clear()
+
+
+async def test_ledger_upstream_error_over_rest_is_not_the_orders_code(httpserver):
+    error = await _answer(
+        httpserver,
+        _paths("ledger")[0],
+        503,
+        {"code": "UPSTREAM_ERROR", "status": 503, "detail": "d"},
+    )
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("status", [502, 504])
+async def test_a_typed_code_at_502_or_504_still_proves_nothing(httpserver, status):
+    # The gateway's own failures: the status decides before any code.
+    error = await _answer(
+        httpserver,
+        _paths("withdraw")[0],
+        status,
+        {"code": "ACCOUNT_SHARD_UNAVAILABLE", "status": status, "detail": "d"},
+    )
+    assert mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["AUTH_STEP_UP_PROOF_UNAVAILABLE", "AUTH_INTERNAL_ERROR", "AUTH_TEMPORARILY_UNAVAILABLE"],
+)
+def test_auth_code_under_unavailable_keeps_its_classification(name):
+    # Authentication codes keep their own error and classification: only
+    # AUTH_TEMPORARILY_UNAVAILABLE is retryable.
+    detail = auth_pb2.AuthErrorDetail(code=auth_pb2.AuthErrorCode.Value(name))
+    packed = Any()
+    packed.Pack(detail)
+    error = map_connect_error(ConnectError(Code.UNAVAILABLE, "m", details=[packed]))
+    assert type(error) is PolyesterApiError
+    assert auth_error_code(error) == name
+    _assert_definite(error, retryable=name == "AUTH_TEMPORARILY_UNAVAILABLE")
+
+
+@pytest.mark.parametrize("name", ["STEP_UP_PROOF_UNAVAILABLE", "AUTH_STEP_UP_PROOF_UNAVAILABLE"])
+async def test_auth_code_in_a_503_problem_keeps_its_classification(httpserver, name):
+    error = await _answer(
+        httpserver,
+        "system.v1.SystemService/GetTime",
+        503,
+        {"code": name, "status": 503, "detail": "d"},
+        content_type="application/problem+json",
+    )
+    assert type(error) is PolyesterServerError
+    assert mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)
+
+
+# 3. Every published service's error detail surfaces its code.
+
+
+@pytest.mark.parametrize("service", sorted(set(DETAILS) - {"triggers"}))
+def test_every_service_error_detail_surfaces_its_code(service):
+    enum = DETAILS[service].DESCRIPTOR.fields_by_name["code"].enum_type
+    # A code whose contract neither asks for a retry nor leaves the outcome open.
+    number = next(
+        v.number
+        for v in enum.values
+        if v.number != 0
+        and not v.name.endswith(("_OUTCOME_UNKNOWN", "TEMPORARILY_UNAVAILABLE", "_CONFLICT"))
+    )
+    packed = Any()
+    packed.Pack(DETAILS[service](code=number))
+    error = map_connect_error(ConnectError(Code.FAILED_PRECONDITION, "m", details=[packed]))
+    assert getattr(error, "code", None) == enum.values_by_number[number].name
+    _assert_definite(error, retryable=False)
+
+
+def test_profile_error_detail_surfaces_its_code():
+    packed = Any()
+    packed.Pack(profile_pb2.ProfileErrorDetail(code=profile_pb2.PROFILE_URL_INVALID))
+    error = map_connect_error(ConnectError(Code.INVALID_ARGUMENT, "m", details=[packed]))
+    assert isinstance(error, PolyesterApiError)
+    assert error.code == "PROFILE_URL_INVALID"
+    _assert_definite(error, retryable=False)
+
+
+# 4. Claims CONFLICT: "Retry the request."
+
+
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_claims_conflict_is_definite_and_retryable(httpserver, shape):
+    for path in _paths("claims"):
+        body = (
+            {"code": "CONFLICT", "status": 409, "detail": "d"}
+            if shape == "rest"
+            else _connect_body(_detail("claims", "CONFLICT"), "aborted")
+        )
+        error = await _answer(httpserver, path, 409, body)
+        assert isinstance(error, PolyesterApiError)
+        assert error.code == "ERROR_CODE_CONFLICT"
+        _assert_definite(error, retryable=True)
+        httpserver.clear()
+
+
+@pytest.mark.parametrize("service", ["withdraw", "transfer"])
+async def test_other_services_conflict_stays_a_final_refusal(httpserver, service):
+    for path in _paths(service):
+        error = await _answer(
+            httpserver, path, 409, {"code": "CONFLICT", "status": 409, "detail": "d"}
+        )
+        assert error.code == "ERROR_CODE_CONFLICT"
+        _assert_definite(error, retryable=False)
+        httpserver.clear()

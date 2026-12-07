@@ -3117,6 +3117,13 @@ async with subscription:
   answered with a fresh `PrivateOrdersSnapshot` that replaces local state.
   Outcomes between the two states are not replayed; fills stay readable from
   trade history.
+- Reconnects back off from 0.5 s, doubling to 10 s, with jitter. A server at
+  capacity asks for more, and the next reconnect waits at least that long:
+  a refused upgrade's `Retry-After` (HTTP 503; read as for REST errors, an
+  HTTP-date included), or one second after it closes a connection with code
+  1013 (try again later). A refused upgrade arrives as a `PrivateOrdersError`
+  with `kind == "connection"`; its error carries `status_code` and
+  `retry_after`.
 - `PrivateOrdersStale(stale=True)` means the account's live view is
   temporarily behind; it recovers by itself. When only some orders are
   behind, `order_ids` lists them (public IDs, ascending) and the rest of the

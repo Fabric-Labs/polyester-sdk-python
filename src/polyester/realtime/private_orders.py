@@ -4,6 +4,11 @@ One connection carries every account subscription. Each account has one
 server subscription shared by all of its consumers. A subscription resumes
 from its last applied cursor after a sequence gap, an expired token or a
 reconnect; a snapshot is staged and installed only at ``snapshotEnd``.
+
+Reconnects back off from 0.5 s, doubling to 10 s, jittered. A server at
+capacity asks for more: a refused upgrade's ``Retry-After`` sets the least
+the next reconnect waits, and a connection it closes with 1013 (try again
+later) reconnects no sooner than one second.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
 from polyester._answer import refused_upgrade
+from polyester._wire import retry_delay
 from polyester.codecs.decode.orders import OrderScales, PairSymbols
 from polyester.codecs.decode.private_orders import (
     private_orders_from_proto,
@@ -68,12 +74,19 @@ TERMINAL_CLOSE_CODES = frozenset({4400, 4403})
 HEARTBEAT_TIMEOUT_CLOSE_CODE = 4000
 # Closes a connection whose own handling failed.
 INTERNAL_ERROR_CLOSE_CODE = 1011
+# The server sheds a connection with 1013 (try again later) at capacity; the
+# reconnect after it waits at least TRY_AGAIN_LATER_DELAY seconds.
+TRY_AGAIN_LATER_CLOSE_CODE = 1013
+TRY_AGAIN_LATER_DELAY = 1.0
 # Unexpected failures of the stream's own handling that recovery may retry: per
 # account until its cursor moves, and per connection until every account it hit
 # has moved its cursor. The last one ends the account (or the stream).
 MAX_INTERNAL_FAILURES = 3
 # What decoding a malformed frame raises; anything else is an internal failure.
 DECODE_ERRORS = (PolyesterValidationError, PolyesterResponseContractError)
+
+# Indirection so tests can record the reconnect delays.
+_sleep = asyncio.sleep
 
 
 def private_ws_url(api_url: str) -> str:
@@ -442,7 +455,7 @@ class PrivateOrderStream:
                     self._fail_all("connection_token", exc, terminal=_is_terminal_token_error(exc))
                     if not self._owns_connection():
                         return
-                    await asyncio.sleep(_backoff_delay(attempt))
+                    await _sleep(_backoff_delay(attempt))
                     attempt += 1
                     continue
                 if not self._owns_connection():
@@ -470,7 +483,8 @@ class PrivateOrderStream:
                     self._fail_all("connection", error, terminal=False)
                     if not self._owns_connection():
                         return
-                    await asyncio.sleep(_backoff_delay(attempt))
+                    # Never sooner than the Retry-After the refusal asked for.
+                    await _sleep(retry_delay(error, _backoff_delay(attempt)))
                     attempt += 1
                     continue
                 served_at = time.monotonic()
@@ -527,7 +541,10 @@ class PrivateOrderStream:
                     self._report_all("internal", failure)
                 if not self._owns_connection():
                     return
-                await asyncio.sleep(_backoff_delay(attempt))
+                delay = _backoff_delay(attempt)
+                if closed.code == TRY_AGAIN_LATER_CLOSE_CODE:
+                    delay = max(delay, TRY_AGAIN_LATER_DELAY)
+                await _sleep(delay)
                 attempt += 1
         except Exception as exc:
             # A failure outside a connection's handling leaves nothing to recover with.

@@ -158,6 +158,14 @@ _CODED_DETAILS: dict[str, type[Message]] = {
 }
 
 
+# Codes whose contract asks for a retry, retryable only when answered with
+# their own status: the ConnectRPC code, and the HTTP status of a REST problem.
+# "The request encountered concurrent claim activity. Retry the request."
+RETRYABLE_AT_OWN_STATUS: dict[tuple[str, str], tuple[str, int]] = {
+    ("claims.v1", "CONFLICT"): ("aborted", 409),
+}
+
+
 def service_of_procedure(procedure: str) -> str | None:
     """The package of the service whose contract answers ``procedure``
     (``/orders.v1.OrdersService/CreateOrder`` -> ``orders.v1``), or ``None``."""

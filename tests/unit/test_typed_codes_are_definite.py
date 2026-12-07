@@ -986,3 +986,104 @@ async def test_internal_error_from_the_auth_service_keeps_its_reading(httpserver
     )
     assert mutation_outcome_unknown(error) is (status >= 500), repr(error)
     assert not is_retryable_error(error)
+
+
+# 10. A generic code leaves the outcome unknown before anything else is read:
+# a backoff hint, field violations, an authentication or permission status,
+# or a not-implemented status don't turn it into a refusal.
+
+GENERIC_FIRST_CONNECT = [
+    # (service, code, ConnectRPC code, with a backoff hint, with violations)
+    ("orders", "UNAVAILABLE", Code.UNAVAILABLE, True, False),
+    ("orders", "UNAVAILABLE", Code.RESOURCE_EXHAUSTED, True, False),
+    ("orders", "UPSTREAM_ERROR", Code.RESOURCE_EXHAUSTED, True, False),
+    ("orders", "INTERNAL_ERROR", Code.UNAVAILABLE, True, False),
+    ("orders", "INTERNAL_ERROR", Code.INTERNAL, False, True),
+    ("orders", "INTERNAL_ERROR", Code.INVALID_ARGUMENT, False, True),
+    ("orders", "UNAVAILABLE", Code.PERMISSION_DENIED, False, False),
+    ("orders", "UPSTREAM_ERROR", Code.UNAUTHENTICATED, False, False),
+    ("orders", "UNAVAILABLE", Code.UNIMPLEMENTED, False, False),
+    ("withdraw", "SERVICE_UNAVAILABLE", Code.PERMISSION_DENIED, False, False),
+    ("transfer", "INTERNAL_ERROR", Code.UNAUTHENTICATED, False, False),
+    ("withdraw", "INTERNAL_ERROR", Code.RESOURCE_EXHAUSTED, False, False),
+    ("strategies", "SERVICE_UNAVAILABLE", Code.RESOURCE_EXHAUSTED, False, False),
+    ("swap", "SERVICE_UNAVAILABLE", Code.PERMISSION_DENIED, False, False),
+]
+
+
+@pytest.mark.parametrize("service,name,connect_code,hint,violations", GENERIC_FIRST_CONNECT)
+def test_a_generic_code_is_outcome_unknown_before_any_shortcut_over_connect(
+    service, name, connect_code, hint, violations
+):
+    detail = _detail(service, name)
+    if hint:
+        detail.rate_limit.retry_after_ms = 1250
+    if violations:
+        detail.violations.add(field_path="order.price_ticks", rule_id="r", message="m")
+    packed = Any()
+    packed.Pack(detail)
+    error = map_connect_error(ConnectError(connect_code, "m", details=[packed]))
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error), repr(error)
+
+
+GENERIC_FIRST_REST = [
+    # (service, code, HTTP status, extra problem fields)
+    ("orders", "INTERNAL_ERROR", 500, {"violations": [{"fieldPath": "order.price"}]}),
+    ("orders", "INTERNAL_ERROR", 400, {"violations": [{"fieldPath": "order.price"}]}),
+    ("orders", "UNAVAILABLE", 503, {"rateLimit": {"retryAfterMs": 1250}}),
+    ("orders", "UNAVAILABLE", 429, {"rateLimit": {"retryAfterMs": 1250}}),
+    ("triggers", "UPSTREAM_ERROR", 401, {}),
+    ("orders", "UNAVAILABLE", 403, {}),
+    ("orders", "UPSTREAM_ERROR", 501, {}),
+    ("withdraw", "SERVICE_UNAVAILABLE", 403, {}),
+    ("transfer", "SERVICE_UNAVAILABLE", 401, {}),
+    ("withdraw", "INTERNAL_ERROR", 429, {}),
+]
+
+
+@pytest.mark.parametrize("service,name,status,extra", GENERIC_FIRST_REST)
+async def test_a_generic_code_is_outcome_unknown_before_any_shortcut_over_rest(
+    httpserver, service, name, status, extra
+):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        status,
+        {"code": name, "status": status, "detail": "d", **extra},
+        content_type="application/problem+json",
+    )
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error), repr(error)
+
+
+# 11. Claims CONFLICT is retryable at its own status only: aborted, HTTP 409.
+
+
+@pytest.mark.parametrize(
+    "connect_code,retryable",
+    [
+        (Code.ABORTED, True),
+        (Code.FAILED_PRECONDITION, False),
+        (Code.INVALID_ARGUMENT, False),
+        (Code.ALREADY_EXISTS, False),
+    ],
+)
+def test_claims_conflict_is_retryable_only_when_aborted(connect_code, retryable):
+    error = _connect_error("claims", "CONFLICT", connect_code)
+    assert error.code == "ERROR_CODE_CONFLICT"
+    _assert_definite(error, retryable=retryable)
+
+
+@pytest.mark.parametrize("status,retryable", [(409, True), (400, False), (412, False)])
+async def test_claims_conflict_problem_is_retryable_only_at_409(httpserver, status, retryable):
+    for path in _paths("claims"):
+        error = await _answer(
+            httpserver,
+            path,
+            status,
+            {"code": "CONFLICT", "status": status, "detail": "d"},
+            content_type="application/problem+json",
+        )
+        _assert_definite(error, retryable=retryable)
+        httpserver.clear()

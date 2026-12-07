@@ -1328,10 +1328,11 @@ claims the next day's reward.
 unavailable. Please try again later.") and `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE`
 ("Today's claim is kept and paid automatically once payouts resume.") raise
 `PolyesterApiError` with a known outcome: nothing was paid, and
-`mutation_outcome_unknown(err)` is false. The first is retryable, as its
-contract says; the second is not, since the claim is already kept.
-`ERROR_CODE_CONFLICT` ("concurrent claim activity. Retry the request.") is
-retryable too. `ERROR_CODE_INTERNAL_ERROR` leaves the claim's outcome unknown.
+`mutation_outcome_unknown(err)` is false. Answered unavailable, the first is
+retryable, as its contract says; the second is not, since the claim is already
+kept. `ERROR_CODE_CONFLICT` ("concurrent claim activity. Retry the request.")
+is retryable when answered with its own status (ConnectRPC `aborted`, HTTP
+409). `ERROR_CODE_INTERNAL_ERROR` leaves the claim's outcome unknown.
 Other
 refusals keep their code, such as `ERROR_CODE_CLAIM_UNAVAILABLE`,
 `ERROR_CODE_SOCIAL_VERIFICATION_REQUIRED` or `ERROR_CODE_SUBACCOUNT_NOT_FOUND`.
@@ -3811,8 +3812,11 @@ can answer after it forwarded a write. Those are orders `UNAVAILABLE`,
 `UPSTREAM_ERROR` and `INTERNAL_ERROR` (on trigger calls too); withdrawal and
 internal transfer `SERVICE_UNAVAILABLE` and `INTERNAL_ERROR`; claims
 `INTERNAL_ERROR`; and Swap, assistant and Strategies `SERVICE_UNAVAILABLE`.
-Send such a write again only with the same request or idempotency key, or read
-it back first; a read wrote nothing, so retrying a read is safe.
+They are read before anything else the answer carries: a backoff hint, field
+violations, or an authentication, permission or not-implemented status still
+leave the outcome unknown, and the error is never retryable. Send such a write
+again only with the same request or idempotency key, or read it back first; a
+read wrote nothing, so retrying a read is safe.
 
 Over REST the requested service decides whose code a name is (the triggers
 service answers with the orders codes): price alert `SERVICE_UNAVAILABLE` and

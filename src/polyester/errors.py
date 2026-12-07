@@ -222,13 +222,6 @@ _FINAL_UNAVAILABLE_CODES: dict[str, frozenset[str]] = {
     "swap.quickswap.v1": frozenset({"ADDRESS_UNAVAILABLE"}),
 }
 
-# Typed codes whose contract says to retry, whatever status answers them.
-_RETRYABLE_CODES: dict[str, frozenset[str]] = {
-    # "The request encountered concurrent claim activity. Retry the request."
-    # and "The claim reward is temporarily unavailable. Please try again later."
-    "claims.v1": frozenset({"CONFLICT", "CLAIM_TEMPORARILY_UNAVAILABLE"}),
-}
-
 
 class PolyesterError(Exception):
     """Base class for all SDK-raised errors.
@@ -275,6 +268,10 @@ class PolyesterError(Exception):
     # does not define it: unrecognised there, so a refusal that is not
     # retryable.
     _unrecognised_code: bool = False
+
+    # A code whose contract asks for a retry, answered with its own status
+    # (claims ERROR_CODE_CONFLICT, ConnectRPC aborted or HTTP 409).
+    _retryable_at_own_status: bool = False
 
 
 class PolyesterAuthError(PolyesterError):
@@ -1068,7 +1065,11 @@ def _code_in(
     service. An error that names no service matches any service's codes when
     ``any_service`` is set, so the cautious reading wins."""
     code = getattr(err, "code", None)
-    if not isinstance(err, (PolyesterApiError, PolyesterServerError)) or not isinstance(code, str):
+    # Any error an answer maps to: a rate limit, an authentication or
+    # permission refusal and a not-implemented answer included.
+    if not isinstance(
+        err, (PolyesterApiError, PolyesterTransportError, PolyesterAuthError)
+    ) or not isinstance(code, str):
         return False
     name = code.removeprefix("ERROR_CODE_")
     service = err._service
@@ -1095,8 +1096,8 @@ def is_retryable_error(err: BaseException) -> bool:
     can't help: ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, claims
     ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE``, Quick Swap ``ADDRESS_UNAVAILABLE``,
     and the generic codes for which :func:`mutation_outcome_unknown` is true.
-    Also true, at any status, for claims ``ERROR_CODE_CONFLICT`` and
-    ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``,
+    Also true for claims ``ERROR_CODE_CONFLICT`` answered with its own status
+    (ConnectRPC ``aborted``, HTTP 409), and at any status for
     ``AUTH_TEMPORARILY_UNAVAILABLE``, ``ERROR_CODE_ACCOUNT_REPAIRING`` and
     ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``, and for rate limits and a
     timestamp skew. A code that is retryable by its name, such as
@@ -1121,7 +1122,7 @@ def is_retryable_error(err: BaseException) -> bool:
             "ERROR_CODE_ACCOUNT_REPAIRING",
             REQUEST_DEADLINE_EXCEEDED,
         )
-        or _code_in(err, _RETRYABLE_CODES)
+        or getattr(err, "_retryable_at_own_status", False)
     ):
         return True
     return isinstance(

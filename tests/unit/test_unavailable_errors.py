@@ -202,8 +202,11 @@ def test_connect_unavailable_keeps_nested_rate_limit_delay(name):
 
     assert isinstance(mapped, PolyesterRateLimitError)
     assert mapped.retry_after == 1.25
-    assert is_retryable_error(mapped)
-    assert not mutation_outcome_unknown(mapped)
+    # Orders UNAVAILABLE can follow a forwarded write: its outcome is unknown,
+    # backoff hint or not.
+    generic = name == "ERROR_CODE_UNAVAILABLE"
+    assert is_retryable_error(mapped) is not generic
+    assert mutation_outcome_unknown(mapped) is generic
 
 
 @pytest.mark.parametrize("module", [orders_pb2, withdraw_pb2, transfer_pb2])

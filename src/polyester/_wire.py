@@ -10,6 +10,7 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import DecodeError, Message
 
 from polyester._contract_codes import (
+    RETRYABLE_AT_OWN_STATUS,
     SERVICE_ERROR_DETAILS,
     future_code_label,
     has_future_code,
@@ -340,6 +341,8 @@ def _map_gateway_problem(exc: GatewayProblemError):
         # A code whose own status is unavailable, answered so: the server's
         # decision, as its typed ConnectRPC detail reads.
         mapped._typed_unavailable = True
+    own = RETRYABLE_AT_OWN_STATUS.get((service, code.removeprefix("ERROR_CODE_")))
+    mapped._retryable_at_own_status = own is not None and own[1] == exc.http_status
     return mapped
 
 
@@ -585,6 +588,14 @@ def _map_connect_error(exc: ConnectError):
                 # A code whose own status is unavailable, answered so: the
                 # server's decision.
                 mapped._typed_unavailable = True
+            if unpacked.DESCRIPTOR.full_name in _SERVICE_ERROR_ENUMS:
+                own = RETRYABLE_AT_OWN_STATUS.get(
+                    (
+                        unpacked.DESCRIPTOR.file.package,
+                        _service_code_name(unpacked).removeprefix("ERROR_CODE_"),
+                    )
+                )
+                mapped._retryable_at_own_status = own is not None and own[0] == exc.code.value
             return mapped
     code = exc.code.value
     message_code = (exc.message or "").strip()

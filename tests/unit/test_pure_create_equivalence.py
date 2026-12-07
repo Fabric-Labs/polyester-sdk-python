@@ -167,6 +167,28 @@ _RISK_VARIANTS: list[Any] = [
     {"trailing_stop": {"trailing_distance_ticks": 1, "activation_price": "0.0000000001"}},
     {"trailing_stop": {"trailing_distance_ticks": 1, "trigger_price_source": "index"}},
     {"trailing_stop": "x"},
+    {"trailing_stop": {"trailing_distance_ticks": 1, "limit_price_ticks": 0}},
+    {"trailing_stop": {"trailing_distance_ticks": 1, "limit_price_ticks": "-1"}},
+    {"trailing_stop": {"trailing_distance_ticks": 1, "limit_price": "-1"}},
+    {"trailing_stop": {"trailing_distance_ticks": 1, "limit_price": "-abc"}},
+    {
+        "take_profit": {
+            "trigger_price": "1",
+            "child": {
+                "limit_gtc": {"price_ticks": 1},
+                "limitGtc": {"price_ticks": 2, "priceTicks": 1},
+            },
+        }
+    },
+    {
+        "take_profit": {
+            "trigger_price": "1",
+            "child": {
+                "limit_gtc": {"price_ticks": 1},
+                "limitGtc": {"price_ticks": 1, "priceTicks": 1},
+            },
+        }
+    },
 ]
 
 ORDER_MUTATIONS: list[tuple[str, Any]] = [

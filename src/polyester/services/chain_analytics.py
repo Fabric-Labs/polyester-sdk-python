@@ -54,6 +54,15 @@ class AsyncChainAnalyticsService(BaseService):
         start_ts_sec: int = 0,
         end_ts_sec: int = 0,
     ) -> ApiData:
+        """A zipped asset's supply over a window. Public.
+
+        Value ``i`` of every column is the bucket that starts at
+        ``startTsSec + i * bucket``: the response holds exactly ``points``
+        values per column, ``(endTsSec - startTsSec) / bucket + 1``, on a
+        UTC-aligned grid that every series shares. Each value is the level at
+        the end of its bucket; a bucket with no new record repeats the level
+        before it, and one with no record at or before it is ``0``.
+        """
         request = analytics_read_pb2.GetZippedAssetSupplyRequest(
             zipped_asset_id=zipped_asset_id,
             range=_analytics_range(range),
@@ -78,6 +87,15 @@ class AsyncChainAnalyticsService(BaseService):
         start_ts_sec: int = 0,
         end_ts_sec: int = 0,
     ) -> ApiData:
+        """A group of zipped assets' supply over a window. Public.
+
+        Value ``i`` of every column is the bucket that starts at
+        ``startTsSec + i * bucket``: the response holds exactly ``points``
+        values per column, ``(endTsSec - startTsSec) / bucket + 1``, on a
+        UTC-aligned grid that every series shares. Each value is the level at
+        the end of its bucket; a bucket with no new record repeats the level
+        before it, and one with no record at or before it is ``0``.
+        """
         request = analytics_read_pb2.GetZippedAssetSupplyGroupRequest(
             group_id=group_id,
             range=_analytics_range(range),
@@ -102,6 +120,15 @@ class AsyncChainAnalyticsService(BaseService):
         start_ts_sec: int = 0,
         end_ts_sec: int = 0,
     ) -> ApiData:
+        """A unified asset's balances over a window. Public.
+
+        Value ``i`` of every column is the bucket that starts at
+        ``startTsSec + i * bucket``: the response holds exactly ``points``
+        values per column, ``(endTsSec - startTsSec) / bucket + 1``, on a
+        UTC-aligned grid that every series shares. Each value is the level at
+        the end of its bucket; a bucket with no new record repeats the level
+        before it, and one with no record at or before it is ``0``.
+        """
         if asset_id <= 0:
             raise PolyesterValidationError("asset_id must be positive")
         request = analytics_read_pb2.GetUnifiedAssetBalancesRequest(

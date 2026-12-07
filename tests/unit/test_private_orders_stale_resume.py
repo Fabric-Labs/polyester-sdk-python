@@ -218,3 +218,47 @@ async def test_an_unavailable_replaces_the_orders_the_last_one_named(
     whole = await next_event(sub)
     assert isinstance(whole, PrivateOrdersStale)
     assert (whole.stale, whole.order_ids) == (True, [])
+
+
+async def test_an_unavailable_before_a_delayed_snapshot_still_holds_at_ready(
+    client: AsyncPolyester, server: FakePrivateWsServer
+) -> None:
+    # A snapshot that waits for server capacity: the Unavailable that applies
+    # comes before the snapshot, and Ready does not clear it.
+    sub, conn = await subscribe(client, server)
+    await conn.send("s1", 1, unavailable=unavailable_orders(1))
+    await conn.send("s1", 2, snapshot_begin=pb.SnapshotBegin(epoch=1))
+    await conn.send("s1", 3, snapshot_page=pb.SnapshotPage(orders=[order(1)]))
+    await conn.send("s1", 4, snapshot_end=pb.SnapshotEnd(cursor="c1", count=1))
+    await conn.send("s1", 5, ready=pb.Ready())
+    events = [await next_event(sub) for _ in range(3)]
+    assert [type(e) for e in events] == [
+        PrivateOrdersStale,
+        PrivateOrdersSnapshot,
+        PrivateOrdersReady,
+    ]
+    assert stale_reports(events) == [(True, [format_id(1)])]
+    await settle()
+    assert pending(sub) == []
+
+
+async def test_an_outage_that_ends_before_ready_leaves_the_view_current(
+    client: AsyncPolyester, server: FakePrivateWsServer
+) -> None:
+    # Unavailable, then Available, then Ready: Available ended the outage, so
+    # the view is current at Ready.
+    sub, conn = await subscribe(client, server)
+    await conn.snapshot("s1", "c1", [order(1)])
+    await conn.send("s1", 4, unavailable=pb.Unavailable(reason=pb.FAILOVER))
+    await conn.send("s1", 5, available=pb.Available())
+    await conn.send("s1", 6, ready=pb.Ready())
+    events = [await next_event(sub) for _ in range(4)]
+    assert [type(e) for e in events] == [
+        PrivateOrdersSnapshot,
+        PrivateOrdersStale,
+        PrivateOrdersStale,
+        PrivateOrdersReady,
+    ]
+    assert stale_reports(events) == [(True, []), (False, [])]
+    await settle()
+    assert pending(sub) == []

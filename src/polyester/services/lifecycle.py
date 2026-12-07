@@ -45,6 +45,11 @@ ACCOUNT_FLOWS_MAX_LIMIT = contract_uint32_max(lifecycle_read_pb2.ListAccountFlow
 ACCOUNT_FLOWS_MAX_FILTER_IDS = contract_repeated_items(
     lifecycle_read_pb2.ListAccountFlowsRequest, "unified_asset_ids"
 )[1]
+# The most entries one flow list's kind or state selection takes, repeated
+# entries included, from the contract (the same on ListFlows).
+FLOW_FILTER_MAX_VALUES = contract_repeated_items(
+    lifecycle_read_pb2.ListAccountFlowsRequest, "flow_kinds"
+)[1]
 
 # A lifecycle flow ID, as the contract's rule on GetFlowByIdRequest.flow_id
 # takes it (``flow_`` and base58, 6 to 64 characters).
@@ -103,6 +108,29 @@ def _enum_label(label: str | None, enum: object, prefix: str, field: str, allowe
     return value
 
 
+def _enum_labels(
+    labels: Sequence[str] | None, enum: object, prefix: str, field: str, allowed: str
+) -> list[int]:
+    """A kind or state selection as the contract takes it: a list of at most
+    ``FLOW_FILTER_MAX_VALUES`` labels, each one of ``allowed``, sent in the
+    order given, repeats included. ``None`` or an empty list selects every
+    value."""
+    if labels is None:
+        return []
+    if isinstance(labels, (str, bytes)) or not isinstance(labels, Sequence):
+        raise PolyesterValidationError(f"{field} must be a list of {allowed}")
+    if len(labels) > FLOW_FILTER_MAX_VALUES:
+        raise PolyesterValidationError(
+            f"{field} holds at most {FLOW_FILTER_MAX_VALUES} values, not {len(labels)}"
+        )
+    out = []
+    for label in labels:
+        if not isinstance(label, str) or not label.strip():
+            raise PolyesterValidationError(f"{field} entries must be one of {allowed}")
+        out.append(_enum_label(label, enum, prefix, field, allowed))
+    return out
+
+
 def _filter_ids(field: str, ids: Sequence[int] | None) -> list[int]:
     """An ID filter as the contract takes it: at most
     ``ACCOUNT_FLOWS_MAX_FILTER_IDS`` unique positive IDs."""
@@ -130,8 +158,16 @@ def _flow_list_filters(
     scope: str | None,
     reversed: bool,
     participation: str | None,
+    flow_kinds: Sequence[str] | None,
+    flow_states: Sequence[str] | None,
 ) -> None:
     """Set the filters ``list_flows`` and ``list_account_flows`` share."""
+    request.flow_kinds.extend(
+        _enum_labels(flow_kinds, types_pb2.FlowKind, "KIND_", "flow_kinds", _FLOW_KIND_LABELS)
+    )
+    request.flow_states.extend(
+        _enum_labels(flow_states, types_pb2.FlowState, "STATE_", "flow_states", _FLOW_STATE_LABELS)
+    )
     if participation and participation.strip():
         name = participation.strip().upper().removeprefix("PARTICIPATION_")
         if name not in ("OWNER", "RECIPIENT"):
@@ -176,6 +212,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         smart_account_address: str | None = None,
         reversed: bool = False,
         participation: str | None = None,
+        flow_kinds: Sequence[str] | None = None,
+        flow_states: Sequence[str] | None = None,
     ) -> LifecycleFlowsList:
         """List the flows a chain transaction started, newest first unless
         ``reversed``. Public and unsigned.
@@ -188,9 +226,10 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         other accounts sent to it; each row's ``participation`` says which.
         ``participation`` (``"owner"`` or ``"recipient"``) narrows it to one
         side; ``None`` or ``""`` returns both, and the server refuses it
-        without an account. A ``page_token`` is bound to the request it was
-        returned for: keep the same account, participation, scope and order;
-        only ``limit`` may change.
+        without an account. ``flow_kinds`` and ``flow_states`` select kinds
+        and states as for :meth:`list_account_flows`. A ``page_token`` is
+        bound to the request it was returned for: keep the same account,
+        participation, filters, scope and order; only ``limit`` may change.
         """
         request = ListFlowsRequest(limit=validate_limit(limit, ListFlowsRequest))
         _flow_list_filters(
@@ -199,6 +238,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
             scope=scope,
             reversed=reversed,
             participation=participation,
+            flow_kinds=flow_kinds,
+            flow_states=flow_states,
         )
         if smart_account_address is not None:
             # Only None lists every flow: a supplied address that is not one,
@@ -227,8 +268,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         scope: str | None = None,
         reversed: bool = False,
         participation: str | None = None,
-        flow_kind: str | None = None,
-        flow_state: str | None = None,
+        flow_kinds: Sequence[str] | None = None,
+        flow_states: Sequence[str] | None = None,
         tx_ref: str | None = None,
         polyester_chain_ids: Sequence[int] | None = None,
         zipped_asset_ids: Sequence[int] | None = None,
@@ -252,14 +293,19 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         request it came from, and only ``limit`` may change. Each row's
         ``participation`` is ``"owner"`` or ``"recipient"``.
 
-        Every filter of the contract's request is available: ``flow_kind``
-        (``"deposit"``, ``"withdraw"`` or ``"transfer"``), ``flow_state``
-        (``"pending_source"``, ``"pending_polyester_chain"``,
-        ``"pending_ledger"``, ``"completed"``, ``"failed"`` or ``"dropped"``),
-        ``tx_ref`` (a source or latest activity transaction identifier),
-        ``polyester_chain_ids``, ``zipped_asset_ids`` and ``unified_asset_ids``
-        (each at most ``ACCOUNT_FLOWS_MAX_FILTER_IDS``, 100, unique positive
-        IDs) and ``order_by`` (``"last_activity"``, the default, or
+        Every filter of the contract's request is available. ``flow_kinds``
+        (each ``"deposit"``, ``"withdraw"`` or ``"transfer"``) and
+        ``flow_states`` (each ``"pending_source"``,
+        ``"pending_polyester_chain"``, ``"pending_ledger"``, ``"completed"``,
+        ``"failed"`` or ``"dropped"``) are lists of at most
+        ``FLOW_FILTER_MAX_VALUES`` (100) labels, repeats allowed: a flow is
+        listed when its kind is one of ``flow_kinds`` and its state one of
+        ``flow_states``, within ``scope`` (an open-only list of failed flows is
+        empty); ``None`` or ``[]`` selects every value. ``tx_ref`` (a source
+        or latest activity transaction identifier), ``polyester_chain_ids``,
+        ``zipped_asset_ids`` and ``unified_asset_ids`` (each at most
+        ``ACCOUNT_FLOWS_MAX_FILTER_IDS``, 100, unique positive IDs) and
+        ``order_by`` (``"last_activity"``, the default, or
         ``"started_at"``). ``None`` or empty leaves a filter out.
         """
         request = ListAccountFlowsRequest(
@@ -271,12 +317,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
             scope=scope,
             reversed=reversed,
             participation=participation,
-        )
-        request.flow_kind = _enum_label(  # type: ignore[assignment]
-            flow_kind, types_pb2.FlowKind, "KIND_", "flow_kind", _FLOW_KIND_LABELS
-        )
-        request.flow_state = _enum_label(  # type: ignore[assignment]
-            flow_state, types_pb2.FlowState, "STATE_", "flow_state", _FLOW_STATE_LABELS
+            flow_kinds=flow_kinds,
+            flow_states=flow_states,
         )
         request.order_by = _enum_label(  # type: ignore[assignment]
             order_by, lifecycle_read_pb2.ListOrderBy, "ORDER_BY_", "order_by", _ORDER_BY_LABELS
@@ -309,8 +351,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         scope: str | None = None,
         reversed: bool = False,
         participation: str | None = None,
-        flow_kind: str | None = None,
-        flow_state: str | None = None,
+        flow_kinds: Sequence[str] | None = None,
+        flow_states: Sequence[str] | None = None,
         tx_ref: str | None = None,
         polyester_chain_ids: Sequence[int] | None = None,
         zipped_asset_ids: Sequence[int] | None = None,
@@ -332,8 +374,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
                 scope=scope,
                 reversed=reversed,
                 participation=participation,
-                flow_kind=flow_kind,
-                flow_state=flow_state,
+                flow_kinds=flow_kinds,
+                flow_states=flow_states,
                 tx_ref=tx_ref,
                 polyester_chain_ids=polyester_chain_ids,
                 zipped_asset_ids=zipped_asset_ids,

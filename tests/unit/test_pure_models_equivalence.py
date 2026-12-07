@@ -226,7 +226,7 @@ def test_unknown_enum_values_and_fields_survive() -> None:
             "status": 99,
             "rejectReason": 9999,
             "cancelReason": 77,
-            "origin": {"scope": 5},
+            "origin": {"scope": 6},
             "aFieldFromANewerContract": {"x": 1},
         }
     )
@@ -236,7 +236,7 @@ def test_unknown_enum_values_and_fields_survive() -> None:
         "UNKNOWN_ERROR_CODE(9999)",
         "UNKNOWN_CANCEL_REASON(77)",
     )
-    assert order.origin.scope == "5"
+    assert order.origin.scope == "6"
     trigger = MODELS.trigger(
         {"status": 42, "stopLoss": {"triggerPriceSource": 8}, "ladderState": {"outcome": 6}}
     )

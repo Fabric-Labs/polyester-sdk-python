@@ -809,8 +809,10 @@ def polyester(
         return v
     return str(v) if isinstance(v, _Decimal) and not v.is_finite() else v
 
+  # Whether a field is given in either spelling; like _first, a key set to None
+  # counts as absent.
   def _has(data, *names):
-    return len([key for name in names for key in (name, _camel(name)) if key in data]) > 0
+    return len([key for name in names for key in (name, _camel(name)) if data.get(key) is not None]) > 0
 
   def _spellings(names):
     return [key for name in names.split() for key in (name, _camel(name))]
@@ -1098,10 +1100,10 @@ def polyester(
         "or child.limit_gtc (limit_ioc and limit_fok are not attached-risk children)"
       )
     _reject_unknown(child, _spellings("market_ioc limit_gtc"), f"{field}.child")
-    has_market = _has(child, "market_ioc")
-    if has_market and _has(child, "limit_gtc"):
+    has_market, has_limit = _has(child, "market_ioc"), _has(child, "limit_gtc")
+    if has_market == has_limit:
       raise _err(f"{field}.child must set exactly one of market_ioc or limit_gtc")
-    if _has(child, "limit_gtc"):
+    if has_limit:
       limit = _first(child, "limit_gtc")
       if not isinstance(limit, dict):
         raise _err(f"{field}.child.limit_gtc must be an object")
@@ -1110,12 +1112,11 @@ def polyester(
       if ticks is None:
         raise _err(f"{field} LIMIT child requires limit_price", price_code)
       return {"limitGtc": {"priceTicks": str(ticks)}}
-    if has_market:
-      market = _first(child, "market_ioc")
-      if market is not None and market != {}:
-        if not isinstance(market, dict):
-          raise _err(f"{field}.child.market_ioc must be an object")
-        raise _err(f"{field}.child.market_ioc does not accept extra fields")
+    market = _first(child, "market_ioc")
+    if market != {}:
+      if not isinstance(market, dict):
+        raise _err(f"{field}.child.market_ioc must be an object")
+      raise _err(f"{field}.child.market_ioc does not accept extra fields")
     return {"marketIoc": {}}
 
   def _risk_leg(data, field, symbol, risk_field, trigger_code, limit_code):
@@ -1246,8 +1247,8 @@ def polyester(
     if take_profit is None and stop_loss is None and trailing is None:
       raise _err("attached_risk requires take_profit and/or a stop leg")
     risk = {}
-    if "oco" in data:
-      oco = data.get("oco")
+    oco = data.get("oco")
+    if oco is not None:
       if not isinstance(oco, bool):
         raise _err("attached_risk.oco must be a boolean")
       if oco and (take_profit is None or (stop_loss is None and trailing is None)):

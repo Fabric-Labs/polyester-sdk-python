@@ -3804,7 +3804,7 @@ trigger was not admitted; contact support if it persists), claims
 reads as a server failure does: outcome unknown, except a rate limit, a price
 alert's refusal and the final orders limits below, which stay known refusals.
 Authentication codes keep their own reading. A REST 502 or 504 never
-establishes a refusal.
+establishes a refusal, but for the orders final limits below.
 
 Two kinds of typed code leave a mutation's outcome unknown at any status, so
 they are never retryable: `*_OUTCOME_UNKNOWN`, and the generic codes a service
@@ -3814,7 +3814,13 @@ internal transfer `SERVICE_UNAVAILABLE` and `INTERNAL_ERROR`; claims
 `INTERNAL_ERROR`; and Swap, assistant and Strategies `SERVICE_UNAVAILABLE`.
 They are read before anything else the answer carries: a backoff hint, field
 violations, or an authentication, permission or not-implemented status still
-leave the outcome unknown, and the error is never retryable. Send such a write
+leave the outcome unknown, and the error is never retryable.
+
+Any other code answered aborted (ConnectRPC `aborted`, HTTP 409), of any
+service, is a known refusal that is not retryable, a backoff hint or a code
+that is retryable at another status included: re-read, then decide. Claims
+`ERROR_CODE_CONFLICT` is the one exception, since its contract asks for a
+retry. Authentication codes keep their own reading. Send such a write
 again only with the same request or idempotency key, or read it back first; a
 read wrote nothing, so retrying a read is safe.
 
@@ -3854,7 +3860,11 @@ These behave the same on REST, typed Connect and code-only Connect messages.
 The resource codes without retry guidance are `ORDER_SEQUENCE_EXHAUSTED`,
 `TRIGGER_FIRE_LIMIT_REACHED`, `QUICKSWAP_CAPACITY_REACHED`,
 `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`: outcome known,
-non-retryable, including message-only responses.
+non-retryable, including message-only responses. From the orders or triggers
+service they are known and non-retryable at any status, over both transports:
+any ConnectRPC code, and a REST problem at a 4xx or at 500, 501, 502, 503 and
+504 alike. From another service they are unrecognised, as any other service's
+code is.
 
 A plain REST gateway 504 raises `PolyesterServerError` with `status_code == 504`:
 `is_retryable_error` is false and `mutation_outcome_unknown` is true. The

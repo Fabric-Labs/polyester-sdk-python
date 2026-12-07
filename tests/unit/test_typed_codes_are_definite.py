@@ -44,6 +44,7 @@ from polyester._wire import map_connect_error
 from polyester.errors import (
     PolyesterApiError,
     PolyesterServerError,
+    PolyesterTimeoutError,
     auth_error_code,
     is_retryable_error,
     mutation_outcome_unknown,
@@ -715,7 +716,8 @@ def test_an_alert_refusal_answered_unavailable_stays_a_final_refusal(name):
     _assert_definite(error, retryable=False)
 
 
-@pytest.mark.parametrize("connect_code", [Code.FAILED_PRECONDITION, Code.ABORTED, Code.INTERNAL])
+# Answered aborted it is a final refusal, as any code is (section 13).
+@pytest.mark.parametrize("connect_code", [Code.FAILED_PRECONDITION, Code.INTERNAL])
 def test_an_alert_price_unavailable_stays_retryable_at_any_status(connect_code):
     error = _connect_error("alerts", "PRICE_UNAVAILABLE", connect_code)
     _assert_definite(error, retryable=True)
@@ -1087,3 +1089,196 @@ async def test_claims_conflict_problem_is_retryable_only_at_409(httpserver, stat
         )
         _assert_definite(error, retryable=retryable)
         httpserver.clear()
+
+
+# 12. The orders final limits: answered by the orders or triggers service, a
+# known refusal that is not retryable at any status, over both transports.
+# The contract marks each one not retryable. From another service they are
+# unrecognised, as any other service's code.
+
+FINAL_ORDER_CODES = [
+    "ORDER_SEQUENCE_EXHAUSTED",
+    "TRIGGER_FIRE_LIMIT_REACHED",
+    "QUICKSWAP_CAPACITY_REACHED",
+    "ACCOUNT_RESERVATION_LIMIT_REACHED",
+    "TRIGGER_LIMIT_EXCEEDED",
+]
+ALL_REST_STATUSES = [400, 401, 403, 404, 409, 412, 413, 422, 429, 500, 501, 502, 503, 504]
+
+
+@pytest.mark.parametrize("name", FINAL_ORDER_CODES)
+@pytest.mark.parametrize("status", ALL_REST_STATUSES)
+@pytest.mark.parametrize("service", ["orders", "triggers"])
+async def test_a_final_order_limit_problem_is_a_final_refusal_at_any_status(
+    httpserver, name, status, service
+):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        status,
+        {"code": name, "status": status, "detail": "d"},
+        content_type="application/problem+json",
+    )
+    _assert_definite(error, retryable=False)
+    assert error.code.removeprefix("ERROR_CODE_") == name
+
+
+@pytest.mark.parametrize("name", FINAL_ORDER_CODES)
+@pytest.mark.parametrize("connect_code", list(Code))
+def test_a_final_order_limit_detail_is_a_final_refusal_under_any_connect_code(name, connect_code):
+    error = _connect_error("orders", name, connect_code)
+    _assert_definite(error, retryable=False)
+
+
+@pytest.mark.parametrize("name", FINAL_ORDER_CODES)
+@pytest.mark.parametrize(
+    "status,connect_code",
+    [
+        (429, "resource_exhausted"),
+        (500, "internal"),
+        (502, "unavailable"),
+        (503, "unavailable"),
+        (504, "unavailable"),
+        (504, "deadline_exceeded"),
+    ],
+)
+@pytest.mark.parametrize("service", ["orders", "triggers"])
+async def test_a_final_order_limit_connect_answer_is_a_final_refusal_at_any_http_status(
+    httpserver, name, status, connect_code, service
+):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        status,
+        _connect_body(_detail("orders", name), connect_code),
+    )
+    _assert_definite(error, retryable=False)
+    if status == 504 and connect_code == "deadline_exceeded":
+        # Still the request's deadline, which carries no code.
+        assert isinstance(error, PolyesterTimeoutError), repr(error)
+    else:
+        assert error.code == "ERROR_CODE_" + name
+
+
+@pytest.mark.parametrize("name", FINAL_ORDER_CODES)
+@pytest.mark.parametrize("status", ALL_REST_STATUSES)
+@pytest.mark.parametrize("service", ["withdraw", "transfer"])
+async def test_a_final_order_limit_from_another_service_is_unrecognised(
+    httpserver, name, status, service
+):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        status,
+        {"code": name, "status": status, "detail": "d"},
+        content_type="application/problem+json",
+    )
+    assert mutation_outcome_unknown(error) is (status >= 500), repr(error)
+    assert not is_retryable_error(error)
+
+
+# 13. A recognised code answered aborted (ConnectRPC ``aborted``, HTTP 409) is
+# a known refusal that is not retryable, unless its contract asks for a retry
+# at that status (claims CONFLICT). A backoff hint or a name that reads as
+# retryable elsewhere doesn't change that. The generic codes and the
+# outcome-unknown ones still leave the outcome unknown.
+
+GENERIC_NAMES = {
+    ("orders", "UNAVAILABLE"),
+    ("orders", "UPSTREAM_ERROR"),
+    ("orders", "INTERNAL_ERROR"),
+    ("withdraw", "SERVICE_UNAVAILABLE"),
+    ("withdraw", "INTERNAL_ERROR"),
+    ("transfer", "SERVICE_UNAVAILABLE"),
+    ("transfer", "INTERNAL_ERROR"),
+    ("claims", "INTERNAL_ERROR"),
+    ("swap", "SERVICE_UNAVAILABLE"),
+    ("ai", "SERVICE_UNAVAILABLE"),
+    ("strategies", "SERVICE_UNAVAILABLE"),
+}
+
+
+def _aborted_cases() -> list:
+    cases = []
+    for service in sorted(set(DETAILS) - {"triggers"}):
+        enum = DETAILS[service].DESCRIPTOR.fields_by_name["code"].enum_type
+        for value in enum.values:
+            if value.number:
+                cases.append(pytest.param(service, value.name, id=f"{service}/{value.name}"))
+    cases.append(pytest.param("profile", "PROFILE_URL_INVALID", id="profile/PROFILE_URL_INVALID"))
+    return cases
+
+
+def _aborted_expectation(service: str, name: str) -> tuple[bool, bool]:
+    """(outcome unknown, retryable) of ``name`` answered aborted."""
+    bare = name.removeprefix("ERROR_CODE_")
+    if (service, bare) in GENERIC_NAMES or bare.endswith("_OUTCOME_UNKNOWN"):
+        return True, False
+    return False, (service, bare) == ("claims", "CONFLICT")
+
+
+@pytest.mark.parametrize("service,name", _aborted_cases())
+@pytest.mark.parametrize("hint", [False, True])
+def test_a_recognised_code_answered_aborted_is_a_final_refusal(service, name, hint):
+    if service == "profile":
+        detail = profile_pb2.ProfileErrorDetail(code=profile_pb2.ProfileErrorCode.Value(name))
+    else:
+        enum = DETAILS[service].DESCRIPTOR.fields_by_name["code"].enum_type
+        detail = DETAILS[service](code=enum.values_by_name[name].number)
+    if hint and service == "orders":
+        detail.rate_limit.retry_after_ms = 1250
+    packed = Any()
+    packed.Pack(detail)
+    error = map_connect_error(ConnectError(Code.ABORTED, "m", details=[packed]))
+    unknown, retryable = _aborted_expectation(service, name)
+    assert mutation_outcome_unknown(error) is unknown, repr(error)
+    assert is_retryable_error(error) is retryable, repr(error)
+
+
+ABORTED_REST_PATHS = {
+    "orders": MONEY_WRITES["orders"],
+    "triggers": MONEY_WRITES["triggers"],
+    "withdraw": MONEY_WRITES["withdraw"],
+    "transfer": MONEY_WRITES["transfer"],
+    "claims": "claims.v1.ClaimsService/ClaimDailyReward",
+    "strategies": "strategies.v1.StrategiesService/ReturnBotFunds",
+}
+
+
+def _aborted_rest_cases() -> list:
+    cases = []
+    for service in ABORTED_REST_PATHS:
+        detail_service = "orders" if service == "triggers" else service
+        enum = DETAILS[detail_service].DESCRIPTOR.fields_by_name["code"].enum_type
+        for value in enum.values:
+            if value.number:
+                cases.append(pytest.param(service, value.name, id=f"{service}/{value.name}"))
+    return cases
+
+
+@pytest.mark.parametrize("service,name", _aborted_rest_cases())
+async def test_a_recognised_code_answered_409_is_a_final_refusal(httpserver, service, name):
+    bare = name.removeprefix("ERROR_CODE_")
+    error = await _answer(
+        httpserver,
+        ABORTED_REST_PATHS[service],
+        409,
+        {"code": bare, "status": 409, "detail": "d", "rateLimit": {"retryAfterMs": 1250}},
+        content_type="application/problem+json",
+    )
+    unknown, retryable = _aborted_expectation("orders" if service == "triggers" else service, name)
+    assert mutation_outcome_unknown(error) is unknown, repr(error)
+    assert is_retryable_error(error) is retryable, repr(error)
+
+
+@pytest.mark.parametrize("hint", [False, True])
+def test_bot_pause_id_mismatch_answered_aborted_is_a_final_refusal(hint):
+    # The number a later Strategies enum names BOT_PAUSE_ID_MISMATCH, which
+    # this SDK can't name.
+    detail = _detail("strategies", _unknown_number("strategies"))
+    if hint:
+        detail.retry_after.seconds = 1
+    packed = Any()
+    packed.Pack(detail)
+    error = map_connect_error(ConnectError(Code.ABORTED, "m", details=[packed]))
+    _assert_definite(error, retryable=False)

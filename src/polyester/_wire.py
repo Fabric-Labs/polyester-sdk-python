@@ -10,6 +10,7 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import DecodeError, Message
 
 from polyester._contract_codes import (
+    FINAL_ORDER_CODES,
     RETRYABLE_AT_OWN_STATUS,
     SERVICE_ERROR_DETAILS,
     future_code_label,
@@ -213,6 +214,17 @@ def _retryable_by_name(err: PolyesterError) -> bool:
     )
 
 
+def _is_auth_answer(mapped: PolyesterError) -> bool:
+    """Whether an error carries an authentication code, which keeps its own
+    reading at any status."""
+    code = getattr(mapped, "code", None)
+    return (
+        isinstance(mapped, PolyesterTimestampSkewError)
+        or mapped._service == "auth.v1"
+        or (isinstance(code, str) and (code.startswith("AUTH_") or is_auth_only_code(code)))
+    )
+
+
 def _check_name_only_code(exc: ConnectError, mapped: PolyesterError) -> None:
     """A ConnectRPC answer whose message alone names a code, with no typed
     detail, read as retryable by that name: unrecognised when the answering
@@ -343,6 +355,11 @@ def _map_gateway_problem(exc: GatewayProblemError):
         mapped._typed_unavailable = True
     own = RETRYABLE_AT_OWN_STATUS.get((service, code.removeprefix("ERROR_CODE_")))
     mapped._retryable_at_own_status = own is not None and own[1] == exc.http_status
+    # An orders final limit from the orders or triggers service: a refusal
+    # that is not retryable, at any status, 5xx included.
+    mapped._final_refusal = (
+        service == "orders.v1" and code.removeprefix("ERROR_CODE_") in FINAL_ORDER_CODES
+    )
     return mapped
 
 
@@ -483,6 +500,10 @@ def map_connect_error(exc: ConnectError):
             mapped._admission_status = mapped.status_code
             mapped.status_code = http_status
         _check_name_only_code(exc, mapped)
+        if exc.code.value == "aborted" and not _is_auth_answer(mapped):
+            # A code answered aborted (HTTP 409 over REST): the service's
+            # refusal, whatever backoff hint or name came with it.
+            mapped._aborted_refusal = True
     if isinstance(exc, GatewayProblemError):
         mapped.problem = exc.problem
     # The mapped error holds what it decoded from the answer too, such as a

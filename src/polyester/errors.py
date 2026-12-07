@@ -269,6 +269,14 @@ class PolyesterError(Exception):
     # retryable.
     _unrecognised_code: bool = False
 
+    # An orders final limit answered by the orders or triggers service: a
+    # refusal that is not retryable, whatever the status.
+    _final_refusal: bool = False
+
+    # A code answered aborted (ConnectRPC ``aborted``, HTTP 409): a refusal
+    # that is not retryable, unless its contract asks for a retry there.
+    _aborted_refusal: bool = False
+
     # A code whose contract asks for a retry, answered with its own status
     # (claims ERROR_CODE_CONFLICT, ConnectRPC aborted or HTTP 409).
     _retryable_at_own_status: bool = False
@@ -1097,7 +1105,9 @@ def is_retryable_error(err: BaseException) -> bool:
     ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE``, Quick Swap ``ADDRESS_UNAVAILABLE``,
     and the generic codes for which :func:`mutation_outcome_unknown` is true.
     Also true for claims ``ERROR_CODE_CONFLICT`` answered with its own status
-    (ConnectRPC ``aborted``, HTTP 409), and at any status for
+    (ConnectRPC ``aborted``, HTTP 409); any other code answered aborted is a
+    refusal that is not retryable, a backoff hint or a retryable name
+    included. Except answered aborted, true at any status for
     ``AUTH_TEMPORARILY_UNAVAILABLE``, ``ERROR_CODE_ACCOUNT_REPAIRING`` and
     ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``, and for rate limits and a
     timestamp skew. A code that is retryable by its name, such as
@@ -1111,18 +1121,22 @@ def is_retryable_error(err: BaseException) -> bool:
     context. A client order ID enables reconciliation, not exact replay of a
     single create.
     """
-    if mutation_outcome_unknown(err) or getattr(err, "_unrecognised_code", False):
+    if (
+        mutation_outcome_unknown(err)
+        or getattr(err, "_unrecognised_code", False)
+        or getattr(err, "_final_refusal", False)
+    ):
+        return False
+    if getattr(err, "_retryable_at_own_status", False):
+        return True
+    if getattr(err, "_aborted_refusal", False):
         return False
     if getattr(err, "_typed_unavailable", False):
         return not _code_in(err, _FINAL_UNAVAILABLE_CODES, any_service=True)
-    if isinstance(err, PolyesterApiError) and (
-        err.code
-        in (
-            AUTH_TEMPORARILY_UNAVAILABLE,
-            "ERROR_CODE_ACCOUNT_REPAIRING",
-            REQUEST_DEADLINE_EXCEEDED,
-        )
-        or getattr(err, "_retryable_at_own_status", False)
+    if isinstance(err, PolyesterApiError) and err.code in (
+        AUTH_TEMPORARILY_UNAVAILABLE,
+        "ERROR_CODE_ACCOUNT_REPAIRING",
+        REQUEST_DEADLINE_EXCEEDED,
     ):
         return True
     return isinstance(
@@ -1134,9 +1148,10 @@ def is_retryable_error(err: BaseException) -> bool:
 def mutation_outcome_unknown(err: BaseException) -> bool:
     """Return whether the server may have applied a failed mutation.
 
-    Authentication codes keep their own reading throughout. A code whose own
-    contract status is unavailable, answered unavailable, is the service's
-    decision, so the outcome is known; so is a code in the
+    Authentication codes keep their own reading throughout. A code answered
+    aborted (ConnectRPC ``aborted``, HTTP 409) is the service's refusal. A
+    code whose own contract status is unavailable, answered unavailable, is
+    the service's decision, so the outcome is known; so is a code in the
     contract's form at a 4xx other than 401 and 403, recognised or not. Two
     kinds of code leave the outcome unknown. ``*_OUTCOME_UNKNOWN``: the mutation
     was sent but not confirmed in time. And the generic codes a service can
@@ -1169,7 +1184,8 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
 
     Also true for a transport failure, a client timeout or deadline, an
     answer with no code at a status other than 401 or 403, a REST 502 or 504
-    whatever code its body names, a bare 404, a malformed success response,
+    whatever code its body names (but an orders final limit from the orders
+    or triggers service, a refusal at any status), a bare 404, a malformed success response,
     and a refused redirect (:class:`PolyesterRedirectError`: the origin that
     answered with it may have applied the request). Rate limits and a
     timestamp skew are known refusals. Read the order or trigger back before
@@ -1184,7 +1200,11 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
         return True
     if _is_outcome_unknown_api_error(err) or _is_generic_outcome_unknown(err):
         return True
-    if getattr(err, "_typed_unavailable", False):
+    if (
+        getattr(err, "_typed_unavailable", False)
+        or getattr(err, "_final_refusal", False)
+        or getattr(err, "_aborted_refusal", False)
+    ):
         return False
     return (
         isinstance(err, (PolyesterTransportError, PolyesterServerError))

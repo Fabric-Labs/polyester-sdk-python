@@ -158,6 +158,32 @@ _CODED_DETAILS: dict[str, type[Message]] = {
 }
 
 
+# The orders final limits, without ``ERROR_CODE_``: answered by the orders
+# service (or the triggers service, which answers with its codes), a refusal
+# that is not retryable at any status. The contract marks each not retryable.
+FINAL_ORDER_CODES = frozenset(
+    {
+        "ORDER_SEQUENCE_EXHAUSTED",
+        "TRIGGER_FIRE_LIMIT_REACHED",
+        "QUICKSWAP_CAPACITY_REACHED",
+        "ACCOUNT_RESERVATION_LIMIT_REACHED",
+        "TRIGGER_LIMIT_EXCEEDED",
+    }
+)
+
+
+def final_order_code(detail_type: str, value: bytes) -> str:
+    """The name of an orders final limit an encoded orders detail carries
+    (``ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED``), or ``""``."""
+    detail = decode_coded_detail(detail_type, value)
+    if not isinstance(detail, orders_pb2.ErrorDetail):
+        return ""
+    value_desc = orders_pb2.ErrorCode.DESCRIPTOR.values_by_number.get(detail.code)
+    if value_desc is None or value_desc.name.removeprefix("ERROR_CODE_") not in FINAL_ORDER_CODES:
+        return ""
+    return str(value_desc.name)
+
+
 # Codes whose contract asks for a retry, retryable only when answered with
 # their own status: the ConnectRPC code, and the HTTP status of a REST problem.
 # "The request encountered concurrent claim activity. Retry the request."

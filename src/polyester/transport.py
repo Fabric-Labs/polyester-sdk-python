@@ -26,6 +26,7 @@ from polyester._answer import retry_after_from_headers
 from polyester._contract_codes import (
     carries_contract_code,
     decode_coded_detail,
+    final_order_code,
     future_code_label,
     has_future_code,
     is_placeholder_code,
@@ -352,10 +353,13 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # deadline passed, read as the deadline it is, whatever its message
         # or detail says. Still an unknown outcome that reads retry.
         deadline = not outcome and code == "deadline_exceeded"
+        # The one exception: an orders final limit in a typed orders detail
+        # is a refusal at any status. Its code reaches the error mapping.
+        final = "" if outcome or rest_code else _final_order_code(details)
         _raise_problem(
             response,
             body,
-            outcome or rest_code or _future_code(details),
+            outcome or rest_code or final or _future_code(details),
             Code.DEADLINE_EXCEEDED if deadline else Code.UNAVAILABLE,
             retry_after,
             claim_id=_typed_claim_id(details),
@@ -450,6 +454,15 @@ def _answer_without_a_code(
     if status == 404 and _is_bare_404(response, body, is_json):
         raise _AnswerError(Code.UNIMPLEMENTED, "not found", [])
     raise _no_recognised_code_error(response, body, code=_future_code(details))
+
+
+def _final_order_code(details: list[AnyMessage]) -> str:
+    """The orders final limit a typed orders detail names, or ``""``."""
+    for item in details:
+        name = final_order_code(item.type_url.removeprefix(_TYPE_URL_PREFIX), item.value)
+        if name:
+            return name
+    return ""
 
 
 def _future_code(details: list[AnyMessage]) -> str:

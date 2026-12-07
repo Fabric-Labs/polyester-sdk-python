@@ -5,6 +5,7 @@ from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
+from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -28,12 +29,17 @@ class NotificationType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     BROKER_ALLOWLIST_CHANGE: _ClassVar[NotificationType]
     TELEGRAM_LINKED: _ClassVar[NotificationType]
     ADMIN_KEY_ACTION: _ClassVar[NotificationType]
+    AUTO_WITHDRAW_PAYOUT_SENT: _ClassVar[NotificationType]
+    AUTO_WITHDRAW_PAYOUT_FAILED: _ClassVar[NotificationType]
+    AUTO_WITHDRAW_RULE_PAUSED: _ClassVar[NotificationType]
+    AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE: _ClassVar[NotificationType]
 
 class NotificationCategory(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     CATEGORY_UNSPECIFIED: _ClassVar[NotificationCategory]
     ALERTS: _ClassVar[NotificationCategory]
     SECURITY: _ClassVar[NotificationCategory]
+    AUTO_WITHDRAW: _ClassVar[NotificationCategory]
 
 class ReadState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -55,6 +61,10 @@ class TelegramApprovalAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SWAP: _ClassVar[TelegramApprovalAction]
     CONVERT_DUST: _ClassVar[TelegramApprovalAction]
     CANCEL_SWAP: _ClassVar[TelegramApprovalAction]
+    STOP_BOT: _ClassVar[TelegramApprovalAction]
+    RESUME_BOT: _ClassVar[TelegramApprovalAction]
+    RETURN_BOT_FUNDS: _ClassVar[TelegramApprovalAction]
+    CLAIM_DAILY_REWARD: _ClassVar[TelegramApprovalAction]
 
 class BrokerAllowlistEvent(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -78,6 +88,13 @@ class AdminKeyAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SET_API_KEY_POLICY: _ClassVar[AdminKeyAction]
     SET_SUBACCOUNT_POLICY: _ClassVar[AdminKeyAction]
     UPDATE_SUBACCOUNT_POLICY: _ClassVar[AdminKeyAction]
+
+class AutoWithdrawFundsLocation(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    FUNDS_LOCATION_UNSPECIFIED: _ClassVar[AutoWithdrawFundsLocation]
+    FUNDS_ON_ACCOUNT: _ClassVar[AutoWithdrawFundsLocation]
+    FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET: _ClassVar[AutoWithdrawFundsLocation]
+    FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN: _ClassVar[AutoWithdrawFundsLocation]
 ERROR_UNSPECIFIED: ErrorCode
 NOTIFICATION_NOT_FOUND: ErrorCode
 SERVICE_UNAVAILABLE: ErrorCode
@@ -87,9 +104,14 @@ TELEGRAM_APPROVAL: NotificationType
 BROKER_ALLOWLIST_CHANGE: NotificationType
 TELEGRAM_LINKED: NotificationType
 ADMIN_KEY_ACTION: NotificationType
+AUTO_WITHDRAW_PAYOUT_SENT: NotificationType
+AUTO_WITHDRAW_PAYOUT_FAILED: NotificationType
+AUTO_WITHDRAW_RULE_PAUSED: NotificationType
+AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE: NotificationType
 CATEGORY_UNSPECIFIED: NotificationCategory
 ALERTS: NotificationCategory
 SECURITY: NotificationCategory
+AUTO_WITHDRAW: NotificationCategory
 READ_STATE_UNSPECIFIED: ReadState
 UNREAD: ReadState
 READ: ReadState
@@ -105,6 +127,10 @@ RESUME_TRIGGER: TelegramApprovalAction
 SWAP: TelegramApprovalAction
 CONVERT_DUST: TelegramApprovalAction
 CANCEL_SWAP: TelegramApprovalAction
+STOP_BOT: TelegramApprovalAction
+RESUME_BOT: TelegramApprovalAction
+RETURN_BOT_FUNDS: TelegramApprovalAction
+CLAIM_DAILY_REWARD: TelegramApprovalAction
 BROKER_ALLOWLIST_EVENT_UNSPECIFIED: BrokerAllowlistEvent
 CHANGE_REQUESTED: BrokerAllowlistEvent
 CHANGE_APPLIED: BrokerAllowlistEvent
@@ -119,6 +145,10 @@ DELETE_API_KEY: AdminKeyAction
 SET_API_KEY_POLICY: AdminKeyAction
 SET_SUBACCOUNT_POLICY: AdminKeyAction
 UPDATE_SUBACCOUNT_POLICY: AdminKeyAction
+FUNDS_LOCATION_UNSPECIFIED: AutoWithdrawFundsLocation
+FUNDS_ON_ACCOUNT: AutoWithdrawFundsLocation
+FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET: AutoWithdrawFundsLocation
+FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN: AutoWithdrawFundsLocation
 
 class ErrorDetail(_message.Message):
     __slots__ = ("code",)
@@ -127,7 +157,7 @@ class ErrorDetail(_message.Message):
     def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...
 
 class Notification(_message.Message):
-    __slots__ = ("notification_id", "type", "category", "title", "text", "created_at", "read_at", "price_alert", "telegram_approval", "broker_allowlist", "telegram_link", "admin_key_action")
+    __slots__ = ("notification_id", "type", "category", "title", "text", "created_at", "read_at", "price_alert", "telegram_approval", "broker_allowlist", "telegram_link", "admin_key_action", "auto_withdraw")
     NOTIFICATION_ID_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
     CATEGORY_FIELD_NUMBER: _ClassVar[int]
@@ -140,6 +170,7 @@ class Notification(_message.Message):
     BROKER_ALLOWLIST_FIELD_NUMBER: _ClassVar[int]
     TELEGRAM_LINK_FIELD_NUMBER: _ClassVar[int]
     ADMIN_KEY_ACTION_FIELD_NUMBER: _ClassVar[int]
+    AUTO_WITHDRAW_FIELD_NUMBER: _ClassVar[int]
     notification_id: int
     type: NotificationType
     category: NotificationCategory
@@ -152,7 +183,8 @@ class Notification(_message.Message):
     broker_allowlist: BrokerAllowlistNotice
     telegram_link: TelegramLinkNotice
     admin_key_action: AdminKeyActionNotice
-    def __init__(self, notification_id: _Optional[int] = ..., type: _Optional[_Union[NotificationType, str]] = ..., category: _Optional[_Union[NotificationCategory, str]] = ..., title: _Optional[str] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., read_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., price_alert: _Optional[_Union[PriceAlertNotice, _Mapping]] = ..., telegram_approval: _Optional[_Union[TelegramApprovalNotice, _Mapping]] = ..., broker_allowlist: _Optional[_Union[BrokerAllowlistNotice, _Mapping]] = ..., telegram_link: _Optional[_Union[TelegramLinkNotice, _Mapping]] = ..., admin_key_action: _Optional[_Union[AdminKeyActionNotice, _Mapping]] = ...) -> None: ...
+    auto_withdraw: AutoWithdrawNotice
+    def __init__(self, notification_id: _Optional[int] = ..., type: _Optional[_Union[NotificationType, str]] = ..., category: _Optional[_Union[NotificationCategory, str]] = ..., title: _Optional[str] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., read_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., price_alert: _Optional[_Union[PriceAlertNotice, _Mapping]] = ..., telegram_approval: _Optional[_Union[TelegramApprovalNotice, _Mapping]] = ..., broker_allowlist: _Optional[_Union[BrokerAllowlistNotice, _Mapping]] = ..., telegram_link: _Optional[_Union[TelegramLinkNotice, _Mapping]] = ..., admin_key_action: _Optional[_Union[AdminKeyActionNotice, _Mapping]] = ..., auto_withdraw: _Optional[_Union[AutoWithdrawNotice, _Mapping]] = ...) -> None: ...
 
 class PriceAlertNotice(_message.Message):
     __slots__ = ("alert_id", "symbol_id", "direction", "price_source", "price_ticks", "triggered_price_ticks", "triggered_at")
@@ -335,6 +367,38 @@ class MarkAllNotificationsReadResponse(_message.Message):
     CHANGED_FIELD_NUMBER: _ClassVar[int]
     changed: int
     def __init__(self, changed: _Optional[int] = ...) -> None: ...
+
+class AutoWithdrawNotice(_message.Message):
+    __slots__ = ("account_id", "subaccount_id", "broker", "rule_id", "rule_version", "run_id", "asset_id", "amount_e18", "destination_chain_id", "destination_address", "tx_hash", "funds_location", "reason", "occurred_at")
+    ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    BROKER_FIELD_NUMBER: _ClassVar[int]
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
+    RULE_VERSION_FIELD_NUMBER: _ClassVar[int]
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_CHAIN_ID_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_ADDRESS_FIELD_NUMBER: _ClassVar[int]
+    TX_HASH_FIELD_NUMBER: _ClassVar[int]
+    FUNDS_LOCATION_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    OCCURRED_AT_FIELD_NUMBER: _ClassVar[int]
+    account_id: int
+    subaccount_id: int
+    broker: str
+    rule_id: int
+    rule_version: int
+    run_id: int
+    asset_id: int
+    amount_e18: _u128_pb2.U128
+    destination_chain_id: int
+    destination_address: str
+    tx_hash: str
+    funds_location: AutoWithdrawFundsLocation
+    reason: str
+    occurred_at: _timestamp_pb2.Timestamp
+    def __init__(self, account_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., broker: _Optional[str] = ..., rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., run_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., tx_hash: _Optional[str] = ..., funds_location: _Optional[_Union[AutoWithdrawFundsLocation, str]] = ..., reason: _Optional[str] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class TelegramLinkNotice(_message.Message):
     __slots__ = ("linked_at",)

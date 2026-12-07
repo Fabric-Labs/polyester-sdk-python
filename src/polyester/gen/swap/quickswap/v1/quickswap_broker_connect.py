@@ -18,6 +18,9 @@ import polyester.gen.swap.quickswap.v1.quickswap_broker_pb2 as swap_dot_quickswa
 
 
 class QuickSwapBrokerService(Protocol):
+    async def list_broker_activity(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def get_broker(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -111,6 +114,16 @@ class QuickSwapBrokerServiceASGIApplication(ConnectASGIApplication[QuickSwapBrok
         super().__init__(
             service=service,
             endpoints=lambda svc: {
+                "/swap.quickswap.v1.QuickSwapBrokerService/ListBrokerActivity": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListBrokerActivity",
+                        service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.list_broker_activity,
+                ),
                 "/swap.quickswap.v1.QuickSwapBrokerService/GetBroker": Endpoint.unary(
                     method=MethodInfo(
                         name="GetBroker",
@@ -415,6 +428,26 @@ class QuickSwapBrokerServiceASGIApplication(ConnectASGIApplication[QuickSwapBrok
 
 
 class QuickSwapBrokerServiceClient(ConnectClient):
+    async def list_broker_activity(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBrokerActivity",
+                service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def get_broker(
         self,
         request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerRequest,
@@ -1000,6 +1033,8 @@ class QuickSwapBrokerServiceClient(ConnectClient):
 
 
 class QuickSwapBrokerServiceSync(Protocol):
+    def list_broker_activity(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_broker(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_vault_balances(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListVaultBalancesRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListVaultBalancesResponse:
@@ -1064,6 +1099,16 @@ class QuickSwapBrokerServiceWSGIApplication(ConnectWSGIApplication):
     def __init__(self, service: QuickSwapBrokerServiceSync, interceptors: Iterable[InterceptorSync]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
         super().__init__(
             endpoints={
+                "/swap.quickswap.v1.QuickSwapBrokerService/ListBrokerActivity": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListBrokerActivity",
+                        service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.list_broker_activity,
+                ),
                 "/swap.quickswap.v1.QuickSwapBrokerService/GetBroker": EndpointSync.unary(
                     method=MethodInfo(
                         name="GetBroker",
@@ -1368,6 +1413,26 @@ class QuickSwapBrokerServiceWSGIApplication(ConnectWSGIApplication):
 
 
 class QuickSwapBrokerServiceClientSync(ConnectClientSync):
+    def list_broker_activity(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBrokerActivity",
+                service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListBrokerActivityResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     def get_broker(
         self,
         request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerRequest,

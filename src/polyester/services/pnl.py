@@ -263,7 +263,12 @@ class AsyncProfitAndLossService(ScopedSubAccountMixin, BaseService):
         ``datetime`` at 00:00 UTC; ``end`` is after ``start`` and at most 366
         days after it. ``limit`` is 0 (the server's 31) to 366 days. Pass
         ``next_page_token`` back as ``page_token`` with the same days and
-        account.
+        account; a token stays valid when the UTC day changes between pages.
+
+        Days after the current UTC day are not listed: a range that runs past
+        today ends with today's row, and one that starts after today returns
+        no days and no ``next_page_token``. The range is checked as sent,
+        whatever day it is.
         """
         start_day = _utc_day(start, "start")
         end_day = _utc_day(end, "end")
@@ -305,8 +310,9 @@ class AsyncProfitAndLossService(ScopedSubAccountMixin, BaseService):
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
     ) -> AsyncIterator[DailyProfitAndLoss]:
-        """Every day from ``start`` to ``end``, oldest first, fetching pages as
-        needed with the same arguments. Days without activity are included.
+        """Every day from ``start`` to ``end`` through the current UTC day,
+        oldest first, fetching pages as needed with the same arguments. Days
+        without activity are included.
 
         It yields DailyProfitAndLoss rows only, without the freshness of the
         page each came from, and rows can come from pages published at

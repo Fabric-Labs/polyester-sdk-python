@@ -63,7 +63,7 @@ class ExplorerWithdrawal(_message.Message):
     def __init__(self, tx_hash: _Optional[str] = ..., address: _Optional[str] = ...) -> None: ...
 
 class ExplorerQuickSwap(_message.Message):
-    __slots__ = ("swap_id", "completed_at", "source_zipped_asset_id", "destination_zipped_asset_id", "source_amount", "destination_amount", "legs", "deposits", "withdrawals", "source_value_usd", "destination_value_usd")
+    __slots__ = ("swap_id", "completed_at", "source_zipped_asset_id", "destination_zipped_asset_id", "source_amount", "destination_amount", "legs", "deposits", "withdrawals", "source_value_usd", "destination_value_usd", "deposit_network_fee", "withdrawal_network_fee", "destination_valued_amount")
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     COMPLETED_AT_FIELD_NUMBER: _ClassVar[int]
     SOURCE_ZIPPED_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
@@ -75,6 +75,9 @@ class ExplorerQuickSwap(_message.Message):
     WITHDRAWALS_FIELD_NUMBER: _ClassVar[int]
     SOURCE_VALUE_USD_FIELD_NUMBER: _ClassVar[int]
     DESTINATION_VALUE_USD_FIELD_NUMBER: _ClassVar[int]
+    DEPOSIT_NETWORK_FEE_FIELD_NUMBER: _ClassVar[int]
+    WITHDRAWAL_NETWORK_FEE_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_VALUED_AMOUNT_FIELD_NUMBER: _ClassVar[int]
     swap_id: int
     completed_at: _timestamp_pb2.Timestamp
     source_zipped_asset_id: int
@@ -86,7 +89,10 @@ class ExplorerQuickSwap(_message.Message):
     withdrawals: _containers.RepeatedCompositeFieldContainer[ExplorerWithdrawal]
     source_value_usd: _quickswap_pb2.TokenAmount
     destination_value_usd: _quickswap_pb2.TokenAmount
-    def __init__(self, swap_id: _Optional[int] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., source_zipped_asset_id: _Optional[int] = ..., destination_zipped_asset_id: _Optional[int] = ..., source_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., destination_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[ExplorerRouteLeg, _Mapping]]] = ..., deposits: _Optional[_Iterable[_Union[ExplorerDeposit, _Mapping]]] = ..., withdrawals: _Optional[_Iterable[_Union[ExplorerWithdrawal, _Mapping]]] = ..., source_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., destination_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
+    deposit_network_fee: _quickswap_pb2.TokenAmount
+    withdrawal_network_fee: _quickswap_pb2.TokenAmount
+    destination_valued_amount: _quickswap_pb2.TokenAmount
+    def __init__(self, swap_id: _Optional[int] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., source_zipped_asset_id: _Optional[int] = ..., destination_zipped_asset_id: _Optional[int] = ..., source_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., destination_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[ExplorerRouteLeg, _Mapping]]] = ..., deposits: _Optional[_Iterable[_Union[ExplorerDeposit, _Mapping]]] = ..., withdrawals: _Optional[_Iterable[_Union[ExplorerWithdrawal, _Mapping]]] = ..., source_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., destination_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., deposit_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., withdrawal_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., destination_valued_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
 
 class ListCompletedQuickSwapsRequest(_message.Message):
     __slots__ = ("source_zipped_asset_ids", "destination_zipped_asset_ids", "limit", "page_token", "source_asset_ids", "destination_asset_ids", "min_source_value_usd", "max_source_value_usd")

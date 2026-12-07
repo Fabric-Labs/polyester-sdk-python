@@ -97,6 +97,7 @@ chain.lifecycle.v1.FlowSummaryView.terminal_at_unix_ms	covered	LifecycleFlowSumm
 chain.lifecycle.v1.FlowSummaryView.tx_occurrence_index	covered	LifecycleFlowSummary.tx_occurrence_index
 chain.lifecycle.v1.FlowSummaryView.updated_at_unix_ms	covered	LifecycleFlowSummary.updated_at
 chain.lifecycle.v1.FlowSummaryView.zipper_reason	covered	LifecycleFlowSummary.zipper_reason
+chain.lifecycle.v1.FlowSummaryView.zipper_request_id	covered	LifecycleFlowSummary.zipper_request_id
 chain.lifecycle.v1.FlowTimelineItemView.expected_duration_ms	covered	LifecycleFlowTimelineItem.expected_duration_ms
 chain.lifecycle.v1.FlowTimelineItemView.sequence	covered	LifecycleFlowTimelineItem.sequence
 chain.lifecycle.v1.FlowTimelineItemView.status	covered	LifecycleFlowTimelineItem.status
@@ -120,11 +121,12 @@ chain.lifecycle.v1.FlowTxMatchView.source_domain	covered	LifecycleFlowSummary.so
 chain.lifecycle.v1.FlowTxMatchView.source_tx_hash	covered	LifecycleFlowSummary.source_tx_hash
 chain.lifecycle.v1.FlowTxMatchView.tx_occurrence_index	covered	LifecycleFlowSummary.tx_occurrence_index
 chain.lifecycle.v1.FlowTxMatchView.zipper_reason	covered	LifecycleFlowSummary.zipper_reason
+chain.lifecycle.v1.FlowTxMatchView.zipper_request_id	covered	LifecycleFlowSummary.zipper_request_id
 chain.lifecycle.v1.GetAccountFlowRequest.flow_id	covered	lifecycle.get_account_flow flow_id
 chain.lifecycle.v1.GetAccountFlowRequest.subaccount_id	covered	lifecycle.get_account_flow account, sub_account_id
 chain.lifecycle.v1.GetAccountFlowResponse.flow	covered	LifecycleFlowSummary (the flow's summary; detail steps are not modelled, as for get_flow)
-chain.lifecycle.v1.ListAccountFlowsRequest.flow_kind	covered	lifecycle.list_account_flows flow_kind
-chain.lifecycle.v1.ListAccountFlowsRequest.flow_state	covered	lifecycle.list_account_flows flow_state
+chain.lifecycle.v1.ListAccountFlowsRequest.flow_kinds	covered	lifecycle.list_account_flows flow_kinds
+chain.lifecycle.v1.ListAccountFlowsRequest.flow_states	covered	lifecycle.list_account_flows flow_states
 chain.lifecycle.v1.ListAccountFlowsRequest.limit	covered	lifecycle.list_account_flows limit
 chain.lifecycle.v1.ListAccountFlowsRequest.order_by	covered	lifecycle.list_account_flows order_by
 chain.lifecycle.v1.ListAccountFlowsRequest.page_token	covered	lifecycle.list_account_flows page_token
@@ -329,6 +331,7 @@ transfer.v1.ListDustConversionsRequest.page_token	covered	dust_conversions.list 
 transfer.v1.ListDustConversionsRequest.subaccount_id	covered	dust_conversions.list account, sub_account_id
 transfer.v1.ListDustConversionsResponse.conversions	covered	DustConversionsPage.conversions
 transfer.v1.ListDustConversionsResponse.next_page_token	covered	DustConversionsPage.next_page_token
+transfer.v1.QuoteDustConversionRequest.source_asset_ids	covered	dust_conversions.quote source_asset_ids
 transfer.v1.QuoteDustConversionRequest.subaccount_id	covered	dust_conversions.quote account, sub_account_id
 transfer.v1.QuoteDustConversionRequest.target_asset_id	covered	dust_conversions.quote target_asset_id
 transfer.v1.QuoteDustConversionResponse.balances	covered	DustQuote.balances

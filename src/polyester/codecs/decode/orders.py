@@ -323,6 +323,7 @@ def _order_origin_from_proto(msg: ProtoOrderOrigin) -> OrderOrigin | None:
             format_uint64_id(msg.parent_order_id) if msg.HasField("parent_order_id") else ""
         ),
         child_seq=int(msg.child_seq),
+        swap_id=format_uint64_id(msg.swap_id) if msg.HasField("swap_id") else "",
     )
     return None if origin == OrderOrigin() else origin
 

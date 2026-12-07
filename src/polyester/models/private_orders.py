@@ -118,6 +118,13 @@ class PrivateOrdersReady:
     before relying on the stream: read, subscribe, wait for ready, then merge
     by ``version``. Delivered once per server subscription, so again after a
     resubscribe or reconnect.
+
+    It is also a currency signal: the server sends every unavailability that
+    applies when it sends ready before it, on the same subscription, on a
+    fresh subscribe, a resume and a resync alike. When the last
+    :class:`PrivateOrdersStale` before it says ``stale=False`` (or none came),
+    every order the view holds shows its current state; after it, a
+    ``stale=True`` can still arrive at any time.
     """
 
     type: Literal["ready"] = "ready"

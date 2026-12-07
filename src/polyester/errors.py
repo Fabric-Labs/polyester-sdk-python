@@ -195,33 +195,6 @@ AUTH_SOCIAL_CHANGE_LIMIT_REACHED = "AUTH_SOCIAL_CHANGE_LIMIT_REACHED"
 # covers codes added to the enum later.
 _OUTCOME_UNKNOWN_SUFFIX = "_OUTCOME_UNKNOWN"
 
-# Generic codes a service can answer after it already forwarded a write, so
-# they leave a mutation's outcome unknown, at any status and on any call. Keyed
-# by the protobuf package of the service that answered, by code name without
-# ``ERROR_CODE_``. Send such a write again only with the same request or
-# idempotency key. Another service's code of the same name keeps its own
-# reading. INTERNAL_ERROR: "the request failed because of an unexpected server
-# error", so the server can't say whether a write applied.
-_GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
-    "orders.v1": frozenset({"UNAVAILABLE", "UPSTREAM_ERROR", "INTERNAL_ERROR"}),
-    "chain.withdraw.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
-    "transfer.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
-    "claims.v1": frozenset({"INTERNAL_ERROR"}),
-    "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
-    "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),
-    "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
-}
-
-# Codes whose own status is unavailable, answered unavailable, that a retry
-# can't help: definite, and not retryable. ACCOUNT_ROUTING_INVALID needs
-# support; a paused claim payout keeps the claim; a QuickSwap without a
-# deposit address is kept, and gets one on its own.
-_FINAL_UNAVAILABLE_CODES: dict[str, frozenset[str]] = {
-    "orders.v1": frozenset({"ACCOUNT_ROUTING_INVALID"}),
-    "claims.v1": frozenset({"CLAIM_PAYOUT_UNAVAILABLE"}),
-    "swap.quickswap.v1": frozenset({"ADDRESS_UNAVAILABLE"}),
-}
-
 
 class PolyesterError(Exception):
     """Base class for all SDK-raised errors.
@@ -253,33 +226,10 @@ class PolyesterError(Exception):
     # only; ``status_code`` reports the answer's own.
     _admission_status: int | None = None
 
-    # The protobuf package of the service whose contract code the error
-    # carries: its typed detail's, or for a REST problem the requested
-    # service's when that service's contract defines the code.
-    _service: str | None = None
-
-    # A code whose own contract status is unavailable, answered unavailable
-    # (HTTP 503): a typed detail, or a REST problem code the requested
-    # service defines. A definite answer that a retry may change, unless the
-    # code itself says otherwise.
-    _typed_unavailable: bool = False
-
-    # A code read as retryable by its name alone, answered by a service that
-    # does not define it: unrecognised there, so a refusal that is not
-    # retryable.
-    _unrecognised_code: bool = False
-
-    # An orders final limit answered by the orders or triggers service: a
-    # refusal that is not retryable, whatever the status.
-    _final_refusal: bool = False
-
-    # A code answered aborted (ConnectRPC ``aborted``, HTTP 409): a refusal
-    # that is not retryable, unless its contract asks for a retry there.
-    _aborted_refusal: bool = False
-
-    # A code whose contract asks for a retry, answered with its own status
-    # (claims ERROR_CODE_CONFLICT, ConnectRPC aborted or HTTP 409).
-    _retryable_at_own_status: bool = False
+    # How the answer behind the error reads, in the order every SDK reads an
+    # answer: "unknown", "definite" or "retry" (see polyester._precedence);
+    # None for an error no answer decided.
+    _verdict: str | None = None
 
 
 class PolyesterAuthError(PolyesterError):
@@ -475,11 +425,10 @@ class PolyesterServerError(PolyesterTransportError):
     """Raised for server-side failures and any HTTP error that can't prove a refusal.
 
     That is a 5xx, or a 4xx other than 401 and 403 with no code in the
-    contract's form: a gateway or an edge can send those too. A code whose
-    own contract status is unavailable, answered unavailable, is raised as
-    this error too, as the service's decision: :func:`mutation_outcome_unknown`
-    is false for it, unless its code is one a service can answer after it
-    forwarded a write.
+    contract's form: a gateway or an edge can send those too. It is also
+    raised for a code answered unavailable; whether that is the service's
+    retryable refusal or an unknown outcome is what
+    :func:`mutation_outcome_unknown` and :func:`is_retryable_error` say.
     ``code`` keeps the answer's code (a 503 problem's ``UPSTREAM_ERROR``, or
     an unrecognised code kept for diagnosis), and ``status_code`` the HTTP
     status. ``retry_after``
@@ -1066,73 +1015,105 @@ def _is_outcome_unknown_api_error(err: BaseException) -> bool:
     )
 
 
-def _code_in(
-    err: BaseException, table: dict[str, frozenset[str]], *, any_service: bool = False
-) -> bool:
-    """Whether the contract code ``err`` carries is in ``table`` for its
-    service. An error that names no service matches any service's codes when
-    ``any_service`` is set, so the cautious reading wins."""
-    code = getattr(err, "code", None)
-    # Any error an answer maps to: a rate limit, an authentication or
-    # permission refusal and a not-implemented answer included.
-    if not isinstance(
-        err, (PolyesterApiError, PolyesterTransportError, PolyesterAuthError)
-    ) or not isinstance(code, str):
-        return False
-    name = code.removeprefix("ERROR_CODE_")
-    service = err._service
-    if service is None:
-        return any_service and any(name in codes for codes in table.values())
-    return name in table.get(service, frozenset())
-
-
-def _is_generic_outcome_unknown(err: BaseException) -> bool:
-    """Whether ``err`` carries a code of ``_GENERIC_OUTCOME_UNKNOWN_CODES``."""
-    return _code_in(err, _GENERIC_OUTCOME_UNKNOWN_CODES, any_service=True)
-
-
 def is_retryable_error(err: BaseException) -> bool:
-    """True only when the request changed nothing and the same request may
-    succeed later.
+    """True only when the server refused the request, changed nothing, and
+    the same request may succeed later. Never true when
+    :func:`mutation_outcome_unknown` is: read back before sending a mutation
+    again.
 
-    True for a code whose own contract status is unavailable, answered
-    unavailable (ConnectRPC ``unavailable`` with the service's typed detail,
-    or a REST 503 problem whose code the requested service defines), such as
-    ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE``,
-    ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`` or ledger
-    ``ERROR_CODE_UPSTREAM_ERROR``. Not retryable among those, since a retry
-    can't help: ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, claims
-    ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE``, Quick Swap ``ADDRESS_UNAVAILABLE``,
-    and the generic codes for which :func:`mutation_outcome_unknown` is true.
-    Also true for claims ``ERROR_CODE_CONFLICT`` answered with its own status
-    (ConnectRPC ``aborted``, HTTP 409); any other code answered aborted is a
-    refusal that is not retryable, a backoff hint or a retryable name
-    included. Except answered aborted, true at any status for
-    ``AUTH_TEMPORARILY_UNAVAILABLE``, ``ERROR_CODE_ACCOUNT_REPAIRING`` and
-    ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``, and for rate limits and a
-    timestamp skew. A code that is retryable by its name, such as
-    ``ERROR_CODE_ACCOUNT_REPAIRING`` or ``ERROR_CODE_DUST_BUSY``, is retryable
-    only from a service that defines it; from another it is unrecognised,
-    and not retryable. ``ERROR_CODE_RATE_LIMIT_EXCEEDED`` is retryable from
-    any service, since the gateway answers it on any procedure.
+    An answer is read in one fixed order, the same in every Polyester SDK
+    (see :mod:`polyester._precedence`). Retryable are:
 
-    Never true when :func:`mutation_outcome_unknown` is: read back before
-    sending a mutation again. Safe reads may retry explicitly from read
-    context. A client order ID enables reconciliation, not exact replay of a
-    single create.
+    - a rate or capacity refusal: a rate-limit detail or hint,
+      ``ERROR_CODE_RATE_LIMIT_EXCEEDED`` and the orders capacity codes such as
+      ``ERROR_CODE_TWAP_CAPACITY_REACHED`` from any service, and replay
+      capacity;
+    - a code whose own contract status is unavailable, answered ConnectRPC
+      ``unavailable`` or HTTP 503 by the orders, triggers, withdraw, internal
+      transfer, ledger or alerts service, such as
+      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or
+      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
+      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
+    - claims ``ERROR_CODE_CONFLICT`` answered ConnectRPC ``aborted`` or HTTP
+      409, and claims ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``;
+    - ``ERROR_CODE_ACCOUNT_REPAIRING`` and ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``
+      from the orders or triggers service and ``ERROR_CODE_DUST_BUSY`` from the
+      internal transfer service, under any ConnectRPC code but ``unavailable``
+      and at a REST 4xx other than 401 and 403 (or, with field violations, at
+      a REST 500);
+    - ``AUTH_TEMPORARILY_UNAVAILABLE``, a timestamp skew, and a price alert's
+      ``PRICE_UNAVAILABLE`` detail.
+
+    Safe reads may retry explicitly from read context. A client order ID
+    enables reconciliation, not exact replay of a single create.
     """
-    if (
-        mutation_outcome_unknown(err)
-        or getattr(err, "_unrecognised_code", False)
-        or getattr(err, "_final_refusal", False)
-    ):
+    if mutation_outcome_unknown(err):
         return False
-    if getattr(err, "_retryable_at_own_status", False):
-        return True
-    if getattr(err, "_aborted_refusal", False):
+    verdict = getattr(err, "_verdict", None)
+    if verdict is not None:
+        return bool(verdict == "retry")
+    return _legacy_retryable(err)
+
+
+def mutation_outcome_unknown(err: BaseException) -> bool:
+    """Return whether the server may have applied a failed mutation. It is
+    a property of the error alone: on a read, nothing was written.
+
+    True for:
+
+    - a code ending in ``_OUTCOME_UNKNOWN``, wherever it sits in the answer;
+    - a generic code with which a service can answer a write it may already
+      have applied, from that service, under every ConnectRPC code and HTTP
+      status: orders ``ERROR_CODE_UPSTREAM_ERROR`` and ``ERROR_CODE_UNAVAILABLE``
+      (on trigger calls too); ``ERROR_CODE_INTERNAL_ERROR`` from orders,
+      triggers, withdraw, internal transfers and claims; ``SERVICE_UNAVAILABLE``
+      from withdraw, internal transfers, Swap, the assistant and Strategies.
+      It is read before anything else the answer carries, so a rate-limit
+      hint, field violations or an HTTP 401, 403 or 501 does not change it.
+      Send the same request or idempotency key again, or read the mutation
+      back;
+    - a code the answering service does not define (a code number this SDK
+      can't name, a REST code the requested service does not define, or any
+      code of a procedure no service with typed codes answers), behind a
+      server failure: ConnectRPC ``unavailable``, ``internal``, ``unknown``,
+      ``data_loss``, ``canceled`` or ``deadline_exceeded``, or an HTTP 5xx;
+    - a code of any service but alerts and authentication answered ConnectRPC
+      ``unavailable`` or HTTP 503, other than those :func:`is_retryable_error`
+      names, ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, claims
+      ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE`` and the final order codes; over
+      REST, a code at 502 other than those, and a recognised code at 500 or a
+      later 5xx but 501 without field violations;
+    - a REST 504, but a final order code from the orders or triggers service;
+    - an answer with no code at a status other than 401 or 403, a transport
+      failure, a client timeout or deadline, a bare 404, a malformed answer (a
+      ConnectRPC error with a null detail, or a success response that breaks
+      the contract), and a refused redirect (:class:`PolyesterRedirectError`:
+      the origin that answered with it may have applied the request).
+
+    False for the five final order codes (``ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED``,
+    ``ERROR_CODE_TRIGGER_FIRE_LIMIT_REACHED``,
+    ``ERROR_CODE_QUICKSWAP_CAPACITY_REACHED``,
+    ``ERROR_CODE_ACCOUNT_RESERVATION_LIMIT_REACHED`` and
+    ``ERROR_CODE_TRIGGER_LIMIT_EXCEEDED``) from the orders or triggers service,
+    under every ConnectRPC code and HTTP status; for a code the answering
+    service does not define answered ConnectRPC ``aborted`` or with an HTTP
+    4xx other than 401 and 403; and for every other refusal, rate limits and
+    a timestamp skew included. Read the order or trigger back before
+    retrying.
+    """
+    known = getattr(err, "_outcome_known", None)
+    if known is not None:
+        return not known
+    verdict = getattr(err, "_verdict", None)
+    if verdict is not None:
+        return bool(verdict == "unknown")
+    return _legacy_outcome_unknown(err)
+
+
+def _legacy_retryable(err: BaseException) -> bool:
+    """An error no answer decided, read by its type and code alone."""
+    if _legacy_outcome_unknown(err):
         return False
-    if getattr(err, "_typed_unavailable", False):
-        return not _code_in(err, _FINAL_UNAVAILABLE_CODES, any_service=True)
     if isinstance(err, PolyesterApiError) and err.code in (
         AUTH_TEMPORARILY_UNAVAILABLE,
         "ERROR_CODE_ACCOUNT_REPAIRING",
@@ -1145,75 +1126,38 @@ def is_retryable_error(err: BaseException) -> bool:
     )
 
 
-def mutation_outcome_unknown(err: BaseException) -> bool:
-    """Return whether the server may have applied a failed mutation.
-
-    Authentication codes keep their own reading throughout. A code answered
-    aborted (ConnectRPC ``aborted``, HTTP 409) is the service's refusal. A
-    code whose own contract status is unavailable, answered unavailable, is
-    the service's decision, so the outcome is known; so is a code in the
-    contract's form at a 4xx other than 401 and 403, recognised or not. Two
-    kinds of code leave the outcome unknown. ``*_OUTCOME_UNKNOWN``: the mutation
-    was sent but not confirmed in time. And the generic codes a service can
-    answer after it forwarded a write, at any status: orders
-    ``ERROR_CODE_UNAVAILABLE``, ``ERROR_CODE_UPSTREAM_ERROR`` and
-    ``ERROR_CODE_INTERNAL_ERROR`` (on trigger calls too); withdrawal and
-    internal transfer ``ERROR_CODE_SERVICE_UNAVAILABLE`` and
-    ``ERROR_CODE_INTERNAL_ERROR``; claims ``ERROR_CODE_INTERNAL_ERROR``; and
-    Swap, assistant and Strategies ``SERVICE_UNAVAILABLE``. Send such a write
-    again only with the same request or idempotency key. On a read nothing
-    was written, so retrying the read is safe.
-
-    Over REST the requested service decides whose code a name is (the
-    triggers service answers with the orders codes). A code it defines,
-    answered with a status other than its own, is an unknown outcome at a
-    5xx and a refusal at a 4xx. A code it does not define, or any code from
-    a procedure no service with typed codes answers, is unrecognised: an
-    unknown outcome at a 5xx and a refusal at a 4xx. Authentication codes
-    keep their own reading on any procedure.
-
-    Over ConnectRPC, a typed detail answered with a status other than its
-    code's own is, under ``unavailable``, an unknown outcome (a rate limit, a
-    price alert's refusal and an orders final limit, such as
-    ``ERROR_CODE_TRIGGER_LIMIT_EXCEEDED``, stay refusals); under ``internal``,
-    ``deadline_exceeded`` or another server failure, the refusal of an
-    orders, withdrawal, internal transfer, ledger, claims or price alert
-    detail and an unknown outcome for any other service's; and under any
-    other status a refusal. A code number this SDK can't name is an unknown
-    outcome behind a server failure and a refusal otherwise.
-
-    Also true for a transport failure, a client timeout or deadline, an
-    answer with no code at a status other than 401 or 403, a REST 502 or 504
-    whatever code its body names (but an orders final limit from the orders
-    or triggers service, a refusal at any status), a bare 404, a malformed success response,
-    and a refused redirect (:class:`PolyesterRedirectError`: the origin that
-    answered with it may have applied the request). Rate limits and a
-    timestamp skew are known refusals. Read the order or trigger back before
-    retrying.
-    """
-    known = getattr(err, "_outcome_known", None)
-    if known is not None:
-        return not known
-    if isinstance(
-        err, (PolyesterResponseContractError, PolyesterRouteNotFoundError, PolyesterRedirectError)
-    ):
-        return True
-    if _is_outcome_unknown_api_error(err) or _is_generic_outcome_unknown(err):
-        return True
-    if (
-        getattr(err, "_typed_unavailable", False)
-        or getattr(err, "_final_refusal", False)
-        or getattr(err, "_aborted_refusal", False)
-    ):
-        return False
+def _legacy_outcome_unknown(err: BaseException) -> bool:
+    """An error no answer decided, read by its type and code alone."""
     return (
-        isinstance(err, (PolyesterTransportError, PolyesterServerError))
-        and not isinstance(err, (PolyesterRateLimitError, PolyesterTimestampSkewError))
-        and not (
-            isinstance(err, PolyesterServerError)
-            and (err._admission_status if err._admission_status is not None else err.status_code)
-            == 503
-            and _is_known_admission_refusal(err.code)
+        isinstance(
+            err,
+            (PolyesterResponseContractError, PolyesterRouteNotFoundError, PolyesterRedirectError),
+        )
+        or _is_outcome_unknown_api_error(err)
+        or (
+            isinstance(err, (PolyesterTransportError, PolyesterServerError))
+            and not isinstance(err, (PolyesterRateLimitError, PolyesterTimestampSkewError))
+            and not (
+                isinstance(err, PolyesterServerError)
+                and (
+                    err._admission_status if err._admission_status is not None else err.status_code
+                )
+                == 503
+                and (
+                    _is_known_admission_refusal(err.code)
+                    or (
+                        err.code == "ERROR_CODE_UNAVAILABLE"
+                        and getattr(getattr(err.raw, "DESCRIPTOR", None), "full_name", None)
+                        == "orders.v1.ErrorDetail"
+                    )
+                    # A price alert refused PRICE_UNAVAILABLE changed nothing.
+                    or (
+                        err.code == "PRICE_UNAVAILABLE"
+                        and getattr(getattr(err.raw, "DESCRIPTOR", None), "full_name", None)
+                        == "alerts.v1.ErrorDetail"
+                    )
+                )
+            )
         )
     )
 
@@ -1231,6 +1175,4 @@ def _is_known_admission_refusal(code: str | None) -> bool:
         "TRIGGER_CONTROLS_BUSY",
         "TRIGGER_CONTROL_IN_PROGRESS",
         "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
-        "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
-        "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
     }

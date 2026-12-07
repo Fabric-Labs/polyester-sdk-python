@@ -336,7 +336,13 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         decoded = _connect_error_details(body.get("details"))
         message = body.get("message")
         if decoded is None or not isinstance(message, str | None):
-            raise _unreadable_connect_error(status)
+            unreadable = _unreadable_connect_error(status)
+            raw_details = body.get("details")
+            if isinstance(raw_details, list) and any(item is None for item in raw_details):
+                # A null detail: a malformed answer, whose outcome is unknown at
+                # any status.
+                unreadable.malformed = True  # type: ignore[attr-defined]
+            raise unreadable
         details = decoded
     if status == 504:
         # The HTTP status decides outcome certainty first. A 504 never proves
@@ -353,13 +359,20 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # deadline passed, read as the deadline it is, whatever its message
         # or detail says. Still an unknown outcome that reads retry.
         deadline = not outcome and code == "deadline_exceeded"
-        # The one exception: an orders final limit in a typed orders detail
-        # is a refusal at any status. Its code reaches the error mapping.
-        final = "" if outcome or rest_code else _final_order_code(details)
+        if not outcome and _final_order_code(details):
+            # The one exception: a typed orders detail naming one of the five
+            # final order codes. The ConnectRPC error goes to the ConnectRPC
+            # mapping, which reads an unknown outcome and the generic set
+            # before it.
+            raise _AnswerError(
+                Code(code) if has_connect_code else Code.UNAVAILABLE,
+                str((body.get("message") if isinstance(body, dict) else None) or ""),
+                details,
+            )
         _raise_problem(
             response,
             body,
-            outcome or rest_code or final or _future_code(details),
+            outcome or rest_code or _future_code(details),
             Code.DEADLINE_EXCEEDED if deadline else Code.UNAVAILABLE,
             retry_after,
             claim_id=_typed_claim_id(details),

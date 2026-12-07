@@ -44,7 +44,6 @@ from polyester._wire import map_connect_error
 from polyester.errors import (
     PolyesterApiError,
     PolyesterServerError,
-    PolyesterTimeoutError,
     auth_error_code,
     is_retryable_error,
     mutation_outcome_unknown,
@@ -58,6 +57,7 @@ from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.marketoverview.v1 import marketoverview_pb2
 from polyester.gen.notifications.v1 import notifications_pb2
 from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
 from polyester.gen.strategies.v1 import strategies_pb2
 from polyester.gen.swap.quickswap.v1 import quickswap_pb2
 from polyester.gen.swap.v1 import swap_pb2
@@ -161,11 +161,16 @@ DEFINITE_RETRYABLE_UNAVAILABLE = [
     ("orders", "FEE_SCHEDULE_UNAVAILABLE"),
     ("claims", "CLAIM_TEMPORARILY_UNAVAILABLE"),
     ("alerts", "SERVICE_UNAVAILABLE"),
-    ("alerts", "PRICE_UNAVAILABLE"),
+]
+
+# The same kind of codes from a service whose codes the contract's code table
+# gives no status: answered unavailable, they prove no refusal.
+UNKNOWN_UNAVAILABLE_ELSEWHERE = [
     ("marketoverview", "UNAVAILABLE"),
     ("marketoverview", "UPSTREAM_ERROR"),
     ("swap", "QUOTE_UNAVAILABLE"),
     ("quickswap", "QUOTE_UNAVAILABLE"),
+    ("quickswap", "ADDRESS_UNAVAILABLE"),
 ]
 
 # Typed codes answered unavailable whose contract says retrying cannot help:
@@ -173,7 +178,6 @@ DEFINITE_RETRYABLE_UNAVAILABLE = [
 DEFINITE_FINAL_UNAVAILABLE = [
     ("orders", "ACCOUNT_ROUTING_INVALID"),
     ("claims", "CLAIM_PAYOUT_UNAVAILABLE"),
-    ("quickswap", "ADDRESS_UNAVAILABLE"),
 ]
 
 # Contract-form codes this SDK's enums do not name yet.
@@ -435,22 +439,41 @@ async def test_typed_unavailable_codes_that_retrying_cannot_help_are_final(
     "service,name",
     [("marketdata", "PRICE_BAND_STALE"), ("marketdata", "PRICE_BAND_UNKNOWN")],
 )
-async def test_rest_only_typed_unavailable_codes_are_definite_and_retryable(
+async def test_a_code_of_a_service_without_typed_codes_at_503_is_outcome_unknown(
     httpserver, service, name
 ):
+    # Market data names its codes only in REST problems: no typed code of its
+    # own, so the code is unrecognised there.
     error = await _answer(
         httpserver, _paths(service)[0], 503, {"code": name, "status": 503, "detail": "d"}
     )
     assert error.code == name
-    _assert_definite(error, retryable=True)
+    assert mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)
+
+
+@pytest.mark.parametrize("service,name,path", _cases(UNKNOWN_UNAVAILABLE_ELSEWHERE))
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_a_code_answered_unavailable_by_a_service_without_its_status_is_unknown(
+    httpserver, service, name, path, shape
+):
+    body = (
+        {"code": name, "status": 503, "detail": "d"}
+        if shape == "rest"
+        else _connect_body(_detail(service, name))
+    )
+    error = await _answer(httpserver, path, 503, body)
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error)
 
 
 @pytest.mark.parametrize("service", ["marketoverview", "marketdata", "orderbook"])
-async def test_rest_unavailable_of_a_service_that_names_it_is_definite(httpserver, service):
+async def test_rest_unavailable_of_a_read_service_is_outcome_unknown(httpserver, service):
     error = await _answer(
         httpserver, _paths(service)[0], 503, {"code": "UNAVAILABLE", "status": 503, "detail": "d"}
     )
-    _assert_definite(error, retryable=True)
+    assert mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)
 
 
 @pytest.mark.parametrize("service", ["withdraw", "claims", "alerts", "system"])
@@ -849,10 +872,12 @@ def test_unavailable_status_table_matches_the_contract_code_table():
         (Path(__file__).parents[1] / "fixtures" / "rest_error_codes.json").read_text()
     )["codes"]
     contract = {r["code"] for r in rows if r["connect"] == "unavailable"}
+    contract -= {"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}  # REST only, no typed code
     listed = {r["code"] for r in rows}
-    table = {name for names in UNAVAILABLE_STATUS_CODES.values() for name in names}
-    assert contract <= table
-    assert {name for name in table if name in listed} <= contract
+    assert contract <= UNAVAILABLE_STATUS_CODES
+    assert {name for name in UNAVAILABLE_STATUS_CODES if name in listed} <= contract | {
+        "SERVICE_UNAVAILABLE"
+    }
 
 
 @pytest.mark.parametrize("service", ["claims", "notifications"])
@@ -887,8 +912,6 @@ NAME_RETRYABLE = [
     ("DUST_BUSY", 429, "orders"),
     ("DUST_BUSY", 429, "triggers"),
     ("DUST_BUSY", 429, "withdraw"),
-    ("TWAP_CAPACITY_REACHED", 429, "withdraw"),
-    ("SYSTEM_RATE_LIMITED", 429, "transfer"),
 ]
 
 
@@ -927,8 +950,8 @@ async def test_a_retryable_name_another_service_defines_at_a_5xx_is_outcome_unkn
         ("REQUEST_DEADLINE_EXCEEDED", 400, "triggers", "rest"),
         ("DUST_BUSY", 429, "transfer", "rest"),
         ("TWAP_CAPACITY_REACHED", 429, "orders", "rest"),
-        # A ConnectRPC message names a code only under resource_exhausted.
-        ("DUST_BUSY", 429, "transfer", "message"),
+        # A ConnectRPC message names a code only under resource_exhausted,
+        # and names no service: only the rate and capacity codes retry there.
         ("TWAP_CAPACITY_REACHED", 429, "orders", "message"),
     ],
 )
@@ -940,6 +963,21 @@ async def test_a_retryable_name_of_the_answering_service_stays_retryable(
     else:
         body = {"code": "resource_exhausted", "message": name}
     error = await _answer(httpserver, MONEY_WRITES[service], status, body)
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("service", ["withdraw", "transfer", "orders"])
+@pytest.mark.parametrize("name", ["TWAP_CAPACITY_REACHED", "SYSTEM_RATE_LIMITED", "OVERLOADED"])
+@pytest.mark.parametrize("shape", ["rest", "message"])
+async def test_a_rate_or_capacity_code_is_retryable_from_any_service_at_429(
+    httpserver, service, name, shape
+):
+    body = (
+        {"code": name, "status": 429, "detail": "d"}
+        if shape == "rest"
+        else {"code": "resource_exhausted", "message": name}
+    )
+    error = await _answer(httpserver, MONEY_WRITES[service], 429, body)
     _assert_definite(error, retryable=True)
 
 
@@ -1153,11 +1191,9 @@ async def test_a_final_order_limit_connect_answer_is_a_final_refusal_at_any_http
         _connect_body(_detail("orders", name), connect_code),
     )
     _assert_definite(error, retryable=False)
-    if status == 504 and connect_code == "deadline_exceeded":
-        # Still the request's deadline, which carries no code.
-        assert isinstance(error, PolyesterTimeoutError), repr(error)
-    else:
-        assert error.code == "ERROR_CODE_" + name
+    # At 504 too the ConnectRPC error is read by the ConnectRPC mapping.
+    assert isinstance(error, PolyesterApiError), repr(error)
+    assert error.code == "ERROR_CODE_" + name
 
 
 @pytest.mark.parametrize("name", FINAL_ORDER_CODES)
@@ -1209,12 +1245,54 @@ def _aborted_cases() -> list:
     return cases
 
 
-def _aborted_expectation(service: str, name: str) -> tuple[bool, bool]:
-    """(outcome unknown, retryable) of ``name`` answered aborted."""
+# Rate and capacity refusals: retryable.
+RATE_CODES = {
+    "OVERLOADED",
+    "SYSTEM_RATE_LIMITED",
+    "RATE_LIMIT_EXCEEDED",
+    "PRICE_LEVELS_EXHAUSTED",
+    "CLIENT_ORDER_IDS_EXHAUSTED",
+    "CLIENT_ORDER_ID_CAPACITY_REACHED",
+    "MARKET_LADDER_LIMIT_EXCEEDED",
+    "MARKET_TRIGGER_LIMIT_EXCEEDED",
+    "MARKET_TWAP_LIMIT_EXCEEDED",
+    "NEW_ACCOUNT_CAPACITY_REACHED",
+    "REQUEST_RECEIPTS_EXHAUSTED",
+    "RESERVATION_CAPACITY_REACHED",
+    "TRIGGER_CAPACITY_REACHED",
+    "TRIGGER_CONTROL_SHARE_EXHAUSTED",
+    "TWAP_CAPACITY_REACHED",
+}
+# Retryable only from the service that defines them.
+OWN_SERVICE_RETRYABLE = {
+    ("orders", "ACCOUNT_REPAIRING"),
+    ("orders", "REQUEST_DEADLINE_EXCEEDED"),
+    ("transfer", "DUST_BUSY"),
+    ("claims", "CONFLICT"),
+    ("claims", "CLAIM_TEMPORARILY_UNAVAILABLE"),
+}
+
+
+def _aborted_expectation(
+    service: str, name: str, *, hint: bool = False, rest: bool = False
+) -> tuple[bool, bool]:
+    """(outcome unknown, retryable) of ``name`` answered aborted, or at 409."""
     bare = name.removeprefix("ERROR_CODE_")
     if (service, bare) in GENERIC_NAMES or bare.endswith("_OUTCOME_UNKNOWN"):
         return True, False
-    return False, (service, bare) == ("claims", "CONFLICT")
+    if service == "orders" and bare in FINAL_ORDER_CODES:
+        return False, False
+    if hint:
+        return False, True
+    if bare in RATE_CODES and (rest or service == "orders" or bare == "RATE_LIMIT_EXCEEDED"):
+        return False, True
+    if (service, bare) in OWN_SERVICE_RETRYABLE:
+        return False, True
+    if (service, bare) == ("alerts", "PRICE_UNAVAILABLE"):
+        return False, True
+    if (service, bare) == ("alerts", "SERVICE_UNAVAILABLE"):
+        return True, False
+    return False, False
 
 
 @pytest.mark.parametrize("service,name", _aborted_cases())
@@ -1230,7 +1308,7 @@ def test_a_recognised_code_answered_aborted_is_a_final_refusal(service, name, hi
     packed = Any()
     packed.Pack(detail)
     error = map_connect_error(ConnectError(Code.ABORTED, "m", details=[packed]))
-    unknown, retryable = _aborted_expectation(service, name)
+    unknown, retryable = _aborted_expectation(service, name, hint=hint and service == "orders")
     assert mutation_outcome_unknown(error) is unknown, repr(error)
     assert is_retryable_error(error) is retryable, repr(error)
 
@@ -1266,7 +1344,9 @@ async def test_a_recognised_code_answered_409_is_a_final_refusal(httpserver, ser
         {"code": bare, "status": 409, "detail": "d", "rateLimit": {"retryAfterMs": 1250}},
         content_type="application/problem+json",
     )
-    unknown, retryable = _aborted_expectation("orders" if service == "triggers" else service, name)
+    unknown, retryable = _aborted_expectation(
+        "orders" if service == "triggers" else service, name, rest=True
+    )
     assert mutation_outcome_unknown(error) is unknown, repr(error)
     assert is_retryable_error(error) is retryable, repr(error)
 
@@ -1282,3 +1362,205 @@ def test_bot_pause_id_mismatch_answered_aborted_is_a_final_refusal(hint):
     packed.Pack(detail)
     error = map_connect_error(ConnectError(Code.ABORTED, "m", details=[packed]))
     _assert_definite(error, retryable=False)
+
+
+@pytest.mark.parametrize("connect_code", [Code.UNAVAILABLE, Code.FAILED_PRECONDITION, Code.ABORTED])
+def test_an_alert_price_unavailable_detail_is_retryable_at_any_status(connect_code):
+    # No current price to record: nothing was created or changed.
+    error = _connect_error("alerts", "PRICE_UNAVAILABLE", connect_code)
+    _assert_definite(error, retryable=True)
+
+
+async def test_an_alert_price_unavailable_problem_at_503_proves_no_refusal(httpserver):
+    # Over REST its status names no code table entry: as before, a server
+    # failure that proves nothing.
+    for path in _paths("alerts"):
+        error = await _answer(
+            httpserver,
+            path,
+            503,
+            {"code": "PRICE_UNAVAILABLE", "status": 503, "detail": "d"},
+            content_type="application/problem+json",
+        )
+        assert mutation_outcome_unknown(error)
+        assert not is_retryable_error(error)
+        httpserver.clear()
+
+
+# 14. The read order, table by table, over both transports: every generic
+# code and every final order code under every ConnectRPC code and REST
+# status, with a backoff hint, field violations, a rate-limit detail before or
+# after, an authentication detail first, or a rate-limit member or header.
+
+VARIANT_STATUSES = [400, 401, 403, 404, 409, 422, 429, 500, 501, 502, 503, 504]
+CONNECT_VARIANTS = [
+    "plain",
+    "hint",
+    "violations",
+    "rate_limit_first",
+    "rate_limit_last",
+    "auth_first",
+]
+REST_VARIANTS = ["plain", "violations", "rate_limit", "retry_after"]
+GENERIC_CODES = [
+    ("orders", "UPSTREAM_ERROR"),
+    ("orders", "UNAVAILABLE"),
+    ("orders", "INTERNAL_ERROR"),
+    ("withdraw", "SERVICE_UNAVAILABLE"),
+    ("withdraw", "INTERNAL_ERROR"),
+    ("transfer", "SERVICE_UNAVAILABLE"),
+    ("transfer", "INTERNAL_ERROR"),
+    ("claims", "INTERNAL_ERROR"),
+    ("swap", "SERVICE_UNAVAILABLE"),
+    ("ai", "SERVICE_UNAVAILABLE"),
+    ("strategies", "SERVICE_UNAVAILABLE"),
+]
+
+
+def _variant_error(service: str, name: str, connect_code: Code, variant: str) -> BaseException:
+    detail = _detail(service, name)
+    if variant == "hint":
+        detail.rate_limit.retry_after_ms = 1250
+    if variant == "violations":
+        detail.violations.add(field_path="price", rule_id="required", message="m")
+    rate_limit = ratelimit_pb2.RateLimitDetail(retry_after_ms=1250)
+    messages: list[Message] = [detail]
+    if variant == "rate_limit_first":
+        messages = [rate_limit, detail]
+    if variant == "rate_limit_last":
+        messages = [detail, rate_limit]
+    if variant == "auth_first":
+        auth = auth_pb2.AuthErrorDetail(code=auth_pb2.AUTH_TEMPORARILY_UNAVAILABLE)
+        messages = [auth, detail]
+    packed = []
+    for message in messages:
+        item = Any()
+        item.Pack(message)
+        packed.append(item)
+    return map_connect_error(ConnectError(connect_code, "m", details=packed))
+
+
+def _connect_variant_cases(codes: list[tuple[str, str]]) -> list:
+    return [
+        pytest.param(service, name, code, variant, id=f"{service}/{name}/{code.value}/{variant}")
+        for service, name in codes
+        for code in Code
+        for variant in CONNECT_VARIANTS
+        if service == "orders" or variant not in ("hint", "violations")
+    ]
+
+
+def _rest_problem(name: str, status: int, variant: str) -> tuple[dict, dict]:
+    body: dict = {"code": name, "status": status, "detail": "d"}
+    headers: dict = {}
+    if variant == "violations":
+        body["violations"] = [{"fieldPath": "price", "ruleId": "required", "message": "m"}]
+    if variant == "rate_limit":
+        body["rateLimit"] = {
+            "reason": "QUOTA_EXHAUSTED",
+            "retryAfterMs": "1500",
+            "scope": "ACCOUNT",
+        }
+    if variant == "retry_after":
+        headers["Retry-After"] = "1"
+    return body, headers
+
+
+@pytest.mark.parametrize("service,name,connect_code,variant", _connect_variant_cases(GENERIC_CODES))
+def test_a_generic_code_is_outcome_unknown_whatever_else_the_connect_answer_carries(
+    service, name, connect_code, variant
+):
+    error = _variant_error(service, name, connect_code, variant)
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error)
+
+
+@pytest.mark.parametrize("service,name", GENERIC_CODES)
+@pytest.mark.parametrize("variant", REST_VARIANTS)
+async def test_a_generic_code_is_outcome_unknown_whatever_else_the_problem_carries(
+    httpserver, service, name, variant
+):
+    for path in _paths(service):
+        for status in VARIANT_STATUSES:
+            body, headers = _rest_problem(name, status, variant)
+            error = await _answer(
+                httpserver,
+                path,
+                status,
+                body,
+                content_type="application/problem+json",
+                headers=headers,
+            )
+            assert mutation_outcome_unknown(error), (status, repr(error))
+            assert not is_retryable_error(error)
+            httpserver.clear()
+
+
+@pytest.mark.parametrize(
+    "service,name,connect_code,variant",
+    _connect_variant_cases([("orders", name) for name in FINAL_ORDER_CODES]),
+)
+def test_a_final_order_code_is_a_final_refusal_whatever_else_the_connect_answer_carries(
+    service, name, connect_code, variant
+):
+    _assert_definite(_variant_error(service, name, connect_code, variant), retryable=False)
+
+
+@pytest.mark.parametrize("name", FINAL_ORDER_CODES)
+@pytest.mark.parametrize("variant", REST_VARIANTS)
+@pytest.mark.parametrize("service", ["orders", "triggers", "withdraw", "transfer"])
+async def test_a_final_order_code_problem_reads_by_its_service_whatever_else_it_carries(
+    httpserver, name, variant, service
+):
+    for status in VARIANT_STATUSES:
+        body, headers = _rest_problem(name, status, variant)
+        error = await _answer(
+            httpserver,
+            MONEY_WRITES[service],
+            status,
+            body,
+            content_type="application/problem+json",
+            headers=headers,
+        )
+        # From another service the code is unrecognised: an unknown outcome
+        # at a 5xx.
+        unknown = service in ("withdraw", "transfer") and status >= 500
+        assert mutation_outcome_unknown(error) is unknown, (status, repr(error))
+        assert not is_retryable_error(error)
+        httpserver.clear()
+
+
+@pytest.mark.parametrize("connect_code", list(Code))
+def test_claims_conflict_under_every_connect_code(connect_code):
+    error = _connect_error("claims", "CONFLICT", connect_code)
+    unknown = connect_code is Code.UNAVAILABLE
+    assert mutation_outcome_unknown(error) is unknown, repr(error)
+    assert is_retryable_error(error) is (connect_code is Code.ABORTED)
+
+
+@pytest.mark.parametrize("status", VARIANT_STATUSES)
+async def test_claims_conflict_problem_at_every_status(httpserver, status):
+    for path in _paths("claims"):
+        error = await _answer(
+            httpserver,
+            path,
+            status,
+            {"code": "CONFLICT", "status": status, "detail": "d"},
+            content_type="application/problem+json",
+        )
+        unknown = status in (500, 502, 503, 504)
+        assert mutation_outcome_unknown(error) is unknown, repr(error)
+        assert is_retryable_error(error) is (status == 409)
+        httpserver.clear()
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 409, 503])
+async def test_a_null_detail_is_a_malformed_answer_with_an_unknown_outcome(httpserver, status):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES["orders"],
+        status,
+        {"code": "unauthenticated", "message": "m", "details": [None]},
+    )
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error)

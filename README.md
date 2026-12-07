@@ -1328,11 +1328,12 @@ claims the next day's reward.
 unavailable. Please try again later.") and `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE`
 ("Today's claim is kept and paid automatically once payouts resume.") raise
 `PolyesterApiError` with a known outcome: nothing was paid, and
-`mutation_outcome_unknown(err)` is false. Answered unavailable, the first is
-retryable, as its contract says; the second is not, since the claim is already
-kept. `ERROR_CODE_CONFLICT` ("concurrent claim activity. Retry the request.")
-is retryable when answered with its own status (ConnectRPC `aborted`, HTTP
-409). `ERROR_CODE_INTERNAL_ERROR` leaves the claim's outcome unknown.
+`mutation_outcome_unknown(err)` is false. The first is retryable, as its
+contract says, at any status but a REST 504; the second is not, since the
+claim is already kept. `ERROR_CODE_CONFLICT` ("concurrent claim activity.
+Retry the request.") is retryable when answered ConnectRPC `aborted` or HTTP
+409, and a refusal under any other status. `ERROR_CODE_INTERNAL_ERROR`
+leaves the claim's outcome unknown.
 Other
 refusals keep their code, such as `ERROR_CODE_CLAIM_UNAVAILABLE`,
 `ERROR_CODE_SOCIAL_VERIFICATION_REQUIRED` or `ERROR_CODE_SUBACCOUNT_NOT_FOUND`.
@@ -1724,10 +1725,12 @@ Prices are exact `Price` values (quote units, 1e9 ticks). `status` is
 trigger's is `"canceled"`); a triggered alert has `triggered_at` and
 `triggered_price`. Pass the same `idempotency_key` when you send a create or
 update again after a lost answer: it applies at most once. Refusals keep the
-contract code: `PRICE_UNAVAILABLE` raises a retryable `PolyesterServerError`
-(nothing changed), and so does `SERVICE_UNAVAILABLE` answered unavailable
-(ConnectRPC `unavailable` or HTTP 503: retry the same request); answered with
-another status it is a `PolyesterServerError` whose outcome is unknown;
+contract code: a typed `PRICE_UNAVAILABLE` detail raises a retryable
+`PolyesterServerError` (nothing changed), and so does `SERVICE_UNAVAILABLE`
+answered ConnectRPC `unavailable` or HTTP 503 (retry the same request);
+answered with any other status `SERVICE_UNAVAILABLE` is a
+`PolyesterServerError` whose outcome is unknown, as is a REST problem
+`PRICE_UNAVAILABLE` at 503;
 `REVISION_CONFLICT` means the alert changed since you
 read it (read it again); `IDEMPOTENCY_CONFLICT` means the key was used for
 another request; `ALERT_LIMIT_REACHED`, `ALERT_UPDATE_LIMIT_REACHED`,
@@ -3637,7 +3640,8 @@ on its status alone (`PolyesterAuthError`). Every other status raises
 Read back before sending a mutation again. Trigger reads retry 429, 502, 503 and 504 for you; retry other reads yourself if you want to.
 A code in the contract's form that this SDK can't name, such as
 `TRIGGER_WRITE_VERSION_MISMATCH`, raises `PolyesterApiError` with that code as
-sent at a 4xx other than 401 and 403: known and not retryable. A version or ID
+sent at a 4xx other than 401 and 403: known and not retryable, as is a
+ConnectRPC code number this SDK can't name answered `aborted`. A version or ID
 mismatch means re-read, then decide. At a 5xx such a code raises
 `PolyesterServerError` with an unknown outcome, as does a typed ConnectRPC code
 number this SDK can't name behind a server failure.
@@ -3777,68 +3781,93 @@ bodies, bare or HTML 429 responses and client timeouts. Read back after an unkno
 trigger reads, status waits and snapshot refresh use read context and can retry these
 failures within their existing budgets. Creates are never automatically resent.
 
-A code whose own contract status is unavailable, answered unavailable
-(ConnectRPC `unavailable` with the service's typed detail, or HTTP 503 with a
-code the requested service defines), means the request changed nothing and may
-succeed later: `mutation_outcome_unknown` is false and `is_retryable_error` is
-true. These are the orders codes `FEE_SCHEDULE_UNAVAILABLE`,
-`POLICY_UNAVAILABLE`, `RATE_LIMIT_POLICY_UNAVAILABLE`, `PAIR_BACKLOGGED`,
-`SETTLEMENT_BACKLOGGED`, `ORDER_MODIFY_IN_PROGRESS`, `ORDER_PLACEMENT_PENDING`,
-`TRIGGER_CONTROLS_BUSY`, `TRIGGER_CONTROL_IN_PROGRESS`,
-`QUICKSWAP_ACCOUNT_OWNER_UNKNOWN`, `QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE` and
-`QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the withdrawal codes
-`ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE`,
-`CHAIN_METADATA_UNAVAILABLE`, `DESTINATION_VALIDATION_UNAVAILABLE`,
-`FEE_UNAVAILABLE`, `STEP_UP_UNAVAILABLE` and `SUPPLY_UNAVAILABLE`; the internal
-transfer codes `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` and
-`STEP_UP_UNAVAILABLE`; ledger `UPSTREAM_ERROR` and
-`WALLET_RESOLUTION_UNAVAILABLE`; claims `CLAIM_TEMPORARILY_UNAVAILABLE`; price
-alert `PRICE_UNAVAILABLE` and `SERVICE_UNAVAILABLE`; market overview
-`UNAVAILABLE` and `UPSTREAM_ERROR`; market data `PRICE_BAND_STALE`,
-`PRICE_BAND_UNKNOWN`, `UNAVAILABLE` and `UPSTREAM_ERROR`; order book
-`UNAVAILABLE`; and Swap and Quick Swap `QUOTE_UNAVAILABLE`. Known and not
-retryable among them, since a retry can't help: `ACCOUNT_ROUTING_INVALID` (the
-trigger was not admitted; contact support if it persists), claims
-`CLAIM_PAYOUT_UNAVAILABLE` (the claim is kept) and Quick Swap
-`ADDRESS_UNAVAILABLE` (the swap is kept). Any other code answered unavailable
-reads as a server failure does: outcome unknown, except a rate limit, a price
-alert's refusal and the final orders limits below, which stay known refusals.
-Authentication codes keep their own reading. A REST 502 or 504 never
-establishes a refusal, but for the orders final limits below.
+Every Polyester SDK reads an error answer in the same fixed order, and the
+first step that applies decides. `mutation_outcome_unknown` and
+`is_retryable_error` report what it decided; the exception class stays the one
+the answer has always raised.
 
-Two kinds of typed code leave a mutation's outcome unknown at any status, so
-they are never retryable: `*_OUTCOME_UNKNOWN`, and the generic codes a service
-can answer after it forwarded a write. Those are orders `UNAVAILABLE`,
-`UPSTREAM_ERROR` and `INTERNAL_ERROR` (on trigger calls too); withdrawal and
-internal transfer `SERVICE_UNAVAILABLE` and `INTERNAL_ERROR`; claims
-`INTERNAL_ERROR`; and Swap, assistant and Strategies `SERVICE_UNAVAILABLE`.
-They are read before anything else the answer carries: a backoff hint, field
-violations, or an authentication, permission or not-implemented status still
-leave the outcome unknown, and the error is never retryable.
+1. A malformed answer, such as a ConnectRPC error with a null detail: outcome
+   unknown.
+2. A code ending in `_OUTCOME_UNKNOWN`, wherever it sits in the answer:
+   outcome unknown.
+3. The generic codes a service can answer after it forwarded a write, from
+   that service: orders `UNAVAILABLE`, `UPSTREAM_ERROR` and `INTERNAL_ERROR` (on
+   trigger calls too); withdrawal and internal transfer `SERVICE_UNAVAILABLE`
+   and `INTERNAL_ERROR`; claims `INTERNAL_ERROR`; and Swap, assistant and
+   Strategies `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
+   code and HTTP status, never retryable: send the write again only with the
+   same request or idempotency key, or read it back first. A read wrote
+   nothing, so retrying a read is safe. Another service's code of the same
+   name is not generic.
+4. The five final order codes, `ORDER_SEQUENCE_EXHAUSTED`,
+   `TRIGGER_FIRE_LIMIT_REACHED`, `QUICKSWAP_CAPACITY_REACHED`,
+   `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`, from the
+   orders or triggers service: a refusal, not retryable, under every
+   ConnectRPC code and at every REST status, 500 to 504 included.
+5. A REST 504: outcome unknown.
+6. A code the answering service does not define, behind a server failure:
+   outcome unknown. Over REST the requested service decides whose code a name
+   is; a code it does not define, or any code of a procedure no service with
+   typed codes answers (market data, the order book), is unrecognised there.
+   So a REST 503 `UNAVAILABLE` from a withdrawal, or `ACCOUNT_SHARD_UNAVAILABLE`
+   from an order create, is an unknown outcome. Authentication codes are
+   answered by every service.
+7. A rate or capacity refusal: retryable. That is a rate-limit detail or
+   hint, `RATE_LIMIT_EXCEEDED` and the retry-later capacity codes below from
+   any service, and replay capacity.
+8. Codes the contract fixes: `ACCOUNT_ROUTING_INVALID` answered unavailable is
+   a refusal (the trigger was not admitted; contact support if it persists);
+   `AUTH_TEMPORARILY_UNAVAILABLE` and claims `CLAIM_TEMPORARILY_UNAVAILABLE` are
+   retryable; claims `CLAIM_PAYOUT_UNAVAILABLE` is a refusal (the claim is
+   kept).
+9. A code whose own contract status is unavailable, answered ConnectRPC
+   `unavailable` or HTTP 503 by the orders, triggers, withdrawal, internal
+   transfer, ledger or price alert service, means the request changed nothing
+   and may succeed later: retryable. These are the orders codes
+   `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE`,
+   `RATE_LIMIT_POLICY_UNAVAILABLE`, `PAIR_BACKLOGGED`, `SETTLEMENT_BACKLOGGED`,
+   `ORDER_MODIFY_IN_PROGRESS`, `ORDER_PLACEMENT_PENDING`, `TRIGGER_CONTROLS_BUSY`,
+   `TRIGGER_CONTROL_IN_PROGRESS`, `QUICKSWAP_ACCOUNT_OWNER_UNKNOWN`,
+   `QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE` and
+   `QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the withdrawal codes
+   `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE`,
+   `CHAIN_METADATA_UNAVAILABLE`, `DESTINATION_VALIDATION_UNAVAILABLE`,
+   `FEE_UNAVAILABLE`, `STEP_UP_UNAVAILABLE` and `SUPPLY_UNAVAILABLE`; the
+   internal transfer codes `ACCOUNT_SHARD_UNAVAILABLE`,
+   `CAPITAL_VIEW_UNAVAILABLE` and `STEP_UP_UNAVAILABLE`; ledger
+   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`; and price alert
+   `SERVICE_UNAVAILABLE`. Any other code answered unavailable or 503 proves no
+   refusal: outcome unknown (a price alert's other refusals and
+   authentication codes keep their own reading). That includes the market
+   overview, Swap and Quick Swap codes, whose status the contract's code
+   table does not give. Over REST any other code at 502 is an unknown outcome
+   too.
+10. An authentication answer: a refusal. A timestamp skew is retryable.
+11. Field violations with a recognised code: a refusal, retryable only for
+    `ACCOUNT_REPAIRING` and `REQUEST_DEADLINE_EXCEEDED` from the orders or
+    triggers service.
+12. A code answered ConnectRPC `aborted` or HTTP 409: a refusal, not
+    retryable, of any service. Re-read, then decide. The exceptions are the
+    steps above and the codes the contract marks retryable: claims
+    `CONFLICT` (only answered `aborted` or 409, not `already_exists`), and
+    `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED` and `DUST_BUSY`, each only
+    from its own service.
+13. A recognised code at HTTP 501: not implemented.
+14. Any other code: a refusal. `ACCOUNT_REPAIRING` and
+    `REQUEST_DEADLINE_EXCEEDED` from the orders or triggers service and
+    `DUST_BUSY` from the internal transfer service stay retryable there; from
+    another service they are refusals that are not retryable. A REST 4xx
+    other than 401 and 403 whose code has the contract's form is a refusal
+    even when this SDK can't name the code.
+15. No code: by the status. A 401 or 403 is an authentication refusal, a
+    bare 404 a missing route, and anything else a server failure whose
+    outcome is unknown.
 
-Any other code answered aborted (ConnectRPC `aborted`, HTTP 409), of any
-service, is a known refusal that is not retryable, a backoff hint or a code
-that is retryable at another status included: re-read, then decide. Claims
-`ERROR_CODE_CONFLICT` is the one exception, since its contract asks for a
-retry. Authentication codes keep their own reading. Send such a write
-again only with the same request or idempotency key, or read it back first; a
-read wrote nothing, so retrying a read is safe.
-
-Over REST the requested service decides whose code a name is (the triggers
-service answers with the orders codes): price alert `SERVICE_UNAVAILABLE` and
-ledger `UPSTREAM_ERROR` keep their own readings. A code the requested service
-does not define, or any code on a procedure no service with typed codes
-answers, is unrecognised there: at a 5xx its outcome is unknown, at a 4xx
-other than 401 and 403 it is a known refusal that is not retryable. So a REST
-503 `UNAVAILABLE` from a withdrawal, or `ACCOUNT_SHARD_UNAVAILABLE` from an
-order create, is an unknown outcome, and a 400 `ACCOUNT_REPAIRING` from a
-withdrawal or a 429 `DUST_BUSY` from an order create is not retryable. The
-same holds for a ConnectRPC answer whose message alone names such a code.
-`RATE_LIMIT_EXCEEDED` stays a retryable rate limit from any service: the
-gateway answers it on any procedure. A ConnectRPC `unavailable` answer whose message is only a
-code name, with no typed detail, does not establish its source either: outcome
-unknown and non-retryable, except the orders codes listed above, and
-`ACCOUNT_ROUTING_INVALID`.
+A ConnectRPC error is read by its ConnectRPC code, whatever HTTP status
+carried it. A ConnectRPC answer whose message alone names a code, with no
+typed detail, is read by its ConnectRPC code: answered `unavailable`, only
+`ACCOUNT_ROUTING_INVALID` and the orders codes of step 9 but the two QuickSwap
+broker codes are refusals.
 
 `RATE_LIMIT_EXCEEDED`, `PRICE_LEVELS_EXHAUSTED` and retry-later capacity codes
 are known, retryable admission refusals; preserve and respect any server delay.
@@ -3860,11 +3889,8 @@ These behave the same on REST, typed Connect and code-only Connect messages.
 The resource codes without retry guidance are `ORDER_SEQUENCE_EXHAUSTED`,
 `TRIGGER_FIRE_LIMIT_REACHED`, `QUICKSWAP_CAPACITY_REACHED`,
 `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`: outcome known,
-non-retryable, including message-only responses. From the orders or triggers
-service they are known and non-retryable at any status, over both transports:
-any ConnectRPC code, and a REST problem at a 4xx or at 500, 501, 502, 503 and
-504 alike. From another service they are unrecognised, as any other service's
-code is.
+non-retryable, including message-only responses, and from the orders or
+triggers service at every status (step 4 above).
 
 A plain REST gateway 504 raises `PolyesterServerError` with `status_code == 504`:
 `is_retryable_error` is false and `mutation_outcome_unknown` is true. The

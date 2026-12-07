@@ -10,18 +10,13 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import DecodeError, Message
 
 from polyester._contract_codes import (
-    FINAL_ORDER_CODES,
-    RETRYABLE_AT_OWN_STATUS,
     SERVICE_ERROR_DETAILS,
     future_code_label,
     has_future_code,
-    is_auth_only_code,
-    is_own_unavailable_code,
     is_placeholder_code,
     is_placeholder_detail,
-    service_names_code,
-    service_of_procedure,
 )
+from polyester._precedence import UNKNOWN, connect_verdict, rest_verdict
 from polyester._redact import redact_exception_chain
 from polyester.codecs.decode.ratelimit import (
     rate_limit_detail_from_json,
@@ -104,14 +99,6 @@ def _service_code_name(detail: Message) -> str:
     return value.name if value is not None else future_code_label(detail)
 
 
-def _own_unavailable_code(detail: Message) -> bool:
-    """Whether a decoded service detail carries a code whose own contract
-    status is unavailable. Authentication codes keep their own reading."""
-    return detail.DESCRIPTOR.full_name in _SERVICE_ERROR_ENUMS and is_own_unavailable_code(
-        detail.DESCRIPTOR.file.package, _service_code_name(detail)
-    )
-
-
 def protobuf_to_public_dict(message: Message) -> dict[str, Any]:
     return MessageToDict(
         message,
@@ -189,59 +176,6 @@ _RETRYABLE_RESOURCE_CODES = frozenset(
         "ERROR_CODE_DUST_BUSY",
     ]
 )
-
-
-# Codes read as retryable by their name alone: a retryable resource refusal
-# or one of the orders refusals is_retryable_error names. RATE_LIMIT_EXCEEDED
-# is left out: the gateway answers it on any procedure.
-_RETRYABLE_BY_NAME = frozenset(
-    {
-        "ACCOUNT_REPAIRING",
-        "REQUEST_DEADLINE_EXCEEDED",
-        *(
-            code.removeprefix("ERROR_CODE_")
-            for code in _RETRYABLE_RESOURCE_CODES
-            if code != "ERROR_CODE_RATE_LIMIT_EXCEEDED"
-        ),
-    }
-)
-
-
-def _retryable_by_name(err: PolyesterError) -> bool:
-    code = getattr(err, "code", None)
-    return isinstance(code, str) and (
-        code.removeprefix("ERROR_CODE_") in _RETRYABLE_BY_NAME or _is_known_admission_refusal(code)
-    )
-
-
-def _is_auth_answer(mapped: PolyesterError) -> bool:
-    """Whether an error carries an authentication code, which keeps its own
-    reading at any status."""
-    code = getattr(mapped, "code", None)
-    return (
-        isinstance(mapped, PolyesterTimestampSkewError)
-        or mapped._service == "auth.v1"
-        or (isinstance(code, str) and (code.startswith("AUTH_") or is_auth_only_code(code)))
-    )
-
-
-def _check_name_only_code(exc: ConnectError, mapped: PolyesterError) -> None:
-    """A ConnectRPC answer whose message alone names a code, with no typed
-    detail, read as retryable by that name: unrecognised when the answering
-    service does not define it, so an unknown outcome behind a server
-    failure and a refusal that is not retryable otherwise."""
-    if isinstance(exc, GatewayProblemError) or mapped._service is not None:
-        return
-    service = service_of_procedure(getattr(exc, "procedure", "") or "")
-    if service is None or not _retryable_by_name(mapped):
-        return
-    code = str(getattr(mapped, "code", ""))
-    if service_names_code(service, code.removeprefix("ERROR_CODE_")):
-        return
-    if exc.code.value in _SERVER_FAILURE_CODES:
-        mapped._outcome_known = False
-    else:
-        mapped._unrecognised_code = True
 
 
 def _error_detail_priority(detail: Message) -> int:
@@ -326,41 +260,8 @@ def _rest_violations(items: list[dict[str, object]]) -> list[OrderFieldViolation
 
 
 def _map_gateway_problem(exc: GatewayProblemError):
-    """Map a REST problem body the gateway answered instead of a Connect error.
-
-    The requested procedure names the service whose contract the problem's
-    code belongs to: the same name can be another service's code (the
-    triggers service answers with the orders codes). A code that service does
-    not define is unrecognised there, as on a procedure no service with typed
-    codes answers: at a 5xx its outcome is unknown. Authentication codes,
-    which any procedure can answer, keep their own reading.
-    """
-    service = service_of_procedure(getattr(exc, "procedure", "") or "")
-    mapped = _map_rest_problem(exc)
-    if mapped is None or service is None:
-        return mapped
-    mapped._service = service
-    code = exc.problem_code
-    if is_auth_only_code(code) or code.endswith("_OUTCOME_UNKNOWN"):
-        return mapped
-    if not service_names_code(service, code):
-        if exc.http_status >= 500:
-            mapped._outcome_known = False
-        elif _retryable_by_name(mapped):
-            mapped._unrecognised_code = True
-        return mapped
-    if exc.http_status == 503 and is_own_unavailable_code(service, code):
-        # A code whose own status is unavailable, answered so: the server's
-        # decision, as its typed ConnectRPC detail reads.
-        mapped._typed_unavailable = True
-    own = RETRYABLE_AT_OWN_STATUS.get((service, code.removeprefix("ERROR_CODE_")))
-    mapped._retryable_at_own_status = own is not None and own[1] == exc.http_status
-    # An orders final limit from the orders or triggers service: a refusal
-    # that is not retryable, at any status, 5xx included.
-    mapped._final_refusal = (
-        service == "orders.v1" and code.removeprefix("ERROR_CODE_") in FINAL_ORDER_CODES
-    )
-    return mapped
+    """Map a REST problem body the gateway answered instead of a Connect error."""
+    return _map_rest_problem(exc)
 
 
 def _map_rest_problem(exc: GatewayProblemError):
@@ -499,11 +400,9 @@ def map_connect_error(exc: ConnectError):
         if http_status is not None:
             mapped._admission_status = mapped.status_code
             mapped.status_code = http_status
-        _check_name_only_code(exc, mapped)
-        if exc.code.value == "aborted" and not _is_auth_answer(mapped):
-            # A code answered aborted (HTTP 409 over REST): the service's
-            # refusal, whatever backoff hint or name came with it.
-            mapped._aborted_refusal = True
+        # How the answer reads, in the order every SDK reads it: the mapping
+        # above only chose the exception class.
+        mapped._verdict = _verdict(exc)
     if isinstance(exc, GatewayProblemError):
         mapped.problem = exc.problem
     # The mapped error holds what it decoded from the answer too, such as a
@@ -603,20 +502,6 @@ def _map_connect_error(exc: ConnectError):
             mapped = _map_error_detail(exc, unpacked, error_message)
             if mapped is None:
                 continue
-            # The detail's type names whose contract code it carries.
-            mapped._service = unpacked.DESCRIPTOR.file.package
-            if exc.code.value == "unavailable" and _own_unavailable_code(unpacked):
-                # A code whose own status is unavailable, answered so: the
-                # server's decision.
-                mapped._typed_unavailable = True
-            if unpacked.DESCRIPTOR.full_name in _SERVICE_ERROR_ENUMS:
-                own = RETRYABLE_AT_OWN_STATUS.get(
-                    (
-                        unpacked.DESCRIPTOR.file.package,
-                        _service_code_name(unpacked).removeprefix("ERROR_CODE_"),
-                    )
-                )
-                mapped._retryable_at_own_status = own is not None and own[0] == exc.code.value
             return mapped
     code = exc.code.value
     message_code = (exc.message or "").strip()
@@ -695,12 +580,9 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
         if code_name == "SUBACCOUNT_KEY_REFUSED":
             return PolyesterAuthError(error_message, code=code_name, status_code=403)
         if code_name in _UNAVAILABLE_ALERT_CODES:
-            unavailable = PolyesterServerError(
+            return PolyesterServerError(
                 error_message, code=code_name, status_code=503, raw=unpacked
             )
-            # PRICE_UNAVAILABLE changed nothing, whatever the Connect code.
-            unavailable._typed_unavailable = code_name == "PRICE_UNAVAILABLE"
-            return unavailable
         return PolyesterApiError(error_message, code=code_name, raw=unpacked)
     if full_name in _SERVICE_ERROR_ENUMS:
         code_name = _service_code_name(unpacked)
@@ -888,3 +770,24 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             return None
         return PolyesterApiError(error_message, code=code_name, raw=unpacked)
     return None
+
+
+def _verdict(exc: ConnectError) -> str | None:
+    """How the answer behind ``exc`` reads (see :mod:`polyester._precedence`),
+    or ``None`` for an error no answer decided."""
+    if isinstance(exc, SignedRedirectRefused):
+        return None
+    if getattr(exc, "malformed", False):
+        return UNKNOWN
+    if isinstance(exc, GatewayProblemError):
+        return rest_verdict(
+            exc.http_status,
+            exc.problem_code,
+            getattr(exc, "procedure", "") or "",
+            violations=bool(exc.violations),
+        )
+    return connect_verdict(
+        exc.code.value,
+        exc.message or "",
+        [_unpack_error_detail(detail) for detail in exc.details],
+    )

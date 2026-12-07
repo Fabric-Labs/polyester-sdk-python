@@ -8,7 +8,11 @@ from __future__ import annotations
 import pytest
 
 from polyester import Price
-from polyester.codecs.orders import batch_replace_orders_to_proto, modify_order_to_proto
+from polyester.codecs.orders import (
+    batch_replace_item_to_proto,
+    batch_replace_orders_to_proto,
+    modify_order_to_proto,
+)
 from polyester.errors import PolyesterValidationError
 from polyester.models import AttachedRisk, BatchReplaceItem, ClientOrderId
 from polyester.models.trading import TrailingStop
@@ -82,3 +86,94 @@ def test_modify_empty_risk_keeps_its_message() -> None:
         "attached_risk requires take_profit and/or a stop leg; "
         "to remove the order's attached risk, pass clear_attached_risk=True"
     )
+
+
+# Every field refusal of an item follows the same rule: its new price, new
+# quantity and new client order ID too, at any index. A tick or step violation
+# names the wire field (``new_price_ticks``, ``new_qty_scaled``) under the
+# index; the message names the argument under it.
+_FIELD_REFUSALS = {
+    "new_price tick": (
+        {"new_price": "0.1234567890123"},
+        "ERROR_CODE_PRICE_TICK_SIZE",
+        "new_price_ticks",
+        "new_price",
+    ),
+    "new_qty step": (
+        {"new_qty": "1.000000001"},
+        "ERROR_CODE_QTY_STEP_SIZE",
+        "new_qty_scaled",
+        "new_qty",
+    ),
+    "new_price not positive": ({"new_price": "0"}, None, None, "new_price"),
+    "new_qty not positive": ({"new_qty": "-1"}, None, None, "new_qty"),
+    "new_price not a price": ({"new_price": "abc"}, None, None, "new_price"),
+    "new_client_order_id": (
+        {"new_price": "2", "new_client_order_id": "bad id"},
+        None,
+        None,
+        "new_client_order_id",
+    ),
+}
+
+
+def _items(index: int, refused: dict[str, object]) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = [
+        {"key": ClientOrderId(f"cid-{i}"), "new_price": "1"} for i in range(3)
+    ]
+    items[index] = {"key": ClientOrderId(f"cid-{index}"), **refused}
+    return items
+
+
+@pytest.mark.parametrize("index", [0, 2])
+@pytest.mark.parametrize("case", list(_FIELD_REFUSALS))
+def test_batch_replace_names_every_refused_field_under_its_items_index(
+    case: str, index: int
+) -> None:
+    refused, code, wire, argument = _FIELD_REFUSALS[case]
+    with pytest.raises(PolyesterValidationError) as caught:
+        batch_replace_orders_to_proto(
+            items=_items(index, refused), symbol_id=1, symbol="BTC-USDT", quantity_scale=8
+        )
+    assert str(caught.value).startswith(f"items[{index}].{argument} ")
+    assert caught.value.code == code
+    paths = [v.field_path for v in caught.value.violations]
+    assert paths == ([] if wire is None else [f"items[{index}].{wire}"])
+
+
+@pytest.mark.parametrize("case", list(_FIELD_REFUSALS))
+def test_an_item_encoded_alone_keeps_the_bare_field_names(case: str) -> None:
+    refused, code, wire, argument = _FIELD_REFUSALS[case]
+    with pytest.raises(PolyesterValidationError) as caught:
+        batch_replace_item_to_proto(
+            {"key": ClientOrderId("cid-1"), **refused},
+            quantity_scale=8,
+            symbol="BTC-USDT",
+            symbol_id=1,
+        )
+    assert str(caught.value).startswith(f"{argument} ")
+    assert caught.value.code == code
+    assert [v.field_path for v in caught.value.violations] == ([] if wire is None else [wire])
+
+
+@pytest.mark.parametrize("case", list(_FIELD_REFUSALS))
+def test_modify_names_the_same_fields_alone(case: str) -> None:
+    refused, code, wire, argument = _FIELD_REFUSALS[case]
+    with pytest.raises(PolyesterValidationError) as caught:
+        modify_order_to_proto(
+            symbol="BTC-USDT", symbol_id=1, key=ClientOrderId("cid-1"), quantity_scale=8, **refused
+        )
+    assert str(caught.value).startswith(f"{argument} ")
+    assert caught.value.code == code
+    assert [v.field_path for v in caught.value.violations] == ([] if wire is None else [wire])
+
+
+def test_an_item_encoded_alone_names_its_risk_alone() -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        batch_replace_item_to_proto(
+            BatchReplaceItem(key=ClientOrderId("cid-1"), new_attached_risk=_BELOW_ACTIVATION),
+            quantity_scale=8,
+            symbol="BTC-USDT",
+        )
+    [violation] = caught.value.violations
+    assert violation.field_path == "new_attached_risk.trailing_stop.limit_price_ticks"

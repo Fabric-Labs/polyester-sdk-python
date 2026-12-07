@@ -1,7 +1,7 @@
 import pytest
 
 from polyester.catalogs import CatalogManager
-from polyester.codecs.correlation_id import optional_client_id, optional_request_id
+from polyester.codecs.correlation_id import exact_request_id, optional_client_id
 from polyester.codecs.orders import cancel_all_orders_to_proto, create_order_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.models import ClientOrderId, CreateOrderRequest
@@ -13,13 +13,13 @@ def test_correlation_id_boundaries_and_charset() -> None:
     assert optional_client_id("   ") is None
     assert optional_client_id(" A.B_c:1/2-3 ") == "A.B_c:1/2-3"
     assert optional_client_id("a" * 36) == "a" * 36
-    assert optional_request_id("r" * 64) == "r" * 64
+    assert exact_request_id("r" * 64, "x") == "r" * 64
 
     for value in ("bad id", "id!", "a" * 37):
         with pytest.raises(PolyesterValidationError):
             optional_client_id(value)
     with pytest.raises(PolyesterValidationError):
-        optional_request_id("r" * 65)
+        exact_request_id("r" * 65, "x")
 
 
 def test_order_encoders_reject_invalid_correlation_ids() -> None:

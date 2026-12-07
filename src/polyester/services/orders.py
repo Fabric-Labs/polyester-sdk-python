@@ -10,6 +10,7 @@ import msgspec
 
 from polyester._wire import retry_delay
 from polyester.catalogs import CatalogManager
+from polyester.codecs.correlation_id import exact_request_id
 from polyester.codecs.decode.orders import (
     OrderMarket,
     batch_cancel_from_proto,
@@ -30,7 +31,6 @@ from polyester.codecs.orders import (
     batch_create_orders_to_proto,
     batch_replace_orders_to_proto,
     cancel_all_after_to_proto,
-    cancel_all_orders_request_id,
     cancel_all_orders_to_proto,
     cancel_side_to_proto,
     catalog_order_scales,
@@ -666,6 +666,15 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``clear_attached_risk=True`` removes every attached leg, alone or with
         a new price or quantity; with ``new_attached_risk`` it raises before
         sending.
+
+        ``request_id`` is the modify's idempotency key and the key
+        :meth:`get_modify_result` reads it by. It is sent exactly as given:
+        one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or
+        padded one included, raises :class:`PolyesterValidationError` before
+        sending, never trimmed or replaced. Left out (``None``), the SDK
+        generates one but does not return it, so the modify cannot be retried
+        or read back by it; supply your own whenever a retry or a read may
+        follow.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused behavior.
@@ -822,7 +831,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             raise PolyesterValidationError(
                 "orders.cancel_all accepts only one of symbol, symbols, or symbol_ids"
             )
-        key = cancel_all_orders_request_id(request_id)
+        key = exact_request_id(request_id, "cancel-all")
         # A side that names none would cancel both sides; it is refused before
         # the catalogs are awaited, like the filters above.
         if side is not None:
@@ -917,7 +926,18 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         identical retry replays the admission for 60 seconds from acceptance.
         Read the status with :meth:`get_batch_replace_status` within that
         window; after it, reconcile the individual orders and never send an
-        accepted batch again.
+        accepted batch again. ``request_id`` is sent exactly as given: one
+        that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or padded
+        one included, raises :class:`PolyesterValidationError` before sending,
+        never trimmed or replaced. Left out (``None``), the SDK generates one
+        but does not return it, so such a batch cannot be retried safely.
+
+        A refusal of an item's field before sending names the field under the
+        item's index, as the contract's ``FieldViolation.field_path`` does: a
+        violation's ``field_path`` is ``items[i].new_price_ticks``,
+        ``items[i].new_qty_scaled`` or under ``items[i].new_attached_risk``,
+        and the message names ``items[i].new_price``, ``items[i].new_qty`` or
+        ``items[i].new_client_order_id``.
         """
         await self._ensure_catalogs()
         symbol_id = resolve_symbol_id(
@@ -1116,8 +1136,12 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``accepted_count`` and ``rejected_count`` total them. There is no
         option to make a batch all-or-nothing.
 
-        ``request_id`` is the batch's idempotency key; the SDK generates a
-        ``batch-create-*`` one when it is omitted.
+        ``request_id`` is the batch's idempotency key, sent exactly as given:
+        one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or
+        padded one included, raises :class:`PolyesterValidationError` before
+        sending, never trimmed or replaced. Left out (``None``), the SDK
+        generates a ``batch-create-*`` one but does not return it, so such a
+        batch cannot be retried safely.
         """
         await self._ensure_catalogs()
         resolved_items: list[CreateOrderRequest] = []
@@ -1183,6 +1207,15 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         sub_account_id: str | int | None = None,
         request_id: str | None = None,
     ) -> BatchCancelOrdersResult:
+        """Cancel up to 50 orders in one request, each answered on its own.
+
+        ``request_id`` is the batch's idempotency key, sent exactly as given:
+        one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or
+        padded one included, raises :class:`PolyesterValidationError` before
+        sending, never trimmed or replaced. Left out (``None``), the SDK
+        generates one but does not return it, so such a batch cannot be
+        retried safely.
+        """
         proto_request = batch_cancel_orders_to_proto(
             items=items,
             sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
@@ -1226,7 +1259,13 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``side`` (``"buy"`` or ``"sell"``, in any case) limits the switch to one
         side; left out (``None``) it covers both. Any other value, ``""``,
         ``0`` or ``False`` included, raises ``PolyesterValidationError`` before
-        sending instead of arming the switch for both sides."""
+        sending instead of arming the switch for both sides.
+
+        ``request_id`` is the request's idempotency key, sent exactly as
+        given: one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty,
+        blank or padded one included, raises ``PolyesterValidationError``
+        before sending, never trimmed or replaced. Left out (``None``), the
+        SDK generates one."""
         # A blank symbol would arm the switch for every market (and, with
         # include_triggers, stop every trigger on every pair when it fires).
         symbol_given = (

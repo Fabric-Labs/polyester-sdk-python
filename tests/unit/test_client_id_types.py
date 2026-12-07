@@ -12,6 +12,7 @@ as ``Invalid orders.create request``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -70,14 +71,14 @@ _CALLS: dict[str, tuple[Call, str]] = {
             symbol="BTC-USDT",
             items=[{"key": _KEY, "new_price": "2", "new_client_order_id": v}],
         ),
-        "new_client_order_id",
+        "items[0].new_client_order_id",
     ),
     "batch_replace BatchReplaceItem new_client_order_id": (
         lambda c, v: c.orders.batch_replace(
             symbol="BTC-USDT",
             items=[BatchReplaceItem(key=_KEY, new_price="2", new_client_order_id=v)],
         ),
-        "new_client_order_id",
+        "items[0].new_client_order_id",
     ),
     "batch_replace request_id": (
         lambda c, v: c.orders.batch_replace(
@@ -165,7 +166,7 @@ async def test_client_ids_refuse_other_types_before_sending(
     send, field = _CALLS[call]
     refusal = field if field == _CREATE_TYPES else f"{field} must be a string"
     async with _client(httpserver) as client:
-        with pytest.raises(PolyesterValidationError, match=rf"^{refusal}$"):
+        with pytest.raises(PolyesterValidationError, match=rf"^{re.escape(refusal)}$"):
             await send(client, value)
     assert seen == []
 
@@ -262,14 +263,19 @@ async def test_new_client_order_id_str_subclass_is_sent_without_comparing_it(
     assert [m.items[0].new_client_order_id for m in sent["BatchReplaceOrders"]] == ["cid-2"]
 
 
-@pytest.mark.parametrize("send", [_modify_new_id, _replace_new_id], ids=["modify", "batch_replace"])
+# A batch replace item's refusal names it under the item's index.
+@pytest.mark.parametrize(
+    ("send", "field"),
+    [(_modify_new_id, "new_client_order_id"), (_replace_new_id, "items[0].new_client_order_id")],
+    ids=["modify", "batch_replace"],
+)
 async def test_new_client_order_id_equal_to_empty_but_not_a_string_is_refused(
-    httpserver: HTTPServer, send: Call
+    httpserver: HTTPServer, send: Call, field: str
 ) -> None:
     seen = _recording(httpserver)
     async with _client(httpserver) as client:
         with pytest.raises(
-            PolyesterValidationError, match=r"^new_client_order_id must be a string$"
+            PolyesterValidationError, match=rf"^{re.escape(field)} must be a string$"
         ):
             await send(client, _EqualsEverything())
     assert seen == []

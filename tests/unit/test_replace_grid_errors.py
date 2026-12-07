@@ -39,8 +39,9 @@ def _replace(**fields: Any) -> Any:
     [
         (_modify, {"new_price": "70000.0000000001"}, TICK, "new_price_ticks"),
         (_modify, {"new_qty": "0.000000001"}, STEP, "new_qty_scaled"),
-        (_replace, {"new_price": "70000.0000000001"}, TICK, "new_price_ticks"),
-        (_replace, {"new_qty": "0.000000001"}, STEP, "new_qty_scaled"),
+        # A batch item's field is named under its index.
+        (_replace, {"new_price": "70000.0000000001"}, TICK, "items[0].new_price_ticks"),
+        (_replace, {"new_qty": "0.000000001"}, STEP, "items[0].new_qty_scaled"),
     ],
     ids=["modify_price", "modify_qty", "replace_price", "replace_qty"],
 )

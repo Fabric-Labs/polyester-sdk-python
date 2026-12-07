@@ -414,11 +414,15 @@ def polyester(
   def _required_client_id(value, field, max_len=_CLIENT_ID_MAX_LEN):
     return _check_correlation_id(_str(value, field).strip(), field, max_len)
 
-  def _optional_client_id(value, field="client_order_id", max_len=_CLIENT_ID_MAX_LEN, trim=True):
+  def _optional_client_id(value, field="client_order_id", trim=True):
     # Type before value, never ==: None, or "" (blank if trim), sends no ID.
     if value is None or isinstance(value, str) and not (value.strip() if trim else value):
       return None
-    return _required_client_id(value, field, max_len)
+    return _required_client_id(value, field)
+
+  def _request_id(value):
+    # Sent exactly as given or refused, never trimmed; None sends none.
+    return None if value is None else _check_correlation_id(value, "request_id", _REQUEST_ID_MAX_LEN)
 
   def _client_trigger_id(value):
     message = f"client_trigger_id must be 1 to {_CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"
@@ -1318,7 +1322,7 @@ def polyester(
     return {"clientOrderId": _required_client_id(key.value, "client_order_id")}
 
   def _non_positive_error(field):
-    kept = "price" if field == "new_price" else "quantity"
+    kept = "price" if field.endswith("new_price") else "quantity"
     return _err(f"{field} must be positive; leave it None to keep the order's {kept}")
 
   def _refuse_non_positive(value, field):
@@ -1344,25 +1348,28 @@ def polyester(
       raise _non_positive_error(field)
     return resolved
 
-  def _new_price_ticks(value, symbol):
-    _refuse_non_positive(value, "new_price")
-    ticks = _grid(_PRICE_TICK_SIZE, "new_price_ticks", _resolve_price_ticks, value, "new_price", symbol)
-    return _positive(ticks, "new_price")
+  # prefix: a batch item's path (items[i].), or none.
+  def _new_price_ticks(value, symbol, prefix=""):
+    field = prefix + "new_price"
+    _refuse_non_positive(value, field)
+    ticks = _grid(_PRICE_TICK_SIZE, prefix + "new_price_ticks", _resolve_price_ticks, value, field, symbol)
+    return _positive(ticks, field)
 
-  def _new_qty_scaled(value, quantity_scale, symbol, symbol_id):
-    _refuse_non_positive(value, "new_qty")
+  def _new_qty_scaled(value, quantity_scale, symbol, symbol_id, prefix=""):
+    field = prefix + "new_qty"
+    _refuse_non_positive(value, field)
     scale = _codec_scale(value, quantity_scale)
     scaled = _grid(
       _QTY_STEP_SIZE,
-      "new_qty_scaled",
+      prefix + "new_qty_scaled",
       _resolve_qty_scaled,
       value,
       scale,
-      "new_qty",
+      field,
       symbol,
       symbol_id,
     )
-    return _positive(scaled, "new_qty")
+    return _positive(scaled, field)
 
   def _modify_order(
     symbol,
@@ -1383,7 +1390,7 @@ def polyester(
     risk = _replacement_risk(new_attached_risk, clear_attached_risk, symbol)
     if symbol_id <= 0:
       raise _err("modify requires a resolved symbol_id")
-    request = _put({}, "requestId", _optional_client_id(request_id, "request_id", _REQUEST_ID_MAX_LEN))
+    request = _put({}, "requestId", _request_id(request_id))
     request["symbolId"] = int(symbol_id)
     request.update(_order_key(key, "modify"))
     _account(request, sub_account_id)

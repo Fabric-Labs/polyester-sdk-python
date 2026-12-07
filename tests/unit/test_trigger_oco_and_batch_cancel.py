@@ -390,14 +390,11 @@ async def test_batch_cancel_sends_the_ids_in_order_and_reads_each_result(oco_cli
     ]
 
 
-@pytest.mark.parametrize("request_id", [None, "", "  "])
-async def test_batch_cancel_without_a_request_id_sends_a_generated_one(
-    oco_client, request_id
-) -> None:
+async def test_batch_cancel_without_a_request_id_sends_a_generated_one(oco_client) -> None:
     client, server = oco_client
     server.answers["BatchCancelTriggers"] = _batch_answer
     for _ in range(2):
-        await client.triggers.batch_cancel(trigger_ids=[TP_ID, SL_ID], request_id=request_id)
+        await client.triggers.batch_cancel(trigger_ids=[TP_ID, SL_ID])
     ids = [request.request_id for request in server.requests("BatchCancelTriggers")]
     assert all(re.fullmatch(r"trg-cancel-[0-9a-f]{12}", value) for value in ids), ids
     assert ids[0] != ids[1]

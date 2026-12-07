@@ -6,11 +6,7 @@ from typing import Any
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.contract_limits import contract_string_max_bytes
-from polyester.codecs.correlation_id import (
-    REQUEST_ID_MAX_LEN,
-    check_correlation_id,
-    optional_request_id,
-)
+from polyester.codecs.correlation_id import exact_request_id
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
 from polyester.codecs.scalars import (
     INT64_MAX,
@@ -298,7 +294,7 @@ def batch_cancel_triggers_to_proto(
             )
         ids.append(parsed)
     proto = triggers_pb2.BatchCancelTriggersRequest(
-        request_id=optional_request_id(request_id) or f"trg-cancel-{uuid.uuid4().hex[:12]}",
+        request_id=exact_request_id(request_id, "trg-cancel"),
         trigger_ids=ids,
     )
     if sub_account_id is not None:
@@ -346,13 +342,9 @@ def cancel_all_triggers_to_proto(
     """
     if not isinstance(dry_run, bool):
         raise PolyesterValidationError("dry_run must be a bool")
-    if request_id is None:
-        key = f"trg-cancel-all-{uuid.uuid4().hex[:12]}"
-    elif isinstance(request_id, str):
-        key = check_correlation_id(request_id, "request_id", REQUEST_ID_MAX_LEN)
-    else:
-        raise PolyesterValidationError("request_id must be a string")
-    proto = triggers_pb2.CancelAllTriggersRequest(request_id=key, dry_run=dry_run)
+    proto = triggers_pb2.CancelAllTriggersRequest(
+        request_id=exact_request_id(request_id, "trg-cancel-all"), dry_run=dry_run
+    )
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     # A str, raw bytes or mapping is refused, never iterated: b"\x01" is not pair 1.

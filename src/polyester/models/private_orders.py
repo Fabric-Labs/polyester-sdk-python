@@ -96,6 +96,11 @@ class PrivateOrdersStale:
     rest of the view is current and units keep arriving. Empty when the whole
     view is behind and when ``stale`` is ``False``. A later stale event
     replaces the earlier one's IDs.
+
+    A reconnect or resubscribe keeps the view stale: ``PrivateOrdersConnected``
+    does not clear it. ``False`` comes once the server reports the view
+    current, or with the resumed subscription's ``PrivateOrdersReady`` when the
+    server reported nothing behind before it. Each change is delivered once.
     """
 
     stale: bool

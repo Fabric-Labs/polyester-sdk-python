@@ -3120,7 +3120,12 @@ async with subscription:
 - `PrivateOrdersStale(stale=True)` means the account's live view is
   temporarily behind; it recovers by itself. When only some orders are
   behind, `order_ids` lists them (public IDs, ascending) and the rest of the
-  view is current; it is empty when the whole view is behind.
+  view is current; it is empty when the whole view is behind. A reconnect
+  keeps it stale: `PrivateOrdersConnected` clears nothing, and the cached rows
+  it named stay behind until `PrivateOrdersStale(stale=False)`. That comes
+  when the server reports the view current, or with the resumed
+  subscription's `PrivateOrdersReady` if the server reported nothing behind
+  before it.
 - Recoverable failures arrive as `PrivateOrdersError` events and through
   `set_on_error(...)`. A failure that ends the stream (a refused token, a
   revoked permission, close code 4400 or 4403) is raised from iteration, with

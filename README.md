@@ -150,12 +150,12 @@ camelCase, enums their names, times RFC 3339, and IDs public IDs. A wallet
 sign-in is a `"session"` event, `"created"` or `"failed"`. Guard signer
 (`"guard_signer"`), withdraw and internal transfer whitelist
 (`"withdraw_whitelist"`, `"internal_transfer_whitelist"`), auto-withdraw rule
-(`"auto_withdraw_rule"`) and bridge deposit (`"bridge_deposits"`) events appear
-as each kind is recorded, with `details` under `"guardSigner"`, `"whitelist"`,
-`"autoWithdrawRule"` or `"bridgeDeposits"`; a change the chain confirms carries
-its transaction under `"chain"`, whose `blockTime` can be earlier than the
-event's `created_at`. An API key needs
-`READ_ACCOUNT_ACTIVITY`.
+(`"auto_withdraw_rule"`) and bridge deposit (`"bridge_deposits"`) events carry
+`details` under `"guardSigner"`, `"whitelist"`, `"autoWithdrawRule"` or
+`"bridgeDeposits"`; a change the chain confirms carries its transaction under
+`"chain"`, whose `blockTime` can be earlier than the event's `created_at`. A
+filter on a category or action the API does not record returns no events. An
+API key needs `READ_ACCOUNT_ACTIVITY`.
 
 Private streams require an Account ID and the corresponding API-key permission.
 A successful subscribe call means the token exchange and realtime handshake
@@ -2467,6 +2467,8 @@ idempotency_key=...)` converts it; `get` and `list` / `iter_conversions` read
 conversions. A selection with a balance that does not convert is refused whole
 with `ERROR_CODE_DUST_NOT_ELIGIBLE`, and the error message names each refused
 asset ID; a selected asset the account does not hold reads `"no_balance"`.
+The per-balance reasons (`transfer.v1.DustNotEligibleDetail`) are not exposed
+on the SDK's API error; read the refused IDs from the message.
 Amounts are exact `AssetAmount`s, and USD values and prices exact `Decimal`s.
 Listing needs `READ_BALANCES`; the rest needs `CONVERT_DUST`, which an API key's
 policy (and a sub-account's) must grant explicitly.

@@ -166,7 +166,9 @@ class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
         quote then lists, prices and pays only the selected balances. When
         any selected balance does not convert, the whole quote is refused
         with ``ERROR_CODE_DUST_NOT_ELIGIBLE``, and the error message names
-        every refused asset ID.
+        every refused asset ID. The per-balance reasons
+        (``transfer.v1.DustNotEligibleDetail``) are not exposed on the SDK's
+        API error; read the refused IDs from the message.
         """
         request = dust_pb2.QuoteDustConversionRequest(
             target_asset_id=exact_integer(

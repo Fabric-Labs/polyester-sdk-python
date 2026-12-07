@@ -455,6 +455,15 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         can reconcile after an ambiguous failure. Look up that id before
         creating again; a second create with the same id is a conflict if the
         first attempt admitted.
+
+        A market order on a symbol the exchange does not list is refused with
+        ``ERROR_CODE_UNKNOWN_SYMBOL`` before any quote code such as
+        ``ERROR_CODE_MARKET_PRICE_UNAVAILABLE``; a disabled or halted pair
+        answers ``ERROR_CODE_PAIR_DISABLED`` or ``ERROR_CODE_MARKET_HALTED``
+        first, too. An order whose attached take-profit or stop-loss market
+        exit has no positive protection price at its trigger price (its
+        slippage cap leaves none) is refused at creation with
+        ``ERROR_CODE_MAX_SLIPPAGE_INVALID``, for a sell as for a buy.
         """
         normalized = normalize_create_order_request(request, **kwargs)
         normalized = msgspec.structs.replace(

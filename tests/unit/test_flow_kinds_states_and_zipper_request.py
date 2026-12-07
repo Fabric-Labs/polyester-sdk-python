@@ -13,11 +13,13 @@ from google.protobuf import json_format
 from google.protobuf.message import Message
 
 from polyester import AsyncPolyester
+from polyester.codecs.contract_limits import contract_repeated_items
 from polyester.codecs.realtime_decode import decode_flow_detail_bytes, decode_flow_summary_bytes
 from polyester.codecs.wire_decode import decode_lifecycle_flow
 from polyester.errors import PolyesterValidationError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2 as lr
 from polyester.gen.chain.lifecycle.v1 import types_pb2
+from polyester.services.lifecycle import FLOW_FILTER_MAX_VALUES
 from tests.hardening_support import (
     HttpScript,
     MockHttpServer,
@@ -150,6 +152,27 @@ async def test_out_of_contract_selections_are_refused_before_sending(method, kwa
         with pytest.raises(PolyesterValidationError):
             await getattr(client.lifecycle, method)(**kwargs)
     assert requests == []
+
+
+@pytest.mark.parametrize("request_type", [lr.ListFlowsRequest, lr.ListAccountFlowsRequest])
+@pytest.mark.parametrize("field", ["flow_kinds", "flow_states"])
+def test_the_one_limit_is_each_filter_fields_own_max_items(request_type, field) -> None:
+    # The SDK reads its limit from one field and checks all four with it:
+    # each field's own contract rule must be that limit.
+    assert contract_repeated_items(request_type, field)[1] == FLOW_FILTER_MAX_VALUES
+
+
+@pytest.mark.parametrize("method", ["list_flows", "list_account_flows"])
+@pytest.mark.parametrize("field", ["flow_kinds", "flow_states"])
+async def test_each_filter_takes_exactly_the_limit(method, field) -> None:
+    label = {"flow_kinds": "deposit", "flow_states": "failed"}[field]
+    async with _client(_ok(lr.ListFlowsResponse())) as (client, requests):
+        await getattr(client.lifecycle, method)(**{field: [label] * FLOW_FILTER_MAX_VALUES})
+        with pytest.raises(PolyesterValidationError):
+            await getattr(client.lifecycle, method)(
+                **{field: [label] * (FLOW_FILTER_MAX_VALUES + 1)}
+            )
+    assert len(requests) == 1
 
 
 @pytest.mark.parametrize("old", ["flow_kind", "flow_state"])

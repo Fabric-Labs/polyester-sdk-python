@@ -272,21 +272,26 @@ def rest_verdict(
     outcome_code: str = "",
 ) -> str:
     """How a REST problem answer reads: ``UNKNOWN``, ``DEFINITE`` or ``RETRY``.
-    ``outcome_code`` is the ``_OUTCOME_UNKNOWN`` code the answer names
-    elsewhere (a ConnectRPC message or detail at 504)."""
+    ``outcome_code`` is the ``_OUTCOME_UNKNOWN`` code a 504 answer names
+    elsewhere (a typed detail), and ``message`` its ConnectRPC message: both
+    are read only at 504."""
     if is_placeholder_code(code):
         code = ""
     package = procedure_package(procedure)
     service_code = bool(package) and names_code(package, code)
     final = service_code and is_final_order_code(package, code)
     if status == 504:
-        if outcome_code or code.endswith("_OUTCOME_UNKNOWN"):
+        if (
+            outcome_code
+            or code.endswith("_OUTCOME_UNKNOWN")
+            or message.strip().endswith("_OUTCOME_UNKNOWN")
+        ):
             return UNKNOWN
         return DEFINITE if final else UNKNOWN
     recognised = is_contract_rest_code(code)
     form = bool(code) and _REST_CODE_FORM.fullmatch(code) is not None
     bare = bare_code(code)
-    if code.endswith("_OUTCOME_UNKNOWN") or message.strip().endswith("_OUTCOME_UNKNOWN"):
+    if code.endswith("_OUTCOME_UNKNOWN"):
         return UNKNOWN
     if service_code and is_generic_outcome_unknown(package, code):
         return UNKNOWN
@@ -317,6 +322,8 @@ def rest_verdict(
     if status in (401, 403) and (recognised or code == "PERMISSION_DENIED" or is_auth_code(code)):
         return DEFINITE
     if violations and recognised:
+        if _rest_auth_temporarily_unavailable(code):
+            return RETRY
         return _rest_retry(service_code, package, code, answer_code(status))
     if recognised and status == 501:
         return DEFINITE

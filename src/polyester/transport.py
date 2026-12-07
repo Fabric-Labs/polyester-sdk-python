@@ -98,8 +98,14 @@ class GatewayProblemError(ConnectError):
         timestamp_window: object | None = None,
         history_available_from: object | None = None,
         claim_id: str = "",
+        outcome_code: str = "",
+        answer_message: str = "",
     ) -> None:
         super().__init__(code, problem_code)
+        # At a 504, the outcome-unknown code the answer names (its code, its
+        # message or a typed detail) and the ConnectRPC message it sent.
+        self.outcome_code = outcome_code
+        self.answer_message = answer_message
         # A CLAIM_OUTCOME_UNKNOWN problem's ``claim_id``, when sent.
         self.claim_id = claim_id
         # A STATEMENT_HISTORY_UNAVAILABLE problem's ``historyAvailableFrom``,
@@ -344,6 +350,10 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
                 unreadable.malformed = True  # type: ignore[attr-defined]
             raise unreadable
         details = decoded
+    elif isinstance(body, dict) and status == 504:
+        # A 504 problem's typed details are read for an outcome-unknown code,
+        # which comes before any code the problem names.
+        details = _connect_error_details(body.get("details")) or []
     if status == 504:
         # The HTTP status decides outcome certainty first. A 504 never proves
         # a refusal: the API answers it only where a write's outcome is
@@ -376,6 +386,8 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             Code.DEADLINE_EXCEEDED if deadline else Code.UNAVAILABLE,
             retry_after,
             claim_id=_typed_claim_id(details),
+            outcome_code=outcome,
+            answer_message=str((body.get("message") if isinstance(body, dict) else None) or ""),
         )
     if has_connect_code:
         # These say nothing a 401 or 403 doesn't already say better.
@@ -495,6 +507,8 @@ def _raise_problem(
     retry_after: float | None,
     *,
     claim_id: str = "",
+    outcome_code: str = "",
+    answer_message: str = "",
 ) -> NoReturn:
     if not isinstance(body, dict):
         body = {}
@@ -525,6 +539,8 @@ def _raise_problem(
         ),
         detail=detail if isinstance(detail, str) else "",
         claim_id=claim_id,
+        outcome_code=outcome_code,
+        answer_message=answer_message,
         violations=(
             [item for item in violations if isinstance(item, dict)]
             if isinstance(violations, list)

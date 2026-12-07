@@ -1560,3 +1560,173 @@ async def test_a_null_detail_is_a_malformed_answer_with_an_unknown_outcome(https
     )
     assert mutation_outcome_unknown(error), repr(error)
     assert not is_retryable_error(error)
+
+
+# A REST problem with field violations.
+
+VIOLATIONS = [{"fieldPath": "order.price", "ruleId": "required", "message": "m"}]
+ANY_PATHS = [
+    MONEY_WRITES["orders"],
+    MONEY_WRITES["withdraw"],
+    "auth.v1.AuthService/AcceptTerms",
+    "marketdata.v1.MarketDataService/GetCandles",
+]
+
+
+@pytest.mark.parametrize("path", ANY_PATHS)
+@pytest.mark.parametrize("violations", [False, True])
+@pytest.mark.parametrize("status", [400, 404, 409, 422, 429])
+async def test_auth_temporarily_unavailable_problem_at_a_4xx_is_retryable(
+    httpserver, path, violations, status
+):
+    body: dict = {"code": "AUTH_TEMPORARILY_UNAVAILABLE", "status": status, "detail": "d"}
+    if violations:
+        body["violations"] = VIOLATIONS
+    error = await _answer(httpserver, path, status, body, content_type="application/problem+json")
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize("path", ANY_PATHS)
+@pytest.mark.parametrize("status", [500, 501])
+async def test_auth_temporarily_unavailable_problem_with_violations_at_500_or_501_is_retryable(
+    httpserver, path, status
+):
+    body = {
+        "code": "AUTH_TEMPORARILY_UNAVAILABLE",
+        "status": status,
+        "detail": "d",
+        "violations": VIOLATIONS,
+    }
+    error = await _answer(httpserver, path, status, body, content_type="application/problem+json")
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize(
+    "service,name,retryable",
+    [
+        ("orders", "BAD_PRICE", False),
+        ("orders", "MIN_QTY", False),
+        ("withdraw", "INSUFFICIENT_FUNDS", False),
+        ("orders", "ACCOUNT_REPAIRING", True),
+        ("triggers", "ACCOUNT_REPAIRING", True),
+    ],
+)
+async def test_a_recognised_code_with_violations_at_500_is_a_refusal(
+    httpserver, service, name, retryable
+):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        500,
+        {"code": name, "status": 500, "detail": "d", "violations": VIOLATIONS},
+        content_type="application/problem+json",
+    )
+    _assert_definite(error, retryable=retryable)
+
+
+@pytest.mark.parametrize(
+    "service,name",
+    [
+        ("orders", "BAD_PRICE"),
+        ("orders", "ACCOUNT_REPAIRING"),
+        ("withdraw", "INSUFFICIENT_FUNDS"),
+    ],
+)
+async def test_an_own_code_with_violations_at_502_is_outcome_unknown(httpserver, service, name):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        502,
+        {"code": name, "status": 502, "detail": "d", "violations": VIOLATIONS},
+        content_type="application/problem+json",
+    )
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error)
+
+
+# A REST 504: an outcome-unknown code the answer names anywhere comes before a
+# final order code.
+
+FINAL_NAMES = [
+    "ORDER_SEQUENCE_EXHAUSTED",
+    "TRIGGER_FIRE_LIMIT_REACHED",
+    "ACCOUNT_RESERVATION_LIMIT_REACHED",
+    "TRIGGER_LIMIT_EXCEEDED",
+    "QUICKSWAP_CAPACITY_REACHED",
+]
+OUTCOME_DETAILS = [
+    ("orders", "ORDER_CREATE_OUTCOME_UNKNOWN"),
+    ("orders", "TRIGGER_CREATE_OUTCOME_UNKNOWN"),
+    ("claims", "CLAIM_OUTCOME_UNKNOWN"),
+]
+
+
+@pytest.mark.parametrize("service", ["orders", "triggers"])
+@pytest.mark.parametrize("final", FINAL_NAMES)
+@pytest.mark.parametrize("detail_service,outcome", OUTCOME_DETAILS)
+async def test_a_final_code_problem_at_504_with_an_outcome_unknown_detail_is_outcome_unknown(
+    httpserver, service, final, detail_service, outcome
+):
+    detail = _detail(detail_service, outcome)
+    if detail_service == "claims":
+        detail.claim_id = "claim-1"
+    body = {
+        "code": final,
+        "status": 504,
+        "detail": "d",
+        "details": _connect_body(detail)["details"],
+    }
+    error = await _answer(
+        httpserver, MONEY_WRITES[service], 504, body, content_type="application/problem+json"
+    )
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error)
+    assert getattr(error, "code", None) == f"ERROR_CODE_{outcome}", repr(error)
+    if detail_service == "claims":
+        assert getattr(error, "claim_id", None) == "claim-1"
+
+
+@pytest.mark.parametrize("service", ["orders", "triggers"])
+@pytest.mark.parametrize("final", FINAL_NAMES)
+async def test_a_final_code_problem_at_504_with_an_outcome_unknown_message_is_outcome_unknown(
+    httpserver, service, final
+):
+    body = {
+        "code": final,
+        "status": 504,
+        "detail": "d",
+        "message": "ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN",
+    }
+    error = await _answer(
+        httpserver, MONEY_WRITES[service], 504, body, content_type="application/problem+json"
+    )
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error)
+
+
+@pytest.mark.parametrize("service", ["orders", "triggers"])
+@pytest.mark.parametrize("final", FINAL_NAMES)
+async def test_a_final_code_problem_at_504_alone_is_a_final_refusal(httpserver, service, final):
+    error = await _answer(
+        httpserver,
+        MONEY_WRITES[service],
+        504,
+        {"code": final, "status": 504, "detail": "d"},
+        content_type="application/problem+json",
+    )
+    _assert_definite(error, retryable=False)
+
+
+@pytest.mark.parametrize("status", [400, 409, 429, 500, 503])
+async def test_an_outcome_unknown_message_is_read_only_at_504(httpserver, status):
+    # Away from a 504 a problem's code decides, not its message.
+    body = {
+        "code": "ORDER_SEQUENCE_EXHAUSTED",
+        "status": status,
+        "detail": "d",
+        "message": "ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN",
+    }
+    error = await _answer(
+        httpserver, MONEY_WRITES["orders"], status, body, content_type="application/problem+json"
+    )
+    _assert_definite(error, retryable=False)

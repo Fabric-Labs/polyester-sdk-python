@@ -111,8 +111,7 @@ async def test_contract_unavailable_is_known_refusal(httpserver, case, shape):
         body,
     )
     # Orders UNAVAILABLE can follow a write the service already forwarded, so
-    # it leaves the outcome unknown however it arrives; the contract will
-    # split it into precise outcome-unknown codes.
+    # it leaves the outcome unknown however it arrives.
     unknown = shape == "rest502" or name == "UNAVAILABLE"
     assert is_retryable_error(error) is (case["retryable"] and not unknown)
     assert mutation_outcome_unknown(error) is unknown

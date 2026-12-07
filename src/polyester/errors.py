@@ -1095,11 +1095,13 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
     ``ERROR_CODE_QUICKSWAP_CAPACITY_REACHED``,
     ``ERROR_CODE_ACCOUNT_RESERVATION_LIMIT_REACHED`` and
     ``ERROR_CODE_TRIGGER_LIMIT_EXCEEDED``) from the orders or triggers service,
-    under every ConnectRPC code and HTTP status; for a code the answering
-    service does not define answered ConnectRPC ``aborted`` or with an HTTP
-    4xx other than 401 and 403; and for every other refusal, rate limits and
-    a timestamp skew included. Read the order or trigger back before
-    retrying.
+    under every ConnectRPC code and HTTP status (named in a ConnectRPC message
+    alone, which names no service, not under ``unavailable``, ``internal``,
+    ``unknown``, ``data_loss``, ``canceled`` or ``deadline_exceeded``); for a
+    code the answering service does not define answered ConnectRPC
+    ``aborted`` or with an HTTP 4xx other than 401 and 403; and for every
+    other refusal, rate limits and a timestamp skew included. Read the order
+    or trigger back before retrying.
     """
     known = getattr(err, "_outcome_known", None)
     if known is not None:

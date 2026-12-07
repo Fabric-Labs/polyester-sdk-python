@@ -3889,8 +3889,9 @@ the answer has always raised.
    too.
 10. An authentication answer: a refusal. A timestamp skew is retryable.
 11. Field violations with a recognised code: a refusal, retryable only for
-    `ACCOUNT_REPAIRING` and `REQUEST_DEADLINE_EXCEEDED` from the orders or
-    triggers service.
+    `AUTH_TEMPORARILY_UNAVAILABLE`, for `ACCOUNT_REPAIRING` and
+    `REQUEST_DEADLINE_EXCEEDED` from the orders or triggers service, and for
+    `DUST_BUSY` from the internal transfer service.
 12. A code answered ConnectRPC `aborted` or HTTP 409: a refusal, not
     retryable, of any service. Re-read, then decide. The exceptions are the
     steps above and the codes the contract marks retryable: claims
@@ -3934,8 +3935,11 @@ These behave the same on REST, typed Connect and code-only Connect messages.
 The resource codes without retry guidance are `ORDER_SEQUENCE_EXHAUSTED`,
 `TRIGGER_FIRE_LIMIT_REACHED`, `QUICKSWAP_CAPACITY_REACHED`,
 `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`: outcome known,
-non-retryable, including message-only responses, and from the orders or
-triggers service at every status (step 4 above).
+non-retryable, and from the orders or triggers service at every status (step 4
+above). A ConnectRPC message alone names no service: there a final code is
+known only under a ConnectRPC code other than `unavailable`, `internal`,
+`unknown`, `data_loss`, `canceled` and `deadline_exceeded`, which leave the
+outcome unknown.
 
 A plain REST gateway 504 raises `PolyesterServerError` with `status_code == 504`:
 `is_retryable_error` is false and `mutation_outcome_unknown` is true. The

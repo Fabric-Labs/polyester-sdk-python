@@ -784,7 +784,9 @@ def _verdict(exc: ConnectError) -> str | None:
             exc.http_status,
             exc.problem_code,
             getattr(exc, "procedure", "") or "",
+            message=exc.answer_message,
             violations=bool(exc.violations),
+            outcome_code=exc.outcome_code,
         )
     return connect_verdict(
         exc.code.value,

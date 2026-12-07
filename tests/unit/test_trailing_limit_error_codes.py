@@ -3,15 +3,22 @@ codes, rule IDs and field paths (contract note 1812Z)."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
 from polyester import Price
-from polyester.codecs.orders import modify_order_to_proto, order_intent_from_request
+from polyester.codecs.orders import (
+    modify_order_to_proto,
+    order_intent_from_request,
+    risk_policy_from_dict,
+)
 from polyester.errors import PolyesterValidationError
 from polyester.models import AttachedRisk, ClientOrderId, CreateOrderRequest
 from polyester.models.trading import TrailingStop
+from polyester.pure import polyester as pure
+from tests.unit.pure_equivalence import MARKET
 
 CREATE_PATH = "order.attached_risk.trailing_stop.limit_price_ticks"
 
@@ -83,3 +90,87 @@ def test_sdk_only_validation_errors_carry_no_code() -> None:
         _create("sell", {})
     assert caught.value.code is None
     assert caught.value.violations == []
+
+
+# Every maximum that is not positive reads as limit_price="0" does on a
+# selling order, however it is given: decimal string, Decimal, Price or ticks.
+NOT_POSITIVE = [
+    {"limit_price": "0"},
+    {"limit_price": Decimal("0")},
+    {"limit_price": Price.from_ticks(0)},
+    {"limit_price": "-1"},
+    {"limit_price": "-0"},
+    {"limit_price": " -0.5 "},
+    {"limit_price": Decimal("-1")},
+    {"limit_price_ticks": 0},
+    {"limit_price_ticks": "0"},
+    {"limit_price_ticks": -1},
+    {"limit_price_ticks": "-1"},
+    {"limitPriceTicks": -1},
+]
+
+
+def _sell_risk(maximum: dict[str, Any]) -> Any:
+    return risk_policy_from_dict(
+        {"trailing_stop": {"trailing_distance_bps": 100, **maximum}},
+        symbol="BTC-USDT",
+        side="sell",
+        risk_field="order.attached_risk",
+    )
+
+
+@pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
+def test_a_maximum_that_is_not_positive_on_a_sell_is_buy_required(maximum: dict[str, Any]) -> None:
+    for encode in (_sell_risk, lambda m: _create("sell", {"trailing_distance_bps": 100, **m})):
+        with pytest.raises(PolyesterValidationError, match="must be positive") as caught:
+            encode(maximum)
+        assert caught.value.code == "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"
+        [violation] = caught.value.violations
+        assert (violation.field_path, violation.rule_id) == (CREATE_PATH, "buy_required")
+
+
+@pytest.mark.parametrize("maximum", [{"limit_price_ticks": 0}, {"limit_price": "-1"}], ids=repr)
+def test_pure_py_codes_a_maximum_that_is_not_positive(maximum: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="must be positive") as caught:
+        pure.orders.create(
+            MARKET,
+            side="sell",
+            order_type="limit",
+            qty="0.01",
+            price="39000",
+            attached_risk={"trailing_stop": {"trailing_distance_bps": 100, **maximum}},
+        )
+    assert getattr(caught.value, "code", None) == "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"
+
+
+# A maximum that does not parse keeps its own uncoded error.
+@pytest.mark.parametrize(
+    ("maximum", "message"),
+    [
+        ({"limit_price": "abc"}, "limit_price must be a valid decimal string"),
+        ({"limit_price": "-abc"}, "limit_price must be a valid decimal string"),
+        ({"limit_price_ticks": "abc"}, "limit_price_ticks must be an integer"),
+        ({"limit_price_ticks": "-1.5"}, "limit_price_ticks must be an integer"),
+        ({"limit_price_ticks": 1.5}, "limit_price_ticks must be an integer"),
+        ({"limit_price_ticks": True}, "limit_price_ticks must be an integer"),
+    ],
+    ids=repr,
+)
+def test_a_malformed_maximum_keeps_its_error(maximum: dict[str, Any], message: str) -> None:
+    with pytest.raises(PolyesterValidationError, match=message) as caught:
+        _sell_risk(maximum)
+    assert caught.value.code is None
+    assert caught.value.violations == []
+
+
+@pytest.mark.parametrize(
+    ("maximum", "ticks"),
+    [
+        ({"limit_price": "30000"}, 30_000_000_000_000),
+        ({"limit_price_ticks": 3_000_000_000_000_000}, 3_000_000_000_000_000),
+        ({"limit_price_ticks": "1"}, 1),
+    ],
+    ids=repr,
+)
+def test_a_positive_maximum_on_a_sell_still_encodes(maximum: dict[str, Any], ticks: int) -> None:
+    assert _sell_risk(maximum).trailing_stop.limit_price_ticks == ticks

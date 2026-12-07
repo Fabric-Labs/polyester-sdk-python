@@ -795,10 +795,17 @@ def polyester(
     return data[keys[0]] if keys else None
 
   # A value as encoded: numbers and prices by value, names in any case or
-  # synonym, objects field by field.
+  # synonym, objects field by field: two spellings in one must agree.
   def _norm(v):
     if isinstance(v, dict):
-      return {str(k).replace("_", "").lower(): _norm(v[k]) for k in v if v[k] is not None}
+      folded, named = {}, {}
+      for k in v:
+        if v[k] is not None:
+          key, value = str(k).replace("_", "").lower(), _norm(v[k])
+          if key in folded and folded[key] != value:
+            raise _err(f"{named[key]} and {k} differ; pass one")
+          folded[key], named[key] = value, k
+      return folded
     v = v.as_decimal() if _is(v, "price") else v
     if isinstance(v, str):
       v = v.strip().lower()
@@ -1202,21 +1209,16 @@ def polyester(
     most = _first(data, "limit_price_ticks")
     if limit is not None and most is not None:
       raise _err("trailing_stop accepts limit_price or limit_price_ticks, not both")
+    # Not positive, however it is given, is the server's buy_required.
+    name, neg = "limit_price_ticks", False
     if limit is not None:
-      most = _exit_price(
-        limit,
-        f"{field}.limit_price",
-        symbol,
-        f"{risk_field}.trailing_stop.limit_price_ticks",
-        False,
-      )
-      if most <= 0:
-        raise _trailing_limit_error(
-          f"{field}.limit_price must be positive", _BUY_REQUIRES_LIMIT, "buy_required", risk_field
-        )
+      name, (limit, neg) = "limit_price", _unsigned_price(limit)
+      most = _exit_price(limit, f"{field}.{name}", symbol, f"{risk_field}.trailing_stop.{name}_ticks", False)
     elif most is not None:
-      most = _tick_count(most, "limit_price_ticks")
-    most = most or 0
+      most = _small_int(most, name)
+    if most is not None and (neg or most <= 0):
+      raise _trailing_limit_error(f"{field}.{name} must be positive", _BUY_REQUIRES_LIMIT, "buy_required", risk_field)
+    most = most and _tick_count(most, "limit_price_ticks")
     if most and active > most:
       raise _trailing_limit_error(
         f"{field}.limit_price must be at least activation_price",
@@ -1682,16 +1684,20 @@ def polyester(
     twap["marketIoc"] = _market_slippage(slip_ticks, slip_bps, _max_slippage_bps_for_side(side))
     return twap
 
+  # A price without its sign, and whether it had one.
+  def _unsigned_price(price):
+    if isinstance(price, _Decimal) and price.is_finite() and price < 0:
+      return -price, True
+    if isinstance(price, str) and price.isascii() and _re.match(r"-[0-9]", price.strip()):
+      return price.strip()[1:], True
+    return price, False
+
   def _pov(wire_side, symbol, price, rate, duration):
     # Its slices are limit IOC orders at its limit price, which it requires.
     if price is None:
       raise _err("limit_price is required for a pov", _POV_PRICE_REQUIRED)
     # A negative price is not positive; one that does not parse is BAD_PRICE.
-    neg = isinstance(price, _Decimal) and price.is_finite() and price < 0
-    if neg:
-      price = -price
-    elif isinstance(price, str) and price.isascii() and _re.match(r"-[0-9]", price.strip()):
-      price, neg = price.strip()[1:], True
+    price, neg = _unsigned_price(price)
     ticks = _coded(_BAD_PRICE, _resolve_price_ticks, price, "limit_price", symbol)
     if neg or ticks <= 0:
       raise _err("limit_price must be positive for a pov", _POV_PRICE_REQUIRED)

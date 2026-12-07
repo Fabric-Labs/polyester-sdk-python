@@ -195,36 +195,29 @@ AUTH_SOCIAL_CHANGE_LIMIT_REACHED = "AUTH_SOCIAL_CHANGE_LIMIT_REACHED"
 # covers codes added to the enum later.
 _OUTCOME_UNKNOWN_SUFFIX = "_OUTCOME_UNKNOWN"
 
-# Generic codes a service can still answer after it already forwarded a write,
-# so they leave a mutation's outcome unknown on any call; keyed by the protobuf
-# package of the service that answered, by code name without ``ERROR_CODE_``.
-# The contract will split them into precise ``*_OUTCOME_UNKNOWN`` codes. Until
-# then, send such a write again only with the same request or idempotency key.
-# Any other service's code of the same name is a definite answer.
+# Generic codes a service can answer after it already forwarded a write, so
+# they leave a mutation's outcome unknown, at any status and on any call. Keyed
+# by the protobuf package of the service that answered, by code name without
+# ``ERROR_CODE_``. Send such a write again only with the same request or
+# idempotency key. Another service's code of the same name keeps its own
+# reading. INTERNAL_ERROR: "the request failed because of an unexpected server
+# error", so the server can't say whether a write applied.
 _GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
-    "orders.v1": frozenset({"UNAVAILABLE", "UPSTREAM_ERROR"}),
-    "chain.withdraw.v1": frozenset({"SERVICE_UNAVAILABLE"}),
-    "transfer.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    "orders.v1": frozenset({"UNAVAILABLE", "UPSTREAM_ERROR", "INTERNAL_ERROR"}),
+    "chain.withdraw.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
+    "transfer.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
+    "claims.v1": frozenset({"INTERNAL_ERROR"}),
     "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
 }
 
-# Typed codes answered unavailable (HTTP 503) that the contract says a retry
+# Codes whose own status is unavailable, answered unavailable, that a retry
 # can't help: definite, and not retryable. ACCOUNT_ROUTING_INVALID needs
-# support; the orders resource codes are final limits; a paused claim payout
-# and a QuickSwap without a deposit address were both recorded already.
+# support; a paused claim payout keeps the claim; a QuickSwap without a
+# deposit address is kept, and gets one on its own.
 _FINAL_UNAVAILABLE_CODES: dict[str, frozenset[str]] = {
-    "orders.v1": frozenset(
-        {
-            "ACCOUNT_ROUTING_INVALID",
-            "ORDER_SEQUENCE_EXHAUSTED",
-            "TRIGGER_FIRE_LIMIT_REACHED",
-            "QUICKSWAP_CAPACITY_REACHED",
-            "ACCOUNT_RESERVATION_LIMIT_REACHED",
-            "TRIGGER_LIMIT_EXCEEDED",
-        }
-    ),
+    "orders.v1": frozenset({"ACCOUNT_ROUTING_INVALID"}),
     "claims.v1": frozenset({"CLAIM_PAYOUT_UNAVAILABLE"}),
     "swap.quickswap.v1": frozenset({"ADDRESS_UNAVAILABLE"}),
 }
@@ -272,9 +265,10 @@ class PolyesterError(Exception):
     # service's when that service's contract defines the code.
     _service: str | None = None
 
-    # A contract code answered unavailable (HTTP 503): a typed detail, or a
-    # REST problem code the contract defines. A definite answer that a retry
-    # may change, unless the code itself says otherwise.
+    # A code whose own contract status is unavailable, answered unavailable
+    # (HTTP 503): a typed detail, or a REST problem code the requested
+    # service defines. A definite answer that a retry may change, unless the
+    # code itself says otherwise.
     _typed_unavailable: bool = False
 
 
@@ -471,10 +465,11 @@ class PolyesterServerError(PolyesterTransportError):
     """Raised for server-side failures and any HTTP error that can't prove a refusal.
 
     That is a 5xx, or a 4xx other than 401 and 403 with no code in the
-    contract's form: a gateway or an edge can send those too. A typed code
-    answered unavailable (HTTP 503) is raised as this error too, as the
-    server's decision: :func:`mutation_outcome_unknown` is false for it,
-    unless its code is one a service can answer after it forwarded a write.
+    contract's form: a gateway or an edge can send those too. A code whose
+    own contract status is unavailable, answered unavailable, is raised as
+    this error too, as the service's decision: :func:`mutation_outcome_unknown`
+    is false for it, unless its code is one a service can answer after it
+    forwarded a write.
     ``code`` keeps the answer's code (a 503 problem's ``UPSTREAM_ERROR``, or
     an unrecognised code kept for diagnosis), and ``status_code`` the HTTP
     status. ``retry_after``
@@ -1083,20 +1078,23 @@ def _is_generic_outcome_unknown(err: BaseException) -> bool:
 
 
 def is_retryable_error(err: BaseException) -> bool:
-    """True only when the server decided the request changed nothing and the
-    same request may succeed later.
+    """True only when the request changed nothing and the same request may
+    succeed later.
 
-    A reply that carries one of the contract's typed error codes is the
-    server's decision. It is retryable when its status is unavailable (HTTP
-    503), which says "try again later", unless its contract says a retry
-    can't help (``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, a final orders limit
-    such as ``ERROR_CODE_TRIGGER_LIMIT_EXCEEDED``, claims
-    ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE``, QuickSwap ``ADDRESS_UNAVAILABLE``).
-    Under any other status it is retryable only where its contract says to
-    retry: claims ``ERROR_CODE_CONFLICT`` and
-    ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``, ``AUTH_TEMPORARILY_UNAVAILABLE``,
-    ``ERROR_CODE_ACCOUNT_REPAIRING`` and ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``.
-    Rate limits and a timestamp skew are retryable too.
+    True for a code whose own contract status is unavailable, answered
+    unavailable (ConnectRPC ``unavailable`` with the service's typed detail,
+    or a REST 503 problem whose code the requested service defines), such as
+    ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE``,
+    ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`` or ledger
+    ``ERROR_CODE_UPSTREAM_ERROR``. Not retryable among those, since a retry
+    can't help: ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, claims
+    ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE``, Quick Swap ``ADDRESS_UNAVAILABLE``,
+    and the generic codes for which :func:`mutation_outcome_unknown` is true.
+    Also true, at any status, for claims ``ERROR_CODE_CONFLICT`` and
+    ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``,
+    ``AUTH_TEMPORARILY_UNAVAILABLE``, ``ERROR_CODE_ACCOUNT_REPAIRING`` and
+    ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``, and for rate limits and a
+    timestamp skew.
 
     Never true when :func:`mutation_outcome_unknown` is: read back before
     sending a mutation again. Safe reads may retry explicitly from read
@@ -1126,30 +1124,46 @@ def is_retryable_error(err: BaseException) -> bool:
 def mutation_outcome_unknown(err: BaseException) -> bool:
     """Return whether the server may have applied a failed mutation.
 
-    A reply that carries one of the contract's typed error codes is the
-    server's decision, whatever its HTTP or ConnectRPC status, so its outcome
-    is known: a typed ConnectRPC error detail, a REST problem code the
-    contract defines at a 503, or one in the contract's form at any 4xx (a
-    code this SDK version can't name yet included). Only two kinds of typed
-    code leave
-    the outcome unknown. One is ``*_OUTCOME_UNKNOWN``: the mutation was sent
-    but not confirmed in time. The other is a generic code a service can
-    still answer after it forwarded a write: orders ``ERROR_CODE_UNAVAILABLE``
-    and ``ERROR_CODE_UPSTREAM_ERROR``, and ``SERVICE_UNAVAILABLE`` of withdraw,
-    internal transfer, swap, assistant and strategies. Send such a write again
-    only with the same request or idempotency key. On a read nothing was
-    written, so retrying the read is safe.
+    Authentication codes keep their own reading throughout. A code whose own
+    contract status is unavailable, answered unavailable, is the service's
+    decision, so the outcome is known; so is a code in the
+    contract's form at a 4xx other than 401 and 403, recognised or not. Two
+    kinds of code leave the outcome unknown. ``*_OUTCOME_UNKNOWN``: the mutation
+    was sent but not confirmed in time. And the generic codes a service can
+    answer after it forwarded a write, at any status: orders
+    ``ERROR_CODE_UNAVAILABLE``, ``ERROR_CODE_UPSTREAM_ERROR`` and
+    ``ERROR_CODE_INTERNAL_ERROR`` (on trigger calls too); withdrawal and
+    internal transfer ``ERROR_CODE_SERVICE_UNAVAILABLE`` and
+    ``ERROR_CODE_INTERNAL_ERROR``; claims ``ERROR_CODE_INTERNAL_ERROR``; and
+    Swap, assistant and Strategies ``SERVICE_UNAVAILABLE``. Send such a write
+    again only with the same request or idempotency key. On a read nothing
+    was written, so retrying the read is safe.
 
-    With no typed code the outcome is unknown: a transport failure, a client
-    timeout or deadline, an unavailable or internal answer without a code, a
-    502 or 504 whatever its body names, an answer with no code in the
-    contract's form (other than a 401 or 403), a code this SDK can't name
-    behind a server failure (it may be a precise outcome-unknown code a later
-    contract adds), a bare 404, a malformed success
-    response, and a refused redirect (:class:`PolyesterRedirectError`: the
-    origin that answered with it may have applied the request). Rate limits
-    and a timestamp skew are known refusals. Read the order or trigger back
-    before retrying.
+    Over REST the requested service decides whose code a name is (the
+    triggers service answers with the orders codes). A code it defines,
+    answered with a status other than its own, is an unknown outcome at a
+    5xx and a refusal at a 4xx. A code it does not define, or any code from
+    a procedure no service with typed codes answers, is unrecognised: an
+    unknown outcome at a 5xx and a refusal at a 4xx. Authentication codes
+    keep their own reading on any procedure.
+
+    Over ConnectRPC, a typed detail answered with a status other than its
+    code's own is, under ``unavailable``, an unknown outcome (a rate limit, a
+    price alert's refusal and an orders final limit, such as
+    ``ERROR_CODE_TRIGGER_LIMIT_EXCEEDED``, stay refusals); under ``internal``,
+    ``deadline_exceeded`` or another server failure, the refusal of an
+    orders, withdrawal, internal transfer, ledger, claims or price alert
+    detail and an unknown outcome for any other service's; and under any
+    other status a refusal. A code number this SDK can't name is an unknown
+    outcome behind a server failure and a refusal otherwise.
+
+    Also true for a transport failure, a client timeout or deadline, an
+    answer with no code at a status other than 401 or 403, a REST 502 or 504
+    whatever code its body names, a bare 404, a malformed success response,
+    and a refused redirect (:class:`PolyesterRedirectError`: the origin that
+    answered with it may have applied the request). Rate limits and a
+    timestamp skew are known refusals. Read the order or trigger back before
+    retrying.
     """
     known = getattr(err, "_outcome_known", None)
     if known is not None:

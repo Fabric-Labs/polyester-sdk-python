@@ -45,11 +45,12 @@ async def test_contract_resource_codes(httpserver, case, shape):
                 "value": base64.b64encode(detail.SerializeToString()).decode(),
             }
         ]
-    error = await _rest_error(
+    # The orders service defines these codes.
+    error = await _answer(
         httpserver,
+        "orders.v1.OrdersService/CreateOrder",
         case["status"],
         body,
-        content_type="application/json",
         headers={"Retry-After": "1.25"},
     )
     assert is_retryable_error(error) is case["retryable"]

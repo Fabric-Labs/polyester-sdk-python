@@ -57,16 +57,6 @@ _SERVICE_ERROR_ENUMS: dict[str, EnumDescriptor] = {
 }
 _SERVICE_ALIASES = {"triggers.v1": "orders.v1"}
 
-# REST codes a service with no error enum answers unavailable, by its
-# package: market data and the order book name theirs only in their REST
-# catalogs.
-_REST_ONLY_SERVICE_CODES: dict[str, frozenset[str]] = {
-    "marketdata.v1": frozenset(
-        {"UNAVAILABLE", "UPSTREAM_ERROR", "PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}
-    ),
-    "orderbook.v1": frozenset({"UNAVAILABLE"}),
-}
-
 # Contract REST codes that no generated error enum names.
 _REST_ONLY_CODES = frozenset(
     {
@@ -93,6 +83,65 @@ _REST_ONLY_CODES = frozenset(
         "TRIGGER_ID_REQUIRED",
     }
 )
+
+# The codes whose own contract status is unavailable (ConnectRPC
+# ``unavailable``, HTTP 503), by the package of the service that defines them,
+# without the ``ERROR_CODE_`` prefix: from the contract's code table and each
+# service's documented errors. Market data and the order book define theirs
+# only as REST codes.
+UNAVAILABLE_STATUS_CODES: dict[str, frozenset[str]] = {
+    "orders.v1": frozenset(
+        {
+            "ACCOUNT_ROUTING_INVALID",
+            "FEE_SCHEDULE_UNAVAILABLE",
+            "ORDER_MODIFY_IN_PROGRESS",
+            "ORDER_PLACEMENT_PENDING",
+            "PAIR_BACKLOGGED",
+            "POLICY_UNAVAILABLE",
+            "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
+            "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
+            "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
+            "RATE_LIMIT_POLICY_UNAVAILABLE",
+            "SETTLEMENT_BACKLOGGED",
+            "TRIGGER_CONTROLS_BUSY",
+            "TRIGGER_CONTROL_IN_PROGRESS",
+            "UNAVAILABLE",
+            "UPSTREAM_ERROR",
+        }
+    ),
+    "chain.withdraw.v1": frozenset(
+        {
+            "ACCOUNT_SHARD_UNAVAILABLE",
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "CHAIN_METADATA_UNAVAILABLE",
+            "DESTINATION_VALIDATION_UNAVAILABLE",
+            "FEE_UNAVAILABLE",
+            "SERVICE_UNAVAILABLE",
+            "STEP_UP_UNAVAILABLE",
+            "SUPPLY_UNAVAILABLE",
+        }
+    ),
+    "transfer.v1": frozenset(
+        {
+            "ACCOUNT_SHARD_UNAVAILABLE",
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "SERVICE_UNAVAILABLE",
+            "STEP_UP_UNAVAILABLE",
+        }
+    ),
+    "ledger.read.v1": frozenset({"UPSTREAM_ERROR", "WALLET_RESOLUTION_UNAVAILABLE"}),
+    "claims.v1": frozenset({"CLAIM_TEMPORARILY_UNAVAILABLE", "CLAIM_PAYOUT_UNAVAILABLE"}),
+    "alerts.v1": frozenset({"PRICE_UNAVAILABLE", "SERVICE_UNAVAILABLE"}),
+    "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    "swap.v1": frozenset({"QUOTE_UNAVAILABLE", "SERVICE_UNAVAILABLE"}),
+    "swap.quickswap.v1": frozenset({"ADDRESS_UNAVAILABLE", "QUOTE_UNAVAILABLE"}),
+    "marketoverview.v1": frozenset({"UNAVAILABLE", "UPSTREAM_ERROR"}),
+    "marketdata.v1": frozenset(
+        {"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN", "UNAVAILABLE", "UPSTREAM_ERROR"}
+    ),
+    "orderbook.v1": frozenset({"UNAVAILABLE"}),
+}
 
 
 # An enum's zero value: "no code was provided", never a code of its own.
@@ -154,15 +203,14 @@ def is_auth_only_code(code: str) -> bool:
 def service_names_code(service: str | None, code: str) -> bool:
     """Whether ``service``'s own contract defines the REST problem ``code``."""
     return _service_enum_names(service, code) or code in (
-        _REST_ONLY_SERVICE_CODES.get(service or "", frozenset())
+        UNAVAILABLE_STATUS_CODES.get(service or "", frozenset())
     )
 
 
-def is_status_echo(code: str, service: str | None) -> bool:
-    """Whether a REST ``code`` only echoes the unavailable status: the shared
-    catalog's ``UNAVAILABLE``, from a service with no such code of its own,
-    which any layer can send. It names no decision."""
-    return code == "UNAVAILABLE" and not service_names_code(service, code)
+def is_own_unavailable_code(service: str | None, code: str) -> bool:
+    """Whether ``code`` (with or without ``ERROR_CODE_``) is one of
+    ``service``'s codes whose own contract status is unavailable."""
+    return code.removeprefix("ERROR_CODE_") in UNAVAILABLE_STATUS_CODES.get(service or "", ())
 
 
 def is_placeholder_code(code: object) -> bool:

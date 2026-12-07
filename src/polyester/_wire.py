@@ -14,10 +14,9 @@ from polyester._contract_codes import (
     future_code_label,
     has_future_code,
     is_auth_only_code,
+    is_own_unavailable_code,
     is_placeholder_code,
     is_placeholder_detail,
-    is_recognised_rest_code,
-    is_status_echo,
     service_names_code,
     service_of_procedure,
 )
@@ -103,13 +102,11 @@ def _service_code_name(detail: Message) -> str:
     return value.name if value is not None else future_code_label(detail)
 
 
-def _names_a_code(detail: Message) -> bool:
-    """Whether a decoded detail carries a service's code: a typed answer.
-    Authentication codes keep their own classification."""
-    return (
-        detail.DESCRIPTOR.full_name in _SERVICE_ERROR_ENUMS
-        and detail.DESCRIPTOR.file.package != "auth.v1"
-        and detail.code != 0
+def _own_unavailable_code(detail: Message) -> bool:
+    """Whether a decoded service detail carries a code whose own contract
+    status is unavailable. Authentication codes keep their own reading."""
+    return detail.DESCRIPTOR.full_name in _SERVICE_ERROR_ENUMS and is_own_unavailable_code(
+        detail.DESCRIPTOR.file.package, _service_code_name(detail)
     )
 
 
@@ -137,8 +134,7 @@ _CLAIM_PAYOUT_DELAY_CODES = frozenset(
     {"ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE", "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE"}
 )
 
-# alerts.v1 codes answered unavailable: both changed nothing and are
-# retryable.
+# alerts.v1 codes whose own status is unavailable, raised as server errors.
 _UNAVAILABLE_ALERT_CODES = frozenset({"PRICE_UNAVAILABLE", "SERVICE_UNAVAILABLE"})
 
 
@@ -278,22 +274,28 @@ def _map_gateway_problem(exc: GatewayProblemError):
     """Map a REST problem body the gateway answered instead of a Connect error.
 
     The requested procedure names the service whose contract the problem's
-    code belongs to, when that contract defines it: the same name can be
-    another service's code. A code it does not define names no service.
+    code belongs to: the same name can be another service's code (the
+    triggers service answers with the orders codes). A code that service does
+    not define is unrecognised there, as on a procedure no service with typed
+    codes answers: at a 5xx its outcome is unknown. Authentication codes,
+    which any procedure can answer, keep their own reading.
     """
     service = service_of_procedure(getattr(exc, "procedure", "") or "")
     mapped = _map_rest_problem(exc)
-    if mapped is not None:
-        mapped._service = service if service_names_code(service, exc.problem_code) else None
-        if (
-            exc.http_status == 503
-            and is_recognised_rest_code(exc.problem_code)
-            and not is_auth_only_code(exc.problem_code)
-            and not is_status_echo(exc.problem_code, service)
-        ):
-            # A contract code answered unavailable: the server's decision,
-            # as its typed ConnectRPC detail reads.
-            mapped._typed_unavailable = True
+    if mapped is None or service is None:
+        return mapped
+    mapped._service = service
+    code = exc.problem_code
+    if is_auth_only_code(code) or code.endswith("_OUTCOME_UNKNOWN"):
+        return mapped
+    if not service_names_code(service, code):
+        if exc.http_status >= 500:
+            mapped._outcome_known = False
+        return mapped
+    if exc.http_status == 503 and is_own_unavailable_code(service, code):
+        # A code whose own status is unavailable, answered so: the server's
+        # decision, as its typed ConnectRPC detail reads.
+        mapped._typed_unavailable = True
     return mapped
 
 
@@ -534,8 +536,9 @@ def _map_connect_error(exc: ConnectError):
                 continue
             # The detail's type names whose contract code it carries.
             mapped._service = unpacked.DESCRIPTOR.file.package
-            if exc.code.value == "unavailable" and _names_a_code(unpacked):
-                # A typed code answered unavailable: the server's decision.
+            if exc.code.value == "unavailable" and _own_unavailable_code(unpacked):
+                # A code whose own status is unavailable, answered so: the
+                # server's decision.
                 mapped._typed_unavailable = True
             return mapped
     code = exc.code.value
@@ -615,11 +618,11 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
         if code_name == "SUBACCOUNT_KEY_REFUSED":
             return PolyesterAuthError(error_message, code=code_name, status_code=403)
         if code_name in _UNAVAILABLE_ALERT_CODES:
-            # Read as answered unavailable, whatever the Connect code.
             unavailable = PolyesterServerError(
                 error_message, code=code_name, status_code=503, raw=unpacked
             )
-            unavailable._typed_unavailable = True
+            # PRICE_UNAVAILABLE changed nothing, whatever the Connect code.
+            unavailable._typed_unavailable = code_name == "PRICE_UNAVAILABLE"
             return unavailable
         return PolyesterApiError(error_message, code=code_name, raw=unpacked)
     if full_name in _SERVICE_ERROR_ENUMS:

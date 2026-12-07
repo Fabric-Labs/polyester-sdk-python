@@ -169,6 +169,8 @@ class _Subscription:
     stale_order_ids: tuple[str, ...] = ()
     # The current server subscription reported Ready; reset on every new server subscription.
     ready: bool = False
+    # The current server subscription sent Unavailable; reset on every new server subscription.
+    unavailable_seen: bool = False
     # Subscribe attempts since the subscription last delivered data; drives retry backoff.
     retries: int = 0
     retry_handle: asyncio.TimerHandle | None = None
@@ -826,6 +828,7 @@ class PrivateOrderStream:
         s.seq = 0
         s.staged = None
         s.ready = False
+        s.unavailable_seen = False
         if s.retries > 0:
             self._retry_subscribe(ws, s)
         else:
@@ -929,15 +932,17 @@ class PrivateOrderStream:
             if not s.ready:
                 s.ready = True
                 self._deliver(s, PrivateOrdersReady())
+                # The server sends a still-current Unavailable before Ready: with
+                # none on this subscription, the stale state kept across a resume
+                # is over.
+                if not s.unavailable_seen:
+                    self._set_stale(s, False, ())
         elif kind == "unavailable":
-            stale_order_ids = tuple(stale_order_ids_from_proto(msg.unavailable))
-            s.stale = True
-            s.stale_order_ids = stale_order_ids
-            self._deliver(s, PrivateOrdersStale(stale=True, order_ids=list(s.stale_order_ids)))
+            # Each report names everything still behind: it replaces the last one.
+            s.unavailable_seen = True
+            self._set_stale(s, True, tuple(stale_order_ids_from_proto(msg.unavailable)))
         elif kind == "available":
-            s.stale = False
-            s.stale_order_ids = ()
-            self._deliver(s, PrivateOrdersStale(stale=False))
+            self._set_stale(s, False, ())
         elif kind == "subscribe_expiring":
             self._spawn(self._refresh(ws, s), ws, s)
         elif kind == "unsubscribed":
@@ -966,16 +971,22 @@ class PrivateOrderStream:
         s.sub = sub
         s.seq = 0
         s.ready = False
+        s.unavailable_seen = False
         s.confirmed = True
         self._by_sub[sub] = s
         if s.state != "connected":
             s.state = "connected"
             self._deliver(s, PrivateOrdersConnected())
-        # A new subscription reports Unavailable itself if its view is still behind.
-        if s.stale:
-            s.stale = False
-            s.stale_order_ids = ()
-            self._deliver(s, PrivateOrdersStale(stale=False))
+        # The cached rows are as stale as before: the new subscription's
+        # Unavailable, Available or Ready says what changed.
+
+    def _set_stale(self, s: _Subscription, stale: bool, order_ids: tuple[str, ...]) -> None:
+        """Record the stale state and tell consumers, once per change."""
+        if (stale, order_ids) == (s.stale, s.stale_order_ids):
+            return
+        s.stale = stale
+        s.stale_order_ids = order_ids
+        self._deliver(s, PrivateOrdersStale(stale=stale, order_ids=list(order_ids)))
 
     def _on_snapshot_end(self, ws: ClientConnection, s: _Subscription, end: pb.SnapshotEnd) -> None:
         staged = s.staged

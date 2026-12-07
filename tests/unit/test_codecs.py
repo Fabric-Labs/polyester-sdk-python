@@ -17,7 +17,6 @@ from polyester.codecs.ledger import resolve_balance_range, resolve_equity_group_
 from polyester.codecs.orders import (
     cancel_all_orders_to_proto,
     create_order_to_proto,
-    create_order_to_wire,
     modify_order_to_proto,
     normalize_create_order_request,
 )
@@ -182,25 +181,6 @@ def test_create_order_rejects_gtd_window() -> None:
     )
     with pytest.raises(PolyesterValidationError, match="1 second and 30 days"):
         create_order_to_proto(req, quantity_scale=8)
-
-
-def test_create_order_to_wire_maps_public_strings() -> None:
-    request = normalize_create_order_request(
-        symbol="BTC-USD",
-        side="buy",
-        order_type="limit",
-        tif="gtc",
-        qty="0.1",
-        price="50000",
-    )
-    assert create_order_to_wire(request, quantity_scale=8) == {
-        "symbol": "BTC-USD",
-        "side": "BUY",
-        "order_type": "LIMIT",
-        "timeInForce": "GTC",
-        "qty_scaled": 10_000_000,
-        "limit_price_ticks": 50_000_000_000_000,
-    }
 
 
 def test_datetime_to_timestamp_dict_matches_protobuf_from_datetime() -> None:

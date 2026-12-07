@@ -38,12 +38,8 @@ __all__ = [
 
 
 def __getattr__(name: str):
-    if name in {"create_order_to_wire", "normalize_create_order_request"}:
-        from polyester.codecs.orders import create_order_to_wire, normalize_create_order_request
+    if name == "normalize_create_order_request":
+        from polyester.codecs.orders import normalize_create_order_request
 
-        exports = {
-            "create_order_to_wire": create_order_to_wire,
-            "normalize_create_order_request": normalize_create_order_request,
-        }
-        return exports[name]
+        return normalize_create_order_request
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

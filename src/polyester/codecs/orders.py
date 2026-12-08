@@ -361,16 +361,24 @@ _BATCH_CANCEL_ITEM_KEYS = frozenset({"key", "symbol_id"})
 
 
 @contextmanager
-def batch_item_refusals(index: int) -> Iterator[None]:
+def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
     """Name a refusal raised inside under batch item ``index``.
 
     A :class:`PolyesterValidationError` is raised again with ``items[i].``
     before its message and before each violation's ``field_path``, unless
     they already name the item, as the contract's ``FieldViolation.field_path``
-    does for a whole batch request. The class, code and every other attribute
-    are kept, and the item's own refusal is chained as its cause.
+    does for a whole batch request. A ``field_path`` under ``path_base`` (a
+    single request's ``order.``, where a batch carries the item itself) is
+    named under the item in its place. The class, code and every other
+    attribute are kept, and the item's own refusal is chained as its cause.
     """
     prefix = f"items[{index}]."
+
+    def named_path(path: str) -> str:
+        if path_base and path.startswith(path_base):
+            path = path[len(path_base) :]
+        return prefix + path
+
     try:
         yield
     except PolyesterValidationError as exc:
@@ -379,7 +387,7 @@ def batch_item_refusals(index: int) -> Iterator[None]:
         violations = [
             v
             if v.field_path.startswith(prefix)
-            else msgspec.structs.replace(v, field_path=prefix + v.field_path)
+            else msgspec.structs.replace(v, field_path=named_path(v.field_path))
             for v in exc.violations
         ]
         if named == message and violations == exc.violations:
@@ -478,20 +486,23 @@ def batch_create_orders_to_proto(
         raise PolyesterValidationError("batch_create requires scales for every item")
     seen_client_order_ids: set[str] = set()
     for index, item in enumerate(items):
-        if isinstance(item, CreateOrderRequest):
-            normalized = item
-        else:
-            normalized = normalize_create_order_request(item)
-        if normalized.sub_account_id is not None:
-            raise PolyesterValidationError(
-                "batch_create item scope is unsupported; use the batch-level sub_account_id"
+        # An item's refusal names it under its index, as the contract's
+        # FieldViolation.field_path does: items[i]. in place of order.
+        with batch_item_refusals(index, "order."):
+            if isinstance(item, CreateOrderRequest):
+                normalized = item
+            else:
+                normalized = normalize_create_order_request(item)
+            if normalized.sub_account_id is not None:
+                raise PolyesterValidationError(
+                    "batch_create item scope is unsupported; use the batch-level sub_account_id"
+                )
+            base_scale, quote_scale = (
+                item_scales[index] if item_scales is not None else (quantity_scale, None)
             )
-        base_scale, quote_scale = (
-            item_scales[index] if item_scales is not None else (quantity_scale, None)
-        )
-        intent = order_intent_from_request(
-            normalized, quantity_scale=base_scale, quote_quantity_scale=quote_scale
-        )
+            intent = order_intent_from_request(
+                normalized, quantity_scale=base_scale, quote_quantity_scale=quote_scale
+            )
         client_order_id = intent.client_order_id
         if client_order_id and client_order_id in seen_client_order_ids:
             raise PolyesterValidationError(

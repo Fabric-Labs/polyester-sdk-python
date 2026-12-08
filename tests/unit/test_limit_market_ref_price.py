@@ -75,9 +75,11 @@ async def test_limit_order_refuses_market_client_ref_price_before_sending(
     capture = CaptureUnary(RESPONSES[method])
     service = AsyncOrdersService(MagicMock(), _catalogs(), None)
     order = _order(side, "limit", tif)
+    # A batch item's refusal names the item.
+    item = r"items\[0\]\." if method == "batch_create" else ""
     with (
         patch("polyester.services.orders.unary_auth_decoded", capture),
-        pytest.raises(PolyesterValidationError, match=REFUSAL),
+        pytest.raises(PolyesterValidationError, match=f"^{item}{REFUSAL}$"),
     ):
         if method == "batch_create":
             await service.batch_create(items=[order])  # type: ignore[list-item]
@@ -162,15 +164,18 @@ async def test_market_order_refuses_non_positive_market_client_ref_price_before_
     capture = CaptureUnary(RESPONSES[method])
     service = AsyncOrdersService(MagicMock(), _catalogs(), None)
     order = {**_order(side, "market"), "market_client_ref_price": ref_price}
+    # The refused order is the batch's second item, and its refusal names it.
+    item = "items[1]." if method == "batch_create" else ""
     with (
         patch("polyester.services.orders.unary_auth_decoded", capture),
-        pytest.raises(PolyesterValidationError, match=f"^{refusal}$") as refused,
+        pytest.raises(PolyesterValidationError) as refused,
     ):
         if method == "batch_create":
             await service.batch_create(items=[_order(side, "market"), order])  # type: ignore[list-item]
         else:
             await getattr(service, method)(**order)
     assert capture.calls == 0
+    assert str(refused.value) == f"{item}{refusal}"
     assert refused.value.code == code
 
 

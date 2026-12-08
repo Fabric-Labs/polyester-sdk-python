@@ -111,8 +111,9 @@ async def test_market_order_refuses_non_ioc_tif_before_sending(
     seen: list[object] = []
     client, http = await _client(json_wire, seen)
     try:
+        item = r"items\[0\]\." if method == "batch_create" else ""
         with pytest.raises(
-            PolyesterValidationError, match=f"^tif='{tif}' is only valid for limit orders$"
+            PolyesterValidationError, match=f"^{item}tif='{tif}' is only valid for limit orders$"
         ):
             await _send(client, method, _market(side, tif))
         assert seen == []

@@ -165,6 +165,9 @@ async def test_client_ids_refuse_other_types_before_sending(
     seen = _recording(httpserver)
     send, field = _CALLS[call]
     refusal = field if field == _CREATE_TYPES else f"{field} must be a string"
+    if call.startswith("batch_create") and call.endswith("client_order_id"):
+        # A batch item's refusal names the item.
+        refusal = f"items[0].{refusal}"
     async with _client(httpserver) as client:
         with pytest.raises(PolyesterValidationError, match=rf"^{re.escape(refusal)}$"):
             await send(client, value)

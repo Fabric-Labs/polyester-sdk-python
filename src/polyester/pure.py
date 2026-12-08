@@ -964,19 +964,22 @@ def polyester(
       intent["peg"] = peg
     post_only = request.get("post_only")
     slip_ticks, slip_bps = request.get("max_slippage_ticks"), request.get("max_slippage_bps")
-    ref_price = request.get("market_client_ref_price")
+    name = "market_client_ref_price"
+    ref = request.get(name)
     if order_type == "market":
       # The only market execution is market_ioc; another tif is refused.
-      if request.get("tif") is not None and request["tif"] != "ioc":
+      if request.get("tif") not in (None, "ioc"):
         raise _err(f"tif='{request['tif']}' is only valid for limit orders")
       if post_only:
         raise _err("post_only is only valid for limit GTC or GTD orders")
       if price is not None:
-        raise _err("price is not valid for market orders; use market_client_ref_price for a reservation reference")
+        raise _err(f"price is not valid for market orders; use {name} for a reservation reference")
       market = {}
-      if ref_price is not None:
-        ticks = _resolve_price_ticks(ref_price, "market_client_ref_price", symbol)
-        _put(market, "clientRefPriceTicks", str(ticks) if ticks else "")
+      if ref is not None:
+        ticks = _signed_ticks(ref, _resolve_price_ticks, name, symbol)
+        if ticks <= 0:
+          raise _err(f"{name} must be positive", _BAD_PRICE)
+        market["clientRefPriceTicks"] = str(ticks)
       if slip_ticks is not None and slip_bps is not None:
         raise _err("market_ioc allows at most one of max_slippage_ticks or max_slippage_bps")
       if slip_ticks is not None:
@@ -987,8 +990,8 @@ def polyester(
     else:
       if slip_ticks is not None or slip_bps is not None:
         raise _err("max_slippage_ticks and max_slippage_bps are only valid for market orders")
-      if ref_price is not None:
-        raise _err("market_client_ref_price is only valid for market orders")
+      if ref is not None:
+        raise _err(f"{name} is only valid for market orders")
       body = _put({}, "priceTicks", str(price_ticks) if price_ticks is not None else "")
       if tif in ("gtc", "gtd"):
         if tif == "gtd" and not expires_at:

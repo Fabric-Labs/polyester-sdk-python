@@ -1,8 +1,10 @@
 """market_client_ref_price is a market-order field: the public contract carries
 client_ref_price_ticks on MarketIoc only. A limit order with it is refused
-before sending instead of having the reference price silently dropped."""
+before sending instead of having the reference price silently dropped, and so
+is a market order with a zero or negative one."""
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,7 +14,10 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from polyester.catalogs import CatalogManager
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
+from polyester.pure import polyester as pure
 from polyester.services.orders import AsyncOrdersService
+from polyester.types import Price
+from tests.unit.pure_equivalence import MARKET
 from tests.unit.support import CaptureUnary
 
 REFUSAL = "market_client_ref_price is only valid for market orders"
@@ -91,3 +96,109 @@ async def test_market_order_sends_market_client_ref_price(side: str) -> None:
     assert capture.calls == 1
     assert capture.request is not None
     assert capture.request.order.market_ioc.client_ref_price_ticks == 100_000_000_000
+
+
+# An explicit reference price is never treated as omitted. MarketIoc's
+# client_ref_price_ticks must be positive, and a zero on the wire reads as
+# omitted (server pricing), so any well-formed number at or below zero is
+# refused before sending with the server's code; only a value that is not a
+# number at all keeps the uncoded decimal refusal.
+POSITIVE = "market_client_ref_price must be positive"
+NOT_A_DECIMAL = "market_client_ref_price must be a valid decimal string"
+BAD_PRICE = "ERROR_CODE_BAD_PRICE"
+NON_POSITIVE: list[tuple[object, str, str | None]] = [
+    ("0", POSITIVE, BAD_PRICE),
+    ("0.00", POSITIVE, BAD_PRICE),
+    ("-0", POSITIVE, BAD_PRICE),
+    ("-1", POSITIVE, BAD_PRICE),
+    ("-0.5", POSITIVE, BAD_PRICE),
+    (" -1 ", POSITIVE, BAD_PRICE),
+    (Decimal("0"), POSITIVE, BAD_PRICE),
+    (Decimal("-0"), POSITIVE, BAD_PRICE),
+    (Decimal("-1"), POSITIVE, BAD_PRICE),
+    (Price.from_ticks(0), POSITIVE, BAD_PRICE),
+    (Price.from_ticks(0, symbol="BTC-USDT"), POSITIVE, BAD_PRICE),
+    (Price(-5), POSITIVE, BAD_PRICE),
+    ("abc", NOT_A_DECIMAL, None),
+    ("-abc", NOT_A_DECIMAL, None),
+    ("--1", NOT_A_DECIMAL, None),
+    ("-", NOT_A_DECIMAL, None),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["create", "preview", "batch_create"])
+@pytest.mark.parametrize("side", ["buy", "sell"])
+@pytest.mark.parametrize(("ref_price", "refusal", "code"), NON_POSITIVE)
+async def test_market_order_refuses_non_positive_market_client_ref_price_before_sending(
+    method: str, side: str, ref_price: object, refusal: str, code: str | None
+) -> None:
+    capture = CaptureUnary(RESPONSES[method])
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    order = {**_order(side, "market"), "market_client_ref_price": ref_price}
+    with (
+        patch("polyester.services.orders.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError, match=f"^{refusal}$") as refused,
+    ):
+        if method == "batch_create":
+            await service.batch_create(items=[_order(side, "market"), order])  # type: ignore[list-item]
+        else:
+            await getattr(service, method)(**order)
+    assert capture.calls == 0
+    assert refused.value.code == code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["create", "preview", "batch_create"])
+async def test_market_order_without_market_client_ref_price_leaves_it_to_the_server(
+    method: str,
+) -> None:
+    accepted = orders_pb2.BatchCreateResultItem(
+        accepted=orders_pb2.BatchCreateAccepted(order_id=42)
+    )
+    response = (
+        orders_pb2.BatchCreateOrdersResponse(results=[accepted], accepted_count=1)
+        if method == "batch_create"
+        else RESPONSES[method]
+    )
+    capture = CaptureUnary(response)
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    order = _order("buy", "market")
+    del order["market_client_ref_price"]
+    with patch("polyester.services.orders.unary_auth_decoded", capture):
+        if method == "batch_create":
+            await service.batch_create(items=[order])  # type: ignore[list-item]
+        else:
+            await getattr(service, method)(**order)
+    assert capture.calls == 1
+    request = capture.request
+    assert request is not None
+    intent = request.items[0] if method == "batch_create" else request.order
+    assert intent.WhichOneof("execution") == "market_ioc"
+    assert intent.market_ioc.SerializeToString() == b""
+
+
+@pytest.mark.parametrize(("ref_price", "refusal", "code"), NON_POSITIVE)
+def test_pure_refuses_non_positive_market_client_ref_price(
+    ref_price: object, refusal: str, code: str | None
+) -> None:
+    if isinstance(ref_price, Price):
+        ref_price = pure.Price(ref_price.ticks, ref_price.symbol)
+    with pytest.raises(ValueError, match=f"^{refusal}$") as refused:
+        pure.orders.create(
+            MARKET,
+            side="buy",
+            order_type="market",
+            qty="0.003",
+            market_client_ref_price=ref_price,
+        )
+    assert getattr(refused.value, "code", None) == code
+
+
+def test_pure_omitted_market_client_ref_price_stays_omitted() -> None:
+    built = pure.orders.create(MARKET, side="buy", order_type="market", qty="0.003")
+    assert built["order"]["marketIoc"] == {}
+    built = pure.orders.create(
+        MARKET, side="buy", order_type="market", qty="0.003", market_client_ref_price="0.5"
+    )
+    assert built["order"]["marketIoc"] == {"clientRefPriceTicks": "500000000"}

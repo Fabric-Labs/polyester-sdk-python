@@ -63,8 +63,10 @@ async def test_a_new_order_named_trg_is_refused_before_sending(
             await NEW_ORDER_CALLS[call](client, value)
     assert seen == []
     assert error.value.code == INVALID_CLIENT_ORDER_ID
+    item = "items[0]." if call.startswith("batch_create") else ""
     assert str(error.value) == (
-        f"{field} must not start with 'trg:': the API reserves it for the orders a trigger places"
+        f"{item}{field} must not start with 'trg:': "
+        "the API reserves it for the orders a trigger places"
     )
 
 

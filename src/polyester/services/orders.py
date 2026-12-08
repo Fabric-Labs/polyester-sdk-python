@@ -1149,6 +1149,16 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         sending, never trimmed or replaced. Left out (``None``), the SDK
         generates a ``batch-create-*`` one but does not return it, so such a
         batch cannot be retried safely.
+
+        Every refusal of an item before sending names it under the item's
+        index, as the contract's ``FieldViolation.field_path`` does: the
+        message starts with ``items[i].`` (``items[i].qty supports at most 8
+        decimal places: ...``) and a violation's ``field_path`` is the item's
+        field, ``items[i].base_qty_scaled`` or ``items[i].limit_gtc.price_ticks``
+        where a single order's refusal reads ``order.``. The error's class and
+        code are those of the item's own refusal. A refusal of the whole
+        request (its size, ``request_id``, ``sub_account_id`` or a repeated
+        ``client_order_id``) names no item.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused request_id.
@@ -1157,44 +1167,48 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         resolved_items: list[CreateOrderRequest] = []
         item_scales: list[tuple[int, int]] = []
         markets: list[OrderMarket] = []
-        for item in items:
-            normalized = (
-                item
-                if isinstance(item, CreateOrderRequest)
-                else normalize_create_order_request(item)
-            )
-            canonical_symbol, symbol_id = resolve_order_identity(
-                self._catalogs,
-                symbol=(
-                    normalized.symbol
-                    if normalized.symbol_id is not None
-                    else normalized.symbol or symbol
-                ),
-                symbol_id=normalized.symbol_id,
-                label="batch_create",
-            )
-            item_scales.append(
-                (
-                    resolve_quantity_scale(
-                        self._catalogs,
-                        normalized.symbol,
-                        normalized.qty,
-                        normalized.display_qty,
-                        symbol_id=symbol_id,
-                    ),
-                    resolve_quote_quantity_scale(
-                        self._catalogs,
-                        normalized.symbol,
-                        normalized.max_quote_debit,
-                        normalized.quote_proceeds,
-                        symbol_id=symbol_id,
-                    ),
+        for index, item in enumerate(items):
+            # Each item's refusal names it under its index (items[i].).
+            with batch_item_refusals(index, "order."):
+                normalized = (
+                    item
+                    if isinstance(item, CreateOrderRequest)
+                    else normalize_create_order_request(item)
                 )
-            )
-            markets.append(OrderMarket(canonical_symbol, symbol_id, item_scales[-1][0]))
-            resolved_items.append(
-                msgspec.structs.replace(normalized, symbol_id=symbol_id, symbol=canonical_symbol)
-            )
+                canonical_symbol, symbol_id = resolve_order_identity(
+                    self._catalogs,
+                    symbol=(
+                        normalized.symbol
+                        if normalized.symbol_id is not None
+                        else normalized.symbol or symbol
+                    ),
+                    symbol_id=normalized.symbol_id,
+                    label="batch_create",
+                )
+                item_scales.append(
+                    (
+                        resolve_quantity_scale(
+                            self._catalogs,
+                            normalized.symbol,
+                            normalized.qty,
+                            normalized.display_qty,
+                            symbol_id=symbol_id,
+                        ),
+                        resolve_quote_quantity_scale(
+                            self._catalogs,
+                            normalized.symbol,
+                            normalized.max_quote_debit,
+                            normalized.quote_proceeds,
+                            symbol_id=symbol_id,
+                        ),
+                    )
+                )
+                markets.append(OrderMarket(canonical_symbol, symbol_id, item_scales[-1][0]))
+                resolved_items.append(
+                    msgspec.structs.replace(
+                        normalized, symbol_id=symbol_id, symbol=canonical_symbol
+                    )
+                )
         proto_request = batch_create_orders_to_proto(
             items=resolved_items,
             sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),

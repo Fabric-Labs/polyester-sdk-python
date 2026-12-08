@@ -905,16 +905,7 @@ def polyester(
     if qty is not None:
       scale = _codec_scale(qty, quantity_scale)
       intent["baseQtyScaled"] = str(
-        _grid(
-          _QTY_STEP_SIZE,
-          "order.base_qty_scaled",
-          _resolve_qty_scaled,
-          qty,
-          scale,
-          "qty",
-          symbol,
-          symbol_id,
-        )
+        _grid(_QTY_STEP_SIZE, "order.base_qty_scaled", _resolve_qty_scaled, qty, scale, "qty", symbol, symbol_id)
       )
     else:
       field = "max_quote_debit" if debit is not None else "quote_proceeds"
@@ -941,13 +932,7 @@ def polyester(
     if price is not None:
       execution = {"gtd": "limit_gtd", "ioc": "limit_ioc", "fok": "limit_fok"}.get(tif, "limit_gtc")
       price_ticks = _grid(
-        _PRICE_TICK_SIZE,
-        f"order.{execution}.price_ticks",
-        _resolve_price_ticks,
-        price,
-        "price",
-        symbol,
-        True,
+        _PRICE_TICK_SIZE, f"order.{execution}.price_ticks", _resolve_price_ticks, price, "price", symbol, True
       )
     tif = tif or "gtc"
     expires_at = request.get("expires_at")
@@ -976,8 +961,10 @@ def polyester(
         raise _err(f"price is not valid for market orders; use {name} for a reservation reference")
       market = {}
       if ref is not None:
-        ticks = _signed_ticks(ref, _resolve_price_ticks, name, symbol)
-        if ticks <= 0:
+        s = isinstance(ref, str) and ref.strip() or ""
+        neg = s[:1] == "-" and _STRICT_DECIMAL.match(s[1:]) or isinstance(ref, _Decimal) and ref.is_finite() and ref < 0
+        ticks = 0 if neg else _resolve_price_ticks(ref, name, symbol)
+        if ticks < 1:
           raise _err(f"{name} must be positive", _BAD_PRICE)
         market["clientRefPriceTicks"] = str(ticks)
       if slip_ticks is not None and slip_bps is not None:
@@ -1017,11 +1004,7 @@ def polyester(
     if request.get("order_type") != "limit" or tif not in ("gtc", "gtd"):
       raise _err("display_qty is only valid for limit GTC or GTD orders: market, IOC and FOK orders have no display")
     return _resolve_qty_scaled(
-      value,
-      _codec_scale(value, quantity_scale),
-      "display_qty",
-      request.get("symbol"),
-      request.get("symbol_id"),
+      value, _codec_scale(value, quantity_scale), "display_qty", request.get("symbol"), request.get("symbol_id")
     )
 
   def _static_peg(value):

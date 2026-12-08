@@ -98,31 +98,57 @@ async def test_market_order_sends_market_client_ref_price(side: str) -> None:
     assert capture.request.order.market_ioc.client_ref_price_ticks == 100_000_000_000
 
 
-# An explicit reference price is never treated as omitted. MarketIoc's
-# client_ref_price_ticks must be positive, and a zero on the wire reads as
-# omitted (server pricing), so any well-formed number at or below zero is
-# refused before sending with the server's code; only a value that is not a
-# number at all keeps the uncoded decimal refusal.
+# An explicit reference price is never treated as omitted: a zero on the wire
+# reads as omitted, so a well-formed number at or below zero is refused before
+# sending, with code ERROR_CODE_BAD_PRICE. Once trimmed, "-" and a magnitude
+# in the strict decimal grammar is such a number whatever its scale or size,
+# as is any finite negative Decimal. A value that is not a number, whitespace
+# after the sign included, keeps the uncoded decimal refusal.
 POSITIVE = "market_client_ref_price must be positive"
 NOT_A_DECIMAL = "market_client_ref_price must be a valid decimal string"
 BAD_PRICE = "ERROR_CODE_BAD_PRICE"
+CODED: list[object] = [
+    "0",
+    "0.00",
+    "-0",
+    "-0.00",
+    "-1",
+    " -1 ",
+    "-0.000000001",
+    "-0.0000000001",
+    "-1.0000000001",
+    "-99999999999999999999",
+    "-9223372036854775808",
+    "-92233720368.54775808",
+    Decimal("0"),
+    Decimal("-0"),
+    Decimal("-1"),
+    Decimal("-1E-10"),
+    Decimal("-1.0000000001"),
+    Decimal("-99999999999999999999"),
+    Decimal("-1E+30"),
+    Price.from_ticks(0),
+    Price.from_ticks(0, symbol="BTC-USDT"),
+    Price(-5),
+]
+UNCODED: list[object] = [
+    "+1",
+    "--1",
+    "-",
+    "-abc",
+    "- 1",
+    "-\t1",
+    "-\n1",
+    " - 1",
+    "-.5",
+    "-1.",
+    "",
+    "abc",
+    "-1e5",
+]
 NON_POSITIVE: list[tuple[object, str, str | None]] = [
-    ("0", POSITIVE, BAD_PRICE),
-    ("0.00", POSITIVE, BAD_PRICE),
-    ("-0", POSITIVE, BAD_PRICE),
-    ("-1", POSITIVE, BAD_PRICE),
-    ("-0.5", POSITIVE, BAD_PRICE),
-    (" -1 ", POSITIVE, BAD_PRICE),
-    (Decimal("0"), POSITIVE, BAD_PRICE),
-    (Decimal("-0"), POSITIVE, BAD_PRICE),
-    (Decimal("-1"), POSITIVE, BAD_PRICE),
-    (Price.from_ticks(0), POSITIVE, BAD_PRICE),
-    (Price.from_ticks(0, symbol="BTC-USDT"), POSITIVE, BAD_PRICE),
-    (Price(-5), POSITIVE, BAD_PRICE),
-    ("abc", NOT_A_DECIMAL, None),
-    ("-abc", NOT_A_DECIMAL, None),
-    ("--1", NOT_A_DECIMAL, None),
-    ("-", NOT_A_DECIMAL, None),
+    *[(value, POSITIVE, BAD_PRICE) for value in CODED],
+    *[(value, NOT_A_DECIMAL, None) for value in UNCODED],
 ]
 
 

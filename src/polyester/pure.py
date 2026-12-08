@@ -905,16 +905,7 @@ def polyester(
     if qty is not None:
       scale = _codec_scale(qty, quantity_scale)
       intent["baseQtyScaled"] = str(
-        _grid(
-          _QTY_STEP_SIZE,
-          "order.base_qty_scaled",
-          _resolve_qty_scaled,
-          qty,
-          scale,
-          "qty",
-          symbol,
-          symbol_id,
-        )
+        _grid(_QTY_STEP_SIZE, "order.base_qty_scaled", _resolve_qty_scaled, qty, scale, "qty", symbol, symbol_id)
       )
     else:
       field = "max_quote_debit" if debit is not None else "quote_proceeds"
@@ -941,13 +932,7 @@ def polyester(
     if price is not None:
       execution = {"gtd": "limit_gtd", "ioc": "limit_ioc", "fok": "limit_fok"}.get(tif, "limit_gtc")
       price_ticks = _grid(
-        _PRICE_TICK_SIZE,
-        f"order.{execution}.price_ticks",
-        _resolve_price_ticks,
-        price,
-        "price",
-        symbol,
-        True,
+        _PRICE_TICK_SIZE, f"order.{execution}.price_ticks", _resolve_price_ticks, price, "price", symbol, True
       )
     tif = tif or "gtc"
     expires_at = request.get("expires_at")
@@ -964,19 +949,24 @@ def polyester(
       intent["peg"] = peg
     post_only = request.get("post_only")
     slip_ticks, slip_bps = request.get("max_slippage_ticks"), request.get("max_slippage_bps")
-    ref_price = request.get("market_client_ref_price")
+    name = "market_client_ref_price"
+    ref = request.get(name)
     if order_type == "market":
       # The only market execution is market_ioc; another tif is refused.
-      if request.get("tif") is not None and request["tif"] != "ioc":
+      if request.get("tif") not in (None, "ioc"):
         raise _err(f"tif='{request['tif']}' is only valid for limit orders")
       if post_only:
         raise _err("post_only is only valid for limit GTC or GTD orders")
       if price is not None:
-        raise _err("price is not valid for market orders; use market_client_ref_price for a reservation reference")
+        raise _err(f"price is not valid for market orders; use {name} for a reservation reference")
       market = {}
-      if ref_price is not None:
-        ticks = _resolve_price_ticks(ref_price, "market_client_ref_price", symbol)
-        _put(market, "clientRefPriceTicks", str(ticks) if ticks else "")
+      if ref is not None:
+        s = isinstance(ref, str) and ref.strip() or ""
+        neg = s[:1] == "-" and _STRICT_DECIMAL.match(s[1:]) or isinstance(ref, _Decimal) and ref.is_finite() and ref < 0
+        ticks = 0 if neg else _resolve_price_ticks(ref, name, symbol)
+        if ticks < 1:
+          raise _err(f"{name} must be positive", _BAD_PRICE)
+        market["clientRefPriceTicks"] = str(ticks)
       if slip_ticks is not None and slip_bps is not None:
         raise _err("market_ioc allows at most one of max_slippage_ticks or max_slippage_bps")
       if slip_ticks is not None:
@@ -987,8 +977,8 @@ def polyester(
     else:
       if slip_ticks is not None or slip_bps is not None:
         raise _err("max_slippage_ticks and max_slippage_bps are only valid for market orders")
-      if ref_price is not None:
-        raise _err("market_client_ref_price is only valid for market orders")
+      if ref is not None:
+        raise _err(f"{name} is only valid for market orders")
       body = _put({}, "priceTicks", str(price_ticks) if price_ticks is not None else "")
       if tif in ("gtc", "gtd"):
         if tif == "gtd" and not expires_at:
@@ -1014,11 +1004,7 @@ def polyester(
     if request.get("order_type") != "limit" or tif not in ("gtc", "gtd"):
       raise _err("display_qty is only valid for limit GTC or GTD orders: market, IOC and FOK orders have no display")
     return _resolve_qty_scaled(
-      value,
-      _codec_scale(value, quantity_scale),
-      "display_qty",
-      request.get("symbol"),
-      request.get("symbol_id"),
+      value, _codec_scale(value, quantity_scale), "display_qty", request.get("symbol"), request.get("symbol_id")
     )
 
   def _static_peg(value):

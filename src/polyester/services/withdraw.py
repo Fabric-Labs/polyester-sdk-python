@@ -603,7 +603,11 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
         raises ``PolyesterValidationError`` with ``ERROR_CODE_INVALID_REQUEST``
         naming ``signer_wallet`` / ``string.pattern`` before sending, as the
         API's request schema refuses it: after the payload's own fields, before
-        ``payload_signature`` and every check of the API's handler.
+        ``payload_signature`` and every check of the API's handler. One that is
+        no string, such as ``None``, can't be sent: it raises
+        ``PolyesterValidationError`` with no code (``signer_wallet must be a
+        string``), ahead of every refusal of the API, an empty
+        ``idempotency_key`` included.
         """
         sub_id, selection_refusal, sub_refusal = self._handler_sub_account(
             sub_account_id, account=account, malformed_code=INVALID_SUBACCOUNT_ID

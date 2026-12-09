@@ -8,6 +8,7 @@ or ``FractionalDigitsError`` for a digit past a scale.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -37,6 +38,7 @@ from polyester.codecs.orders import (
 from polyester.codecs.pure_bridge import FractionalDigitsError, call
 from polyester.codecs.pure_bridge import pure as pure_rules
 from polyester.codecs.scalars import format_id
+from polyester.codecs.schema_text import schema_message
 from polyester.codecs.triggers import (
     batch_cancel_triggers_to_proto,
     cancel_all_triggers_to_proto,
@@ -44,6 +46,8 @@ from polyester.codecs.triggers import (
     modify_trigger_to_proto,
 )
 from polyester.errors import PolyesterCatalogHydrationError, PolyesterValidationError
+from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models import ClientOrderId, CreateOrderRequest, OrderId
 from polyester.pure import polyester as pure
 from polyester.services._symbols import resolve_cancel_all_symbol_ids, resolve_symbol_id
@@ -2715,8 +2719,49 @@ def test_a_local_refusal_carries_the_contract_code(name: str) -> None:
     assert str(error) == message
     assert error.code == code
     assert [(v.field_path, v.rule_id) for v in error.violations] == violations
-    # A batch item's message names the item; its violation's keeps the field's own.
-    assert all(message.endswith(v.message) for v in error.violations)
+    for v in error.violations:
+        if _contract_rule(v.field_path, v.rule_id):
+            # The server's text for the contract's rule.
+            assert v.message in _server_texts(v.field_path, v.rule_id)
+        else:
+            # A handler's rule keeps the SDK's sentence; a batch item's message
+            # names the item, its violation's the field alone.
+            assert message.endswith(v.message)
+
+
+# The requests whose rules a local refusal of these calls names.
+_REQUESTS = (
+    orders_pb2.ModifyOrderRequest,
+    orders_pb2.CancelOrderRequest,
+    orders_pb2.BatchCancelOrdersRequest,
+    orders_pb2.BatchReplaceOrdersRequest,
+    orders_pb2.CancelAllOrdersRequest,
+    orders_pb2.CancelAllAfterRequest,
+    triggers_pb2.CreateTriggerRequest,
+    triggers_pb2.CreateOcoRequest,
+    triggers_pb2.ModifyTriggerRequest,
+    triggers_pb2.CancelTriggerRequest,
+    triggers_pb2.BatchCancelTriggersRequest,
+    triggers_pb2.CancelAllTriggersRequest,
+)
+
+
+def _contract_rule(path: str, rule: str) -> bool:
+    """A rule of the contract's request validation: a standard or custom rule
+    ID (``string.max_len``, ``modify_order.patch_required``), or an order
+    key's oneof. A handler's own rules (``required``, ``format``) name none."""
+    return "." in rule or (rule == "required" and path.split(".")[-1] == "key")
+
+
+def _server_texts(path: str, rule: str) -> set[str]:
+    texts = set()
+    for request in _REQUESTS:
+        # A message rule may be reported on a field (cancel_all_after's).
+        for at in (path, ""):
+            with contextlib.suppress(LookupError):
+                texts.add(schema_message(request, at, rule))
+    assert texts, (path, rule)
+    return texts
 
 
 @pytest.mark.parametrize(

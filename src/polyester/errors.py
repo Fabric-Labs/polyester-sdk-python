@@ -335,6 +335,11 @@ class PolyesterRedirectError(PolyesterError):
     :func:`is_retryable_error` is false. Set ``api_url`` to the API's own
     origin.
 
+    ``origin`` is also empty for a realtime token request, or the sub-account
+    list a resubscribe reads, answered with a redirect that names nothing to
+    follow: no ``Location``, or a 304 or 305, whose ``Location`` is never
+    read.
+
     ``malformed`` is true when the redirect's ``Location`` does not parse as a
     URL; ``origin`` is then empty. Such a redirect cannot be followed, and the
     error never repeats the ``Location``, which may carry credentials in its
@@ -353,6 +358,12 @@ class PolyesterRedirectError(PolyesterError):
                 f"signed request was redirected (HTTP {status_code}) to a malformed Location; "
                 "the SDK does not follow redirects of signed requests: "
                 "set api_url to the API's origin"
+            )
+            return
+        if not origin:
+            super().__init__(
+                f"signed request was answered with a redirect (HTTP {status_code}) "
+                "the SDK does not follow: set api_url to the API's origin"
             )
             return
         where = "within its origin" if same_origin else "to another origin"

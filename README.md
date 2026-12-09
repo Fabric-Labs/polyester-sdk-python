@@ -622,6 +622,16 @@ refuses it: a value of the wrong type, two of `qty`, `max_quote_debit` and
 (`triggers.get`, `triggers.list_events`, `orders.get_modify_result`) stays
 uncoded, as the read service answers it.
 
+A violation of a rule the contract states carries the server's own text as
+its `message`: protovalidate's for a standard rule (`must be at most 36
+characters`, `must be greater than 0`, `exactly one field is required in
+oneof`), or the contract's message for a custom rule (`exactly one of order_id
+or client_order_id must be set`). So a local refusal's violations equal the
+server's answer to the same request. The exception's own message is the SDK's
+sentence, which says what to change. A rule a service's handler checks rather
+than the contract, such as a create's, keeps the SDK's sentence in its
+violation too.
+
 A request with several mistakes is refused for the first one in the server's
 order, with that mistake's own code, as the server answers only its first.
 Request validation, which checks every request but a create, comes first: the

@@ -8,6 +8,7 @@ from polyester.codecs.pure_bridge import call, exact_index, pure
 from polyester.codecs.refusal_codes import validation_refusal
 from polyester.codecs.scalars import market_ids
 from polyester.errors import PolyesterValidationError
+from polyester.gen.orders.v1.orders_pb2 import CancelAllOrdersRequest
 
 
 def resolve_symbol_id(
@@ -171,6 +172,7 @@ def resolve_cancel_all_symbol_ids(
     symbols: list[str] | None = None,
     symbol_ids: list[int] | None = None,
     label: str = "orders.cancel_all",
+    request: Any = None,
 ) -> list[int]:
     """Resolve cancel-all Connect ``symbol_ids``.
 
@@ -212,7 +214,8 @@ def resolve_cancel_all_symbol_ids(
     # Request validation's order: the list's count, then each pair ID.
     if len(unique) > MAX_CANCEL_ALL_SYMBOL_IDS:
         raise cancel_scope_too_large(
-            f"{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids"
+            f"{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids",
+            request=request or CancelAllOrdersRequest,
         )
     if 0 in unique:
         # Named where the request would carry it, after the IDs before it.
@@ -220,5 +223,6 @@ def resolve_cancel_all_symbol_ids(
             f"{label} symbol_ids must be positive",
             f"symbol_ids[{unique.index(0)}]",
             "uint32.gt",
+            request=request or CancelAllOrdersRequest,
         )
     return unique

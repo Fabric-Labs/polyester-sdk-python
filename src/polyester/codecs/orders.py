@@ -810,7 +810,8 @@ def batch_replace_orders_to_proto(
     request_id: str | None = None,
     quantity_scale: int | None = None,
 ) -> orders_pb2.BatchReplaceOrdersRequest:
-    # Request validation's order, after a batch too large: the request's rule
+    # A batch too large, then an item that is no item (a request that cannot
+    # be built), then request validation's order: the request's rule
     # (distinct targets), its symbol_id, its request_id, then its items.
     refuse_batch_replace_head(items)
     if symbol_id <= 0:

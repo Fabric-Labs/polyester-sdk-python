@@ -52,12 +52,14 @@ BATCH_SIGN_ACTIONS_MIN, BATCH_SIGN_ACTIONS_MAX = contract_repeated_items(
 _INVALID_ARGUMENT = "invalid_argument"
 
 
-def _schema_refusal(message: str, path: str, rule: str, native: str) -> PolyesterValidationError:
-    """A mistake the guard signer contract's request validation refuses: its
-    code, and one violation carrying protovalidate v1.3.0's native text
-    (``native``), as the API sends it."""
-    violation = OrderFieldViolation(field_path=path, rule_id=rule, message=native)
-    return PolyesterValidationError(message, code=_INVALID_ARGUMENT, violations=[violation])
+def _schema_refusal(
+    message: str, violations: list[OrderFieldViolation]
+) -> PolyesterValidationError:
+    """The mistakes the guard signer contract's request validation refuses:
+    its code, and every violation it reports, in its order, each carrying
+    protovalidate v1.3.0's native text, as the API sends them. ``message``
+    names the first."""
+    return PolyesterValidationError(message, code=_INVALID_ARGUMENT, violations=violations)
 
 
 def _batch_actions(actions: object) -> list[object]:
@@ -173,9 +175,11 @@ class AsyncGuardSignerService(ScopedSubAccountMixin, BaseService):
         protovalidate's words: 1 to ``BATCH_SIGN_ACTIONS_MAX`` (20) actions
         (``repeated.min_items`` / ``repeated.max_items`` on ``actions``), then
         each action's ``action`` (``required`` on ``actions[i].action``, for a
-        missing, ``None`` or unspecified one, named ``actions[i]: ``). A
-        mistake the request cannot carry, such as an unknown action label,
-        comes before them, and all come before the sub-account."""
+        missing, ``None``, empty, blank or unspecified one, named
+        ``actions[i]: ``). As the API, one refusal lists every such violation
+        in that order, its message naming the first. A mistake the request
+        cannot carry, such as an unknown action label, comes before them, and
+        all come before the sub-account."""
         actions = _batch_actions(actions)  # type: ignore[assignment]
         for index, item in enumerate(actions):
             if not isinstance(item, Mapping):
@@ -184,17 +188,19 @@ class AsyncGuardSignerService(ScopedSubAccountMixin, BaseService):
                     f"not {type(item).__name__}"
                 )
         items = []
-        missing_action: int | None = None
+        missing_actions: list[int] = []
         for index, item in enumerate(actions):
             refuse_item_scope(item, "batch_sign_protected_actions")
             label = item.get("action")
+            # No label, or an empty or blank one, is no action: sent as
+            # unspecified, which the contract refuses as required.
             action = (
                 PROTECTED_ACTION_UNSPECIFIED
-                if label is None
+                if label is None or (isinstance(label, str) and not label.strip())
                 else protected_action_from_label(str(label))
             )
-            if action == PROTECTED_ACTION_UNSPECIFIED and missing_action is None:
-                missing_action = index
+            if action == PROTECTED_ACTION_UNSPECIFIED:
+                missing_actions.append(index)
             items.append(
                 BatchSignProtectedActionItem(
                     action=action,
@@ -206,30 +212,43 @@ class AsyncGuardSignerService(ScopedSubAccountMixin, BaseService):
                     ),
                 )
             )
-        # The request's own rules, then each action's, as its validation reads
-        # them: the list's bounds before any item.
+        # Every violation of the request's validation, in its order: the
+        # list's bounds, then each action's, by index. The message names the
+        # first.
+        violations: list[OrderFieldViolation] = []
+        messages: list[str] = []
         if len(items) < BATCH_SIGN_ACTIONS_MIN:
-            raise _schema_refusal(
-                "batch_sign_protected_actions requires at least one action",
-                "actions",
-                "repeated.min_items",
-                f"must contain at least {BATCH_SIGN_ACTIONS_MIN} item(s)",
+            messages.append("batch_sign_protected_actions requires at least one action")
+            violations.append(
+                OrderFieldViolation(
+                    field_path="actions",
+                    rule_id="repeated.min_items",
+                    message=f"must contain at least {BATCH_SIGN_ACTIONS_MIN} item(s)",
+                )
             )
-        if len(items) > BATCH_SIGN_ACTIONS_MAX:
-            raise _schema_refusal(
+        elif len(items) > BATCH_SIGN_ACTIONS_MAX:
+            messages.append(
                 f"batch_sign_protected_actions accepts at most {BATCH_SIGN_ACTIONS_MAX} actions; "
-                f"received {len(items)}",
-                "actions",
-                "repeated.max_items",
-                f"must contain no more than {BATCH_SIGN_ACTIONS_MAX} item(s)",
+                f"received {len(items)}"
             )
-        if missing_action is not None:
-            raise _schema_refusal(
-                f"actions[{missing_action}]: action is required",
-                f"actions[{missing_action}].action",
-                "required",
-                "value is required",
+            violations.append(
+                OrderFieldViolation(
+                    field_path="actions",
+                    rule_id="repeated.max_items",
+                    message=f"must contain no more than {BATCH_SIGN_ACTIONS_MAX} item(s)",
+                )
             )
+        for index in missing_actions:
+            messages.append(f"actions[{index}]: action is required")
+            violations.append(
+                OrderFieldViolation(
+                    field_path=f"actions[{index}].action",
+                    rule_id="required",
+                    message="value is required",
+                )
+            )
+        if violations:
+            raise _schema_refusal(messages[0], violations)
         request = BatchSignProtectedActionsRequest(actions=items)
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)

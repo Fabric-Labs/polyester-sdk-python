@@ -791,8 +791,10 @@ when the target sells less than the pair's minimums. The create result and
 each accepted batch item echo `submitted_quote_proceeds_scaled` (and
 `submitted_max_quote_debit_scaled` for a buy), and `Order` reads it back;
 `cum_quote()` is then the proceeds received before fees. Attached risk on
-such a sell is refused by the API (`VALIDATION_ERROR`, rule
-`no_attached_risk`).
+such a sell, an `attached_risk` naming no leg included, raises
+`PolyesterValidationError` before sending, as the API refuses it:
+`ERROR_CODE_VALIDATION_ERROR` with the violation `order.quote_proceeds_scaled`
+(rule `no_attached_risk`, `items[i].quote_proceeds_scaled` on a batch item).
 
 ```python
 result = await client.orders.create(
@@ -806,7 +808,10 @@ An iceberg order shows only part of its quantity on the book:
 GTD order. Once the shown part executes, the next part is shown at the same
 price, behind the orders already resting there. A display on a market, IOC or
 FOK order, or one that is not positive, raises `PolyesterValidationError`
-before sending; the API checks the rest (`ICEBERG_DISPLAY_INVALID` at or above
+before sending. A negative one, as a decimal string or `Decimal`, carries the
+API's `ERROR_CODE_VALIDATION_ERROR` and the violation
+`order.limit_gtc.display_qty_scaled` (`limit_gtd` for GTD; rule
+`non_negative`). The API checks the rest (`ICEBERG_DISPLAY_INVALID` at or above
 `qty` or off the quantity step, `ICEBERG_DISPLAY_TOO_SMALL` below the minimum
 quantity or more than 100 parts, `ICEBERG_NOT_ALLOWED` with attached risk).
 `Order.display_qty` reads the display back and `Order.hidden_qty` the part of

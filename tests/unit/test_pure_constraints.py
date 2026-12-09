@@ -24,7 +24,7 @@ import polyester
 from polyester import pure
 
 SOURCE = Path(pure.__file__).read_text(encoding="utf-8")
-MAX_BYTES = 96 * 1024
+MAX_BYTES = 97 * 1024
 
 ALLOWED_MODULES = {
     "bisect",

@@ -1053,6 +1053,8 @@ def polyester(
       eligible = f"{field} is only valid for {want} market or limit IOC orders"
       if side != want:
         raise _rule_err(eligible, f"order.{field}_scaled", want + "_only")
+      if proceeds is not None and request.get("attached_risk") is not None:
+        raise _rule_err("quote proceeds sizing cannot carry attached risk", f"order.{field}_scaled", "no_attached_risk")
     if symbol_id is None:
       raise _err(_UNRESOLVED)
     intent["symbolId"] = int(symbol_id)
@@ -1074,7 +1076,7 @@ def polyester(
     value, limit_tif = request.get("display_qty"), order_type == "limit" and (tif or "gtc")
     if limit_tif == "gtd":
       _gtd_expire_at(request.get("expires_at"), now)
-    if limit_tif in ("gtc", "gtd") and isinstance(value, _Decimal) and value.is_finite() and value < 0:
+    if limit_tif in ("gtc", "gtd") and _below_zero(value):
       raise _rule_err("display_qty must be non-negative", f"order.limit_{limit_tif}.display_qty_scaled", "non_negative")
     if qty is None and not is_ioc:
       raise _rule_err(eligible, f"order.{field}_scaled", "ioc_only")
@@ -1157,6 +1159,11 @@ def polyester(
         raise _peg_err("peg cannot be combined with attached_risk")
       intent["attachedRisk"] = risk
     return intent
+
+  # A Decimal or decimal string below zero ("-0" is zero).
+  def _below_zero(v):
+    v = format(v, "f") if isinstance(v, _Decimal) else isinstance(v, str) and v.isascii() and v.strip()
+    return bool(v and _re.match(r"-(?=[0-9.]*[1-9])[0-9]+(\.[0-9]+)?$", v))
 
   def _display_qty_scaled(request, tif, quantity_scale):
     value = request.get("display_qty")

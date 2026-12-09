@@ -9,6 +9,12 @@ inside its text (``pass items[i].new_attached_risk or ...``) is not named
 twice. A batch-level ``symbol`` is the items' market on a batch create, so its
 refusal names the item it resolves; on a batch replace it is the request's
 own field and names no item.
+
+A batch cancel item's refusal that names no field (an order ID that is 0 or
+no public ID, an unsupported field, the item's own scope or market) is named
+``items[i].`` the same way. One that names a field keeps its message: its
+violation's ``field_path`` (``items[i]``, ``items[i].client_order_id``) names
+the item. A single cancel, and an item encoded alone, name no item.
 """
 
 from __future__ import annotations
@@ -20,9 +26,14 @@ import pytest
 
 from polyester import Price
 from polyester.catalogs import CatalogManager
-from polyester.codecs.orders import batch_item_refusals, batch_replace_orders_to_proto
+from polyester.codecs.orders import (
+    batch_cancel_item_to_proto,
+    batch_cancel_orders_to_proto,
+    batch_item_refusals,
+    batch_replace_orders_to_proto,
+)
 from polyester.errors import PolyesterValidationError
-from polyester.models import BatchReplaceItem, ClientOrderId
+from polyester.models import BatchReplaceItem, ClientOrderId, OrderId
 from polyester.models.trading import OrderFieldViolation
 from polyester.services.orders import AsyncOrdersService
 from tests.unit.support import CaptureUnary
@@ -165,3 +176,143 @@ async def test_a_batch_replace_level_symbol_names_no_item() -> None:
     assert capture.calls == 0
     assert str(refused.value) == f"Unknown symbol 'NOPE-USDT'; {UNKNOWN}"
     assert refused.value.code == "ERROR_CODE_UNKNOWN_SYMBOL"
+
+
+_CANCEL_OK = {"key": ClientOrderId("cid-0")}
+_ZERO_ID = "order_id must be a non-zero ID, not 0"
+
+# An item refusal that names no field, its code, and its message alone.
+_CANCEL_UNNAMED = {
+    "order ID 0": ({"key": OrderId(0)}, "ERROR_CODE_INVALID_ORDER_ID", _ZERO_ID),
+    "order ID decoding to 0": ({"key": OrderId("1")}, "ERROR_CODE_INVALID_ORDER_ID", _ZERO_ID),
+    "order ID not base58": (
+        {"key": OrderId("0OIl")},
+        "ERROR_CODE_INVALID_ORDER_ID",
+        "order_id must be a base58 public ID: '0OIl' has '0', which is not base58; "
+        "pass an integer ID as an int",
+    ),
+    "order ID empty": (
+        {"key": OrderId("")},
+        "ERROR_CODE_INVALID_ORDER_ID",
+        "each batch cancel item requires a non-empty OrderId",
+    ),
+    "order ID of another type": (
+        {"key": OrderId(True)},
+        None,
+        "order_id must be a base58 string or an integer ID",
+    ),
+    "unsupported field": (
+        {"key": ClientOrderId("cid-1"), "bogus": 1},
+        None,
+        "batch_cancel item has unsupported fields: bogus",
+    ),
+    "item scope": (
+        {"key": ClientOrderId("cid-1"), "sub_account_id": 5},
+        None,
+        "batch_cancel item scope is unsupported; use the batch-level sub_account_id",
+    ),
+    "item market out of range": (
+        {"key": ClientOrderId("cid-1"), "symbol_id": -1},
+        None,
+        "each batch cancel item symbol_id -1 is outside 0..4294967295",
+    ),
+    "key not an OrderKey": (
+        {"key": 5},
+        None,
+        "each batch cancel item requires an OrderKey (OrderId or ClientOrderId)",
+    ),
+}
+
+
+def _batch_cancel(items: list[Any]) -> PolyesterValidationError:
+    with pytest.raises(PolyesterValidationError) as caught:
+        batch_cancel_orders_to_proto(items=items)
+    return caught.value
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("case", list(_CANCEL_UNNAMED))
+def test_a_batch_cancel_item_refusal_naming_no_field_is_named(case: str, index: int) -> None:
+    item, code, message = _CANCEL_UNNAMED[case]
+    refused = _batch_cancel([_CANCEL_OK] * index + [item])
+    assert type(refused) is PolyesterValidationError
+    assert (str(refused), refused.code, refused.violations) == (
+        f"items[{index}].{message}",
+        code,
+        [],
+    )
+    # The item's own refusal is the cause.
+    assert isinstance(refused.__cause__, PolyesterValidationError)
+    assert str(refused.__cause__) == message
+
+
+# An item refusal that names a field keeps its message; its path names the item.
+_CANCEL_FIELD = {
+    "no key": (
+        {},
+        "ERROR_CODE_VALIDATION_ERROR",
+        "each batch cancel item requires an OrderKey (OrderId or ClientOrderId)",
+        [("items[1]", "batch_cancel_item.key_required")],
+    ),
+    "blank client order ID": (
+        {"key": ClientOrderId("  ")},
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "each batch cancel item requires a non-empty ClientOrderId",
+        [("items[1]", "batch_cancel_item.key_required")],
+    ),
+    "client order ID characters": (
+        {"key": ClientOrderId("a b")},
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
+        [("items[1].client_order_id", "string.pattern")],
+    ),
+    "client order ID too long": (
+        {"key": ClientOrderId("a" * 40)},
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "client_order_id must be 1 to 36 characters",
+        [("items[1].client_order_id", "string.max_len")],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_CANCEL_FIELD))
+def test_a_batch_cancel_item_refusal_naming_a_field_keeps_its_message(case: str) -> None:
+    item, code, message, violations = _CANCEL_FIELD[case]
+    refused = _batch_cancel([_CANCEL_OK, item])
+    assert (str(refused), refused.code) == (message, code)
+    assert [(v.field_path, v.rule_id) for v in refused.violations] == violations
+
+
+def test_a_batch_cancel_item_encoded_alone_names_no_item() -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        batch_cancel_item_to_proto({"key": OrderId(0)})
+    assert (str(caught.value), caught.value.code) == (_ZERO_ID, "ERROR_CODE_INVALID_ORDER_ID")
+
+
+@pytest.mark.asyncio
+async def test_the_client_names_a_batch_cancel_item_and_sends_nothing() -> None:
+    capture = CaptureUnary(None)
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    with (
+        patch("polyester.services.orders.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError) as refused,
+    ):
+        await service.batch_cancel(items=[_CANCEL_OK, {"key": OrderId(0)}])
+    assert capture.calls == 0
+    assert (str(refused.value), refused.value.code) == (
+        f"items[1].{_ZERO_ID}",
+        "ERROR_CODE_INVALID_ORDER_ID",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_single_cancel_names_no_item() -> None:
+    capture = CaptureUnary(None)
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    with (
+        patch("polyester.services.orders.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError) as refused,
+    ):
+        await service.cancel(key=OrderId(0), symbol="BTC-USDT")
+    assert capture.calls == 0
+    assert (str(refused.value), refused.value.code) == (_ZERO_ID, "ERROR_CODE_INVALID_ORDER_ID")

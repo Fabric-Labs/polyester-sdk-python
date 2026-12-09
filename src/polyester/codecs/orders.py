@@ -632,6 +632,22 @@ def batch_cancel_item_to_proto(
     return proto
 
 
+@contextmanager
+def batch_cancel_item_refusals(index: int) -> Iterator[None]:
+    """Name a batch cancel item's refusal that names no field under the item
+    (``items[i].``), as :func:`batch_item_refusals` does. One with a violation
+    keeps its message: :func:`batch_cancel_item_to_proto` names its
+    ``field_path`` under the item (``items[i]``, ``items[i].client_order_id``).
+    """
+    try:
+        yield
+    except PolyesterValidationError as exc:
+        if exc.violations:
+            raise
+        with batch_item_refusals(index):
+            raise
+
+
 def batch_cancel_orders_to_proto(
     *,
     items: list[dict[str, Any]],
@@ -642,7 +658,8 @@ def batch_cancel_orders_to_proto(
     proto = orders_pb2.BatchCancelOrdersRequest()
     proto.request_id = refuse_batch_envelope("batch_cancel", request_id, len(items))
     for index, item in enumerate(items):
-        proto.items.append(batch_cancel_item_to_proto(item, path=f"items[{index}]"))
+        with batch_cancel_item_refusals(index):
+            proto.items.append(batch_cancel_item_to_proto(item, path=f"items[{index}]"))
     # The handler's sub-account, after request validation.
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")

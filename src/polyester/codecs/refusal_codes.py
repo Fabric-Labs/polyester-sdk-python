@@ -125,12 +125,18 @@ def refusal_code(code: str | None) -> Iterator[None]:
         raise
 
 
-def service_schema_refusal(message: str, path: str, rule: str) -> PolyesterValidationError:
+def service_schema_refusal(
+    message: str, path: str, rule: str, *, server_message: str | None = None
+) -> PolyesterValidationError:
     """The refusal of a mistake a withdraw or internal transfer request's
     schema names: ``ERROR_CODE_INVALID_REQUEST``, as those services answer
     their request validation's refusals, and one violation, ``path``'s
-    ``rule``. ``path`` is ``""`` for a rule on the request itself."""
-    violation = OrderFieldViolation(field_path=path, rule_id=rule, message=message)
+    ``rule``. ``path`` is ``""`` for a rule on the request itself. The
+    violation's message is ``server_message``, the text the server's request
+    validation answers, when given, else ``message``."""
+    violation = OrderFieldViolation(
+        field_path=path, rule_id=rule, message=message if server_message is None else server_message
+    )
     return PolyesterValidationError(message, code=INVALID_REQUEST, violations=[violation])
 
 

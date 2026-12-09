@@ -262,7 +262,7 @@ async def test_wallet_withdraw_still_encodes_scope(selectors, expected):
             asset_id=7,
             amount="1",
             payload_signature=b"local-only",
-            signer_wallet="0xlocal",
+            signer_wallet="0x" + "11" * 20,
             idempotency_key="capture",
             nonce=42,
             deadline_ts_sec=1_800_000_000,

@@ -671,7 +671,11 @@ Withdraw and internal transfer calls refuse mistakes before sending under the
 same rules, with their services' codes:
 - A mistake of the request's schema: `ERROR_CODE_INVALID_REQUEST`, with the
   field and rule the API answers, as a withdraw payload's empty
-  `idempotency_key` (`payload.idempotency_key` / `string.min_len`), a missing
+  `idempotency_key` (`payload.idempotency_key` / `string.min_len`), a wallet
+  withdraw's `signer_wallet` that is no 0x-prefixed 20-byte hex address, an
+  empty one included (`signer_wallet` / `string.pattern`; its message reads
+  `signer_wallet must match ^0x[0-9a-fA-F]{40}$`, and its violation carries
+  the API's own text), a missing
   `payload_signature` (`payload_signature` / `bytes.min_len`), a transfer
   without a destination (`destination` / `required`), a destination ID of 0
   (`destination_account_id` / `fixed64.gt`), an empty smart account address as
@@ -701,7 +705,8 @@ same rules, with their services' codes:
 
 A request with several mistakes is refused for the first the API meets: one
 the request can't carry, then the schema's in field order (a withdraw's
-payload before its signature; a batch's legs before its key), then the
+payload, then a wallet withdraw's `signer_wallet`, then its signature; a
+batch's legs before its key), then the
 handler's in its order (a wallet withdraw's sub-account, then a withdraw's
 destination chain, amount and nonce, then its address; a transfer's
 sub-account, blank key, amount and destination; a batch's blank key, then

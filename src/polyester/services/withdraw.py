@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from google.protobuf.message import DecodeError
 
 from polyester.auth import ApiKeyCredentials
+from polyester.codecs.contract_limits import contract_string_pattern
 from polyester.codecs.decode.withdraw import (
     wallet_balances_from_proto,
     withdraw_destination_validation_from_proto,
@@ -127,6 +129,31 @@ def _validate_prepared_request(request: withdraw_pb2.CreateTradingWithdrawReques
     refusal = _prepared_request_refusal(request)
     if refusal is not None:
         raise refusal
+
+
+# The contract's pattern for a wallet withdraw's signer_wallet: a 0x-prefixed
+# 20-byte hex address, either case of hex digit.
+SIGNER_WALLET_PATTERN = contract_string_pattern(
+    withdraw_pb2.CreateWalletTradingWithdrawRequest, "signer_wallet"
+)
+_SIGNER_WALLET = re.compile(SIGNER_WALLET_PATTERN)
+
+
+def _signer_wallet_refusal(signer_wallet: object) -> PolyesterValidationError | None:
+    """The refusal of a wallet withdraw's ``signer_wallet`` that breaks the
+    contract's pattern (an empty one included), which the API's request schema
+    refuses after the payload and before ``payload_signature``. One that is no
+    string can't be sent at all. The violation carries the server's own text."""
+    if not isinstance(signer_wallet, str):
+        return PolyesterValidationError("signer_wallet must be a string")
+    if _SIGNER_WALLET.fullmatch(signer_wallet) is not None:
+        return None
+    return service_schema_refusal(
+        f"signer_wallet must match {SIGNER_WALLET_PATTERN}",
+        "signer_wallet",
+        "string.pattern",
+        server_message=f"does not match regex pattern `{SIGNER_WALLET_PATTERN}`",
+    )
 
 
 def _signature_refusal(payload_signature: bytes) -> PolyesterValidationError | None:
@@ -569,6 +596,15 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
         destination_address: str = "",
         amount_scale: int | None = None,
     ) -> WithdrawIntentResult:
+        """Withdraw trading balance with a payload a smart account wallet signed.
+
+        ``signer_wallet`` is the wallet that signed: a 0x-prefixed 20-byte hex
+        address, either case of hex digit. Any other, an empty one included,
+        raises ``PolyesterValidationError`` with ``ERROR_CODE_INVALID_REQUEST``
+        naming ``signer_wallet`` / ``string.pattern`` before sending, as the
+        API's request schema refuses it: after the payload's own fields, before
+        ``payload_signature`` and every check of the API's handler.
+        """
         sub_id, selection_refusal, sub_refusal = self._handler_sub_account(
             sub_account_id, account=account, malformed_code=INVALID_SUBACCOUNT_ID
         )
@@ -584,9 +620,12 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
             amount_scale=amount_scale,
             deadline_required=True,
         )
+        wallet_refusal = _signer_wallet_refusal(signer_wallet)
         raise_first(
-            first_unsendable(selection_refusal, refusal),
-            first_schema(refusal, _signature_refusal(payload_signature)),
+            first_unsendable(selection_refusal, refusal, wallet_refusal),
+            # The request's fields in the order it declares them: the payload,
+            # signer_wallet, then payload_signature.
+            first_schema(refusal, wallet_refusal, _signature_refusal(payload_signature)),
             # The API decodes the sub-account before it reads the payload.
             first_handler(sub_refusal, refusal),
         )

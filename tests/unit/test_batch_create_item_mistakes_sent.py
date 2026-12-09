@@ -12,12 +12,13 @@ mistakes, are still refused before sending.
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from polyester import Quantity
+from polyester import Price, Quantity
 from polyester.catalogs import CatalogManager
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
@@ -137,10 +138,6 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
         {**GOOD, "symbol": None, "symbol_id": 0, "qty": SCALED},
         lambda i: i.symbol_id == 0 and i.base_qty_scaled == 1_000_000,
     ),
-    "no market": (
-        {**{k: v for k, v in GOOD.items() if k != "symbol"}, "qty": SCALED},
-        lambda i: i.symbol_id == 0 and i.base_qty_scaled == 1_000_000,
-    ),
     "no side": (
         {k: v for k, v in GOOD.items() if k != "side"},
         lambda i: i.side == orders_pb2.SIDE_UNSPECIFIED and i.limit_gtc.price_ticks > 0,
@@ -157,28 +154,72 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
         {**GOOD, "qty": "0"},
         lambda i: i.WhichOneof("sizing") == "base_qty_scaled" and i.base_qty_scaled == 0,
     ),
-    "qty minus zero": (
-        {**GOOD, "qty": "-0"},
-        lambda i: i.WhichOneof("sizing") == "base_qty_scaled" and i.base_qty_scaled == 0,
-    ),
-    "qty negative": ({**GOOD, "qty": "-0.01"}, lambda i: i.base_qty_scaled == -1_000_000),
-    "max_quote_debit 0": (
-        {**MARKET, "qty": None, "max_quote_debit": "0"},
-        lambda i: (
-            i.WhichOneof("sizing") == "max_quote_debit_scaled" and i.max_quote_debit_scaled == 0
-        ),
-    ),
     "price 0": (
         {**GOOD, "price": "0"},
         lambda i: i.WhichOneof("execution") == "limit_gtc" and i.limit_gtc.price_ticks == 0,
     ),
-    "price negative": (
-        {**GOOD, "price": "-100"},
-        lambda i: i.limit_gtc.price_ticks == -_ticks("100"),
-    ),
     "limit without price": (
         {k: v for k, v in GOOD.items() if k != "price"},
         lambda i: i.WhichOneof("execution") == "limit_gtc" and i.limit_gtc.price_ticks == 0,
+    ),
+    # A price given in ticks is sent as given, its sign kept.
+    "price given in ticks, negative": (
+        {**GOOD, "price": Price(ticks=-5)},
+        lambda i: i.limit_gtc.price_ticks == -5,
+    ),
+    # The market reference price never turns the item's checks off.
+    "a market order with a reference price and a mark take profit": (
+        {
+            **MARKET,
+            "market_client_ref_price": "100",
+            "attached_risk": {"take_profit": {**TP, "trigger_price_source": "mark"}},
+        },
+        lambda i: (
+            i.market_ioc.client_ref_price_ticks == _ticks("100")
+            and i.attached_risk.take_profit.trigger_price_source == orders_pb2.MARK_PRICE
+        ),
+    ),
+    "a market order with a reference price and slippage 20000 bps": (
+        {**MARKET, "market_client_ref_price": "100", "max_slippage_bps": 20000},
+        lambda i: (
+            i.market_ioc.client_ref_price_ticks == _ticks("100")
+            and i.market_ioc.max_slippage_bps == 20000
+        ),
+    ),
+    "a market order with a Decimal reference price and slippage 0": (
+        {**MARKET, "market_client_ref_price": Decimal("100"), "max_slippage_bps": 0},
+        lambda i: (
+            i.market_ioc.WhichOneof("max_slippage") == "max_slippage_bps"
+            and i.market_ioc.max_slippage_bps == 0
+        ),
+    ),
+    # A bps field is an int32: a negative one that fits is sent.
+    "slippage bps negative": (
+        {**MARKET, "max_slippage_bps": -1},
+        lambda i: i.market_ioc.max_slippage_bps == -1,
+    ),
+    "trailing distance bps negative": (
+        {**GOOD, "attached_risk": {"trailing_stop": {"trailing_distance_bps": -(2**31)}}},
+        lambda i: i.attached_risk.trailing_stop.trailing_distance_bps == -(2**31),
+    ),
+    "trailing activation price negative": (
+        {
+            **GOOD,
+            "attached_risk": {
+                "trailing_stop": {"trailing_distance_bps": 50, "activation_price_ticks": -5}
+            },
+        },
+        lambda i: i.attached_risk.trailing_stop.activation_price_ticks == -5,
+    ),
+    "trailing maximum in ticks, negative": (
+        {
+            **GOOD,
+            "side": "sell",
+            "attached_risk": {
+                "trailing_stop": {"trailing_distance_bps": 50, "limit_price_ticks": -5}
+            },
+        },
+        lambda i: i.attached_risk.trailing_stop.limit_price_ticks == -5,
     ),
     "max_quote_debit on a sell": (
         {**MARKET, "side": "sell", "qty": None, "max_quote_debit": "5"},
@@ -258,10 +299,6 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
             and i.market_ioc.max_slippage_ticks == 0
         ),
     ),
-    "negative display_qty": (
-        {**GOOD, "display_qty": "-0.01"},
-        lambda i: i.limit_gtc.display_qty_scaled == -1_000_000,
-    ),
     "oco without a stop leg": (
         {**GOOD, "attached_risk": {"take_profit": TP, "oco": True}},
         lambda i: i.attached_risk.oco and not i.attached_risk.HasField("stop_loss"),
@@ -271,20 +308,6 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
         lambda i: (
             i.attached_risk.HasField("take_profit")
             and i.attached_risk.take_profit.trigger_price_ticks == 0
-        ),
-    ),
-    "take profit without a trigger price": (
-        {**GOOD, "attached_risk": {"take_profit": {"order_type": "market"}}},
-        lambda i: (
-            i.attached_risk.HasField("take_profit")
-            and i.attached_risk.take_profit.trigger_price_ticks == 0
-        ),
-    ),
-    "limit child without a price": (
-        {**GOOD, "attached_risk": {"stop_loss": {**SL, "order_type": "limit"}}},
-        lambda i: (
-            i.attached_risk.stop_loss.child.WhichOneof("execution") == "limit_gtc"
-            and i.attached_risk.stop_loss.child.limit_gtc.price_ticks == 0
         ),
     ),
     "limit child at 0": (
@@ -425,6 +448,73 @@ KEPT: dict[str, dict[str, Any]] = {
     # Without a market, a decimal amount has no scale to be sent with.
     "symbol_id 0 with a decimal qty": {**GOOD, "symbol": None, "symbol_id": 0},
     "no market with a decimal qty": {k: v for k, v in GOOD.items() if k != "symbol"},
+    # Without a market, only symbol_id 0 with its base amounts given scaled is sent.
+    "a symbol name with symbol_id 0": {**GOOD, "symbol_id": 0, "qty": SCALED},
+    "no market at all": {**{k: v for k, v in GOOD.items() if k != "symbol"}, "qty": SCALED},
+    "symbol_id 0 with a scaled quote amount": {
+        **MARKET,
+        "symbol": None,
+        "symbol_id": 0,
+        "qty": None,
+        "max_quote_debit": Quantity.from_quote_scaled(5_000_000, 6),
+    },
+    # An execution's fields without an order_type have no place.
+    "a price without an order_type": {k: v for k, v in GOOD.items() if k != "order_type"},
+    "a tif without an order_type": {
+        **{k: v for k, v in GOOD.items() if k not in ("order_type", "price")},
+        "tif": "gtc",
+    },
+    "post_only without an order_type": {
+        **{k: v for k, v in GOOD.items() if k not in ("order_type", "price")},
+        "post_only": True,
+    },
+    "a peg without a reference": {**GOOD, "peg": {"offset_increments": 1}},
+    "take profit without a trigger price": {
+        **GOOD,
+        "attached_risk": {"take_profit": {"order_type": "market"}},
+    },
+    "limit child without a price": {
+        **GOOD,
+        "attached_risk": {"stop_loss": {**SL, "order_type": "limit"}},
+    },
+    # A signed decimal is malformed, as on every path.
+    "qty negative": {**GOOD, "qty": "-0.01"},
+    "qty minus zero": {**GOOD, "qty": "-0"},
+    "price negative": {**GOOD, "price": "-100"},
+    "negative display_qty": {**GOOD, "display_qty": "-0.01"},
+    "negative Decimal display_qty": {**GOOD, "display_qty": Decimal("-0.01")},
+    "trailing maximum negative": {
+        **GOOD,
+        "side": "sell",
+        "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price": "-1"}},
+    },
+    # 0 on the wire is none: sent, it would drop the trailing maximum.
+    "trailing maximum 0": {
+        **GOOD,
+        "side": "sell",
+        "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price": "0"}},
+    },
+    "trailing maximum 0 ticks": {
+        **GOOD,
+        "side": "sell",
+        "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price_ticks": 0}},
+    },
+    # A value past its wire type is refused with its code, never as a parse error.
+    "slippage bps past int32": {**MARKET, "max_slippage_bps": 3_000_000_000},
+    "trailing distance bps past int32": {
+        **GOOD,
+        "attached_risk": {"trailing_stop": {"trailing_distance_bps": 3_000_000_000}},
+    },
+    "trailing slippage bps past int32": {
+        **GOOD,
+        "attached_risk": {
+            "trailing_stop": {"trailing_distance_bps": 50, "max_slippage_bps": 3_000_000_000}
+        },
+    },
+    "trailing distance ticks below int64": {
+        **GOOD,
+        "attached_risk": {"trailing_stop": {"trailing_distance_ticks": -(2**63) - 1}},
+    },
     "both slippage bounds": {**MARKET, "max_slippage_bps": 50, "max_slippage_ticks": 5},
     "a side naming nothing": {**GOOD, "side": "long"},
     "an order type naming nothing": {**GOOD, "order_type": "stop"},
@@ -495,3 +585,51 @@ async def test_a_batch_replace_item_the_api_rejects_alone_is_sent(
     assert capture.calls == 1
     assert isinstance(capture.request, orders_pb2.BatchReplaceOrdersRequest)
     assert carries(capture.request.items[1].new_attached_risk), capture.request.items[1]
+
+
+def _single_create_refusal(order: dict[str, Any]) -> PolyesterValidationError:
+    from polyester.codecs.orders import create_order_to_proto, normalize_create_order_request
+
+    with pytest.raises(PolyesterValidationError) as refused:
+        create_order_to_proto(
+            normalize_create_order_request({**order, "symbol_id": 1}), quantity_scale=8
+        )
+    return refused.value
+
+
+# A value past its wire type keeps the code a single create refuses it with.
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "slippage bps past int32",
+        "trailing distance bps past int32",
+        "trailing slippage bps past int32",
+        "trailing distance ticks below int64",
+        "trailing maximum 0",
+        "trailing maximum 0 ticks",
+    ],
+)
+async def test_a_kept_item_mistake_has_its_single_create_code(case: str) -> None:
+    refused = await _refused([GOOD, KEPT[case]])
+    single = _single_create_refusal(KEPT[case])
+    assert single.code is not None
+    assert refused.code == single.code
+
+
+# A single create's market reference price never turns its checks off.
+@pytest.mark.parametrize(
+    ("risk", "code"),
+    [
+        (
+            {"take_profit": {**TP, "trigger_price_source": "mark"}},
+            "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+        ),
+        ({"trailing_stop": {}}, "ERROR_CODE_TRAILING_DISTANCE_INVALID"),
+    ],
+)
+def test_a_single_market_order_with_a_reference_price_keeps_its_checks(
+    risk: dict[str, Any], code: str
+) -> None:
+    order = {**MARKET, "market_client_ref_price": "100", "attached_risk": risk}
+    assert _single_create_refusal(order).code == code

@@ -506,7 +506,7 @@ async def test_gtd_expiry_refuses_other_values_before_sending(
     seen = _recording(httpserver)
     if call.startswith("batch_create"):
         # A batch item's refusal names the item.
-        refusal = refusal.replace("^", r"^items\[0\]\.", 1)
+        refusal = refusal.replace("^", r"^items\[0\]: ", 1)
     async with _async_orders_client(httpserver) as client:
         with pytest.raises(PolyesterValidationError, match=refusal):
             await _ORDER_CALLS[call](client, expires_at)

@@ -177,7 +177,7 @@ def test_batch_create_item_reads_the_same_code() -> None:
         )
     # The item's own field, as the contract names a BatchCreateOrdersRequest item.
     assert _refusal(exc) == ("ERROR_CODE_QTY_STEP_SIZE", "items[0].base_qty_scaled", "step_size")
-    assert str(exc.value) == "items[0].qty supports at most 8 decimal places: 0.000100001"
+    assert str(exc.value) == "qty supports at most 8 decimal places: 0.000100001"
 
 
 def test_modify_prices_finer_than_a_tick_read_price_tick_size() -> None:

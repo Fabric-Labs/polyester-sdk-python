@@ -10,21 +10,29 @@ until the client gives up.
 Startup must retry a dropped catalog read on a fresh connection, surface a stalled one
 within its deadline, keep spot trading independent of the funding config, and name
 the failing operation without leaking the proxy's credentials.
+
+The stall tests run the client's event loop on a :class:`_LoopClock` that only the
+test moves: each stalled read times out when the test moves the clock past the
+timeout that read was sent with, so no deadline depends on how fast the runner is.
 """
 
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import datetime
 import ipaddress
+import queue
 import ssl
 import threading
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from types import SimpleNamespace
+from typing import Any, Literal, TypeVar
 
+import connectrpc.request
 import pyqwest
 import pytest
 from cryptography import x509
@@ -32,6 +40,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+import polyester._catalog_startup as catalog_startup
+import polyester.client as client_module
 from polyester import AsyncPolyester, Polyester
 from polyester.errors import (
     PolyesterCatalogHydrationError,
@@ -58,6 +68,81 @@ PROXY_USER = "sdk-test-user"
 PROXY_SECRET = "proxy-secret-9228"
 
 Action = Literal["ok", "drop", "stall"]
+T = TypeVar("T")
+# Real seconds a step may take before the test fails: the client's loop clock
+# does not move by itself, so no asyncio timeout would end a hang.
+PROMPT_S = 10.0
+
+
+class _LoopClock:
+    """The clock of the client's event loop, moved only by :meth:`advance`.
+
+    Each read's timeout is a timer on that loop; the startup deadline and the
+    retry backoff read the same clock. A stalled read therefore times out when
+    the test moves the clock past the timeout it was sent with.
+    """
+
+    def __init__(self) -> None:
+        self.now = time.monotonic()
+        self.loops: list[asyncio.AbstractEventLoop] = []
+
+    def time(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+        for loop in self.loops:
+            # Wake the loop: its next pass fires the timers now due.
+            loop.call_soon_threadsafe(lambda: None)
+
+    async def sleep(self, seconds: float) -> None:
+        # The client's retry backoff moves the clock every read shares. These
+        # tests hold one catalog's reads only once the other has loaded; a
+        # test with two catalogs retrying at once would move one read's
+        # timeout timer during the other's backoff.
+        self.advance(max(0.0, seconds))
+        await asyncio.sleep(0)
+
+
+def _use_clock(
+    monkeypatch: pytest.MonkeyPatch, loop: asyncio.AbstractEventLoop | None = None
+) -> _LoopClock:
+    """Run catalog startup's deadline and backoff, and ``loop``, on a :class:`_LoopClock`."""
+    clock = _LoopClock()
+    # connectrpc starts each call's deadline on this clock and waits what is
+    # left of it; the Connect-Timeout-Ms header stays the timeout the caller
+    # gave.
+    monkeypatch.setattr(connectrpc.request, "time", SimpleNamespace(monotonic=clock.time))
+    monkeypatch.setattr(catalog_startup, "_monotonic", clock.time)
+    monkeypatch.setattr(catalog_startup, "_sleep", clock.sleep)
+    monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=clock.time))
+    if loop is not None:
+        monkeypatch.setattr(loop, "time", clock.time)
+        clock.loops.append(loop)
+    return clock
+
+
+async def _prompt(awaitable: Awaitable[T]) -> T:
+    """``awaitable``'s result, failing the test if it takes ``PROMPT_S`` real seconds."""
+    loop = asyncio.get_running_loop()
+    task = asyncio.ensure_future(awaitable)
+    expired = threading.Event()
+
+    def expire() -> None:
+        expired.set()
+        loop.call_soon_threadsafe(task.cancel)
+
+    timer = threading.Timer(PROMPT_S, expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        return await task
+    except asyncio.CancelledError:
+        if expired.is_set():
+            pytest.fail(f"did not end within {PROMPT_S} s")
+        raise
+    finally:
+        timer.cancel()
 
 
 def _spot_config_body() -> bytes:
@@ -134,6 +219,8 @@ class _TlsApi:
     plan: Callable[[str, int], Action]
     requests: list[str] = field(default_factory=list)
     connections: list[int] = field(default_factory=list)
+    # Each stalled read, as it is held: its operation and its Connect-Timeout-Ms.
+    held: asyncio.Queue[tuple[str, int]] = field(default_factory=asyncio.Queue)
     _server: asyncio.Server | None = None
     _writers: set[asyncio.StreamWriter] = field(default_factory=set)
     port: int = 0
@@ -166,10 +253,13 @@ class _TlsApi:
                     return
                 path = line.split()[1].decode()
                 length = 0
+                timeout_ms = 0
                 while (header := await reader.readline()) not in (b"\r\n", b""):
                     name, _, value = header.decode().partition(":")
                     if name.strip().lower() == "content-length":
                         length = int(value)
+                    if name.strip().lower() == "connect-timeout-ms":
+                        timeout_ms = int(value)
                 await reader.readexactly(length)
                 operation = path.strip("/")
                 self.requests.append(operation)
@@ -179,6 +269,7 @@ class _TlsApi:
                     writer.transport.abort()
                     return
                 if action == "stall":
+                    self.held.put_nowait((operation, timeout_ms))
                     await reader.read()
                     return
                 writer.write(_answer(operation))
@@ -338,6 +429,20 @@ async def _assert_spot_order_path_works(client: AsyncPolyester) -> None:
     assert "stub" in str(info.value)
 
 
+async def _time_out_held_reads(
+    api: _TlsApi, clock: _LoopClock, operation: str, reads: int
+) -> list[int]:
+    """Move the clock past each of the next ``reads`` held reads' own timeouts,
+    as each is held, and return those timeouts in milliseconds."""
+    timeouts = []
+    for _ in range(reads):
+        held, timeout_ms = await _prompt(api.held.get())
+        assert held == operation
+        timeouts.append(timeout_ms)
+        clock.advance(timeout_ms / 1000)
+    return timeouts
+
+
 def _assert_redacted(error: BaseException) -> None:
     seen: BaseException | None = error
     while seen is not None:
@@ -369,23 +474,31 @@ async def test_spot_read_dropped_once_through_the_proxy_recovers(tmp_path: Path)
 
 
 @pytest.mark.asyncio
-async def test_persistent_funding_stall_leaves_spot_trading_ready(tmp_path: Path) -> None:
+async def test_persistent_funding_stall_leaves_spot_trading_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async with _ProxiedApi(_stall(FUNDING), tmp_path) as harness:
-        started = time.monotonic()
+        clock = _use_clock(monkeypatch, asyncio.get_running_loop())
+        started = clock.time()
         client = harness.client(timeout=0.5, catalog_timeout=1.5)
-        await asyncio.wait_for(client.wait_for_catalogs(), 5)
-        assert time.monotonic() - started < 1.0, "spot readiness waited for the funding config"
+        await _prompt(client.wait_for_catalogs())
+        # The clock has not moved, so the stalled funding read cannot have ended:
+        # spot readiness did not wait for it.
+        assert clock.time() == started, "spot readiness waited for the funding config"
         await _assert_spot_order_path_works(client)
 
+        # Each funding read times out at its own 0.5 s. After the second (0.5 s,
+        # 0.25 s of backoff, 0.5 s), the next 0.5 s of backoff would end past the
+        # 1.5 s deadline: the load fails at 1.25 s.
+        assert await _time_out_held_reads(harness.api, clock, FUNDING, 2) == [500, 500]
         with pytest.raises(PolyesterCatalogHydrationError) as info:
-            await asyncio.wait_for(client.wait_for_funding_catalog(), 5)
-        elapsed = time.monotonic() - started
-        assert elapsed < 1.5 + 0.5, f"the stall surfaced after {elapsed:.2f}s"
+            await _prompt(client.wait_for_funding_catalog())
+        assert clock.time() - started == pytest.approx(1.25)
         error = info.value
         assert error.catalog == "funding"
         assert error.operation == FUNDING
         assert error.failure == "timeout"
-        assert error.attempts == harness.api.count(FUNDING) >= 2
+        assert error.attempts == harness.api.count(FUNDING) == 2
         assert "funding config" in str(error)
         assert FUNDING in str(error)
         assert "timed out" in str(error)
@@ -403,23 +516,32 @@ async def test_persistent_funding_stall_leaves_spot_trading_ready(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_persistent_spot_stall_fails_closed_within_the_deadline(tmp_path: Path) -> None:
+async def test_persistent_spot_stall_fails_closed_within_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async with _ProxiedApi(_stall(SPOT), tmp_path) as harness:
-        started = time.monotonic()
+        clock = _use_clock(monkeypatch, asyncio.get_running_loop())
+        started = clock.time()
         client = harness.client(timeout=0.5, catalog_timeout=1.5)
+        # The funding config loads on its own while the spot read is held.
+        await _prompt(client.wait_for_funding_catalog())
+        assert client.catalogs.ledger_id_for_asset("USDT") == 2
+
+        # Each spot read times out at its own 0.5 s. After the second (0.5 s,
+        # 0.25 s of backoff, 0.5 s), the next 0.5 s of backoff would end past the
+        # 1.5 s deadline: the load fails closed at 1.25 s.
+        assert await _time_out_held_reads(harness.api, clock, SPOT, 2) == [500, 500]
         with pytest.raises(PolyesterCatalogHydrationError) as info:
-            await asyncio.wait_for(client.wait_for_catalogs(), 5)
-        assert time.monotonic() - started < 1.5 + 0.5
+            await _prompt(client.wait_for_catalogs())
+        assert clock.time() - started == pytest.approx(1.25)
         error = info.value
         assert (error.catalog, error.operation, error.failure) == ("spot", SPOT, "timeout")
+        assert error.attempts == harness.api.count(SPOT) == 2
         assert "spot config" in str(error)
         _assert_redacted(error)
         with pytest.raises(PolyesterCatalogHydrationError, match="spot config"):
             await client.orders.create(**_LIMIT_ORDER)
         assert harness.api.count("CreateOrder") == 0
-        # The funding config loaded on its own.
-        await client.wait_for_funding_catalog()
-        assert client.catalogs.ledger_id_for_asset("USDT") == 2
 
 
 @pytest.mark.asyncio
@@ -553,34 +675,75 @@ def test_catalog_timeout_must_be_a_positive_number_of_seconds(value: object) -> 
         AsyncPolyester(hydrate_catalogs=False, catalog_timeout=value)  # type: ignore[arg-type]
 
 
-def test_sync_client_starts_when_only_the_funding_config_stalls() -> None:
+def _within_prompt(call: Callable[[], T]) -> T:
+    """``call()``'s result, failing the test if it takes ``PROMPT_S`` real seconds."""
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(call).result(timeout=PROMPT_S)
+    finally:
+        pool.shutdown(wait=False)
+
+
+def test_sync_client_starts_when_only_the_funding_config_stalls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     server_loop = asyncio.new_event_loop()
     server_thread = threading.Thread(target=server_loop.run_forever, daemon=True)
     server_thread.start()
+    # Each held funding read's Connect-Timeout-Ms.
+    held: queue.Queue[int] = queue.Queue()
 
     def handler(req: ParsedRequest) -> HttpScript:
         if req.path.endswith("/GetSpotConfig"):
             return _proto(_spot_config_body())
         if req.path.endswith("/GetDepositWithdrawConfig"):
+            held.put(int(req.headers["connect-timeout-ms"]))
             return HttpScript.never_respond()
         return HttpScript.json(400, b'{"code":"failed_precondition","message":"stub"}')
 
     http = asyncio.run_coroutine_threadsafe(_plain_api(handler), server_loop).result(10)
     try:
-        started = time.monotonic()
-        client = Polyester(
-            api_url=http.base_url,
-            ws_url="ws://127.0.0.1:9/unused",
-            timeout=0.5,
-            catalog_timeout=1.0,
-        )
+        clock = _use_clock(monkeypatch)
+        new_event_loop = asyncio.new_event_loop
+
+        def clocked_loop() -> asyncio.AbstractEventLoop:
+            loop = new_event_loop()
+            loop.time = clock.time  # type: ignore[method-assign]
+            clock.loops.append(loop)
+            return loop
+
+        started = clock.time()
+        with monkeypatch.context() as patch:
+            # The client's own loop: the only one created while it is built.
+            patch.setattr(asyncio, "new_event_loop", clocked_loop)
+            # The constructor returns while the funding read is held and the
+            # clock has not moved: it did not wait for the funding config.
+            client = _within_prompt(
+                lambda: Polyester(
+                    api_url=http.base_url,
+                    ws_url="ws://127.0.0.1:9/unused",
+                    timeout=0.5,
+                    catalog_timeout=1.0,
+                )
+            )
         try:
-            assert time.monotonic() - started < 1.0
+            assert clock.time() == started
             assert client.catalogs.symbol_id_for_symbol(SYMBOL) == SYMBOL_ID
+            # Each funding read times out at its own timeout: 0.5 s, then what is
+            # left of the 1.0 s deadline after 0.25 s of backoff.
+            timeouts = []
+            for _ in range(2):
+                timeouts.append(held.get(timeout=PROMPT_S))
+                clock.advance(timeouts[-1] / 1000)
+            assert timeouts == [500, 250]
             with pytest.raises(PolyesterCatalogHydrationError, match="funding config"):
-                client.wait_for_funding_catalog()
+                _within_prompt(client.wait_for_funding_catalog)
+            assert clock.time() - started == pytest.approx(1.0)
+            assert held.empty()
         finally:
-            client.close()
+            # Its shutdown waits are bounded on its loop's clock, which no
+            # longer moves.
+            _within_prompt(client.close)
     finally:
         asyncio.run_coroutine_threadsafe(http.aclose(), server_loop).result(10)
         server_loop.call_soon_threadsafe(server_loop.stop)

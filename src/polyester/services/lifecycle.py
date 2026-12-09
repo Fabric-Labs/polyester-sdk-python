@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator, Sequence
+from typing import cast
 
 from polyester.codecs.contract_limits import (
     contract_repeated_items,
@@ -162,12 +163,13 @@ def _flow_list_filters(
     flow_states: Sequence[str] | None,
 ) -> None:
     """Set the filters ``list_flows`` and ``list_account_flows`` share."""
-    request.flow_kinds.extend(
-        _enum_labels(flow_kinds, types_pb2.FlowKind, "KIND_", "flow_kinds", _FLOW_KIND_LABELS)
+    # _enum_labels reads each label with the enum's own Value(): its numbers.
+    kinds = _enum_labels(flow_kinds, types_pb2.FlowKind, "KIND_", "flow_kinds", _FLOW_KIND_LABELS)
+    request.flow_kinds.extend(cast("list[types_pb2.FlowKind]", kinds))
+    states = _enum_labels(
+        flow_states, types_pb2.FlowState, "STATE_", "flow_states", _FLOW_STATE_LABELS
     )
-    request.flow_states.extend(
-        _enum_labels(flow_states, types_pb2.FlowState, "STATE_", "flow_states", _FLOW_STATE_LABELS)
-    )
+    request.flow_states.extend(cast("list[types_pb2.FlowState]", states))
     if participation and participation.strip():
         name = participation.strip().upper().removeprefix("PARTICIPATION_")
         if name not in ("OWNER", "RECIPIENT"):

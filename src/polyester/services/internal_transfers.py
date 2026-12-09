@@ -144,6 +144,7 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
                 f"{CREATE_IDEMPOTENCY_KEY_MAX_LEN} characters reused across retries"
             ),
             blank="create requires a non-empty idempotency_key reused across retries",
+            request=CreateInternalTransferRequest,
         )
         raise_first(
             first_unsendable(*leg.unsendable(), key_refusal),
@@ -214,6 +215,7 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             empty=length,
             length=length,
             blank="batch_create requires an idempotency_key that is not only whitespace",
+            request=BatchCreateInternalTransfersRequest,
         )
         request = BatchCreateInternalTransfersRequest()
         refused = self._batch_legs(request, legs, operation="batch_create")
@@ -268,6 +270,7 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
                 f"{operation} takes at least {BATCH_MIN_LEGS} leg; got {len(legs)}",
                 "legs",
                 "repeated.min_items",
+                request=BatchCreateInternalTransfersRequest,
             )
             return refused
         parts: list[_TransferLeg] = []
@@ -398,6 +401,7 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             length=length,
             blank="get_batch_by_key requires an idempotency_key that is not only whitespace",
             empty_path=("", "message.oneof"),
+            request=GetInternalTransferBatchRequest,
         )
         raise_first(key_refusal, blank_refusal)
         request = GetInternalTransferBatchRequest(idempotency_key=idempotency_key)
@@ -594,7 +598,10 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         )
         if asset_refusal is not None and _zero_integer(asset_id, "asset_id"):
             asset_refusal = service_schema_refusal(
-                item_message(item, str(asset_refusal)), item_path(item, "asset_id"), "uint32.gt"
+                item_message(item, str(asset_refusal)),
+                item_path(item, "asset_id"),
+                "uint32.gt",
+                request=_transfer_request(item),
             )
         leg.asset = at_item(item, asset_refusal)
         if resolved_asset_id is not None:
@@ -683,6 +690,7 @@ def _destination(
             item_message(item, "destination_smart_account_address is required"),
             item_path(item, "destination_smart_account_address"),
             "string.min_len",
+            request=_transfer_request(item),
         )
     if count == 0 and address is not None:
         # A blank address passes the schema; the handler trims it to none.
@@ -694,7 +702,12 @@ def _destination(
             INVALID_DESTINATION,
         )
     if count == 0:
-        return service_schema_refusal(one_destination, item_path(item, "destination"), "required")
+        return service_schema_refusal(
+            one_destination,
+            item_path(item, "destination"),
+            "required",
+            request=_transfer_request(item),
+        )
     if count > 1:
         return PolyesterValidationError(one_destination)
     if address is not None and has_address:
@@ -709,11 +722,20 @@ def _destination(
         return None
     if fault == "zero":
         return service_schema_refusal(
-            item_message(item, str(refusal)), item_path(item, field), "fixed64.gt"
+            item_message(item, str(refusal)),
+            item_path(item, field),
+            "fixed64.gt",
+            request=_transfer_request(item),
         )
     if fault == "malformed":
         return at_item(item, handler_refusal(refusal, INVALID_DESTINATION))
     return at_item(item, refusal)
+
+
+def _transfer_request(item: str) -> Any:
+    """The request a transfer's field belongs to: a single transfer's, or a
+    batch's for the leg ``item`` (``legs[0]``)."""
+    return BatchCreateInternalTransfersRequest if item else CreateInternalTransferRequest
 
 
 def _key_refusals(
@@ -725,17 +747,22 @@ def _key_refusals(
     length: str,
     blank: str,
     empty_path: tuple[str, str] = ("idempotency_key", "string.min_len"),
+    request: Any,
 ) -> tuple[PolyesterValidationError | None, PolyesterValidationError | None]:
     """The refusals of a write's ``idempotency_key``: one that is no string
     (can't be sent) or breaks the contract's length rules (the schema;
     ``empty_path`` names an empty key's rule), and one of spaces only, which
-    the handler refuses with ``ERROR_CODE_INVALID_REQUEST``."""
+    the handler refuses with ``ERROR_CODE_INVALID_REQUEST``. ``request`` is
+    the request whose key it is, for its rules' text."""
     if not isinstance(key, str):
         return PolyesterValidationError("idempotency_key must be a string"), None
     if len(key) < min_len:
-        return service_schema_refusal(empty, *empty_path), None
+        return service_schema_refusal(empty, *empty_path, request=request), None
     if len(key) > max_len:
-        return service_schema_refusal(length, "idempotency_key", "string.max_len"), None
+        return (
+            service_schema_refusal(length, "idempotency_key", "string.max_len", request=request),
+            None,
+        )
     if not key.strip():
         return None, handler_refusal(blank, INVALID_REQUEST)
     return None, None
@@ -756,6 +783,7 @@ def _check_abandon_key(key: object, operation: str) -> None:
             empty=length,
             length=length,
             blank=f"{operation} requires an idempotency_key that is not only whitespace",
+            request=AbandonInternalTransferBatchRequest,
         )
     )
 
@@ -772,11 +800,17 @@ def _batch_request_id(value: object) -> str:
     if not isinstance(value, str):
         raise PolyesterValidationError(message)
     if not value:
-        raise service_schema_refusal(message, "", "message.oneof")
+        raise service_schema_refusal(
+            message, "", "message.oneof", request=GetInternalTransferBatchRequest
+        )
     if len(value) > BATCH_REQUEST_ID_MAX_LEN:
-        raise service_schema_refusal(message, "request_id", "string.max_len")
+        raise service_schema_refusal(
+            message, "request_id", "string.max_len", request=GetInternalTransferBatchRequest
+        )
     if _BATCH_REQUEST_ID_PATTERN.fullmatch(value) is None:
-        raise service_schema_refusal(message, "request_id", "string.pattern")
+        raise service_schema_refusal(
+            message, "request_id", "string.pattern", request=GetInternalTransferBatchRequest
+        )
     return value
 
 

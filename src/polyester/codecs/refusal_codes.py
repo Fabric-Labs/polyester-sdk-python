@@ -111,6 +111,29 @@ def held_before(held: PolyesterValidationError | None) -> Iterator[None]:
 
 
 @contextmanager
+def schema_before_market(check: Callable[[], object]) -> Iterator[None]:
+    """When the block's market lookup fails (the catalogs did not load, do
+    not list the market, or give no scale for it), ``check`` builds the
+    request with a stand-in pair. Its refusal of a mistake the server's
+    request validation makes, which needs no pair, is raised instead: the
+    server validates the request before it authorises the sub-account and
+    looks the market up. A refusal with no code, which may come from the
+    stand-in itself, and a handler check (see
+    :func:`~polyester.errors._is_handler_check`) give way to the block's
+    refusal, as does a request ``check`` builds with no refusal. The block's
+    result stands when it refuses nothing."""
+    try:
+        yield
+    except (PolyesterValidationError, PolyesterCatalogHydrationError) as market:
+        try:
+            check()
+        except PolyesterValidationError as exc:
+            if exc.code is not None and not _is_handler_check(exc):
+                raise exc from None
+        raise market
+
+
+@contextmanager
 def refusal_code(code: str | None) -> Iterator[None]:
     """A refusal raised in the block without a code of its own carries ``code``.
 

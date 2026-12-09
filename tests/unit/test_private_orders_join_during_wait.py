@@ -37,6 +37,7 @@ from tests.unit.test_private_orders_reconnect_pacing import RefusingServer
 from tests.unit.test_private_orders_stream import (
     ACCOUNT_B,
     ACCOUNT_B58,
+    EVENT_TIMEOUT,
     FakeConnection,
     Tokens,
     next_event,
@@ -58,6 +59,8 @@ class FakeClock:
         self.now = 1_000.0
         self.slept: list[float] = []
         self._waiters: list[tuple[float, asyncio.Future[None]]] = []
+        # Set whenever a sleep starts; a test awaits it instead of counting turns.
+        self.started: asyncio.Event | None = None
 
     def monotonic(self) -> float:
         return self.now
@@ -69,6 +72,8 @@ class FakeClock:
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._waiters.append((self.now + delay, future))
+        if self.started is not None:
+            self.started.set()
         await future
 
     def waiting(self) -> list[float]:
@@ -89,12 +94,12 @@ async def turns(n: int = TURNS) -> None:
 
 
 async def until_waiting(clock: FakeClock) -> None:
-    """Let the stream run until it sleeps on ``clock``."""
-    for _ in range(TURNS):
-        if clock.waiting():
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("the stream never started waiting")
+    """Wait until the stream sleeps on ``clock``: for its next sleep to start,
+    whatever I/O comes first (a refused upgrade is a real loopback request).
+    The timeout only guards against a hang, as ``next_event``'s does."""
+    while not clock.waiting():
+        clock.started = asyncio.Event()
+        await asyncio.wait_for(clock.started.wait(), EVENT_TIMEOUT)
 
 
 @pytest.fixture
@@ -285,6 +290,8 @@ async def test_a_subscribe_after_every_consumer_left_keeps_the_backoff(
     sub = again.result()
 
     # That reconnect is refused too, and backs off 2 s, as without the gap.
+    # The new consumer has not joined yet, so no event reports the refusal:
+    # the next sleep starting is what shows the refused upgrade was handled.
     clock.advance(1.0)
     await until_waiting(clock)
     assert clock.waiting() == [2.0]

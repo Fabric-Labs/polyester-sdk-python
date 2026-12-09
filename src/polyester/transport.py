@@ -176,6 +176,11 @@ _NO_RECOGNISED_CODE_STATUS_TO_CODE = {
     504: Code.UNAVAILABLE,
 }
 
+# The only content types a ConnectRPC error is read from, matched exactly as
+# sent, case included: any other JSON body, an application/problem+json one
+# included, is no ConnectRPC error, as the other SDKs read it.
+_CONNECT_ERROR_CONTENT_TYPES = frozenset({"application/json", "application/json; charset=utf-8"})
+
 # Statuses that refuse a request whatever their code says.
 _REFUSAL_STATUSES = frozenset({401, 403})
 # A REST problem code in the contract's form. A new one at any 4xx is a
@@ -289,6 +294,12 @@ def _connect_code_for_status(status: int) -> Code:
     }.get(status, Code.UNKNOWN)
 
 
+def _read_by_status(status: int) -> _AnswerError:
+    """An answer the Connect client would not decode as its error, read as it
+    reads one: by its HTTP status alone, with nothing of its body."""
+    return _AnswerError(_connect_code_for_status(status), _status_line(status), [])
+
+
 def _raise_for_gateway_rejection(
     response: pyqwest.FullResponse, procedure: str = ""
 ) -> pyqwest.FullResponse:
@@ -320,7 +331,10 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     """
     if response.status == 200:
         return response
-    is_json = "json" in response.headers.get("content-type", "").lower()
+    content_type = response.headers.get("content-type", "")
+    is_json = "json" in content_type.lower()
+    # Whether the Connect client would decode the body as its error.
+    connect_json = content_type in _CONNECT_ERROR_CONTENT_TYPES
     body = None
     if is_json:
         with suppress(Exception):
@@ -336,7 +350,7 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     has_connect_code = isinstance(code, str) and code in _CONNECT_CODES
     has_no_code = not isinstance(code, str) or not code or is_placeholder_code(code)
     details: list[AnyMessage] = []
-    if isinstance(body, dict) and (has_connect_code or has_no_code):
+    if isinstance(body, dict) and (has_connect_code or has_no_code) and connect_json:
         # The Connect client decodes both of these bodies, and neither its
         # decoder nor the error mapping tolerates a malformed one.
         decoded = _connect_error_details(body.get("details"))
@@ -350,9 +364,11 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
                 unreadable.malformed = True  # type: ignore[attr-defined]
             raise unreadable
         details = decoded
-    elif isinstance(body, dict) and status == 504:
+    elif isinstance(body, dict) and (has_connect_code or has_no_code or status == 504):
         # A 504 problem's typed details are read for an outcome-unknown code,
-        # which comes before any code the problem names.
+        # which comes before any code the problem names. Another body the
+        # Connect client would not decode is read by its status where its
+        # ConnectRPC error would decide: its details only choose that step.
         details = _connect_error_details(body.get("details")) or []
     if status == 504:
         # The HTTP status decides outcome certainty first. A 504 never proves
@@ -369,11 +385,11 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # deadline passed, read as the deadline it is, whatever its message
         # or detail says. Still an unknown outcome that reads retry.
         deadline = not outcome and code == "deadline_exceeded"
-        if not outcome and _final_order_code(details):
-            # The one exception: a typed orders detail naming one of the five
-            # final order codes. The ConnectRPC error goes to the ConnectRPC
-            # mapping, which reads an unknown outcome and the generic set
-            # before it.
+        if not outcome and connect_json and _final_order_code(details):
+            # The one exception: a ConnectRPC error whose typed orders detail
+            # names one of the five final order codes. It goes to the
+            # ConnectRPC mapping, which reads an unknown outcome and the
+            # generic set before it.
             raise _AnswerError(
                 Code(code) if has_connect_code else Code.UNAVAILABLE,
                 str((body.get("message") if isinstance(body, dict) else None) or ""),
@@ -397,6 +413,8 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             and not _has_service_detail(details)
         ):
             raise _no_recognised_code_error(response, body)
+        if not connect_json:
+            raise _read_by_status(status)
         # Decoded here, as Connect would, so the answer's metadata rides along.
         raise _AnswerError(
             Code(code),
@@ -404,7 +422,7 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             details,
         )
     if has_no_code:
-        return _answer_without_a_code(response, body, is_json, code, details)
+        return _answer_without_a_code(response, body, is_json, connect_json, code, details)
     assert isinstance(code, str)
     if is_recognised_rest_code(code) or (
         400 <= status < 500 and status not in _REFUSAL_STATUSES and _REST_CODE_FORM.fullmatch(code)
@@ -456,6 +474,7 @@ def _answer_without_a_code(
     response: pyqwest.FullResponse,
     body: object,
     is_json: bool,
+    connect_json: bool,
     code: object,
     details: list[AnyMessage],
 ) -> pyqwest.FullResponse:
@@ -469,8 +488,11 @@ def _answer_without_a_code(
         status in _NO_RECOGNISED_CODE_STATUS_TO_CODE and code in (None, "")
     ):
         # What Connect reads by status, decoded here so the answer's metadata
-        # rides along. A body that is not JSON, or JSON that does not parse,
-        # reads by its status alone.
+        # rides along. A body that is no ConnectRPC error (not JSON, JSON
+        # that does not parse, or another content type) reads by its status
+        # alone, its typed details included.
+        if not connect_json:
+            raise _read_by_status(status)
         raise _AnswerError(
             _connect_code_for_status(status), message or _status_line(status), details
         )

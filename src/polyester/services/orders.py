@@ -44,8 +44,8 @@ from polyester.codecs.orders import (
     normalize_create_order_request,
     parse_optional_subaccount_id,
     preview_order_to_proto,
+    refuse_batch_items,
     refuse_batch_replace_head,
-    refuse_batch_too_large,
     refuse_modify_head,
     refuse_modify_prices,
     resolve_quantity_scale,
@@ -123,6 +123,12 @@ from polyester.types import Quantity
 BATCH_REPLACE_STATUS_WINDOW_SECONDS = 60.0
 _BATCH_REPLACE_POLL_INITIAL = 0.05
 _BATCH_REPLACE_POLL_MAX = 0.5
+# The clocks wait_batch_replace polls by; tests replace them with a controlled
+# clock. _read_deadline bounds a status read in flight.
+_monotonic = time.monotonic
+_wall_clock = time.time
+_sleep = asyncio.sleep
+_read_deadline = asyncio.timeout
 
 
 def _cancel_all_symbol(symbol: object) -> str | None:
@@ -972,8 +978,8 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come in request
-        # validation's order: a batch too large, a repeated target, then the
-        # request_id.
+        # validation's order: a batch too large, an item that is no item, a
+        # repeated target, then the request_id.
         refuse_batch_replace_head(items)
         exact_request_id(request_id, "batch-replace")
         # The handler authorises the sub-account first, then looks the market
@@ -1099,7 +1105,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
-        started = time.monotonic()
+        started = _monotonic()
         deadline = started + BATCH_REPLACE_STATUS_WINDOW_SECONDS
         if timeout is not None:
             deadline = min(deadline, started + max(timeout, 0.0))
@@ -1118,11 +1124,11 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             return error
 
         while True:
-            remaining = deadline - time.monotonic()
+            remaining = deadline - _monotonic()
             if remaining <= 0:
                 raise expired()
             # The deadline also bounds a read in flight.
-            read_deadline = asyncio.timeout(remaining)
+            read_deadline = _read_deadline(remaining)
             try:
                 async with read_deadline:
                     current = await unary_auth_decoded(
@@ -1156,10 +1162,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     left = (
                         last.accepted_ts_ns / 1e9
                         + BATCH_REPLACE_STATUS_WINDOW_SECONDS
-                        - time.time()
+                        - _wall_clock()
                     )
-                    deadline = min(deadline, time.monotonic() + max(left, 0.0))
-            await asyncio.sleep(max(min(wait, deadline - time.monotonic()), 0.0))
+                    deadline = min(deadline, _monotonic() + max(left, 0.0))
+            await _sleep(max(min(wait, deadline - _monotonic()), 0.0))
             delay = min(delay * 2, _BATCH_REPLACE_POLL_MAX)
 
     async def batch_create(
@@ -1200,9 +1206,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come first, as
-        # the server checks them: a batch too large, the request_id, then an
-        # empty batch, before any item.
-        refuse_batch_too_large("batch_create", len(items))
+        # the server checks them: a batch too large, an item that is no item,
+        # the request_id, then an empty batch, before any item's fields.
+        refuse_batch_items("batch_create", items)
         request_id = exact_request_id(request_id, "batch-create", rule="format")
         if not items:
             raise empty_batch_refusal("batch_create")
@@ -1285,6 +1291,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         generates one but does not return it, so such a batch cannot be
         retried safely.
         """
+        # A batch too large, or one with an item that is no item, comes first:
+        # a refusal with no code would give way to a held sub-account.
+        refuse_batch_items("batch_cancel", items)
         # The handler authorises the sub-account after request validation.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with validation_order(held_scope):

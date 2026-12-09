@@ -13,6 +13,7 @@ import websockets
 from websockets.asyncio.client import ClientConnection
 
 from polyester._answer import refused_upgrade
+from polyester._wire import reconnect_delay
 from polyester.auth import ApiKeyCredentials
 from polyester.errors import (
     PolyesterAuthError,
@@ -102,6 +103,10 @@ def _fresh(
     if publication.offset <= position.offset:
         return False, position
     return True, StreamPosition(position.epoch, publication.offset)
+
+
+# Indirection so tests can record the reconnect delays.
+_sleep = asyncio.sleep
 
 
 class _ReconnectBackoff:
@@ -569,6 +574,9 @@ class AsyncRealtimeClient:
             nonlocal resume
             try:
                 while not close.is_set():
+                    # The failure this connection ended with, whose answer
+                    # paces the reconnect; None for one that asked nothing.
+                    refused: BaseException | None = None
                     try:
                         await self._run_subscription_once(
                             channel=channel,
@@ -652,6 +660,7 @@ class AsyncRealtimeClient:
                             refused_upgrade(raw, f"realtime WebSocket connection failed: {raw}")
                             or raw
                         )
+                        refused = failure
                         if close.is_set():
                             break
                         if not ready.done():
@@ -684,7 +693,8 @@ class AsyncRealtimeClient:
                         break
                     if not auto_reconnect:
                         break
-                    await asyncio.sleep(backoff.next_delay())
+                    # Never sooner than the Retry-After the refusal asked for.
+                    await _sleep(reconnect_delay(refused, backoff.next_delay()))
             finally:
                 if not ready.done():
                     signal_ready(

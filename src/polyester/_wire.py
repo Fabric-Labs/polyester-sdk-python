@@ -408,6 +408,21 @@ def _map_rest_problem(exc: GatewayProblemError):
     )
 
 
+# The longest a refusal's ``Retry-After`` holds a reconnect back: a longer one,
+# or a far-future HTTP-date read on a skewed clock, waits this long instead.
+RETRY_AFTER_MAX_DELAY = 24 * 60 * 60.0
+
+
+def reconnect_delay(error: BaseException | None, backoff: float) -> float:
+    """How long a stream waits before it reconnects or subscribes again after
+    ``error``: its ``backoff``, or the ``Retry-After`` the refusal asked for
+    when that is longer, up to ``RETRY_AFTER_MAX_DELAY``. ``None``, or an
+    error that asked for no delay, waits the backoff."""
+    if error is None:
+        return backoff
+    return max(backoff, min(retry_delay(error, backoff), RETRY_AFTER_MAX_DELAY))
+
+
 def retry_delay(error: BaseException, fallback: float) -> float:
     """How long a retry of a safe read waits after ``error``: ``fallback``, or
     the delay the answer asked for (``retry_after``) when that is longer.

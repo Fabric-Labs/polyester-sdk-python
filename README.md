@@ -2908,9 +2908,12 @@ inclusive lower and upper bounds (UTC epoch microseconds, sent as given);
 a page token with it). An `until` before `since` raises
 `PolyesterValidationError` before sending, with no code and the request's
 rule `list_transfers.timestamp_range_valid` as its violation. The server
-refuses a bound above 9223372036854775, which the SDK sends as given. A page
-token is bound to both, as to the other filters: continue a listing with the
-same ones.
+refuses a bound above 9223372036854775, which the SDK sends as given, unless
+the call also names sub-account 0: the server checks the bounds first, so the
+SDK refuses the bound, with the server's message. A page token is bound to
+both, as to the other filters: continue a listing with the same ones. One over
+512 characters raises `PolyesterValidationError` before sending, with no code
+and the violation `page_token` / `string.max_len`.
 
 `get_trades()` lists trades newest first. Narrow it with `start_time` /
 `end_time` (inclusive), `side` (`"buy"` or `"sell"` aggressor; left out, both
@@ -3220,10 +3223,14 @@ the list; a root key cannot subscribe to a sub-account's channels.
   `PolyesterRealtimeOverflowError` and faults the subscription; it does **not**
   silently drop updates.
 - Reconnects use capped exponential backoff with per-subscription jitter.
-  `set_on_error(...)` observes background feed interruptions; async iteration
-  still raises terminal failures. A lost connection is no failure: the
-  subscription yields `Disconnected` and resumes (see Reconnects and stream
-  recovery below).
+  After an upgrade (such as HTTP 429 or 503) or a token request refused with
+  `Retry-After`, the reconnect waits at least that long, read as for REST
+  errors and capped at 24 hours. So do a managed order book's or market
+  overview's subscribe after its subscription ended, and the resume after the
+  server ended a subscription. `set_on_error(...)` observes background feed
+  interruptions; async iteration still raises terminal failures. A lost
+  connection is no failure: the subscription yields `Disconnected` and resumes
+  (see Reconnects and stream recovery below).
 - A managed order book follows the depth stream's rule: each update is the
   difference between two published views of the tier, and applies only to a
   book at exactly its `book_seq_start` (the previous update's `book_seq_end`).
@@ -3252,8 +3259,9 @@ A Centrifugo subscription yields, in stream order, the events in
 `polyester.realtime`: `Publication(value)` for each publication, and its
 connection's state in the same stream. A lost connection yields
 `Disconnected(error)` right after the last publication received before it;
-the subscription stays open and reconnects with backoff, and `error`, the
-cause, also goes to `set_on_error`. Only an error it will not retry ends it,
+the subscription stays open and reconnects with backoff, or after the
+`Retry-After` of a refusal when that is longer (up to 24 hours), and `error`,
+the cause, also goes to `set_on_error`. Only an error it will not retry ends it,
 such as a refused token or channel, or the subscription closed.
 
 On reconnect the subscription asks the server to recover every publication it
@@ -3373,9 +3381,11 @@ async with subscription:
   the `Retry-After` of a refused upgrade (HTTP 503) or connect token (HTTP
   429 or 503), read as for REST errors with an HTTP-date included and capped
   at 24 hours, or one second after it closes a connection with code 1013
-  (try again later). A token refused for good (401 or 403) still ends the
-  stream. A refusal arrives as a `PrivateOrdersError` with `kind ==
-  "connection"` (the upgrade) or `"connection_token"`; its error carries
+  (try again later). A subscription token refused with `Retry-After` while
+  the stream subscribes again on its connection is waited the same way. A
+  token refused for good (401 or 403) still ends the stream. A refusal
+  arrives as a `PrivateOrdersError` with `kind == "connection"` (the upgrade)
+  or `"connection_token"`; its error carries
   `status_code` and `retry_after`, the delay as the server sent it.
 - `PrivateOrdersStale(stale=True)` means the account's live view is
   temporarily behind; it recovers by itself. When only some orders are

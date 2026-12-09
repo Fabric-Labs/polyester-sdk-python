@@ -1001,7 +1001,7 @@ def polyester(
     if symbol_id is not None and int(symbol_id) == 0:
       raise _rule_err(_UNRESOLVED, "order.symbol_id", "required")
     if side is None:
-      raise _verr("Invalid orders.create request: side", _INVALID_SIDE, "order.side", "defined")
+      raise _verr("Invalid orders.create request: side", _INVALID_SIDE, "order.side", "required")
     if side not in _SIDES:
       raise _label_err(side, "side must be 'buy' or 'sell'", _INVALID_SIDE)
     sizes = [request[k] for k in ("qty", "max_quote_debit", "quote_proceeds") if request.get(k) is not None]
@@ -1077,10 +1077,13 @@ def polyester(
     value, limit_tif = request.get("display_qty"), order_type == "limit" and (tif or "gtc")
     if limit_tif == "gtd":
       _gtd_expire_at(request.get("expires_at"), now)
-    if limit_tif in ("gtc", "gtd") and _below_zero(value):
-      raise _rule_err("display_qty must be non-negative", f"order.limit_{limit_tif}.display_qty_scaled", "non_negative")
+    # The API only falls back to it: a precise refusal after it answers instead.
+    shown = limit_tif in ("gtc", "gtd") and _below_zero(value)
+    shown = shown and _rule_err(
+      "display_qty must be non-negative", f"order.limit_{limit_tif}.display_qty_scaled", "non_negative"
+    )
     if qty is None and not is_ioc:
-      raise _rule_err(eligible, f"order.{field}_scaled", "ioc_only")
+      raise shown or _rule_err(eligible, f"order.{field}_scaled", "ioc_only")
     price, price_ticks = request.get("price"), None
     if price is not None:
       # A market order takes no price, whatever its value: refused before it is read.
@@ -1096,7 +1099,7 @@ def polyester(
     _gtd_text(expires_at)
     if expires_at and tif != "gtd":
       raise _err("expires_at is only valid for limit GTD orders", _INVALID_TIF)
-    display = _display_qty_scaled(request, tif, quantity_scale)
+    display = 0 if shown else _display_qty_scaled(request, tif, quantity_scale)
     peg = _static_peg(request.get("peg"))
     if peg is not None:
       if order_type == "market":
@@ -1159,6 +1162,8 @@ def polyester(
       if peg is not None:
         raise _peg_err("peg cannot be combined with attached_risk")
       intent["attachedRisk"] = risk
+    if shown:
+      raise shown
     return intent
 
   # A Decimal or decimal string below zero ("-0" is zero).
@@ -1262,7 +1267,8 @@ def polyester(
     _reject_unknown(child, _spellings("market_ioc limit_gtc"), f"{field}.child")
     has_market, has_limit = _has(child, "market_ioc"), _has(child, "limit_gtc")
     if has_market == has_limit:
-      raise _err(f"{field}.child must set exactly one of market_ioc or limit_gtc")
+      message = f"{field}.child must set exactly one of market_ioc or limit_gtc"
+      raise _err(message) if has_market else _rule_err(message, f"{path}.child.execution", "required")
 
     def limit_gtc(limit):
       if not isinstance(limit, dict):
@@ -1375,10 +1381,11 @@ def polyester(
         most = _signed_ticks(value, _exit_price, label, symbol, path, False)
       else:
         most = _signed_ticks(_small_int(value, label), _tick_count, label, True)
+      # Below zero is a bad price, then the side's rule.
+      if most < 0 and side:
+        raise _verr(f"{label} must be positive", _BAD_PRICE, path, "positive")
       if side == "buy":
-        # The exit sells, and a trailing stop that sells has a market child.
-        message = f"{field}.limit_price must be unset when the order buys"
-        raise _verr(message, _TRAILING_CHILD_NOT_MARKET, path, "sell_unset")
+        raise _verr(f"{field}.limit_price must be unset when the order buys", _BAD_PRICE, path, "sell_unset")
       if most <= 0:
         message = f"{label} must be positive"
         if side == "sell":
@@ -1668,6 +1675,8 @@ def polyester(
     kind = _trigger_type_key(trigger_type)
     label, side = side, side.lower() if isinstance(side, str) else ""
     if side not in ("buy", "sell"):
+      if label is None and kind == "pov":
+        raise _verr("side must be buy or sell", _INVALID_SIDE, "trigger.pov.side", "required")
       raise _label_err(label, "side must be buy or sell", _INVALID_SIDE)
     if order_type is not None and not isinstance(order_type, str):
       raise _err("order_type must be limit or market")
@@ -1759,7 +1768,7 @@ def polyester(
       intent["clientTriggerId"] = _client_trigger_id(client_trigger_id)
     fee_and_stp()
     # TWAP, ladder and POV have no source field to name.
-    path = f"trigger.strategy.{kind}.trigger_price_source" if kind not in ("twap", "ladder", "pov") else None
+    path = f"trigger.{kind}.trigger_price_source" if kind not in ("twap", "ladder", "pov") else None
     source = _price_source(trigger_price_source, "trigger_price_source", path)
     if source and kind in ("twap", "ladder", "pov"):
       raise _err("trigger_price_source applies to stop_loss, take_profit and trailing_stop only")
@@ -1813,7 +1822,7 @@ def polyester(
     # A buy trailing stop needs its maximum price, the most its child pays
     # per unit; a sell one takes none. A zero one is missing on the wire.
     most = 0
-    path = "trigger.strategy.trailing_stop.limit_price_ticks"
+    path = "trigger.trailing_stop.limit_price_ticks"
     if side == "buy":
       if limit_price is None:
         message = "trailing_stop with side=buy requires limit_price (the maximum price)"
@@ -1855,7 +1864,7 @@ def polyester(
       if bps == _MAX_BPS:
         # The exchange's own refusal of a 100% cap, by the stop's side.
         message = f"max_slippage_bps must be below 10000 for a {side.upper()} trailing stop"
-        path = "trigger.strategy.trailing_stop.max_slippage_bps"
+        path = "trigger.trailing_stop.max_slippage_bps"
         raise _handler(_verr(message, _MAX_SLIPPAGE_INVALID, path, side + "_below_10000"))
       stop["maxSlippageBps"] = bps
 

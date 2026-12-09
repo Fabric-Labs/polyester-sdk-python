@@ -5,11 +5,11 @@ The Triggers API checks a standalone trailing stop's maximum price
 slippage cap, and a modify for a field to change:
 
 - a SELL trailing stop given a maximum: ``ERROR_CODE_BAD_PRICE``,
-  ``trigger.strategy.trailing_stop.limit_price_ticks`` / ``sell_unset``;
+  ``trigger.trailing_stop.limit_price_ticks`` / ``sell_unset``;
 - a BUY trailing stop whose maximum is below its activation price:
   ``ERROR_CODE_BAD_PRICE``, the same path / ``buy_at_least_activation``;
 - a ``max_slippage_bps`` of 10000: ``ERROR_CODE_MAX_SLIPPAGE_INVALID``,
-  ``trigger.strategy.trailing_stop.max_slippage_bps`` / ``sell_below_10000``
+  ``trigger.trailing_stop.max_slippage_bps`` / ``sell_below_10000``
   or ``buy_below_10000``, with the exchange's message;
 - a modify with no field to change: ``ERROR_CODE_TRIGGER_PATCH_EMPTY``,
   ``""`` / ``patch_empty``.
@@ -34,8 +34,8 @@ from tests.hardening_support import make_test_credentials
 from tests.unit.pure_equivalence import MARKET
 from tests.unit.support import CaptureUnary
 
-LIMIT = "trigger.strategy.trailing_stop.limit_price_ticks"
-SLIPPAGE = "trigger.strategy.trailing_stop.max_slippage_bps"
+LIMIT = "trigger.trailing_stop.limit_price_ticks"
+SLIPPAGE = "trigger.trailing_stop.max_slippage_bps"
 SELL_UNSET = (
     "trailing_stop with side=sell does not take limit_price; the maximum price applies to buys only"
 )

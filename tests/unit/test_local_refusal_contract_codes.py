@@ -67,7 +67,7 @@ LIMIT = {
     "price": "100",
 }
 MARKET_ORDER = {"symbol": "BTC-USDT", "symbol_id": 1, "side": "buy", "order_type": "market"}
-TRAILING_LIMIT = "trigger.strategy.trailing_stop.limit_price_ticks"
+TRAILING_LIMIT = "trigger.trailing_stop.limit_price_ticks"
 MARKET_PRICE = (
     "price is not valid for market orders; use market_client_ref_price for a reservation reference"
 )
@@ -641,7 +641,7 @@ ROWS: dict[str, Row] = {
     ),
     "attached trailing with a maximum on a buy": (
         _risk("buy", {"trailing_stop": {"trailing_distance_bps": 100, "limit_price": "105"}}),
-        "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+        "ERROR_CODE_BAD_PRICE",
         "attached_risk.trailing_stop.limit_price must be unset when the order buys",
         [(ATTACHED_TRAILING_LIMIT, "sell_unset")],
         False,
@@ -1145,7 +1145,7 @@ ROWS: dict[str, Row] = {
         _trailing("sell", trigger_price_source="bid"),
         "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
         "trigger_price_source must be last or index",
-        [("trigger.strategy.trailing_stop.trigger_price_source", "defined_only")],
+        [("trigger.trailing_stop.trigger_price_source", "defined_only")],
         False,
     ),
     "buy trailing without limit_price": (
@@ -1564,7 +1564,7 @@ VALIDATION_ROWS: dict[str, Row] = {
         _create_kwargs(side=None),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("order.side", "defined")],
+        [("order.side", "required")],
         False,
     ),
     "create fee_asset label stays uncoded": (
@@ -1959,11 +1959,12 @@ FIRST_OF_TWO: dict[str, Row] = {
         [("order.max_quote_debit_scaled", "buy_only")],
         False,
     ),
-    "create: a negative display_qty before price 0": (
+    "create: price 0 before a negative display_qty": (
+        # The API only falls back to the display: the price's precise code answers.
         _limit(price="0", display_qty=Decimal("-1")),
-        VALIDATION_ERROR,
-        "display_qty must be non-negative",
-        [("order.limit_gtc.display_qty_scaled", "non_negative")],
+        "ERROR_CODE_BAD_PRICE",
+        "price must be positive",
+        [("order.limit_gtc.price_ticks", "positive")],
         False,
     ),
     "create: a GTD expiry outside its window before ioc_only": (
@@ -2546,14 +2547,14 @@ REVIEW_ROWS: dict[str, Row] = {
         _create_kwargs(side=None, qty=None),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("order.side", "defined")],
+        [("order.side", "required")],
         False,
     ),
     "create: no side before no order_type": (
         _create_kwargs(side=None, order_type=None),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("order.side", "defined")],
+        [("order.side", "required")],
         False,
     ),
     "create: no size before no order_type": (
@@ -2625,7 +2626,7 @@ REVIEW_ROWS: dict[str, Row] = {
         _batch_create({**LIMIT, "side": None}),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("items[0].side", "defined")],
+        [("items[0].side", "required")],
         False,
     ),
     # A mistake the request cannot carry keeps its code, at its field's place.

@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from polyester import Polyester
 from polyester.catalogs import CatalogManager
 from polyester.codecs.orders import (
     batch_cancel_orders_to_proto,
@@ -106,7 +107,7 @@ def _cancel(items: list[Any], **kwargs: Any) -> Any:
 
 
 @pytest.mark.parametrize(("value", "type_name"), NOT_ITEMS)
-@pytest.mark.parametrize("index", [1, 10])
+@pytest.mark.parametrize("index", [0, 1, 10])
 def test_a_batch_cancel_item_that_is_not_a_mapping_is_refused(
     value: object, type_name: str, index: int
 ) -> None:
@@ -117,7 +118,7 @@ def test_a_batch_cancel_item_that_is_not_a_mapping_is_refused(
 
 
 @pytest.mark.parametrize(("value", "type_name"), NOT_ITEMS)
-@pytest.mark.parametrize("index", [1, 10])
+@pytest.mark.parametrize("index", [0, 1, 10])
 def test_a_batch_replace_item_that_is_not_an_item_is_refused(
     value: object, type_name: str, index: int
 ) -> None:
@@ -128,7 +129,7 @@ def test_a_batch_replace_item_that_is_not_an_item_is_refused(
 
 
 @pytest.mark.parametrize(("value", "type_name"), NOT_ITEMS)
-@pytest.mark.parametrize("index", [1, 10])
+@pytest.mark.parametrize("index", [0, 1, 10])
 def test_a_batch_create_item_that_is_not_an_item_is_refused(
     value: object, type_name: str, index: int
 ) -> None:
@@ -244,3 +245,40 @@ async def test_the_client_refuses_it_before_the_catalogs_and_the_sub_account() -
         "batch_cancel", empty, items=[CANCEL, "x"], request_id=" bad ", sub_account_id=0
     )
     assert _uncoded(refused) == f"items[1].each batch cancel item must be {CANCEL_TYPES}, not str"
+
+
+def test_the_sync_client_refuses_an_item_that_is_not_an_item_and_sends_nothing() -> None:
+    capture = CaptureUnary(None)
+    with (
+        patch("polyester.services.orders.unary_auth_decoded", capture),
+        Polyester(api_url="http://127.0.0.1:9", hydrate_catalogs=False) as client,
+    ):
+        client.catalogs.hydrate_spot_config(
+            {
+                "pairs": [
+                    {
+                        "symbol": "BTC-USDT",
+                        "symbol_id": 1,
+                        "base_quantity_scale": 8,
+                        "quote_quantity_scale": 6,
+                    }
+                ]
+            }
+        )
+        calls: list[tuple[Any, str]] = [
+            (
+                lambda: client.orders.batch_cancel(items=[CANCEL, 5]),
+                f"items[1].each batch cancel item must be {CANCEL_TYPES}, not int",
+            ),
+            (
+                lambda: client.orders.batch_replace(items=[None, REPLACE], symbol="BTC-USDT"),
+                f"items[0].each batch replace item must be {REPLACE_TYPES}, not NoneType",
+            ),
+            (
+                lambda: client.orders.batch_create(items=[CREATE, CREATE, "x"]),
+                f"items[2].each batch create item must be {CREATE_TYPES}, not str",
+            ),
+        ]
+        for call, message in calls:
+            assert _uncoded(_refusal(call)) == message
+    assert capture.calls == 0

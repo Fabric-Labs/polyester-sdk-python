@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from polyester.codecs.pure_bridge import call, pure
 from polyester.codecs.refusal_codes import INVALID_CLIENT_ORDER_ID, validation_refusal
 from polyester.errors import PolyesterValidationError
+from polyester.gen.orders.v1 import orders_pb2
 
 CLIENT_ID_MAX_LEN: int = pure._CLIENT_ID_MAX_LEN
 REQUEST_ID_MAX_LEN: int = pure._REQUEST_ID_MAX_LEN
@@ -53,7 +55,9 @@ def required_client_id(value: str, field: str) -> str:
     return call(pure._required_client_id, value, field)
 
 
-def exact_request_id(value: object, prefix: str, *, rule: str | None = None) -> str:
+def exact_request_id(
+    value: object, prefix: str, *, request: Any = None, rule: str | None = None
+) -> str:
     """A request's idempotency key: ``value`` exactly as given, or, when it
     is ``None``, a generated ``<prefix>-<12 hex digits>``.
 
@@ -63,8 +67,10 @@ def exact_request_id(value: object, prefix: str, *, rule: str | None = None) -> 
     and never replaced, so a retry cannot become a new request. A string
     refused carries ``ERROR_CODE_VALIDATION_ERROR`` and a ``request_id``
     violation: ``rule`` (a batch create's handler answers ``format``), or by
-    default the rule request validation answers, ``string.min_len``,
-    ``string.max_len`` or ``string.pattern``. A value that is not a string
+    default the rule ``request``'s validation answers, ``string.min_len``,
+    ``string.max_len`` or ``string.pattern``, with its text as the server
+    writes it. ``request`` defaults to a modify's, whose ``request_id`` rules
+    every orders and triggers request shares. A value that is not a string
     carries none.
     """
     try:
@@ -72,27 +78,31 @@ def exact_request_id(value: object, prefix: str, *, rule: str | None = None) -> 
     except PolyesterValidationError as exc:
         if not isinstance(value, str):
             raise
-        if rule is None:
-            rule = (
-                "string.min_len"
-                if not value
-                else "string.max_len"
-                if len(value) > REQUEST_ID_MAX_LEN
-                else "string.pattern"
-            )
-        raise validation_refusal(str(exc), "request_id", rule) from None
+        if rule is not None:
+            # A handler's own rule: its violation keeps the SDK's sentence.
+            raise validation_refusal(str(exc), "request_id", rule, request=None) from None
+        rule = (
+            "string.min_len"
+            if not value
+            else "string.max_len"
+            if len(value) > REQUEST_ID_MAX_LEN
+            else "string.pattern"
+        )
+        raise validation_refusal(
+            str(exc), "request_id", rule, request=request or orders_pb2.ModifyOrderRequest
+        ) from None
     return f"{prefix}-{uuid.uuid4().hex[:12]}" if checked is None else checked
 
 
 def request_id_refusal(
-    value: object, *, rule: str | None = None
+    value: object, *, request: Any = None, rule: str | None = None
 ) -> PolyesterValidationError | None:
     """:func:`exact_request_id`'s ``ERROR_CODE_VALIDATION_ERROR`` refusal of
     ``value``, returned to be raised in its place among the request's other
     refusals, or ``None``. A value that is not a string is refused here, with
     no code."""
     try:
-        exact_request_id(value, "", rule=rule)
+        exact_request_id(value, "", request=request, rule=rule)
     except PolyesterValidationError as exc:
         if exc.code is None:
             raise

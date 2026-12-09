@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from google.protobuf.timestamp_pb2 import Timestamp
 
@@ -558,7 +558,8 @@ def _candle_timeframe(timeframe: object) -> marketdata_pb2.Timeframe:
     """A candle timeframe's ``Timeframe`` value, read as
     :func:`_resolve_candle_channel_timeframe` reads it."""
     label = _resolve_candle_channel_timeframe(timeframe)
-    return marketdata_pb2.Timeframe.Value(TIMEFRAME_ALIASES[label])
+    # protoc's stubs type an enum's values as its class; EnumTypeWrapper.Value() as int.
+    return cast(marketdata_pb2.Timeframe, marketdata_pb2.Timeframe.Value(TIMEFRAME_ALIASES[label]))
 
 
 def _build_candles_request(

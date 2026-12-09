@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Protocol, cast
+
 from google.protobuf.message import DecodeError, Message
 
 from polyester.gen.ai.v1 import assistant_pb2
@@ -19,6 +21,34 @@ from polyester.gen.strategies.v1 import strategies_pb2
 from polyester.gen.swap.quickswap.v1 import quickswap_pb2
 from polyester.gen.swap.v1 import swap_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
+
+if TYPE_CHECKING:
+    from google._upb._message import EnumDescriptor as _UpbEnumDescriptor
+    from google.protobuf.descriptor import EnumDescriptor
+
+    # A generated enum's descriptor, from the pure-Python or the upb runtime.
+    CodeEnum = EnumDescriptor | _UpbEnumDescriptor
+
+
+class _CodedDetail(Protocol):
+    @property
+    def code(self) -> int: ...
+
+
+def code_enum(detail: Message | type[Message]) -> CodeEnum:
+    """The enum of a service or auth detail's ``code`` field, which every
+    coded detail has."""
+    enum = detail.DESCRIPTOR.fields_by_name["code"].enum_type
+    if enum is None:
+        raise TypeError(f"{detail.DESCRIPTOR.full_name}.code is not an enum")
+    return enum
+
+
+def detail_code(detail: Message) -> int:
+    """The ``code`` number of a service or auth detail, a field every coded
+    detail has."""
+    return cast(_CodedDetail, detail).code
+
 
 # Each published service's error detail, whose ``code`` is its service's
 # error enum.
@@ -42,7 +72,7 @@ _ENUM_CODES = frozenset(
     name
     for enum in (
         auth_pb2.AuthErrorCode.DESCRIPTOR,
-        *(d.DESCRIPTOR.fields_by_name["code"].enum_type for d in SERVICE_ERROR_DETAILS),
+        *(code_enum(d) for d in SERVICE_ERROR_DETAILS),
     )
     for name in enum.values_by_name
 )
@@ -124,9 +154,7 @@ _ORDERS = "orders.v1"
 _CLAIMS = "claims.v1"
 _PACKAGE_CODES: dict[str, frozenset[str]] = {
     **{
-        d.DESCRIPTOR.file.package: frozenset(
-            d.DESCRIPTOR.fields_by_name["code"].enum_type.values_by_name
-        )
+        d.DESCRIPTOR.file.package: frozenset(code_enum(d).values_by_name)
         for d in SERVICE_ERROR_DETAILS
         if d is not profile_pb2.ProfileErrorDetail
     },
@@ -388,9 +416,12 @@ def is_placeholder_detail(detail: Message) -> bool:
         return False
     if name == "polyester.ratelimit.v1.RateLimitDetail":
         return detail.ByteSize() == 0
-    if name == "orders.v1.ErrorDetail" and detail.rate_limit.ByteSize() > 0:
+    if (
+        name == "orders.v1.ErrorDetail"
+        and cast(orders_pb2.ErrorDetail, detail).rate_limit.ByteSize() > 0
+    ):
         return False
-    return detail.code == 0
+    return detail_code(detail) == 0
 
 
 def has_future_code(detail: Message) -> bool:
@@ -402,12 +433,13 @@ def has_future_code(detail: Message) -> bool:
     field = detail.DESCRIPTOR.fields_by_name.get("code")
     if detail.DESCRIPTOR.full_name not in _CODED_DETAILS or field is None:
         return False
-    return detail.code != 0 and detail.code not in field.enum_type.values_by_number
+    code = detail_code(detail)
+    return code != 0 and code not in code_enum(detail).values_by_number
 
 
 def future_code_label(detail: Message) -> str:
     """The label a code from :func:`has_future_code` is reported under."""
-    return f"UNKNOWN_ERROR_CODE({detail.code})"
+    return f"UNKNOWN_ERROR_CODE({detail_code(detail)})"
 
 
 def decode_coded_detail(detail_type: str, value: bytes) -> Message | None:
@@ -429,7 +461,7 @@ def outcome_unknown_code(detail_type: str, value: bytes) -> str:
     detail = decode_coded_detail(detail_type, value)
     if not isinstance(detail, (orders_pb2.ErrorDetail, claims_pb2.ErrorDetail)):
         return ""
-    names = detail.DESCRIPTOR.fields_by_name["code"].enum_type.values_by_number
+    names = code_enum(detail).values_by_number
     if detail.code not in names:
         return ""
     name: str = names[detail.code].name

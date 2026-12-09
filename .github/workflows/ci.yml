@@ -122,6 +122,7 @@ jobs:
       - name: Ruff
         run: ruff check src tests scripts
 
+      # Follows imports into protobuf and the generated stubs (pyproject.toml).
       - name: Mypy
         run: mypy src
 

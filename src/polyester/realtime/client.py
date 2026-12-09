@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 import httpx
 import websockets
 from websockets.asyncio.client import ClientConnection
+from websockets.typing import Subprotocol
 
 from polyester._answer import refused_upgrade
 from polyester._wire import reconnect_delay
@@ -60,7 +61,7 @@ CENTRIFUGO_READ_TIMEOUT = 30.0
 CENTRIFUGO_REPLY_DEADLINE = 30.0
 CENTRIFUGO_RECONNECT_INITIAL_CAP = 0.5
 CENTRIFUGO_RECONNECT_MAX_CAP = 30.0
-CENTRIFUGO_PROTOBUF_SUBPROTOCOL = "centrifuge-protobuf"
+CENTRIFUGO_PROTOBUF_SUBPROTOCOL = Subprotocol("centrifuge-protobuf")
 # Bound inbound websocket frames (DoS / memory); Centrifugo pubs stay well below this.
 WS_MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 

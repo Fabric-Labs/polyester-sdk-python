@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 from dataclasses import dataclass
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote
 
 import pyqwest
 
 from polyester._answer import attach_answer
 from polyester._problem import decode_http_problem, loads_bounded
-from polyester._redact import redact_exception_chain, url_for_error, url_without_userinfo
+from polyester._redact import (
+    redact_exception_chain,
+    url_for_error,
+    url_without_userinfo,
+    userinfo_authorization,
+)
 from polyester._redirects import redirect_refusal
 from polyester.auth import ApiKeyCredentials, _sign_request_async
 from polyester.codecs.timestamp_window import timestamp_window_from_json
@@ -156,21 +160,6 @@ def _auth_http_error(
     return error
 
 
-def _userinfo_authorization(url: str) -> str | None:
-    """The ``Authorization: Basic`` value of ``url``'s userinfo, or ``None``.
-
-    pyqwest neither turns a URL's userinfo into Basic auth nor keeps it out
-    of its errors, which print the URL they requested. So the SDK requests
-    the URL without its userinfo and sends this header instead, the user
-    name and password percent-decoded.
-    """
-    parts = urlsplit(url)
-    if parts.username is None and parts.password is None:
-        return None
-    pair = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}"
-    return "Basic " + base64.b64encode(pair.encode()).decode("ascii")
-
-
 async def signed_get(
     http: TokenHTTP,
     credentials: ApiKeyCredentials,
@@ -210,7 +199,7 @@ async def signed_get(
         # Out of time once signed: never sent.
         raise PolyesterRealtimeError(f"{label}: timed out")
     headers = {USER_AGENT_HEADER: USER_AGENT, **signed}
-    authorization = _userinfo_authorization(url) if target != url else None
+    authorization = userinfo_authorization(url) if target != url else None
     if authorization is not None:
         headers["Authorization"] = authorization
     # The answer, once its headers arrive: whatever then cuts its body off,

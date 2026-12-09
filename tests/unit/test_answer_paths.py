@@ -4,7 +4,6 @@ a refused WebSocket upgrade and a JSON-RPC endpoint's failed answer."""
 
 from __future__ import annotations
 
-import httpx
 import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -80,7 +79,7 @@ async def test_jsonrpc_failed_answer_carries_its_metadata() -> None:
 
     http = await MockHttpServer.spawn(handler)
     try:
-        with pytest.raises(httpx.HTTPStatusError) as raised:
+        with pytest.raises(JsonRpcHttpError) as raised:
             await JsonRpcClient(http.base_url, timeout=2.0).arequest("eth_chainId")
     finally:
         await http.aclose()

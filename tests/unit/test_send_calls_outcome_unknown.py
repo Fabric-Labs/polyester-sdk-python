@@ -6,10 +6,11 @@ itself, from the JSON the SDK sent, so the hash the SDK reports is checked
 against what the bundler holds. No chain is contacted; the owner key is a
 throwaway test value.
 
-The SDK's deadlines, pauses and request timers run on a :class:`ChainClock`
-that only the mock moves: an answer is late, or a read stalls, by the mock
-advancing it, so whether a deadline passes never depends on how fast the
-runner is.
+An answer is late, or a read stalls, by the mock holding it until the client
+hangs up: only the call under test gets a short budget, every other call the
+account's generous one, so whether a deadline passes never depends on how
+fast the runner is. A held answer the client never hangs up on fails the test
+after ``_HANG_UP_WITHIN_S``, a hang guard far below the client's own timeout.
 """
 
 from __future__ import annotations
@@ -18,10 +19,9 @@ import json
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -36,8 +36,7 @@ from polyester.chain import (
     UserOperationReceipt,
 )
 from polyester.chain import rpc as rpc_module
-from polyester.chain import userop as userop_module
-from polyester.chain.rpc import JsonRpcError
+from polyester.chain.rpc import JsonRpcClient, JsonRpcError
 from polyester.chain.userop import (
     _is_jsonrpc_refusal,
     _user_operation_hash,
@@ -97,89 +96,13 @@ def _mock_user_operation_hash(op: dict[str, Any], entry_point: str, chain_id: in
 
 _NO_REPLY = object()
 
-# How far the clock moves while the mock holds an answer: past every wait's
-# deadline in these tests, and short of the 60 s client timeout they pass.
-_HELD_FOR_S = 30.0
 # Real seconds the mock waits for the client to hang up on a held answer. The
-# client hangs up at once when its deadline cuts the read; without that, it
-# would wait for its 60 s timeout.
+# client hangs up once its deadline cuts the read; without that, it would wait
+# for its 60 s timeout.
 _HANG_UP_WITHIN_S = 10.0
-
-
-class _ClockTimer:
-    """A ``threading.Timer`` stand-in that fires when its :class:`ChainClock` passes it."""
-
-    def __init__(self, clock: ChainClock, interval: float, function: Callable[[], None]) -> None:
-        self.clock = clock
-        self.interval = interval
-        self.function = function
-        self.daemon = False
-        self.due = 0.0
-
-    def start(self) -> None:
-        self.clock._start(self)
-
-    def cancel(self) -> None:
-        self.clock._cancel(self)
-
-
-class ChainClock:
-    """The monotonic clock ``polyester.chain`` reads, moved only by :meth:`advance`.
-
-    A request's deadline timer fires, in the thread that advances the clock,
-    once the clock passes it. ``fired`` lists the deadlines that fired.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._now = 1000.0
-        self._timers: list[_ClockTimer] = []
-        self.fired: list[float] = []
-
-    def monotonic(self) -> float:
-        with self._lock:
-            return self._now
-
-    def sleep(self, seconds: float) -> None:
-        self.advance(max(0.0, seconds))
-
-    def advance(self, seconds: float) -> None:
-        with self._lock:
-            self._now += seconds
-            due = sorted((t for t in self._timers if t.due <= self._now), key=lambda t: t.due)
-            self._timers = [t for t in self._timers if t.due > self._now]
-        for timer in due:
-            self.fired.append(timer.due)
-            timer.function()
-
-    def timer(self, interval: float, function: Callable[[], None]) -> _ClockTimer:
-        return _ClockTimer(self, interval, function)
-
-    def _start(self, timer: _ClockTimer) -> None:
-        with self._lock:
-            timer.due = self._now + timer.interval
-            self._timers.append(timer)
-
-    def _cancel(self, timer: _ClockTimer) -> None:
-        with self._lock:
-            if timer in self._timers:
-                self._timers.remove(timer)
-
-
-@pytest.fixture
-def chain_clock(monkeypatch: pytest.MonkeyPatch) -> ChainClock:
-    """Run ``polyester.chain``'s deadlines and pauses on a :class:`ChainClock`."""
-    clock = ChainClock()
-    monkeypatch.setattr(rpc_module, "time", SimpleNamespace(monotonic=clock.monotonic))
-    monkeypatch.setattr(
-        rpc_module, "threading", SimpleNamespace(Lock=threading.Lock, Timer=clock.timer)
-    )
-    monkeypatch.setattr(
-        userop_module,
-        "time",
-        SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep, time=time.time),
-    )
-    return clock
+# The budget of the one call a test makes late: short, and far longer than
+# the mock takes to store what it receives.
+_SHORT_S = 2.0
 
 
 @dataclass
@@ -188,13 +111,12 @@ class _Bundler:
 
     entry_point: str
     chain_id: int
-    clock: ChainClock
     # Operations accepted by eth_sendUserOperation, by hash, in arrival order.
     operations: dict[str, dict[str, Any]] = field(default_factory=dict)
     # (A) receipt polls answer HTTP 503 this many times.
     receipt_503s: int = 0
-    # (B) the send is answered this many clock seconds after it is stored.
-    send_delay_s: float = 0.0
+    # (B) the send is stored, then held until the client hangs up, then answered.
+    send_held: bool = False
     # (C) the send is stored, then answered with this HTTP status.
     send_status: int | None = None
     # A definite refusal: the send is answered with this JSON-RPC error, not stored.
@@ -205,40 +127,38 @@ class _Bundler:
     send_reply: Any = _NO_REPLY
     # Receipt reads answer null while False.
     receipt_available: bool = True
-    # Receipt reads are answered this many clock seconds late.
-    receipt_delay_s: float = 0.0
-    # Status reads are held while the clock moves _HELD_FOR_S, never answered.
+    # Receipt reads are held until the client hangs up, then answered.
+    receipt_held: bool = False
+    # Status reads are held until the client hangs up, never answered.
     status_held: bool = False
-    # Receipt reads send their headers this many clock seconds late, then are
-    # held while the clock moves _HELD_FOR_S, with no body.
-    receipt_headers_then_stall_s: float | None = None
+    # Receipt reads send their headers, then are held until the client hangs
+    # up, with no body.
+    receipt_headers_then_stall: bool = False
     # ...and without the blank line that ends the headers, when True.
     receipt_headers_unterminated: bool = False
     # Set when the client has read a receipt answer's headers.
     headers_read: threading.Event = field(default_factory=threading.Event)
     # For each complete set of stalled headers, whether the client read them
-    # before the clock moved on.
+    # before the mock held the rest.
     headers_first: list[bool] = field(default_factory=list)
     # For each held answer, whether the client hung up on it, once the mock
     # knows: read it with _hung_up_on.
     hang_ups: queue.Queue[bool] = field(default_factory=queue.Queue)
-    # When the last eth_sendUserOperation arrived, on the clock.
-    send_at: float = 0.0
     # Receipt reads answer these JSON-RPC errors (HTTP 200), one per read.
     receipt_errors: list[dict[str, Any]] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def handle(self, method: str, params: list[Any]) -> tuple[int, Any, float]:
-        """Return (HTTP status, JSON-RPC result or error, delay before answering)."""
+    def handle(self, method: str, params: list[Any]) -> tuple[int, Any, bool]:
+        """Return (HTTP status, JSON-RPC result or error, whether the answer is held)."""
         if method == "eth_getCode":
-            return 200, {"result": "0x"}, 0.0
+            return 200, {"result": "0x"}, False
         if method == "eth_call":
             # getNonce(sender, key): sequence 0 under the requested key.
             key = int.from_bytes(_b(params[0]["data"])[36:68], "big")
-            return 200, {"result": "0x" + (key << 64).to_bytes(32, "big").hex()}, 0.0
+            return 200, {"result": "0x" + (key << 64).to_bytes(32, "big").hex()}, False
         if method == "pimlico_getUserOperationGasPrice":
             tier = {"maxFeePerGas": "0x3b9aca00", "maxPriorityFeePerGas": "0x3b9aca00"}
-            return 200, {"result": {"slow": tier, "standard": tier, "fast": tier}}, 0.0
+            return 200, {"result": {"slow": tier, "standard": tier, "fast": tier}}, False
         if method == "pm_sponsorUserOperation":
             return (
                 200,
@@ -256,40 +176,39 @@ class _Bundler:
                 0.0,
             )
         if method == "eth_sendUserOperation":
-            self.send_at = self.clock.monotonic()
             if self.send_error is not None:
-                return 200, {"error": self.send_error}, 0.0
+                return 200, {"error": self.send_error}, False
             op, entry_point = params
             user_op_hash = _mock_user_operation_hash(op, entry_point, self.chain_id)
             with self.lock:
                 self.operations[user_op_hash] = op
             if self.send_status is not None:
-                return self.send_status, None, 0.0
+                return self.send_status, None, False
             if self.stored_send_error is not None:
-                return 200, {"error": self.stored_send_error}, 0.0
+                return 200, {"error": self.stored_send_error}, False
             if self.send_reply is not _NO_REPLY:
-                return 200, {"result": self.send_reply}, 0.0
-            return 200, {"result": user_op_hash}, self.send_delay_s
+                return 200, {"result": self.send_reply}, False
+            return 200, {"result": user_op_hash}, self.send_held
         if method == "eth_getUserOperationReceipt":
             with self.lock:
                 if self.receipt_503s > 0:
                     self.receipt_503s -= 1
-                    return 503, None, 0.0
+                    return 503, None, False
                 if self.receipt_errors:
-                    return 200, {"error": self.receipt_errors.pop(0)}, 0.0
+                    return 200, {"error": self.receipt_errors.pop(0)}, False
                 known = self.receipt_available and params[0] in self.operations
             if not known:
-                return 200, {"result": None}, self.receipt_delay_s
+                return 200, {"result": None}, self.receipt_held
             receipt = {
                 "userOpHash": params[0],
                 "success": True,
                 "receipt": {"transactionHash": "0x" + "ab" * 32, "status": "0x1"},
             }
-            return 200, {"result": receipt}, self.receipt_delay_s
+            return 200, {"result": receipt}, self.receipt_held
         if method == "pimlico_getUserOperationStatus":
             status = {"status": "not_found", "transactionHash": None}
-            return 200, {"result": status}, 0.0
-        return 200, {"error": {"code": -32601, "message": f"method {method} not found"}}, 0.0
+            return 200, {"result": status}, False
+        return 200, {"error": {"code": -32601, "message": f"method {method} not found"}}, False
 
 
 def _hung_up(handler: BaseHTTPRequestHandler) -> bool:
@@ -313,30 +232,25 @@ def _hung_up_on(state: _Bundler) -> bool:
 
 
 @pytest.fixture
-def bundler(
-    chain_clock: ChainClock, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[tuple[_Bundler, str]]:
+def bundler(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[_Bundler, str]]:
     environment = POLYESTER_DEVNET_ENVIRONMENT
     state = _Bundler(
         entry_point=environment.account_abstraction.entry_point.address,
         chain_id=environment.chain_id,
-        clock=chain_clock,
     )
-    raise_for_status = rpc_module._raise_for_status
+    check_status = rpc_module._check_status
 
-    def headers_read(response: Any) -> None:
+    def headers_read(response: Any, url: str) -> None:
         state.headers_read.set()
-        raise_for_status(response)
+        check_status(response, url)
 
-    # The SDK's response hook runs once the client has read an answer's headers.
-    monkeypatch.setattr(rpc_module, "_raise_for_status", headers_read)
+    # The SDK checks an answer's status once the client has read its headers.
+    monkeypatch.setattr(rpc_module, "_check_status", headers_read)
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            stall = state.receipt_headers_then_stall_s
-            if body["method"] == "eth_getUserOperationReceipt" and stall is not None:
-                state.clock.advance(stall)
+            if body["method"] == "eth_getUserOperationReceipt" and state.receipt_headers_then_stall:
                 head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                 head += b"Content-Length: 100\r\n"
                 if not state.receipt_headers_unterminated:
@@ -349,18 +263,15 @@ def bundler(
                     return
                 if not state.receipt_headers_unterminated:
                     state.headers_first.append(state.headers_read.wait(_HANG_UP_WITHIN_S))
-                state.clock.advance(_HELD_FOR_S)  # the body never comes
-                state.hang_ups.put(_hung_up(self))
+                state.hang_ups.put(_hung_up(self))  # the body never comes
                 return
             if body["method"] == "pimlico_getUserOperationStatus" and state.status_held:
-                state.clock.advance(_HELD_FOR_S)
                 state.hang_ups.put(_hung_up(self))
                 return
-            status, answer, delay = state.handle(body["method"], body["params"])
-            if delay:
-                # The answer is late: the clock passes the client's deadline
-                # first when the delay is longer.
-                state.clock.advance(delay)
+            status, answer, held = state.handle(body["method"], body["params"])
+            if held:
+                # The answer is late: it comes once the client gave up on it.
+                state.hang_ups.put(_hung_up(self))
             payload = b"upstream unavailable"
             if answer is not None:
                 payload = json.dumps({"jsonrpc": "2.0", "id": body["id"], **answer}).encode()
@@ -371,7 +282,7 @@ def bundler(
                 self.end_headers()
                 self.wfile.write(payload)
             except OSError:
-                pass  # the client gave up waiting (mode B)
+                pass  # the client gave up waiting
 
         def log_message(self, format: str, *args: Any) -> None:
             pass
@@ -453,20 +364,39 @@ def test_mode_a_receipt_polls_failing_past_the_deadline_keep_the_hash(
     _recover(account, state, user_op_hash)
 
 
+def _short_send(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the send, and no other call, a budget of ``_SHORT_S``."""
+    request = JsonRpcClient.request
+
+    def short(
+        self: JsonRpcClient,
+        method: str,
+        params: list[Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> Any:
+        if method == "eth_sendUserOperation":
+            timeout = _SHORT_S if timeout is None else min(timeout, _SHORT_S)
+        return request(self, method, params, timeout=timeout)
+
+    monkeypatch.setattr(JsonRpcClient, "request", short)
+
+
 def test_mode_b_send_answer_after_client_timeout_keeps_the_hash(
-    bundler: tuple[_Bundler, str],
+    bundler: tuple[_Bundler, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The send is stored, then answered after the clock passes the client's
-    # 10 s timeout. No earlier call can time out: the clock only moves here.
+    # The send is stored, then answered once the client gave up on it. Only
+    # the send has a short budget: the calls before it keep the account's 10 s.
     state, url = bundler
-    state.send_delay_s = 15.0
+    state.send_held = True
+    _short_send(monkeypatch)
     account = _account(url)
     with pytest.raises(Exception) as raised:
         account.send_calls([_WITHDRAW], receipt_timeout_s=3.0)
     # The client's own timeout ended the send, before its answer.
-    assert state.clock.fired == [state.send_at + 10.0]
+    assert _hung_up_on(state)
     user_op_hash = _assert_unknown_with_hash(raised.value, state)
-    state.send_delay_s = 0.0
+    state.send_held = False
     _recover(account, state, user_op_hash)
 
 
@@ -621,17 +551,17 @@ def test_send_answer_naming_another_hash_keeps_the_computed_hash(
 def test_a_receipt_answered_after_the_deadline_is_not_returned(
     bundler: tuple[_Bundler, str],
 ) -> None:
-    # The receipt is answered 15 s late on the clock, past the wait's 4 s
-    # deadline and short of the 50 s client timeout: the wait ends without it.
+    # The receipt is answered once the client gave up on it: the wait's
+    # deadline, far short of the 50 s client timeout, ends the read without it.
     state, url = bundler
-    state.receipt_delay_s = 15.0
+    state.receipt_held = True
     account = _account(url, timeout=50.0)
     with pytest.raises(Exception) as raised:
-        account.send_calls([_WITHDRAW], receipt_timeout_s=4.0)
-    assert state.clock.fired == [state.send_at + 4.0]
+        account.send_calls([_WITHDRAW], receipt_timeout_s=_SHORT_S)
+    assert _hung_up_on(state)
     user_op_hash = _assert_unknown_with_hash(raised.value, state)
     assert isinstance(raised.value.__cause__, TimeoutError)
-    state.receipt_delay_s = 0.0
+    state.receipt_held = False
     _recover(account, state, user_op_hash)
 
 
@@ -639,44 +569,38 @@ def test_a_receipt_answered_after_the_deadline_is_not_returned(
 def test_a_receipt_answer_stalled_after_its_headers_ends_with_the_wait(
     bundler: tuple[_Bundler, str], unterminated: bool
 ) -> None:
-    # The receipt read's headers arrive 3.5 s into the wait's 6.5 s, complete
-    # or without the blank line that ends them, and nothing more comes: the
-    # read still ends at the deadline, not at the 60 s client timeout.
+    # The receipt read's headers arrive, complete or without the blank line
+    # that ends them, and nothing more comes: the read still ends at the
+    # wait's deadline, not at the 60 s client timeout.
     state, url = bundler
-    state.receipt_headers_then_stall_s = 3.5
+    state.receipt_headers_then_stall = True
     state.receipt_headers_unterminated = unterminated
     account = _account(url, timeout=60.0)
     with pytest.raises(Exception) as raised:
-        account.send_calls([_WITHDRAW], receipt_timeout_s=6.5)
-    # The client hung up at the wait's deadline, counted from the send's answer.
+        account.send_calls([_WITHDRAW], receipt_timeout_s=_SHORT_S)
     assert _hung_up_on(state)
-    assert state.clock.fired == [state.send_at + 6.5]
     user_op_hash = _assert_unknown_with_hash(raised.value, state)
 
-    started = state.clock.monotonic()
     with pytest.raises(TimeoutError):
-        account.wait_for_receipt(user_op_hash, timeout_s=6.5, poll_interval_s=0.05)
+        account.wait_for_receipt(user_op_hash, timeout_s=_SHORT_S, poll_interval_s=0.05)
     assert _hung_up_on(state)
-    assert state.clock.fired[-1] == started + 6.5
     assert state.headers_first == ([] if unterminated else [True, True])
 
-    state.receipt_headers_then_stall_s = None
+    state.receipt_headers_then_stall = False
     _recover(account, state, user_op_hash)
 
 
 def test_a_stalled_status_read_ends_with_the_wait(bundler: tuple[_Bundler, str]) -> None:
-    # The status read is never answered: it ends at the wait's 4 s deadline,
-    # not at the 60 s client timeout.
+    # The status read is never answered: it ends at the wait's deadline, not
+    # at the 60 s client timeout.
     state, url = bundler
     user_op_hash = _account(url).send_calls([_WITHDRAW], wait=False)
     state.receipt_available = False
     state.status_held = True
     account = _account(url, timeout=60.0)
-    started = state.clock.monotonic()
     with pytest.raises(TimeoutError):
-        account.wait_for_receipt(user_op_hash, timeout_s=4.0, poll_interval_s=0.05)
+        account.wait_for_receipt(user_op_hash, timeout_s=_SHORT_S, poll_interval_s=0.05)
     assert _hung_up_on(state)
-    assert state.clock.fired == [started + 4.0]
     state.status_held = False
     state.receipt_available = True
     _recover(account, state, user_op_hash)

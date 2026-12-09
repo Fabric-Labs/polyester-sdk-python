@@ -6,6 +6,7 @@ import threading
 from collections.abc import Awaitable, Callable
 from typing import Any, Generic, TypeVar
 
+from polyester._wire import reconnect_delay
 from polyester.errors import (
     PolyesterAuthError,
     PolyesterRealtimeError,
@@ -23,6 +24,9 @@ from polyester.realtime.events import Disconnected, Publication, Resumed, Subscr
 
 TSnapshot = TypeVar("TSnapshot")
 TPublication = TypeVar("TPublication")
+
+# Indirection so tests can record the reconnect delays.
+_sleep = asyncio.sleep
 
 _RECONNECT_SNAPSHOT_RETRIES = 1
 _TERMINAL_STREAM_ERRORS = (
@@ -487,6 +491,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         backoff = _ReconnectBackoff()
         while not self._disposed:
             sub: AsyncSubscription[SubscriptionEvent[TPublication]] | None = None
+            # The failure this subscription ended with, whose answer paces
+            # the next subscribe.
+            refused: BaseException | None = None
             try:
                 sub = await self._realtime.subscribe_proto(self._channel, decode=self._decode)
                 if self._disposed:
@@ -525,6 +532,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 if isinstance(sub.error, _TERMINAL_STREAM_ERRORS):
                     self._fail_closed(sub.error)
                 elif sub.error is not None:
+                    refused = sub.error
                     self._last_error = sub.error
                     self._report_snapshot_error(
                         sub.error if isinstance(sub.error, Exception) else Exception(str(sub.error))
@@ -547,6 +555,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     # refused, does not change by retrying: it ends the stream.
                     self._fail_closed(exc)
                 if not self._disposed:
+                    refused = exc
                     self._last_error = exc
                     if (
                         first
@@ -564,7 +573,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             if self._disposed:
                 break
             self._notify_close()
-            await asyncio.sleep(backoff.next_delay())
+            # Never sooner than the Retry-After the refusal asked for.
+            await _sleep(reconnect_delay(refused, backoff.next_delay()))
 
     async def _handle_event(
         self,

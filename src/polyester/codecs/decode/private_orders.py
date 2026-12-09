@@ -39,7 +39,10 @@ def private_orders_from_proto(
 
 def stale_order_ids_from_proto(msg: private_ws_pb2.Unavailable) -> list[str]:
     """Public IDs of the orders an ``ORDER_UNAVAILABLE`` report names, in the
-    server's (ascending) order; empty for every other reason."""
+    server's (ascending) order; empty for every other reason, which covers
+    the whole view, whatever IDs the frame carries."""
+    if msg.reason != private_ws_pb2.ORDER_UNAVAILABLE:
+        return []
     return [format_uint64_id(order_id) for order_id in msg.order_ids]
 
 

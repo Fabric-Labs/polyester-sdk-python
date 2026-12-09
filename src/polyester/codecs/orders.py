@@ -121,6 +121,30 @@ def refuse_batch_too_large(operation: str, length: int) -> None:
         )
 
 
+# What each batch takes per item, besides a mapping, and how a refusal says it.
+_BATCH_ITEM_TYPES: dict[str, tuple[tuple[type, ...], str]] = {
+    "batch_create": ((CreateOrderRequest,), "a CreateOrderRequest or a dict"),
+    "batch_replace": ((BatchReplaceItem,), "a BatchReplaceItem or a dict"),
+    "batch_cancel": ((), "a dict"),
+}
+
+
+def refuse_batch_items(operation: str, items: Sequence[object]) -> None:
+    """Refuse a batch too large, then the first item that is no item of
+    ``operation``, named under its index (``items[i].``) with no code. A
+    request with such an item cannot be built, as the server cannot decode
+    it, so it comes before the request ID, the sub-account and every item's
+    own fields."""
+    refuse_batch_too_large(operation, len(items))
+    kinds, accepted = _BATCH_ITEM_TYPES[operation]
+    for index, item in enumerate(items):
+        if not isinstance(item, (Mapping, *kinds)):
+            label = operation.replace("_", " ")
+            raise PolyesterValidationError(
+                f"items[{index}].each {label} item must be {accepted}, not {type(item).__name__}"
+            )
+
+
 def empty_batch_refusal(operation: str) -> PolyesterValidationError:
     """The refusal of a batch with no item: a batch create's handler answers
     ``min_items``; request validation, which checks the other batches,
@@ -559,7 +583,7 @@ def batch_create_orders_to_proto(
     quantity_scale: int | None = None,
     item_scales: Sequence[tuple[int, int]] | None = None,
 ) -> orders_pb2.BatchCreateOrdersRequest:
-    refuse_batch_too_large("batch_create", len(items))
+    refuse_batch_items("batch_create", items)
     proto = orders_pb2.BatchCreateOrdersRequest()
     if item_scales is not None and len(item_scales) != len(items):
         raise PolyesterValidationError("batch_create requires scales for every item")
@@ -654,7 +678,7 @@ def batch_cancel_orders_to_proto(
     sub_account_id: str | int | None = None,
     request_id: str | None = None,
 ) -> orders_pb2.BatchCancelOrdersRequest:
-    refuse_batch_too_large("batch_cancel", len(items))
+    refuse_batch_items("batch_cancel", items)
     proto = orders_pb2.BatchCancelOrdersRequest()
     proto.request_id = refuse_batch_envelope("batch_cancel", request_id, len(items))
     for index, item in enumerate(items):
@@ -786,7 +810,8 @@ def batch_replace_orders_to_proto(
     request_id: str | None = None,
     quantity_scale: int | None = None,
 ) -> orders_pb2.BatchReplaceOrdersRequest:
-    # Request validation's order, after a batch too large: the request's rule
+    # A batch too large, then an item that is no item (a request that cannot
+    # be built), then request validation's order: the request's rule
     # (distinct targets), its symbol_id, its request_id, then its items.
     refuse_batch_replace_head(items)
     if symbol_id <= 0:
@@ -813,8 +838,9 @@ def batch_replace_orders_to_proto(
 
 def refuse_batch_replace_head(items: Sequence[BatchReplaceItem | dict[str, Any]]) -> None:
     """A batch replace's first refusals, which need no catalog: a batch too
-    large, then one naming an order twice (the request's own rule)."""
-    refuse_batch_too_large("batch_replace", len(items))
+    large, an item that is no item, then one naming an order twice (the
+    request's own rule)."""
+    refuse_batch_items("batch_replace", items)
     repeated = repeated_target_refusal([_replace_target(item) for item in items])
     if repeated is not None:
         raise repeated

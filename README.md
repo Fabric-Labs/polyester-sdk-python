@@ -595,8 +595,9 @@ does not parse (a signed one included) or is finer than its scale, a value past
 its wire type, a field the item's execution has no place for (any execution
 field without an `order_type` included), a peg without a reference, a leg
 without its trigger price or a limit child without its price, an attached risk
-with no leg, an activation price or trailing stop maximum of 0 (the wire reads
-0 as none), a `display_qty` that is not positive, an unknown symbol or a symbol
+with no leg, an activation price of 0, a trailing stop maximum of 0 on a sell
+parent or without a side (the wire reads 0 as none; a buy parent's 0 is sent as
+no maximum, which the API accepts), a `display_qty` that is not positive, an unknown symbol or a symbol
 name with `symbol_id` 0, an item with no market, and a decimal or quote amount
 on an item whose `symbol_id` is 0. A `market_client_ref_price` that is not
 positive keeps its `ERROR_CODE_BAD_PRICE` refusal, as on a single create.

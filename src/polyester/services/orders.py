@@ -1204,7 +1204,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         refuses. What can't reach the API as an item, such as a field the
         item's execution has no place for, a malformed or signed decimal, or
         a value the wire would read as none (an attached risk with no leg, an
-        activation price or trailing maximum of 0), is still refused before
+        activation price of 0, a sell's trailing maximum of 0), is still refused before
         sending.
 
         ``request_id`` is the batch's idempotency key, sent exactly as given:

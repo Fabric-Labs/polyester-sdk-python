@@ -1398,19 +1398,25 @@ def polyester(
       label = f"{field}.{name}"
       if name == "limit_price":
         most = _signed_ticks(value, _exit_price, label, symbol, path, False)
+      elif s == 1:
+        most = _sv(s, _tick_count, _small_int(value, label), label, True)
       else:
         most = _signed_ticks(_small_int(value, label), _tick_count, label, True)
       # A batch create item's is sent as given, but 0, which the wire reads as
       # none, and a signed decimal, which is malformed: those keep their codes.
       if s == 1 and most and (most > 0 or name != "limit_price" or _is(value, "price")):
         return most
+      # On a buy parent a 0 is no maximum, as the API reads it; a signed decimal stays malformed.
+      signed = isinstance(value, (str, _Decimal)) and str(value).strip()[:1] == "-"
+      if s == 1 and side == "buy" and not most and not (name == "limit_price" and signed):
+        return None
       if side == "buy":
         # The exit sells, and a trailing stop that sells has a market child.
         message = f"{field}.limit_price must be unset when the order buys"
         raise _verr(message, _TRAILING_CHILD_NOT_MARKET, path, "sell_unset")
       if most <= 0:
         message = f"{label} must be positive"
-        if side == "sell":
+        if side == "sell" or s == 1:
           raise _verr(message, _BUY_REQUIRES_LIMIT, path, "buy_required")
         raise _rule_err(message, path if most < 0 else None, "int64.gt")
       return most

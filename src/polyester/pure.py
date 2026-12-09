@@ -1821,7 +1821,7 @@ def polyester(
       stop["limitPriceTicks"] = str(most)
     elif limit_price is not None:
       message = "trailing_stop with side=sell does not take limit_price; the maximum price applies to buys only"
-      raise _handler(_verr(message, _TRAILING_CHILD_NOT_MARKET, path, "sell_unset"))
+      raise _handler(_verr(message, _BAD_PRICE, path, "sell_unset"))
     if dist_ticks is not None and dist_bps is not None:
       raise _err("set at most one of trailing_distance_ticks or trailing_distance_bps")
     if slip_ticks is not None and slip_bps is not None:
@@ -1839,10 +1839,17 @@ def polyester(
       active = _coded(_ACTIVATION_PRICE_INVALID, _resolve_price_ticks, activation, "activation_price", symbol, True)
       stop["activationPriceTicks"] = str(active)
       if side == "buy" and most < active:
-        raise _handler(_err("trailing_stop with side=buy requires limit_price at least activation_price", _BAD_PRICE))
+        message = "trailing_stop with side=buy requires limit_price at least activation_price"
+        raise _handler(_verr(message, _BAD_PRICE, path, "buy_at_least_activation"))
     stop.update(_market_slippage(slip_ticks, None, _MAX_SELL_BPS))
     if slip_bps is not None:
-      stop["maxSlippageBps"] = _slippage_bps(slip_bps, _MAX_SELL_BPS, False, True)
+      bps = _slippage_bps(slip_bps, _MAX_BPS, False, True)
+      if bps == _MAX_BPS:
+        # The exchange's own refusal of a 100% cap, by the stop's side.
+        message = f"max_slippage_bps must be below 10000 for a {side.upper()} trailing stop"
+        path = "trigger.strategy.trailing_stop.max_slippage_bps"
+        raise _handler(_verr(message, _MAX_SLIPPAGE_INVALID, path, side + "_below_10000"))
+      stop["maxSlippageBps"] = bps
 
   def _twap(wire_side, side, child_type, symbol, limit_price, duration, interval, slip_ticks, slip_bps):
     duration, interval = _twap_window(duration, interval)
@@ -1957,7 +1964,8 @@ def polyester(
     )
     if all([value is None for value in patch]):
       message = "modify requires at least one of trigger_price, trailing_distance_ticks, trailing_distance_bps, "
-      raise _handler(_err(message + "activation_price, max_slippage_ticks, or max_slippage_bps", _TRIGGER_PATCH_EMPTY))
+      message += "activation_price, max_slippage_ticks, or max_slippage_bps"
+      raise _handler(_err(message, _TRIGGER_PATCH_EMPTY, [_violation("", "patch_empty", message)]))
     if symbol_id < 0:
       raise _err("modify trigger symbol_id must not be negative")
     if trailing_distance_ticks is not None and trailing_distance_bps is not None:

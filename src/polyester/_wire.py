@@ -549,9 +549,14 @@ def _map_connect_error(exc: ConnectError):
             if mapped is None:
                 continue
             return _with_request_violations(exc, mapped, request_violations)
-        if request_violations:
-            # Request validation's violations name the fields to fix even
-            # without a service code; a placeholder detail's stand behind them.
+        if (
+            request_violations
+            and exc.code.value == "invalid_argument"
+            and not placeholder_violations
+        ):
+            # A request validation refusal names the fields to fix even
+            # without a service code. An orders detail's own violations, code
+            # 0 or not, stand first, and another Connect code keeps none.
             placeholder_violations = request_violations
     code = exc.code.value
     message_code = (exc.message or "").strip()

@@ -1519,3 +1519,94 @@ async def test_a_held_sub_account_is_sent_as_given(
     transfer = transfer_pb2.CreateInternalTransferRequest.FromString(bodies[0])
     wallet = withdraw_pb2.CreateWalletTradingWithdrawRequest.FromString(bodies[-1])
     assert (transfer.subaccount_id, wallet.subaccount_id) == (wire, wire)
+
+
+FUNDING_CHAIN = "destination_chain_id must be omitted for trading to funding withdrawals"
+
+
+@pytest.mark.parametrize(
+    ("changes", "code", "message", "violation"),
+    [
+        ({"destination_chain_id": 5}, INVALID_DESTINATION_CHAIN, FUNDING_CHAIN, None),
+        (
+            {"destination_chain_id": 5, "amount": "0"},
+            INVALID_DESTINATION_CHAIN,
+            FUNDING_CHAIN,
+            None,
+        ),
+        ({"destination_chain_id": 5, "nonce": "0"}, INVALID_DESTINATION_CHAIN, FUNDING_CHAIN, None),
+        (
+            {"destination_chain_id": 5, "asset_id": 0},
+            INVALID_REQUEST,
+            ASSET_0,
+            ("payload.asset_id", "uint32.gt"),
+        ),
+        (
+            {"destination_chain_id": 5, "idempotency_key": ""},
+            INVALID_REQUEST,
+            WITHDRAW_KEY_MSG,
+            ("payload.idempotency_key", "string.min_len"),
+        ),
+    ],
+    ids=[
+        "funding with a chain",
+        "funding with a chain, amount 0",
+        "funding with a chain, nonce 0",
+        "funding with a chain, asset_id 0",
+        "funding with a chain, idempotency_key empty",
+    ],
+)
+def test_a_funding_payload_naming_a_chain_is_refused_first_in_the_handler(
+    changes: dict[str, Any], code: str | None, message: str, violation: tuple[str, str] | None
+) -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        _payload(**changes)
+    _assert_refusal(caught.value, code, message, violation)
+
+
+@pytest.mark.parametrize(
+    ("send", "code", "message"),
+    [
+        (_wallet(destination_chain_id=5), INVALID_DESTINATION_CHAIN, FUNDING_CHAIN),
+        (_wallet(quantity="0", destination_chain_id=5), INVALID_DESTINATION_CHAIN, FUNDING_CHAIN),
+        (_wallet(sub=MALFORMED, destination_chain_id=5), INVALID_SUBACCOUNT_ID, SUB_MALFORMED),
+    ],
+    ids=[
+        "wallet funding with a chain",
+        "wallet funding with a chain, amount 0",
+        "wallet funding with a chain, sub-account malformed",
+    ],
+)
+async def test_a_wallet_funding_withdraw_naming_a_chain_is_not_sent(
+    httpserver: HTTPServer, send: Callable[[AsyncPolyester], Any], code: str, message: str
+) -> None:
+    await test_a_withdraw_or_transfer_refusal_carries_the_apis_code_and_sends_nothing(
+        httpserver, send, code, message, None
+    )
+
+
+def test_a_code_0_orders_detail_keeps_its_own_violations_over_the_request_violations() -> None:
+    detail = orders_pb2.ErrorDetail(
+        violations=[
+            orders_pb2.FieldViolation(
+                field_path="order.base_qty_scaled", rule_id="int64.gt", message="qty"
+            )
+        ],
+    )
+    error = _answer(validate_pb2.Violations(violations=[TRIGGER_ID_VIOLATION]), detail)
+    assert error.code == "invalid_argument"
+    assert _violations(error) == [("order.base_qty_scaled", "int64.gt", "qty")]
+
+
+@pytest.mark.parametrize(
+    "code", [Code.FAILED_PRECONDITION, Code.NOT_FOUND, Code.ALREADY_EXISTS], ids=lambda c: c.value
+)
+def test_request_violations_stay_off_an_answer_other_than_invalid_argument(code: Code) -> None:
+    alone = _answer(validate_pb2.Violations(violations=[LEG_VIOLATION]), code=code)
+    assert alone.violations == []
+    coded = _answer(
+        validate_pb2.Violations(violations=[LEG_VIOLATION]),
+        transfer_pb2.ErrorDetail(code=transfer_pb2.ERROR_CODE_INVALID_REQUEST),
+        code=code,
+    )
+    assert coded.violations == []

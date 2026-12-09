@@ -681,9 +681,11 @@ same rules, with their services' codes:
   (`legs[0].asset_id`), and every refusal of a leg names it in its message
   (`legs[0]: ...`).
 - A mistake the API's handler refuses, naming no field: an amount of 0
-  (`ERROR_CODE_INVALID_AMOUNT`); an external withdraw's destination chain of 0
-  (`ERROR_CODE_INVALID_DESTINATION_CHAIN`) or empty address
-  (`ERROR_CODE_INVALID_DESTINATION_ADDRESS`); a sub-account ID that is no
+  (`ERROR_CODE_INVALID_AMOUNT`); a funding withdraw that names a destination
+  chain, or an external withdraw's destination chain of 0
+  (`ERROR_CODE_INVALID_DESTINATION_CHAIN`); an API-key external withdraw's
+  empty address (`ERROR_CODE_INVALID_DESTINATION_ADDRESS`; a wallet withdraw
+  sends it, and the API answers `WALLET_BINDING_INVALID`); a sub-account ID that is no
   public ID (`ERROR_CODE_INVALID_SUBACCOUNT_ID`); a transfer destination ID
   that is no public ID, or a blank smart account address as its only
   destination (`ERROR_CODE_INVALID_DESTINATION`); a blank idempotency key, on

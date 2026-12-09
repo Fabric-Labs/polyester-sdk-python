@@ -142,8 +142,14 @@ def trading_withdraw_payload_refusal(
         min_value=0,
         max_value=UINT64_MAX,
     )
-    if action_enum == withdraw_pb2.TO_EXTERNAL_CHAIN and resolved_chain_id == 0:
-        # The server's handler checks the destination chain first.
+    # The server's handler checks the destination chain first: a funding
+    # withdraw names none, an external one names one.
+    if action_enum == withdraw_pb2.TO_FUNDING and resolved_chain_id:
+        chain_refusal = handler_refusal(
+            "destination_chain_id must be omitted for trading to funding withdrawals",
+            INVALID_DESTINATION_CHAIN,
+        )
+    elif action_enum == withdraw_pb2.TO_EXTERNAL_CHAIN and resolved_chain_id == 0:
         chain_refusal = handler_refusal(
             "destination_chain_id is required for external-chain withdraw",
             INVALID_DESTINATION_CHAIN,
@@ -237,8 +243,9 @@ def trading_withdraw_payload_to_proto(
     value of the wrong type or out of its range, a malformed amount), then one
     its schema refuses (``asset_id``, ``deadline_ts_sec``, then
     ``idempotency_key``; ``ERROR_CODE_INVALID_REQUEST`` with the field's
-    violation), then one its handler refuses: an external chain's
-    ``destination_chain_id`` of 0 (``ERROR_CODE_INVALID_DESTINATION_CHAIN``),
+    violation), then one its handler refuses: a funding withdraw's
+    ``destination_chain_id`` other than 0, or an external one's of 0
+    (``ERROR_CODE_INVALID_DESTINATION_CHAIN``),
     an amount of 0 (``ERROR_CODE_INVALID_AMOUNT``), then a nonce of 0
     (``ERROR_CODE_INVALID_REQUEST``). Left out, ``deadline_ts_sec`` is five
     minutes from now.

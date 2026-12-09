@@ -44,7 +44,8 @@ async def _refused(**kwargs: Any) -> PolyesterValidationError:
         patch("polyester.services.transfers.unary_auth_decoded", capture),
         pytest.raises(PolyesterValidationError) as refused,
     ):
-        await service.list(account="main", **kwargs)
+        scope = {} if {"sub_account_id", "account"} & kwargs.keys() else {"account": "main"}
+        await service.list(**scope, **kwargs)
     assert capture.calls == 0
     return refused.value
 
@@ -98,8 +99,12 @@ async def test_an_until_before_since_breaks_the_requests_range_rule(since: int, 
     "other",
     [
         {"limit": 5000},  # a field rule: after the request's own rule
-        {"transfer_code": 2**31},
+        {"transfer_code": -1},  # defined_only on a sendable int32
         {"sub_account_id": 0},  # the handler's: after request validation
+        {"sub_account_id": "1"},
+        {"sub_account_id": "11"},
+        {"account": "1"},
+        {"account": {"subaccountId": 0}},
     ],
 )
 async def test_the_range_rule_comes_before_the_other_refusals(other: dict[str, Any]) -> None:
@@ -115,3 +120,58 @@ async def test_the_range_rule_comes_before_the_other_refusals(other: dict[str, A
             await service.list(since=2, until=1, **other)
     assert capture.calls == 0
     assert [(v.field_path, v.rule_id) for v in refused.value.violations] == [("", RANGE_RULE)]
+
+
+@pytest.mark.parametrize(
+    ("other", "message"),
+    [
+        ({"transfer_code": 2**31}, "transfer_code must be a ledger.v1.TransferCode value"),
+        ({"transfer_code": "1000"}, "transfer_code must be a ledger.v1.TransferCode value"),
+        ({"limit": "50"}, "limit must be an integer"),
+        ({"limit": None}, "limit must be an integer"),
+        ({"sub_account_id": "0OIl"}, "sub_account_id must be a base58 public ID"),
+        ({"sub_account_id": -1}, "sub_account_id must be a uint64"),
+        ({"sub_account_id": 0, "account": "main"}, "Pass account or sub_account_id, not both"),
+    ],
+)
+async def test_what_the_request_cannot_carry_comes_before_the_range_rule(
+    other: dict[str, Any], message: str
+) -> None:
+    refused = await _refused(since=2, until=1, **other)
+    assert str(refused).startswith(message)
+    assert refused.violations == []
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "message"),
+    [
+        # limit (field 2) before transfer_code (field 6), both before the handler.
+        ({"limit": 5000}, {"transfer_code": -1}, "limit 5000 is outside"),
+        ({"limit": 5000}, {"sub_account_id": 0}, "limit 5000 is outside"),
+        ({"transfer_code": -1}, {"sub_account_id": "1"}, "transfer_code must be"),
+    ],
+)
+async def test_field_rules_come_in_order_before_the_handlers_sub_account(
+    first: dict[str, Any], then: dict[str, Any], message: str
+) -> None:
+    capture = CaptureUnary(ledger_read_pb2.ListTransfersResponse())
+    service = AsyncTransfersService(MagicMock(), None)
+    with (
+        patch("polyester.services.transfers.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError) as refused,
+    ):
+        await service.list(**first, **then)
+    assert capture.calls == 0
+    assert str(refused.value).startswith(message)
+
+
+async def test_the_range_violation_carries_the_contracts_message() -> None:
+    refused = await _refused(since=2, until=1)
+    [violation] = refused.violations
+    assert violation.message == "ts_max_us must be >= ts_min_us when both are set"
+
+
+@pytest.mark.parametrize("bound", [9_223_372_036_854_775, 9_223_372_036_854_776, 2**64 - 1])
+async def test_a_bound_past_the_servers_maximum_is_sent_as_given(bound: int) -> None:
+    request = await _sent(since=bound, until=bound)
+    assert (request.ts_min_us, request.ts_max_us) == (bound, bound)

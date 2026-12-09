@@ -2859,8 +2859,16 @@ parameter before anything is sent: an int could be seconds or milliseconds
 and a naive time local time or UTC, so the SDK does not guess. For Unix
 seconds, pass `datetime.fromtimestamp(seconds, tz=UTC)`. Parameters named for
 a unit, such as `from_ts_sec` or `start_ts_ns`, take an integer in that unit,
-`transfers.list(since=...)` an integer of microseconds, and an order's
-`expires_at` an RFC3339 string.
+`transfers.list(since=..., until=...)` integers of microseconds, and an order's
+`expires_at` an RFC3339 string. `transfers.list`'s `since` and `until` are
+inclusive lower and upper bounds (UTC epoch microseconds, sent as given);
+`None` leaves that side open, and `until=0` lists nothing (the server refuses
+a page token with it). An `until` before `since` raises
+`PolyesterValidationError` before sending, with no code and the request's
+rule `list_transfers.timestamp_range_valid` as its violation. The server
+refuses a bound above 9223372036854775, which the SDK sends as given. A page
+token is bound to both, as to the other filters: continue a listing with the
+same ones.
 
 `get_trades()` lists trades newest first. Narrow it with `start_time` /
 `end_time` (inclusive), `side` (`"buy"` or `"sell"` aggressor; left out, both

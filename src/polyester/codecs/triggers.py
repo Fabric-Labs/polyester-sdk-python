@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.contract_limits import contract_string_max_bytes
 from polyester.codecs.correlation_id import exact_request_id
+from polyester.codecs.orders import cancel_scope_too_large, check_dry_run
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
+from polyester.codecs.refusal_codes import BATCH_TOO_LARGE, INVALID_ARGUMENT, INVALID_SIDE
 from polyester.codecs.scalars import (
     INT64_MAX,
     id_to_int,
@@ -281,7 +284,8 @@ def batch_cancel_triggers_to_proto(
     if count > BATCH_CANCEL_TRIGGERS_MAX_IDS:
         raise PolyesterValidationError(
             f"batch_cancel accepts at most {BATCH_CANCEL_TRIGGERS_MAX_IDS} trigger IDs; "
-            f"received {count}"
+            f"received {count}",
+            code=BATCH_TOO_LARGE,
         )
     ids: list[int] = []
     for index, value in enumerate(trigger_ids):
@@ -298,8 +302,22 @@ def batch_cancel_triggers_to_proto(
         trigger_ids=ids,
     )
     if sub_account_id is not None:
-        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
+        with batch_cancel_sub_account_refusals():
+            proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     return proto
+
+
+@contextmanager
+def batch_cancel_sub_account_refusals() -> Iterator[None]:
+    """A batch trigger cancel's sub-account ID that decodes to 0 (``0``,
+    ``"1"``) is refused with ``ERROR_CODE_INVALID_ARGUMENT``: it never names
+    the main account there."""
+    try:
+        yield
+    except PolyesterValidationError as exc:
+        if str(exc) == "sub_account_id must be a non-zero ID, not 0":
+            exc.code = INVALID_ARGUMENT
+        raise
 
 
 def cancel_all_trigger_symbol_ids(values: object) -> list[int]:
@@ -340,10 +358,8 @@ def cancel_all_triggers_to_proto(
     an empty or padded one included, is refused, never replaced, so a retry
     cannot become a new cancel. Left out (``None``), one is generated.
     """
-    if not isinstance(dry_run, bool):
-        raise PolyesterValidationError("dry_run must be a bool")
     proto = triggers_pb2.CancelAllTriggersRequest(
-        request_id=exact_request_id(request_id, "trg-cancel-all"), dry_run=dry_run
+        request_id=exact_request_id(request_id, "trg-cancel-all"), dry_run=check_dry_run(dry_run)
     )
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
@@ -352,14 +368,14 @@ def cancel_all_triggers_to_proto(
     if any(value <= 0 for value in unique_ids):
         raise PolyesterValidationError("triggers.cancel_all symbol_ids must be positive")
     if len(unique_ids) > CANCEL_ALL_TRIGGERS_MAX_SYMBOLS:
-        raise PolyesterValidationError(
+        raise cancel_scope_too_large(
             f"triggers.cancel_all accepts at most {CANCEL_ALL_TRIGGERS_MAX_SYMBOLS} pairs"
         )
     proto.symbol_ids.extend(unique_ids)
     if side is not None:
         key = side.strip().lower() if isinstance(side, str) else ""
         if key not in ("buy", "sell"):
-            raise PolyesterValidationError("side must be buy or sell")
+            raise PolyesterValidationError("side must be buy or sell", code=INVALID_SIDE)
         proto.side = orders_pb2.BUY if key == "buy" else orders_pb2.SELL
     if trigger_types is not None:
         if isinstance(

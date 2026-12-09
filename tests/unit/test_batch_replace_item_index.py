@@ -111,8 +111,8 @@ _FIELD_REFUSALS = {
     "new_price not a price": ({"new_price": "abc"}, None, None, "new_price"),
     "new_client_order_id": (
         {"new_price": "2", "new_client_order_id": "bad id"},
-        None,
-        None,
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "new_client_order_id",
         "new_client_order_id",
     ),
 }

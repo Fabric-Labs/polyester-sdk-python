@@ -27,6 +27,7 @@ from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.realtime_decode import decode_trigger_bytes, decode_trigger_event_batch_bytes
 from polyester.codecs.scalars import format_id, id_to_int
 from polyester.codecs.triggers import (
+    batch_cancel_sub_account_refusals,
     batch_cancel_triggers_to_proto,
     cancel_all_trigger_symbol_ids,
     cancel_all_triggers_to_proto,
@@ -675,10 +676,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         never trimmed or replaced. Left out (``None``), the SDK generates one;
         set one you keep when you may need to retry.
         """
+        with batch_cancel_sub_account_refusals():
+            scoped = self._resolve_sub_account_id(sub_account_id, account=account)
         request = batch_cancel_triggers_to_proto(
-            trigger_ids=trigger_ids,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            request_id=request_id,
+            trigger_ids=trigger_ids, sub_account_id=scoped, request_id=request_id
         )
         return await unary_auth_decoded(
             self._transport,

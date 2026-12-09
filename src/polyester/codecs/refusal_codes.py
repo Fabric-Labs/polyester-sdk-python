@@ -1,8 +1,7 @@
-"""Codes the server answers for a field it refuses, for the same refusal made locally.
+"""The contract's codes for a mistake, for the same refusal made locally.
 
-A trigger or OCO field the SDK refuses before sending carries the code the API
-answers for the same mistake, so a pre-checked request and a server refusal read
-alike (``PolyesterValidationError.code``).
+A field the SDK refuses before sending carries the ``orders.v1.ErrorCode`` the
+contract names for that mistake (``PolyesterValidationError.code``).
 """
 
 from __future__ import annotations
@@ -14,6 +13,13 @@ from polyester.errors import PolyesterValidationError
 
 BAD_PRICE = "ERROR_CODE_BAD_PRICE"
 BAD_QTY = "ERROR_CODE_BAD_QTY"
+BATCH_TOO_LARGE = "ERROR_CODE_BATCH_TOO_LARGE"
+CANCEL_ALL_AFTER_TIMEOUT_INVALID = "ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID"
+CANCEL_SCOPE_TOO_LARGE = "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE"
+DRY_RUN_INVALID = "ERROR_CODE_DRY_RUN_INVALID"
+INVALID_ARGUMENT = "ERROR_CODE_INVALID_ARGUMENT"
+INVALID_MODIFY_BEHAVIOR = "ERROR_CODE_INVALID_MODIFY_BEHAVIOR"
+INVALID_SIDE = "ERROR_CODE_INVALID_SIDE"
 CLIENT_LIST_ID_INVALID = "ERROR_CODE_CLIENT_LIST_ID_INVALID"
 CLIENT_TRIGGER_ID_INVALID = "ERROR_CODE_CLIENT_TRIGGER_ID_INVALID"
 FEE_ASSET_NOT_ALLOWED = "ERROR_CODE_FEE_ASSET_NOT_ALLOWED"

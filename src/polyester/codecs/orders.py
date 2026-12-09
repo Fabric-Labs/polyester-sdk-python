@@ -17,6 +17,14 @@ from polyester.codecs.correlation_id import (
     refuse_trigger_child_prefix,
 )
 from polyester.codecs.pure_bridge import call, message, pure
+from polyester.codecs.refusal_codes import (
+    BATCH_TOO_LARGE,
+    CANCEL_ALL_AFTER_TIMEOUT_INVALID,
+    CANCEL_SCOPE_TOO_LARGE,
+    DRY_RUN_INVALID,
+    INVALID_MODIFY_BEHAVIOR,
+    INVALID_SIDE,
+)
 from polyester.codecs.scalars import (
     UINT32_MAX,
     exact_integer,
@@ -32,6 +40,7 @@ from polyester.models import BatchReplaceItem, CreateOrderRequest
 from polyester.models.order_key import OrderKey
 from polyester.models.trading import (
     AttachedRisk,
+    OrderFieldViolation,
     OrderPeg,
     RiskLeg,
     TrailingStop,
@@ -84,7 +93,8 @@ def validate_batch_size(operation: str, length: int) -> None:
     limit = BATCH_MAX_ITEMS[operation]
     if length > limit:
         raise PolyesterValidationError(
-            f"{operation} accepts at most {limit} items; received {length}"
+            f"{operation} accepts at most {limit} items; received {length}",
+            code=BATCH_TOO_LARGE,
         )
 
 
@@ -567,7 +577,8 @@ def check_modify_behavior(behavior: object) -> None:
     name = behavior.lower() if isinstance(behavior, str) else ""
     if name not in pure._MODIFY_BEHAVIORS:
         raise PolyesterValidationError(
-            "behavior must be amend_or_replace, amend_only, or replace_only"
+            "behavior must be amend_or_replace, amend_only, or replace_only",
+            code=INVALID_MODIFY_BEHAVIOR,
         )
 
 
@@ -579,8 +590,28 @@ def cancel_side_to_proto(side: object) -> Any:
     """
     key = side.lower() if isinstance(side, str) else ""
     if key not in ORDER_SIDE_TO_PROTO:
-        raise PolyesterValidationError("side must be buy or sell")
+        raise PolyesterValidationError("side must be buy or sell", code=INVALID_SIDE)
     return getattr(orders_pb2, ORDER_SIDE_TO_PROTO[key])
+
+
+def check_dry_run(dry_run: object) -> bool:
+    """A cancel-all's ``dry_run``, which must be a ``bool``."""
+    if not isinstance(dry_run, bool):
+        raise PolyesterValidationError("dry_run must be a bool", code=DRY_RUN_INVALID)
+    return dry_run
+
+
+def cancel_scope_too_large(message: str) -> PolyesterValidationError:
+    """The refusal of a cancel-all that names too many pairs."""
+    return PolyesterValidationError(
+        message,
+        code=CANCEL_SCOPE_TOO_LARGE,
+        violations=[
+            OrderFieldViolation(
+                field_path="symbol_ids", rule_id="repeated.max_items", message=message
+            )
+        ],
+    )
 
 
 def cancel_all_after_to_proto(
@@ -601,10 +632,16 @@ def cancel_all_after_to_proto(
     if timeout != 0 and not (
         CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC <= timeout <= CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC
     ):
-        raise PolyesterValidationError(
+        message = (
             f"cancel_all_after timeout_sec must be 0 or between "
             f"{CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC} and {CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC}; "
             f"received {timeout}"
+        )
+        violation = OrderFieldViolation(
+            field_path="timeout_sec", rule_id="cancel_all_after.timeout_range", message=message
+        )
+        raise PolyesterValidationError(
+            message, code=CANCEL_ALL_AFTER_TIMEOUT_INVALID, violations=[violation]
         )
     proto = orders_pb2.CancelAllAfterRequest(
         request_id=exact_request_id(request_id, "cancel-after"),
@@ -724,7 +761,7 @@ def cancel_all_orders_to_proto(
     """
     proto = orders_pb2.CancelAllOrdersRequest(
         request_id=exact_request_id(request_id, "cancel-all"),
-        dry_run=dry_run,
+        dry_run=check_dry_run(dry_run),
         include_triggers=_include_triggers(include_triggers, "cancel_all"),
     )
     if sub_account_id is not None:
@@ -748,7 +785,7 @@ def cancel_all_orders_to_proto(
         seen.add(value)
         unique_ids.append(value)
     if len(unique_ids) > 100:
-        raise PolyesterValidationError("cancel_all accepts at most 100 symbol_ids")
+        raise cancel_scope_too_large("cancel_all accepts at most 100 symbol_ids")
     if unique_ids:
         proto.symbol_ids.extend(unique_ids)
     if side is not None:

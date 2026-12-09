@@ -98,7 +98,12 @@ async def _refused(items: list[Any], **kwargs: Any) -> PolyesterValidationError:
             "ERROR_CODE_PRICE_TICK_SIZE",
             ["items[1].attached_risk.take_profit.trigger_price_ticks"],
         ),
-        ({"price": "0"}, "items[1].price must be positive", None, []),
+        (
+            {"price": "0"},
+            "items[1].price must be positive",
+            "ERROR_CODE_BAD_PRICE",
+            ["items[1].limit_gtc.price_ticks"],
+        ),
         (
             {"order_type": "market", "price": None, "market_client_ref_price": "-1"},
             "items[1].market_client_ref_price must be positive",
@@ -111,8 +116,13 @@ async def _refused(items: list[Any], **kwargs: Any) -> PolyesterValidationError:
             "ERROR_CODE_BAD_PRICE",
             [],
         ),
-        ({"side": "sideways"}, "items[1].side must be 'buy' or 'sell'", None, []),
-        ({"symbol": "ETH-USDT"}, None, None, []),
+        (
+            {"side": "sideways"},
+            "items[1].side must be 'buy' or 'sell'",
+            "ERROR_CODE_INVALID_SIDE",
+            [],
+        ),
+        ({"symbol": "ETH-USDT"}, None, "ERROR_CODE_UNKNOWN_SYMBOL", []),
     ],
 )
 async def test_an_item_refusal_names_the_item(

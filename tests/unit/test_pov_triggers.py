@@ -189,7 +189,9 @@ def test_a_limit_price_missing_or_not_positive_is_refused(price: Any) -> None:
 def test_a_malformed_limit_price_keeps_the_price_parse_code(price: Any) -> None:
     error = _refused(limit_price=price)
     assert "limit_price" in str(error)
-    assert error.code == BAD_PRICE
+    # A digit past the price scale is off the tick, as for an order's price.
+    fine = isinstance(price, str) and price.endswith(".0000000001")
+    assert error.code == ("ERROR_CODE_PRICE_TICK_SIZE" if fine else BAD_PRICE)
 
 
 def test_a_limit_price_bound_to_another_pair_is_refused() -> None:
@@ -201,14 +203,17 @@ def test_a_limit_price_bound_to_another_pair_is_refused() -> None:
 def test_the_side_must_be_buy_or_sell(side: str) -> None:
     error = _refused(side=side)
     assert str(error) == "side must be buy or sell"
-    assert error.code is None
+    assert error.code == "ERROR_CODE_INVALID_SIDE"
 
 
 @pytest.mark.parametrize(
     ("overrides", "code"),
     [
         # The side first, then the limit price, the rate and the duration.
-        (dict(side="hold", limit_price=None, pov_participation_rate_bps=None), None),
+        (
+            dict(side="hold", limit_price=None, pov_participation_rate_bps=None),
+            "ERROR_CODE_INVALID_SIDE",
+        ),
         (dict(limit_price=None, pov_participation_rate_bps=1, pov_duration_ms=1), "price"),
         (dict(limit_price="0", pov_participation_rate_bps=1, pov_duration_ms=1), "price"),
         (dict(pov_participation_rate_bps=1, pov_duration_ms=1), POV_RATE_INVALID),

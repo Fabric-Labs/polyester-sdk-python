@@ -48,7 +48,7 @@ def _create(side: str, trailing_stop: dict[str, Any]) -> Any:
     ("side", "trailing_stop", "code", "rule_id"),
     [
         ("buy", {"trailing_distance_bps": 100, "limit_price": "105"},
-         "ERROR_CODE_BAD_PRICE", "sell_unset"),
+         "ERROR_CODE_TRAILING_CHILD_NOT_MARKET", "sell_unset"),
         ("sell", {"trailing_distance_bps": 100},
          "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT", "buy_required"),
         ("sell", {"trailing_distance_bps": 100, "limit_price": "0"},
@@ -91,9 +91,17 @@ def test_modify_names_the_new_attached_risk_field() -> None:
 
 
 def test_sdk_only_validation_errors_carry_no_code() -> None:
+    # Both distances: the oneof cannot carry them, and no code names it.
+    with pytest.raises(PolyesterValidationError) as caught:
+        _create("sell", {"trailing_distance_ticks": 5, "trailing_distance_bps": 5})
+    assert caught.value.code is None
+    assert caught.value.violations == []
+
+
+def test_a_trailing_stop_without_a_distance_is_trailing_distance_invalid() -> None:
     with pytest.raises(PolyesterValidationError) as caught:
         _create("sell", {})
-    assert caught.value.code is None
+    assert caught.value.code == "ERROR_CODE_TRAILING_DISTANCE_INVALID"
     assert caught.value.violations == []
 
 
@@ -182,7 +190,7 @@ def test_a_positive_maximum_on_a_sell_still_encodes(maximum: dict[str, Any], tic
 
 
 # On a buying order any maximum is one too many: a maximum that is not
-# positive reads as a positive one does there, BAD_PRICE / sell_unset.
+# positive reads as a positive one does there, TRAILING_CHILD_NOT_MARKET / sell_unset.
 @pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
 def test_a_maximum_that_is_not_positive_on_a_buy_is_sell_unset(maximum: dict[str, Any]) -> None:
     def risk(m: dict[str, Any]) -> Any:
@@ -193,7 +201,7 @@ def test_a_maximum_that_is_not_positive_on_a_buy_is_sell_unset(maximum: dict[str
     for encode in (risk, lambda m: _create("buy", {"trailing_distance_bps": 100, **m})):
         with pytest.raises(PolyesterValidationError, match="unset when the order buys") as caught:
             encode(maximum)
-        assert caught.value.code == "ERROR_CODE_BAD_PRICE"
+        assert caught.value.code == "ERROR_CODE_TRAILING_CHILD_NOT_MARKET"
         [violation] = caught.value.violations
         assert (violation.field_path, violation.rule_id) == (CREATE_PATH, "sell_unset")
 
@@ -275,7 +283,7 @@ def test_batch_create_codes_a_maximum_that_is_not_positive_by_side(maximum: dict
     sell = _refusal(lambda s: _batch_create("sell", s), stop, "must be positive")
     _assert_rule(sell, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT", "buy_required")
     buy = _refusal(lambda s: _batch_create("buy", s), stop, "unset when the order buys")
-    _assert_rule(buy, "ERROR_CODE_BAD_PRICE", "sell_unset")
+    _assert_rule(buy, "ERROR_CODE_TRAILING_CHILD_NOT_MARKET", "sell_unset")
 
 
 # Batch replace knows no side, as modify: no code and no violation.
@@ -308,7 +316,7 @@ def test_any_maximum_on_a_buy_is_sell_unset_before_the_activation_check(
     stop = {"trailing_distance_bps": 100, "activation_price": "100", **maximum}
     for encode in _side_encoders("buy"):
         error = _refusal(encode, stop, "unset when the order buys")
-        _assert_rule(error, "ERROR_CODE_BAD_PRICE", "sell_unset")
+        _assert_rule(error, "ERROR_CODE_TRAILING_CHILD_NOT_MARKET", "sell_unset")
 
 
 TICK_SIZE = "ERROR_CODE_PRICE_TICK_SIZE"

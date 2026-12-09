@@ -343,10 +343,11 @@ async def test_a_consumer_joining_during_a_disconnect_gets_the_stale_order(
     joining = asyncio.create_task(client.orders.subscribe(account_id=ACCOUNT_B58))
     second = await server.next_connection()
     await second.expect("auth")
-    await settle()
-    assert not joining.done()
-    assert (await second.confirm("s2")).cursor == "c1"
+    # Joining a confirmed subscription returns at once; it hears nothing until the resume.
     joiner = await asyncio.wait_for(joining, EVENT_TIMEOUT)
+    await settle()
+    assert pending(joiner) == []
+    assert (await second.confirm("s2")).cursor == "c1"
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
     await settle()
     caught_up = pending(joiner)

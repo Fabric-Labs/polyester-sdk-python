@@ -247,6 +247,11 @@ ROWS: dict[str, tuple[Callable[[], Any], str, tuple[str, str, str]]] = {
         NEW_CID_CHARS,
         ("items[0].new_client_order_id", "string.pattern", PATTERN),
     ),
+    "batch_replace item new_client_order_id too long": (
+        _replace([{"key": ClientOrderId("c0"), "new_price": "1", "new_client_order_id": "a" * 37}]),
+        "new_client_order_id must be 1 to 36 characters",
+        ("items[0].new_client_order_id", "string.max_len", AT_MOST_36),
+    ),
     "batch_replace symbol_id 0": (
         _replace([OK_ITEM], symbol_id=0),
         "batch_replace requires a resolved symbol_id",

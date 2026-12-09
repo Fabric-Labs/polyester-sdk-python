@@ -1173,12 +1173,12 @@ ROWS: dict[str, Row] = {
         _trailing("buy", limit_price="100", activation_price="101"),
         "ERROR_CODE_BAD_PRICE",
         "trailing_stop with side=buy requires limit_price at least activation_price",
-        [],
+        [(TRAILING_LIMIT, "buy_at_least_activation")],
         False,
     ),
     "sell trailing with limit_price": (
         _trailing("sell", limit_price="100"),
-        "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+        "ERROR_CODE_BAD_PRICE",
         "trailing_stop with side=sell does not take limit_price; the maximum price applies to "
         "buys only",
         [(TRAILING_LIMIT, "sell_unset")],

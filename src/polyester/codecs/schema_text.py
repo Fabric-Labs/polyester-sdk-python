@@ -13,12 +13,29 @@ regeneration.
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from google.protobuf.descriptor import Descriptor, FieldDescriptor
 
 from polyester.gen.buf.validate import validate_pb2
 from polyester.models.trading import OrderFieldViolation
+
+if TYPE_CHECKING:
+    from google.protobuf.descriptor_pb2 import FieldOptions, MessageOptions, OneofOptions
+    from google.protobuf.internal.extension_dict import _ExtensionFieldDescriptor
+
+# protoc's stubs type each buf.validate extension as a plain FieldDescriptor;
+# Extensions[...] takes it typed by the options it extends and the rules it
+# holds, which is what it is at runtime.
+_MESSAGE_RULES = cast(
+    "_ExtensionFieldDescriptor[MessageOptions, validate_pb2.MessageRules]", validate_pb2.message
+)
+_ONEOF_RULES = cast(
+    "_ExtensionFieldDescriptor[OneofOptions, validate_pb2.OneofRules]", validate_pb2.oneof
+)
+_FIELD_RULES = cast(
+    "_ExtensionFieldDescriptor[FieldOptions, validate_pb2.FieldRules]", validate_pb2.field
+)
 
 _SEGMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\[\d+\])?$")
 _NUMERIC = frozenset(
@@ -94,7 +111,7 @@ def schema_message(
 
 
 def _message_rule(descriptor: Descriptor, rule: str, path: str, oneof: str) -> str:
-    rules = descriptor.GetOptions().Extensions[validate_pb2.message]
+    rules = descriptor.GetOptions().Extensions[_MESSAGE_RULES]
     for cel in rules.cel:
         if cel.id == rule:
             return str(cel.message)
@@ -107,14 +124,14 @@ def _message_rule(descriptor: Descriptor, rule: str, path: str, oneof: str) -> s
 
 
 def _oneof_message(descriptor: Descriptor, name: str, rule: str, path: str) -> str:
-    rules = descriptor.oneofs_by_name[name].GetOptions().Extensions[validate_pb2.oneof]
+    rules = descriptor.oneofs_by_name[name].GetOptions().Extensions[_ONEOF_RULES]
     if rule == "required" and rules.required:
         return "exactly one field is required in oneof"
     raise LookupError(f"{descriptor.full_name}.{name} ({path!r}) has no rule {rule!r}")
 
 
 def _field_message(field: FieldDescriptor, item: bool, rule: str) -> str | None:
-    rules = field.GetOptions().Extensions[validate_pb2.field]
+    rules = field.GetOptions().Extensions[_FIELD_RULES]
     for cel in rules.cel:
         if cel.id == rule:
             return str(cel.message)

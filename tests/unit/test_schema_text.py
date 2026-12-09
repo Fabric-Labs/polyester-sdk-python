@@ -25,6 +25,7 @@ from tests.unit.test_schema_violation_text import PURE_ROWS, ROWS
 _ROW_REQUESTS: dict[str, Any] = {
     "modify": orders_pb2.ModifyOrderRequest,
     "batch_cancel": orders_pb2.BatchCancelOrdersRequest,
+    "batch_cancel_item": orders_pb2.BatchCancelItem,
     "batch_replace": orders_pb2.BatchReplaceOrdersRequest,
     "cancel_all_after": orders_pb2.CancelAllAfterRequest,
     "cancel_all": orders_pb2.CancelAllOrdersRequest,

@@ -19,6 +19,7 @@ import pytest
 
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import (
+    batch_cancel_item_to_proto,
     batch_cancel_orders_to_proto,
     batch_replace_orders_to_proto,
     cancel_all_after_to_proto,
@@ -187,6 +188,23 @@ ROWS: dict[str, tuple[Callable[[], Any], str, tuple[str, str, str]]] = {
         lambda: batch_cancel_orders_to_proto(items=[{"key": ClientOrderId("a" * 37)}]),
         CID_LENGTH,
         ("items[0].client_order_id", "string.max_len", AT_MOST_36),
+    ),
+    # One batch cancel item encoded alone names its own fields, by its own
+    # rules: its client order ID's pattern lets an empty one through.
+    "batch_cancel_item key characters": (
+        lambda: batch_cancel_item_to_proto({"key": ClientOrderId("a b")}),
+        CID_CHARS,
+        ("client_order_id", "string.pattern", ITEM_PATTERN),
+    ),
+    "batch_cancel_item key too long": (
+        lambda: batch_cancel_item_to_proto({"key": ClientOrderId("a" * 37)}),
+        CID_LENGTH,
+        ("client_order_id", "string.max_len", AT_MOST_36),
+    ),
+    "batch_cancel_item without a key": (
+        lambda: batch_cancel_item_to_proto({}),
+        f"each batch cancel item {KEYLESS}",
+        ("", "batch_cancel_item.key_required", ONE_KEY),
     ),
     "batch_cancel request_id characters": (
         lambda: batch_cancel_orders_to_proto(items=[{"key": ClientOrderId("c")}], request_id="a b"),

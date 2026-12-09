@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -18,6 +19,7 @@ from polyester.models.zipper import (
     ZippedAssetSupplyUpdate,
     ZipperCatalogData,
 )
+from polyester.types.money import Quantity, QuantityDomain
 
 
 def _parse_u32_field(value: Any, *, field_name: str) -> int | None:
@@ -445,6 +447,76 @@ class CatalogManager:
         pair = self._pair_for_symbol_id(symbol_id)
         return pair_order_limits_from_dict(pair) if pair is not None else None
 
+    def floor_quantity_for_symbol(self, symbol: str, qty: str | Decimal | Quantity) -> Quantity:
+        """``qty`` rounded down onto the pair's quantity grid, as a base ``Quantity``.
+
+        The grid is the pair's ``base_quantity_scale`` and ``step_size`` from the
+        loaded spot config: the result is the largest multiple of ``step_size``,
+        in whole units of the scale, that is not larger than ``qty``. Digits
+        beyond the scale are dropped, never rounded up. The result is bound to
+        the pair (``scale``, ``symbol`` and ``symbol_id``) and can be passed as
+        an order's ``qty``.
+
+        ``qty`` is a decimal string, a ``Decimal`` or a base ``Quantity`` (a
+        fill's ``cum_qty``, say); a ``Quantity`` without a scale is in the
+        pair's units. Flooring is opt-in: ``orders.create`` and the other order
+        calls still refuse a quantity off the scale, and send one off the step
+        for the server to refuse. It checks neither balance nor minimum order
+        size.
+
+        Raises ``PolyesterValidationError``, with no ``code``, when the spot
+        config is not loaded, does not list ``symbol``, or lacks a usable
+        ``base_quantity_scale`` or ``step_size`` for it; when ``qty`` is
+        negative, not a decimal, or above the int64 range; and when the result
+        would be zero.
+        """
+        if self._unusable or not self._pairs():
+            reason = f" ({self._unusable_reason})" if self._unusable_reason else ""
+            raise PolyesterValidationError(
+                f"spot catalog is not loaded{reason}; "
+                "await client.wait_for_catalogs() before flooring a quantity"
+            )
+        pair = self._pair_for_symbol(symbol)
+        if pair is None:
+            raise PolyesterValidationError(f"symbol {symbol!r} is not in the loaded spot catalog")
+        scale_raw = next(
+            (
+                pair[key]
+                for key in ("base_quantity_scale", "baseQuantityScale", "qtyScale")
+                if pair.get(key) is not None
+            ),
+            None,
+        )
+        scale = _parse_protocol_scale(scale_raw, field_name="base_quantity_scale")
+        if scale is None:
+            raise PolyesterValidationError(f"catalog base_quantity_scale for {symbol!r} is missing")
+        step = _catalog_step_size(pair, symbol)
+        step_units = _floor_units(step, scale)
+        if step_units is not None and (step_units[0] == 0 or step_units[1]):
+            raise PolyesterValidationError(
+                f"catalog step_size {_shown_decimal(step)} for {symbol!r} is not a whole "
+                f"number of base_quantity_scale {scale} units"
+            )
+        symbol_id = _optional_int(pair, "symbol_id", "symbolId")
+        value = _quantity_input(qty, symbol, symbol_id, scale)
+        units = _floor_units(value, scale)
+        if units is None or units[0] > _INT64_MAX:
+            raise PolyesterValidationError("qty exceeds int64 range")
+        # A step of 10**19 units or more is larger than any int64 quantity.
+        floored = units[0] - units[0] % step_units[0] if step_units is not None else 0
+        if floored == 0:
+            raise PolyesterValidationError(
+                f"qty {_shown_decimal(value)} floors to zero on {symbol}'s step_size "
+                f"{_shown_decimal(step)}"
+            )
+        return Quantity(
+            scaled=floored,
+            scale=scale,
+            domain=QuantityDomain.ORDER_BASE,
+            symbol=symbol,
+            symbol_id=symbol_id,
+        )
+
     @property
     def max_open_orders_total(self) -> int:
         """Venue default resting-order limit across all pairs; ``0`` when unpublished."""
@@ -607,6 +679,102 @@ def _optional_int(row: dict[str, Any], *keys: str) -> int | None:
             return None
         return parsed if parsed >= 0 else None
     return None
+
+
+_INT64_MAX = 2**63 - 1
+# Digits of 10**19, the first unit count above the int64 range.
+_INT64_DIGITS = 19
+_UNSIGNED_DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+_MAX_SHOWN = 64
+
+
+def _catalog_step_size(pair: dict[str, Any], symbol: str) -> Decimal:
+    """The pair's ``step_size`` as a positive finite ``Decimal``."""
+    raw = pair.get("step_size")
+    if raw is None:
+        raw = pair.get("stepSize")
+    if raw is None or raw == "":
+        raise PolyesterValidationError(f"catalog step_size for {symbol!r} is missing")
+    invalid = f"catalog step_size for {symbol!r} must be a positive decimal string"
+    if isinstance(raw, bool) or not isinstance(raw, (str, int, Decimal)):
+        raise PolyesterValidationError(invalid)
+    try:
+        step = Decimal(raw)
+    except (InvalidOperation, ValueError) as exc:
+        raise PolyesterValidationError(invalid) from exc
+    if not step.is_finite():
+        raise PolyesterValidationError(invalid)
+    if step <= 0:
+        raise PolyesterValidationError(
+            f"catalog step_size for {symbol!r} must be positive, not {_shown_decimal(step)}"
+        )
+    return step
+
+
+def _quantity_input(qty: object, symbol: str, symbol_id: int | None, scale: int) -> Decimal:
+    """``qty`` as a non-negative finite ``Decimal``, read exactly."""
+    if isinstance(qty, Quantity):
+        qty.compatible_with(domain=QuantityDomain.ORDER_BASE, symbol=symbol, symbol_id=symbol_id)
+        scaled = qty.scaled
+        if isinstance(scaled, bool) or not isinstance(scaled, int):
+            raise PolyesterValidationError("qty.scaled must be an int")
+        if scaled < 0:
+            raise PolyesterValidationError("qty must be non-negative")
+        if scaled > _INT64_MAX:
+            raise PolyesterValidationError("qty exceeds int64 range")
+        own_scale = scale if qty.scale is None else qty.scale
+        validate_protocol_scale(own_scale, field_name="qty.scale")
+        return Decimal((0, Decimal(scaled).as_tuple().digits, -own_scale))
+    if isinstance(qty, Decimal):
+        if not qty.is_finite():
+            raise PolyesterValidationError("qty must be a finite decimal")
+        if qty < 0:
+            raise PolyesterValidationError("qty must be non-negative")
+        return qty
+    if isinstance(qty, str):
+        # Checked before trimming: str.strip() also strips non-ASCII spaces.
+        text = qty.strip() if qty.isascii() else ""
+        unsigned = text.removeprefix("-")
+        if _UNSIGNED_DECIMAL.fullmatch(unsigned) is None:
+            raise PolyesterValidationError("qty must be a valid decimal string")
+        value = Decimal(unsigned)
+        if unsigned != text and value:
+            raise PolyesterValidationError("qty must be non-negative")
+        return value
+    raise PolyesterValidationError("qty must be a decimal string, Decimal, or Quantity")
+
+
+def _floor_units(value: Decimal, scale: int) -> tuple[int, bool] | None:
+    """``floor(value * 10**scale)``, and whether a nonzero digit was dropped.
+
+    ``value`` is finite and non-negative. ``None`` when the result has more
+    than 19 digits (10**19 or more, past the int64 range), so no integer it
+    builds is larger than that, whatever ``value``'s exponent.
+    """
+    if value.is_zero():
+        return 0, False
+    position = value.adjusted() + scale
+    if position >= _INT64_DIGITS:
+        return None
+    if position < 0:
+        return 0, True
+    _, digits, exponent = value.as_tuple()
+    assert isinstance(exponent, int)  # finite
+    shift = exponent + scale
+    if shift >= 0:
+        return int("".join(map(str, digits))) * 10**shift, False
+    kept = len(digits) + shift
+    return int("".join(map(str, digits[:kept]))), any(digits[kept:])
+
+
+def _shown_decimal(value: Decimal) -> str:
+    """``value`` in plain notation for a message, or as ``str`` when that is too long."""
+    if value.is_zero():
+        return "0"
+    _, digits, exponent = value.as_tuple()
+    assert isinstance(exponent, int)  # finite
+    text = format(value, "f") if len(digits) + abs(exponent) <= _MAX_SHOWN else str(value)
+    return text if len(text) <= _MAX_SHOWN else f"{text[:_MAX_SHOWN]}... ({len(text)} characters)"
 
 
 def msgspec_to_dict(value: object) -> dict[str, Any]:

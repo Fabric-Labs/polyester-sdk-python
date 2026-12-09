@@ -2866,9 +2866,12 @@ inclusive lower and upper bounds (UTC epoch microseconds, sent as given);
 a page token with it). An `until` before `since` raises
 `PolyesterValidationError` before sending, with no code and the request's
 rule `list_transfers.timestamp_range_valid` as its violation. The server
-refuses a bound above 9223372036854775, which the SDK sends as given. A page
-token is bound to both, as to the other filters: continue a listing with the
-same ones.
+refuses a bound above 9223372036854775, which the SDK sends as given, unless
+the call also names sub-account 0: the server checks the bounds first, so the
+SDK refuses the bound, with the server's message. A page token is bound to
+both, as to the other filters: continue a listing with the same ones. One over
+512 characters raises `PolyesterValidationError` before sending, with no code
+and the violation `page_token` / `string.max_len`.
 
 `get_trades()` lists trades newest first. Narrow it with `start_time` /
 `end_time` (inclusive), `side` (`"buy"` or `"sell"` aggressor; left out, both

@@ -9,8 +9,9 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from polyester.codecs.orders import _risk_leg_model_to_dict
+from polyester.codecs.orders import _risk_leg_model_to_dict, held_sub_account
 from polyester.codecs.pure_bridge import call, message, pure
+from polyester.codecs.refusal_codes import validation_order
 from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models.trading import RiskLeg
@@ -68,19 +69,23 @@ def create_oco_to_proto(
     dict follows :func:`~polyester.codecs.orders.risk_policy_from_dict`'s rule
     for a field spelled twice.
     """
-    built = call(
-        pure._oco_request,
-        symbol,
-        symbol_id,
-        side,
-        qty,
-        _leg_input(take_profit),
-        _leg_input(stop_loss),
-        quantity_scale,
-        client_list_id,
-        self_trade_prevention_mode,
-        sub_account_id,
-    )
+    # The handler authorises the sub-account after request validation and
+    # before its own checks (decrement, a mark leg).
+    held = held_sub_account(sub_account_id)
+    with validation_order(held):
+        built = call(
+            pure._oco_request,
+            symbol,
+            symbol_id,
+            side,
+            qty,
+            _leg_input(take_profit),
+            _leg_input(stop_loss),
+            quantity_scale,
+            client_list_id,
+            self_trade_prevention_mode,
+            None if held else sub_account_id,
+        )
     # The contract requires an ID; one left out is generated, never an empty one.
     built["oco"].setdefault("clientListId", f"oco-{uuid.uuid4().hex[:12]}")
     return message(built, triggers_pb2.CreateOcoRequest())

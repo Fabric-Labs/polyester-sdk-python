@@ -106,8 +106,18 @@ _FIELD_REFUSALS = {
         "new_qty_scaled",
         "new_qty",
     ),
-    "new_price not positive": ({"new_price": "0"}, None, None, "new_price"),
-    "new_qty not positive": ({"new_qty": "-1"}, None, None, "new_qty"),
+    "new_price not positive": (
+        {"new_price": "0"},
+        "ERROR_CODE_VALIDATION_ERROR",
+        "new_price_ticks",
+        "new_price",
+    ),
+    "new_qty not positive": (
+        {"new_qty": "-1"},
+        "ERROR_CODE_VALIDATION_ERROR",
+        "new_qty_scaled",
+        "new_qty",
+    ),
     "new_price not a price": ({"new_price": "abc"}, None, None, "new_price"),
     "new_client_order_id": (
         {"new_price": "2", "new_client_order_id": "bad id"},

@@ -5,6 +5,7 @@ from typing import Any
 from polyester.catalogs import CatalogManager
 from polyester.codecs.orders import cancel_scope_too_large
 from polyester.codecs.pure_bridge import call, exact_index, pure
+from polyester.codecs.refusal_codes import validation_refusal
 from polyester.codecs.scalars import market_ids
 from polyester.errors import PolyesterValidationError
 
@@ -15,22 +16,26 @@ def resolve_symbol_id(
     symbol: str | None,
     symbol_id: int | None,
     label: str = "request",
+    path: str | None = None,
 ) -> int:
     """Resolve a market from its name, its numeric ID, or both.
 
     Given both, they must name one market: a name that is not the catalog's
     name for the ID, or that the catalog maps to another ID, is refused, and
     so is any pair while no market is loaded, since nothing can check it.
+    ``path`` is where a create carries the market (``order.symbol_id``): an
+    ID of 0, or neither a name nor an ID, is refused there with
+    ``ERROR_CODE_VALIDATION_ERROR``, as the create handler refuses it.
     """
     lookup = catalog_lookup(catalogs)
     if lookup is None and symbol and symbol_id is not None:
         # The ID is checked on its own first, so a bad ID is refused as such.
-        checked = call(pure._resolve_symbol_id, None, exact_index(symbol_id), label, None)
+        checked = call(pure._resolve_symbol_id, None, exact_index(symbol_id), label, None, path)
         raise PolyesterValidationError(
             f"{label} cannot check {symbol!r} against symbol_id {checked} without catalogs; "
             "hydrate the spot catalog to pass both, or pass one of them"
         )
-    return call(pure._resolve_symbol_id, symbol, exact_index(symbol_id), label, lookup)
+    return call(pure._resolve_symbol_id, symbol, exact_index(symbol_id), label, lookup, path)
 
 
 def catalog_lookup(catalogs: CatalogManager | None) -> tuple[Any, Any] | None:
@@ -56,8 +61,10 @@ def resolve_order_identity(
     label: str,
     require_catalog: bool = True,
 ) -> tuple[str | None, int]:
-    """Resolve the wire pair and validate an explicitly supplied display symbol."""
-    resolved_id = resolve_symbol_id(catalogs, symbol=symbol, symbol_id=symbol_id, label=label)
+    """Resolve a create's wire pair and validate an explicitly supplied display symbol."""
+    resolved_id = resolve_symbol_id(
+        catalogs, symbol=symbol, symbol_id=symbol_id, label=label, path="order.symbol_id"
+    )
     canonical = catalogs.symbol_for_symbol_id(resolved_id) if catalogs is not None else None
     if canonical is None and require_catalog:
         raise PolyesterValidationError(
@@ -182,10 +189,7 @@ def resolve_cancel_all_symbol_ids(
 
     resolved: list[int] = []
     if raw_ids:
-        for value in raw_ids:
-            if value <= 0:
-                raise PolyesterValidationError(f"{label} symbol_ids must be positive")
-            resolved.append(value)
+        resolved.extend(raw_ids)
     elif normalized_symbol is not None:
         resolved.append(
             resolve_symbol_id(
@@ -205,8 +209,16 @@ def resolve_cancel_all_symbol_ids(
             continue
         seen.add(value)
         unique.append(value)
+    # Request validation's order: the list's count, then each pair ID.
     if len(unique) > MAX_CANCEL_ALL_SYMBOL_IDS:
         raise cancel_scope_too_large(
             f"{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids"
+        )
+    if 0 in unique:
+        # Named where the request would carry it, after the IDs before it.
+        raise validation_refusal(
+            f"{label} symbol_ids must be positive",
+            f"symbol_ids[{unique.index(0)}]",
+            "uint32.gt",
         )
     return unique

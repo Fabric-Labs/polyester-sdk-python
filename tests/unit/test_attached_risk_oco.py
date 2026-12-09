@@ -52,8 +52,12 @@ ONE_LEG_OCO = [
 ]
 
 
-def _assert_oco_refusal(exc: PolyesterValidationError, risk_field: str) -> None:
-    assert [(v.field_path, v.rule_id) for v in exc.violations] == [(risk_field, OCO_RULE)]
+def _assert_oco_refusal(
+    exc: PolyesterValidationError, risk_field: str, rule: str = OCO_RULE
+) -> None:
+    # The server's answer: ERROR_CODE_VALIDATION_ERROR and the field's rule.
+    assert exc.code == "ERROR_CODE_VALIDATION_ERROR"
+    assert [(v.field_path, v.rule_id) for v in exc.violations] == [(risk_field, rule)]
 
 
 @pytest.mark.asyncio
@@ -112,7 +116,8 @@ async def test_create_refuses_one_leg_oco_before_sending(risk: object) -> None:
             attached_risk=risk,  # type: ignore[arg-type]
         )
     assert capture.calls == 0
-    _assert_oco_refusal(caught.value, "order.attached_risk")
+    # The create handler names the flag, with its own rule.
+    _assert_oco_refusal(caught.value, "order.attached_risk.oco", "oco_legs")
 
 
 @pytest.mark.parametrize(

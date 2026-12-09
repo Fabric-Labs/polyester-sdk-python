@@ -10,7 +10,7 @@ import msgspec
 
 from polyester._wire import retry_delay
 from polyester.catalogs import CatalogManager
-from polyester.codecs.correlation_id import exact_request_id
+from polyester.codecs.correlation_id import exact_request_id, request_id_refusal
 from polyester.codecs.decode.orders import (
     OrderMarket,
     batch_cancel_from_proto,
@@ -38,16 +38,22 @@ from polyester.codecs.orders import (
     check_dry_run,
     check_modify_behavior,
     create_order_to_proto,
+    empty_batch_refusal,
     modify_order_to_proto,
     modify_result_request_id,
     normalize_create_order_request,
     parse_optional_subaccount_id,
     preview_order_to_proto,
+    refuse_batch_replace_head,
+    refuse_batch_too_large,
+    refuse_modify_head,
+    refuse_modify_prices,
     resolve_quantity_scale,
     resolve_quote_quantity_scale,
     set_order_key,
 )
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
+from polyester.codecs.refusal_codes import held_before, validation_order
 from polyester.codecs.scalars import format_id, id_to_int, market_ids
 from polyester.errors import (
     PolyesterApiError,
@@ -623,6 +629,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         """
         if symbol is not None and symbol_id is not None:
             raise PolyesterValidationError("cancel accepts only one of symbol or symbol_id")
+        # Request validation's key comes before the handler's market, and
+        # before the catalogs are awaited.
+        call(pure._order_key, key, "cancel", ("", "cancel_order.key_required"))
         if symbol is not None:
             await self._ensure_catalogs()
             symbol_id = resolve_symbol_id(
@@ -679,36 +688,47 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         follow.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
-        # load never hides a refused behavior or request_id.
+        # load never hides them. They come in request validation's order: no
+        # patch field, the key, the request_id, new_price and new_qty's sign,
+        # then behavior.
+        refuse_modify_head(key, new_price, new_qty, new_attached_risk, clear_attached_risk)
+        exact_request_id(request_id, "mod")
+        refuse_modify_prices(new_price, new_qty, symbol)
         check_modify_behavior(behavior)
-        request_id = exact_request_id(request_id, "mod")
-        await self._ensure_catalogs()
-        symbol_id: int | None = None
-        if self._wait_for_catalogs is not None:
-            # The catalogs are loaded: an unknown symbol is refused as unknown,
-            # not for its scale. Without hydration the scale is checked first.
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
+        # The handler authorises the sub-account first, then looks the market
+        # up. The catalogs are awaited either way: a failed load, like a market
+        # they do not list, gives way to a refused sub-account, and request
+        # validation's refusals of a known market still come before it.
+        scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with held_before(held_scope):
+            await self._ensure_catalogs()
+            symbol_id: int | None = None
+            if self._wait_for_catalogs is not None:
+                # The catalogs are loaded: an unknown symbol is refused as unknown,
+                # not for its scale. Without hydration the scale is checked first.
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
+                )
+            scale = resolve_quantity_scale(self._catalogs, symbol, new_qty)
+            if symbol_id is None:
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
+                )
+        with validation_order(held_scope):
+            proto_request = modify_order_to_proto(
+                symbol=symbol,
+                symbol_id=symbol_id,
+                key=key,
+                sub_account_id=scope,
+                request_id=request_id,
+                new_price=new_price,
+                new_qty=new_qty,
+                new_attached_risk=new_attached_risk,
+                behavior=behavior,
+                new_client_order_id=new_client_order_id,
+                quantity_scale=scale,
+                clear_attached_risk=clear_attached_risk,
             )
-        scale = resolve_quantity_scale(self._catalogs, symbol, new_qty)
-        if symbol_id is None:
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
-            )
-        proto_request = modify_order_to_proto(
-            symbol=symbol,
-            symbol_id=symbol_id,
-            key=key,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            request_id=request_id,
-            new_price=new_price,
-            new_qty=new_qty,
-            new_attached_risk=new_attached_risk,
-            behavior=behavior,
-            new_client_order_id=new_client_order_id,
-            quantity_scale=scale,
-            clear_attached_risk=clear_attached_risk,
-        )
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,
@@ -834,28 +854,34 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             raise PolyesterValidationError(
                 "orders.cancel_all accepts only one of symbol, symbols, or symbol_ids"
             )
-        key = exact_request_id(request_id, "cancel-all")
         # A side that names none would cancel both sides; it is refused before
         # the catalogs are awaited, like the filters above.
         if side is not None:
             cancel_side_to_proto(side)
         check_dry_run(dry_run)
-        if symbol or symbol_list:
+        # A refused request_id is held and the catalogs are read as they stand,
+        # not awaited; the request is then refused in the server's order.
+        held = request_id_refusal(request_id)
+        if (symbol or symbol_list) and held is None:
             await self._ensure_catalogs()
-        proto_request = cancel_all_orders_to_proto(
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            symbol_ids=resolve_cancel_all_symbol_ids(
-                self._catalogs,
-                symbol=symbol,
-                symbols=symbol_list,
-                symbol_ids=id_list,
-                label="orders.cancel_all",
-            ),
-            side=side,
-            dry_run=dry_run,
-            request_id=key,
-            include_triggers=include_triggers,
-        )
+        with validation_order(held):
+            # The handler authorises the sub-account after request validation.
+            scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+            with validation_order(held_scope):
+                proto_request = cancel_all_orders_to_proto(
+                    sub_account_id=scope,
+                    symbol_ids=resolve_cancel_all_symbol_ids(
+                        self._catalogs,
+                        symbol=symbol,
+                        symbols=symbol_list,
+                        symbol_ids=id_list,
+                        label="orders.cancel_all",
+                    ),
+                    side=side,
+                    dry_run=dry_run,
+                    request_id=request_id,
+                    include_triggers=include_triggers,
+                )
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,
@@ -945,29 +971,39 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         error's class and code are those of the item's own refusal.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
-        # load never hides a refused request_id.
-        request_id = exact_request_id(request_id, "batch-replace")
-        await self._ensure_catalogs()
-        symbol_id = resolve_symbol_id(
-            self._catalogs, symbol=symbol, symbol_id=None, label="batch_replace"
-        )
-        scale = resolve_quantity_scale(self._catalogs, symbol)
-        for index, item in enumerate(items):
-            # Each item's quantity is checked on its own, so a refusal names it.
-            with batch_item_refusals(index):
-                resolve_quantity_scale(
-                    self._catalogs,
-                    symbol,
-                    item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty"),
-                )
-        proto_request = batch_replace_orders_to_proto(
-            items=items,
-            symbol_id=symbol_id,
-            symbol=symbol,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            request_id=request_id,
-            quantity_scale=scale,
-        )
+        # load never hides a refused batch or request_id. They come in request
+        # validation's order: a batch too large, a repeated target, then the
+        # request_id.
+        refuse_batch_replace_head(items)
+        exact_request_id(request_id, "batch-replace")
+        # The handler authorises the sub-account first, then looks the market
+        # up. The catalogs are awaited either way: a failed load, like a market
+        # they do not list, gives way to a refused sub-account, and request
+        # validation's refusals of a known market still come before it.
+        scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with held_before(held_scope):
+            await self._ensure_catalogs()
+            symbol_id = resolve_symbol_id(
+                self._catalogs, symbol=symbol, symbol_id=None, label="batch_replace"
+            )
+            scale = resolve_quantity_scale(self._catalogs, symbol)
+            for index, item in enumerate(items):
+                # Each item's quantity is checked on its own, so a refusal names it.
+                with batch_item_refusals(index):
+                    resolve_quantity_scale(
+                        self._catalogs,
+                        symbol,
+                        item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty"),
+                    )
+        with validation_order(held_scope):
+            proto_request = batch_replace_orders_to_proto(
+                items=items,
+                symbol_id=symbol_id,
+                symbol=symbol,
+                sub_account_id=scope,
+                request_id=request_id,
+                quantity_scale=scale,
+            )
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,
@@ -1163,8 +1199,15 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``client_order_id``) names no item.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
-        # load never hides a refused request_id.
-        request_id = exact_request_id(request_id, "batch-create")
+        # load never hides a refused batch or request_id. They come first, as
+        # the server checks them: a batch too large, the request_id, then an
+        # empty batch, before any item.
+        refuse_batch_too_large("batch_create", len(items))
+        request_id = exact_request_id(request_id, "batch-create", rule="format")
+        if not items:
+            raise empty_batch_refusal("batch_create")
+        # The handler authorises the sub-account after the envelope, before the items.
+        scope = self._resolve_sub_account_id(sub_account_id, account=account)
         await self._ensure_catalogs()
         resolved_items: list[CreateOrderRequest] = []
         item_scales: list[tuple[int, int]] = []
@@ -1213,7 +1256,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                 )
         proto_request = batch_create_orders_to_proto(
             items=resolved_items,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
+            sub_account_id=scope,
             request_id=request_id,
             item_scales=item_scales,
         )
@@ -1242,11 +1285,14 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         generates one but does not return it, so such a batch cannot be
         retried safely.
         """
-        proto_request = batch_cancel_orders_to_proto(
-            items=items,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            request_id=request_id,
-        )
+        # The handler authorises the sub-account after request validation.
+        scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with validation_order(held_scope):
+            proto_request = batch_cancel_orders_to_proto(
+                items=items,
+                sub_account_id=scope,
+                request_id=request_id,
+            )
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,
@@ -1301,18 +1347,25 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # refused before the catalogs are awaited.
         if side is not None:
             cancel_side_to_proto(side)
-        if symbol_given:
+        # A refused request_id is held and the catalogs are read as they stand,
+        # not awaited; the request is then refused in the server's order.
+        held = request_id_refusal(request_id)
+        if symbol_given and held is None:
             await self._ensure_catalogs()
-        proto_request = cancel_all_after_to_proto(
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            timeout_sec=timeout_sec,
-            symbol_id=resolve_optional_symbol_id(
-                self._catalogs, symbol=symbol, label="orders.cancel_all_after symbol"
-            ),
-            side=side,
-            request_id=request_id,
-            include_triggers=include_triggers,
-        )
+        with validation_order(held):
+            # The handler authorises the sub-account after request validation.
+            scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+            with validation_order(held_scope):
+                proto_request = cancel_all_after_to_proto(
+                    sub_account_id=scope,
+                    timeout_sec=timeout_sec,
+                    symbol_id=resolve_optional_symbol_id(
+                        self._catalogs, symbol=symbol, label="orders.cancel_all_after symbol"
+                    ),
+                    side=side,
+                    request_id=request_id,
+                    include_triggers=include_triggers,
+                )
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,

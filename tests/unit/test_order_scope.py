@@ -79,10 +79,18 @@ async def scope_client(default):
         default_sub_account_id=format_id(default),
         hydrate_catalogs=False,
     )
-    client.catalogs.hydrate_spot_config({"pairs": [{
-        "symbol": "BTC-USDT", "symbol_id": 1,
-        "base_quantity_scale": 8, "quote_quantity_scale": 6,
-    }]})
+    client.catalogs.hydrate_spot_config(
+        {
+            "pairs": [
+                {
+                    "symbol": "BTC-USDT",
+                    "symbol_id": 1,
+                    "base_quantity_scale": 8,
+                    "quote_quantity_scale": 6,
+                }
+            ]
+        }
+    )
     try:
         yield client, seen
     finally:
@@ -92,11 +100,10 @@ async def scope_client(default):
 
 # Public write helper -> the RPCs it sends, in order.
 WRITE_HELPERS = {
-    "orders.create": (
-        lambda c, scope: c.orders.create(**order_input(), **scope), ["CreateOrder"]
-    ),
+    "orders.create": (lambda c, scope: c.orders.create(**order_input(), **scope), ["CreateOrder"]),
     "orders.preview": (
-        lambda c, scope: c.orders.preview(**order_input(), **scope), ["PreviewOrder"]
+        lambda c, scope: c.orders.preview(**order_input(), **scope),
+        ["PreviewOrder"],
     ),
     "orders.batch_create": (
         lambda c, scope: c.orders.batch_create(items=[order_input()], **scope),
@@ -107,9 +114,7 @@ WRITE_HELPERS = {
         ["BatchCancelOrders"],
     ),
     "orders.batch_replace": (
-        lambda c, scope: c.orders.batch_replace(
-            items=[replace_item()], symbol="BTC-USDT", **scope
-        ),
+        lambda c, scope: c.orders.batch_replace(items=[replace_item()], symbol="BTC-USDT", **scope),
         ["BatchReplaceOrders"],
     ),
     "orders.modify": (
@@ -119,13 +124,16 @@ WRITE_HELPERS = {
         ["ModifyOrder"],
     ),
     "orders.cancel": (
-        lambda c, scope: c.orders.cancel(key=OrderId(format_id(9)), **scope), ["CancelOrder"]
+        lambda c, scope: c.orders.cancel(key=OrderId(format_id(9)), **scope),
+        ["CancelOrder"],
     ),
     "orders.cancel_all": (
-        lambda c, scope: c.orders.cancel_all(dry_run=True, **scope), ["CancelAllOrders"]
+        lambda c, scope: c.orders.cancel_all(dry_run=True, **scope),
+        ["CancelAllOrders"],
     ),
     "orders.cancel_all_after": (
-        lambda c, scope: c.orders.cancel_all_after(timeout_sec=15, **scope), ["CancelAllAfter"]
+        lambda c, scope: c.orders.cancel_all_after(timeout_sec=15, **scope),
+        ["CancelAllAfter"],
     ),
     "orders.stop_all_trading": (
         lambda c, scope: c.orders.stop_all_trading(**scope),
@@ -133,40 +141,49 @@ WRITE_HELPERS = {
     ),
     "triggers.create": (
         lambda c, scope: c.triggers.create(
-            symbol="BTC-USDT", trigger_type="stop_loss", side="sell", qty="0.01",
-            trigger_price="100", client_trigger_id="scope", **scope,
+            symbol="BTC-USDT",
+            trigger_type="stop_loss",
+            side="sell",
+            qty="0.01",
+            trigger_price="100",
+            client_trigger_id="scope",
+            **scope,
         ),
         ["CreateTrigger"],
     ),
     "triggers.modify": (
-        lambda c, scope: c.triggers.modify(
-            trigger_id=format_id(9), max_slippage_bps=100, **scope
-        ),
+        lambda c, scope: c.triggers.modify(trigger_id=format_id(9), max_slippage_bps=100, **scope),
         ["ModifyTrigger"],
     ),
     "triggers.cancel": (
-        lambda c, scope: c.triggers.cancel(trigger_id=format_id(9), **scope), ["CancelTrigger"]
+        lambda c, scope: c.triggers.cancel(trigger_id=format_id(9), **scope),
+        ["CancelTrigger"],
     ),
     "triggers.pause": (
-        lambda c, scope: c.triggers.pause(trigger_id=format_id(9), **scope), ["PauseTrigger"]
+        lambda c, scope: c.triggers.pause(trigger_id=format_id(9), **scope),
+        ["PauseTrigger"],
     ),
     "triggers.resume": (
-        lambda c, scope: c.triggers.resume(trigger_id=format_id(9), **scope), ["ResumeTrigger"]
+        lambda c, scope: c.triggers.resume(trigger_id=format_id(9), **scope),
+        ["ResumeTrigger"],
     ),
 }
 
 
 @pytest.mark.parametrize("default", [42, 43])
 @pytest.mark.parametrize("helper", sorted(WRITE_HELPERS))
-@pytest.mark.parametrize("scope,expected", [
-    ({}, "default"),
-    ({"account": "main"}, None),
-    ({"account": "active"}, "default"),
-    ({"sub_account_id": None}, "default"),
-    ({"sub_account_id": format_id(44)}, 44),
-    ({"account": format_id(44)}, 44),
-    ({"account": {"subaccountId": format_id(44)}}, 44),
-])
+@pytest.mark.parametrize(
+    "scope,expected",
+    [
+        ({}, "default"),
+        ({"account": "main"}, None),
+        ({"account": "active"}, "default"),
+        ({"sub_account_id": None}, "default"),
+        ({"sub_account_id": format_id(44)}, 44),
+        ({"account": format_id(44)}, 44),
+        ({"account": {"subaccountId": format_id(44)}}, 44),
+    ],
+)
 async def test_write_helpers_send_the_resolved_scope(default, helper, scope, expected):
     call, rpcs = WRITE_HELPERS[helper]
     want = default if expected == "default" else expected
@@ -181,13 +198,16 @@ async def test_write_helpers_send_the_resolved_scope(default, helper, scope, exp
 
 
 @pytest.mark.parametrize("helper", sorted(WRITE_HELPERS))
-@pytest.mark.parametrize("scope", [
-    {"account": "main", "sub_account_id": ""},
-    {"account": "active", "sub_account_id": ""},
-    {"account": "main", "sub_account_id": format_id(44)},
-    {"account": "active", "sub_account_id": format_id(42)},
-    {"account": {"subaccountId": format_id(44)}, "sub_account_id": format_id(42)},
-])
+@pytest.mark.parametrize(
+    "scope",
+    [
+        {"account": "main", "sub_account_id": ""},
+        {"account": "active", "sub_account_id": ""},
+        {"account": "main", "sub_account_id": format_id(44)},
+        {"account": "active", "sub_account_id": format_id(42)},
+        {"account": {"subaccountId": format_id(44)}, "sub_account_id": format_id(42)},
+    ],
+)
 async def test_write_helpers_refuse_selector_conflicts(helper, scope):
     call, _ = WRITE_HELPERS[helper]
     async with scope_client(42) as (client, seen):
@@ -228,13 +248,16 @@ async def test_typed_order_requests_refuse_selector_conflicts(helper, account, o
 
 
 @pytest.mark.parametrize("helper", ["create", "preview"])
-@pytest.mark.parametrize("request_scope,account,want", [
-    (None, None, 42),
-    (None, "main", None),
-    (None, "active", 42),
-    (None, format_id(44), 44),
-    (format_id(44), None, 44),
-])
+@pytest.mark.parametrize(
+    "request_scope,account,want",
+    [
+        (None, None, 42),
+        (None, "main", None),
+        (None, "active", 42),
+        (None, format_id(44), 44),
+        (format_id(44), None, 44),
+    ],
+)
 async def test_typed_order_requests_send_the_resolved_scope(helper, request_scope, account, want):
     async with scope_client(42) as (client, seen):
         request = CreateOrderRequest(**order_input(), sub_account_id=request_scope)
@@ -282,8 +305,12 @@ async def test_batch_cancel_refuses_item_scope(item_scope, top):
 async def test_batch_replace_refuses_item_scope(item_scope, top):
     async with scope_client(42) as (client, seen):
         with pytest.raises(PolyesterValidationError, match="batch-level sub_account_id"):
+            # Two orders: one order named twice would be refused as such first.
             await client.orders.batch_replace(
-                items=[replace_item(), {**replace_item(), **item_scope}],
+                items=[
+                    replace_item(),
+                    {**replace_item(), "key": OrderId(format_id(10)), **item_scope},
+                ],
                 symbol="BTC-USDT",
                 sub_account_id=top,
             )

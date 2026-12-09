@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from polyester.codecs.pure_bridge import call, pure
-from polyester.codecs.refusal_codes import INVALID_CLIENT_ORDER_ID
+from polyester.codecs.refusal_codes import INVALID_CLIENT_ORDER_ID, validation_refusal
 from polyester.errors import PolyesterValidationError
 
 CLIENT_ID_MAX_LEN: int = pure._CLIENT_ID_MAX_LEN
@@ -53,14 +53,48 @@ def required_client_id(value: str, field: str) -> str:
     return call(pure._required_client_id, value, field)
 
 
-def exact_request_id(value: object, prefix: str) -> str:
+def exact_request_id(value: object, prefix: str, *, rule: str | None = None) -> str:
     """A request's idempotency key: ``value`` exactly as given, or, when it
     is ``None``, a generated ``<prefix>-<12 hex digits>``.
 
     One that is not 1 to 64 of ``[A-Za-z0-9._:/-]`` raises
     :class:`PolyesterValidationError`, an empty, blank or padded one
     included: never trimmed, so a read by the value given finds the request,
-    and never replaced, so a retry cannot become a new request.
+    and never replaced, so a retry cannot become a new request. A string
+    refused carries ``ERROR_CODE_VALIDATION_ERROR`` and a ``request_id``
+    violation: ``rule`` (a batch create's handler answers ``format``), or by
+    default the rule request validation answers, ``string.min_len``,
+    ``string.max_len`` or ``string.pattern``. A value that is not a string
+    carries none.
     """
-    checked: str | None = call(pure._request_id, value)
+    try:
+        checked: str | None = call(pure._request_id, value)
+    except PolyesterValidationError as exc:
+        if not isinstance(value, str):
+            raise
+        if rule is None:
+            rule = (
+                "string.min_len"
+                if not value
+                else "string.max_len"
+                if len(value) > REQUEST_ID_MAX_LEN
+                else "string.pattern"
+            )
+        raise validation_refusal(str(exc), "request_id", rule) from None
     return f"{prefix}-{uuid.uuid4().hex[:12]}" if checked is None else checked
+
+
+def request_id_refusal(
+    value: object, *, rule: str | None = None
+) -> PolyesterValidationError | None:
+    """:func:`exact_request_id`'s ``ERROR_CODE_VALIDATION_ERROR`` refusal of
+    ``value``, returned to be raised in its place among the request's other
+    refusals, or ``None``. A value that is not a string is refused here, with
+    no code."""
+    try:
+        exact_request_id(value, "", rule=rule)
+    except PolyesterValidationError as exc:
+        if exc.code is None:
+            raise
+        return exc
+    return None

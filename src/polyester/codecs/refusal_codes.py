@@ -9,7 +9,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from polyester.errors import PolyesterValidationError
+from polyester.errors import (
+    PolyesterCatalogHydrationError,
+    PolyesterValidationError,
+    _is_handler_check,
+)
+from polyester.models.trading import OrderFieldViolation
 
 BAD_PRICE = "ERROR_CODE_BAD_PRICE"
 BAD_QTY = "ERROR_CODE_BAD_QTY"
@@ -37,6 +42,57 @@ TRIGGER_PRICE_INVALID = "ERROR_CODE_TRIGGER_PRICE_INVALID"
 TRIGGER_QTY_INVALID = "ERROR_CODE_TRIGGER_QTY_INVALID"
 TWAP_DURATION_INVALID = "ERROR_CODE_TWAP_DURATION_INVALID"
 TWAP_INTERVAL_INVALID = "ERROR_CODE_TWAP_INTERVAL_INVALID"
+VALIDATION_ERROR = "ERROR_CODE_VALIDATION_ERROR"
+
+
+def validation_refusal(message: str, path: str, rule: str) -> PolyesterValidationError:
+    """The refusal of a mistake only the contract's request validation names:
+    ``ERROR_CODE_VALIDATION_ERROR``, as the server answers it, and one
+    violation, ``path``'s ``rule``. ``path`` is the field's path in the
+    request, ``""`` for a rule on the request itself."""
+    violation = OrderFieldViolation(field_path=path, rule_id=rule, message=message)
+    return PolyesterValidationError(message, code=VALIDATION_ERROR, violations=[violation])
+
+
+@contextmanager
+def validation_order(held: PolyesterValidationError | None) -> Iterator[None]:
+    """Run the block, which checks the request in the server's order, with
+    ``held``: a refusal found first that the server makes before the block's
+    handler checks (a refused ``request_id`` found before the catalogs were
+    awaited, or the sub-account, which the handler authorises after request
+    validation and before its own checks). A refusal of the block's request
+    validation is raised as it is; a handler check (see
+    :func:`~polyester.errors._is_handler_check`) or a refusal with no code,
+    such as a market a catalog not yet loaded cannot check, gives way to
+    ``held``. A block with no refusal raises ``held``. With no ``held``, the
+    block runs as it is.
+    """
+    if held is None:
+        yield
+        return
+    try:
+        yield
+    except PolyesterValidationError as exc:
+        if exc.code is None or _is_handler_check(exc):
+            raise held from None
+        raise
+    raise held
+
+
+@contextmanager
+def held_before(held: PolyesterValidationError | None) -> Iterator[None]:
+    """With ``held``, a refused sub-account, the block's market lookup gives
+    way to it when it fails: the catalogs did not load, or do not list the
+    market, or give no scale for it. The server's handler looks the market up
+    after it authorises the sub-account. The block's result stands when it
+    refuses nothing."""
+    if held is None:
+        yield
+        return
+    try:
+        yield
+    except (PolyesterValidationError, PolyesterCatalogHydrationError):
+        raise held from None
 
 
 @contextmanager

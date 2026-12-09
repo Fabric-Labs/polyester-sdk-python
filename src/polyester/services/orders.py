@@ -123,6 +123,12 @@ from polyester.types import Quantity
 BATCH_REPLACE_STATUS_WINDOW_SECONDS = 60.0
 _BATCH_REPLACE_POLL_INITIAL = 0.05
 _BATCH_REPLACE_POLL_MAX = 0.5
+# The clocks wait_batch_replace polls by; tests replace them with a controlled
+# clock. _read_deadline bounds a status read in flight.
+_monotonic = time.monotonic
+_wall_clock = time.time
+_sleep = asyncio.sleep
+_read_deadline = asyncio.timeout
 
 
 def _cancel_all_symbol(symbol: object) -> str | None:
@@ -1099,7 +1105,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
-        started = time.monotonic()
+        started = _monotonic()
         deadline = started + BATCH_REPLACE_STATUS_WINDOW_SECONDS
         if timeout is not None:
             deadline = min(deadline, started + max(timeout, 0.0))
@@ -1118,11 +1124,11 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             return error
 
         while True:
-            remaining = deadline - time.monotonic()
+            remaining = deadline - _monotonic()
             if remaining <= 0:
                 raise expired()
             # The deadline also bounds a read in flight.
-            read_deadline = asyncio.timeout(remaining)
+            read_deadline = _read_deadline(remaining)
             try:
                 async with read_deadline:
                     current = await unary_auth_decoded(
@@ -1156,10 +1162,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     left = (
                         last.accepted_ts_ns / 1e9
                         + BATCH_REPLACE_STATUS_WINDOW_SECONDS
-                        - time.time()
+                        - _wall_clock()
                     )
-                    deadline = min(deadline, time.monotonic() + max(left, 0.0))
-            await asyncio.sleep(max(min(wait, deadline - time.monotonic()), 0.0))
+                    deadline = min(deadline, _monotonic() + max(left, 0.0))
+            await _sleep(max(min(wait, deadline - _monotonic()), 0.0))
             delay = min(delay * 2, _BATCH_REPLACE_POLL_MAX)
 
     async def batch_create(

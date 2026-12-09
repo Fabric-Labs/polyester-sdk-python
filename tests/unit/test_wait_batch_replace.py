@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Callable
+from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -19,11 +19,15 @@ from polyester.codecs.proto_helpers import order_error_code_from_name
 from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
+from polyester.services import orders as orders_module
 from polyester.services.orders import AsyncOrdersService
 from polyester.transport import TransportConfig, TransportFactory
 
 STATUS_PATH = "/orders.v1.OrdersReadService/GetBatchReplaceStatus"
 BATCH_ID = 1234567890123456789
+# Bounds only a broken wait, which would otherwise hang: a passing test never
+# comes near it, however loaded the runner.
+HANG = 10.0
 
 
 def _status(
@@ -125,6 +129,79 @@ def test_item_code_maps_to_the_error_code_a_modify_raises(code: str, want: str) 
     assert order_error_code_from_name(code) == want
 
 
+class _ReadDeadline:
+    """A status read's deadline on the poll clock: a read takes no time on it,
+    so the deadline expires only once the clock is moved past it."""
+
+    def __init__(self, clock: PollClock, expiry: float) -> None:
+        self._clock = clock
+        self._expiry = expiry
+        self._timeout = asyncio.timeout(None)
+
+    async def __aenter__(self) -> _ReadDeadline:
+        await self._timeout.__aenter__()
+        self._clock.open_deadlines.append(self)
+        self.fire_if_due()
+        return self
+
+    async def __aexit__(self, *exc: Any) -> bool | None:
+        self._clock.open_deadlines.remove(self)
+        return await self._timeout.__aexit__(*exc)
+
+    def fire_if_due(self) -> None:
+        if self._clock.now >= self._expiry:
+            self._timeout.reschedule(asyncio.get_running_loop().time())
+
+    def expired(self) -> bool:
+        return self._timeout.expired()
+
+
+class PollClock:
+    """The clocks ``wait_batch_replace`` polls by, moved by its own waits.
+
+    ``now`` is the monotonic time in seconds: each poll wait advances it at
+    once, reads take no time on it, and ``advance`` moves it from the test.
+    The wall clock moves with it from the real time the clock was made."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.wall_start = time.time()
+        self.waits: list[float] = []
+        self.open_deadlines: list[_ReadDeadline] = []
+
+    def wall(self) -> float:
+        return self.wall_start + self.now
+
+    def accepted_ago(self, seconds: float) -> int:
+        """An ``accepted_ts_ns`` ``seconds`` before now on the wall clock."""
+        return int((self.wall() - seconds) * 1e9)
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+        for deadline in list(self.open_deadlines):
+            deadline.fire_if_due()
+
+    async def sleep(self, delay: float) -> None:
+        self.waits.append(delay)
+        self.advance(delay)
+        await asyncio.sleep(0)
+
+    def read_deadline(self, delay: float) -> _ReadDeadline:
+        return _ReadDeadline(self, self.now + delay)
+
+
+@pytest.fixture
+def poll_clock(monkeypatch: pytest.MonkeyPatch) -> PollClock:
+    """Run ``wait_batch_replace`` on a :class:`PollClock`, so its deadlines
+    and waits do not depend on how fast the runner answers."""
+    clock = PollClock()
+    monkeypatch.setattr(orders_module, "_monotonic", lambda: clock.now)
+    monkeypatch.setattr(orders_module, "_wall_clock", clock.wall)
+    monkeypatch.setattr(orders_module, "_sleep", clock.sleep)
+    monkeypatch.setattr(orders_module, "_read_deadline", clock.read_deadline)
+    return clock
+
+
 def _orders_service(httpserver: HTTPServer) -> tuple[AsyncOrdersService, TransportFactory]:
     private = Ed25519PrivateKey.generate()
     transport = TransportFactory(
@@ -151,7 +228,7 @@ def _respond_unavailable(httpserver: HTTPServer) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("gateway", [False, True])
 async def test_wait_batch_replace_polls_until_no_item_is_admitted(
-    httpserver: HTTPServer, gateway: bool
+    httpserver: HTTPServer, gateway: bool, poll_clock: PollClock
 ) -> None:
     _respond(httpserver, _status(_admitted(0), _admitted(1), accepted=2))
     if gateway:
@@ -179,41 +256,45 @@ async def test_wait_batch_replace_polls_until_no_item_is_admitted(
 
 
 @pytest.mark.asyncio
-async def test_wait_batch_replace_stops_at_the_status_window(httpserver: HTTPServer) -> None:
-    # Accepted 59.7 s ago: the 60 s status window ends in about 0.3 s.
-    accepted_ts_ns = time.time_ns() - 59_700_000_000
+async def test_wait_batch_replace_stops_at_the_status_window(
+    httpserver: HTTPServer, poll_clock: PollClock
+) -> None:
+    # Accepted 59.7 s ago: the 60 s status window ends in 0.3 s.
+    accepted_ts_ns = poll_clock.accepted_ago(59.7)
     httpserver.expect_request(STATUS_PATH, method="POST").respond_with_data(
         _status(_admitted(), accepted=1, accepted_ts_ns=accepted_ts_ns).SerializeToString(),
         content_type="application/proto",
     )
     orders, transport = _orders_service(httpserver)
-    started = time.monotonic()
     try:
         with pytest.raises(PolyesterBatchReplaceTimeoutError, match="reconcile") as caught:
             await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
     finally:
         await transport.aclose()
 
-    assert time.monotonic() - started < 2.0
+    assert poll_clock.now == pytest.approx(0.3, abs=1e-6)
     assert caught.value.batch_request_id == format_id(BATCH_ID)
     assert caught.value.last_status is not None
     assert caught.value.last_status.items[0].phase == "admitted"
 
 
 @pytest.mark.asyncio
-async def test_wait_batch_replace_honours_a_shorter_timeout(httpserver: HTTPServer) -> None:
+async def test_wait_batch_replace_honours_a_shorter_timeout(
+    httpserver: HTTPServer, poll_clock: PollClock
+) -> None:
+    accepted_ts_ns = poll_clock.accepted_ago(0)
     httpserver.expect_request(STATUS_PATH, method="POST").respond_with_data(
-        _status(_admitted(), accepted=1).SerializeToString(), content_type="application/proto"
+        _status(_admitted(), accepted=1, accepted_ts_ns=accepted_ts_ns).SerializeToString(),
+        content_type="application/proto",
     )
     orders, transport = _orders_service(httpserver)
-    started = time.monotonic()
     try:
         with pytest.raises(PolyesterBatchReplaceTimeoutError):
             await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=0.3)
     finally:
         await transport.aclose()
 
-    assert time.monotonic() - started < 1.5
+    assert poll_clock.now == pytest.approx(0.3, abs=1e-6)
 
 
 def _respond_not_found(httpserver: HTTPServer) -> None:
@@ -224,7 +305,7 @@ def _respond_not_found(httpserver: HTTPServer) -> None:
 
 @pytest.mark.asyncio
 async def test_wait_batch_replace_polls_through_not_found_until_the_status_appears(
-    httpserver: HTTPServer,
+    httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
     # Right after admission the status read answers not_found for a few seconds.
     _respond_not_found(httpserver)
@@ -242,7 +323,7 @@ async def test_wait_batch_replace_polls_through_not_found_until_the_status_appea
 
 @pytest.mark.asyncio
 async def test_wait_batch_replace_not_found_until_the_end_is_a_timeout(
-    httpserver: HTTPServer,
+    httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
     httpserver.expect_request(STATUS_PATH, method="POST").respond_with_json(
         {"code": "not_found", "message": "batch replace status not found"}, status=404
@@ -256,6 +337,7 @@ async def test_wait_batch_replace_not_found_until_the_end_is_a_timeout(
 
     assert caught.value.last_status is None
     assert len(httpserver.log) >= 2
+    assert poll_clock.now == pytest.approx(0.3, abs=1e-6)
 
 
 @pytest.mark.asyncio
@@ -273,52 +355,65 @@ async def test_wait_batch_replace_raises_other_errors(httpserver: HTTPServer) ->
     assert len(httpserver.log) == 1
 
 
-def _delayed(
-    seconds: float, message: orders_read_pb2.GetBatchReplaceStatusResponse
-) -> tuple[Callable[[Request], Response], threading.Event]:
-    """A handler that answers after ``seconds``, and an event set once it has.
+class _Held:
+    """A handler that answers only once the test releases it.
 
-    The server is shared across tests: wait for the event before a test ends,
-    so the late answer is not logged in the next test."""
-    done = threading.Event()
+    ``arrived`` is set when the read reaches the server and ``answered`` once
+    the handler returned. The server is shared across tests: release it and
+    wait for ``answered`` before a test ends, so the late answer is not logged
+    in the next test."""
 
-    def handler(_request: Request) -> Response:
+    def __init__(self, message: orders_read_pb2.GetBatchReplaceStatusResponse) -> None:
+        self.message = message
+        self.arrived = threading.Event()
+        self.release = threading.Event()
+        self.answered = threading.Event()
+
+    def __call__(self, _request: Request) -> Response:
         try:
-            time.sleep(seconds)
-            return Response(message.SerializeToString(), content_type="application/proto")
+            self.arrived.set()
+            self.release.wait(HANG)
+            return Response(self.message.SerializeToString(), content_type="application/proto")
         finally:
-            done.set()
+            self.answered.set()
 
-    return handler, done
+    async def wait_arrived(self) -> None:
+        assert await asyncio.to_thread(self.arrived.wait, HANG), "the read never arrived"
 
-
-async def _wait_handled(done: threading.Event, httpserver: HTTPServer, requests: int) -> None:
-    """Wait for the delayed handler, then for the server to log its answer."""
-    assert await asyncio.to_thread(done.wait, 5.0), "delayed handler never finished"
-    deadline = time.monotonic() + 2.0
-    while len(httpserver.log) < requests and time.monotonic() < deadline:
-        await asyncio.sleep(0.01)
+    async def finish(self, httpserver: HTTPServer, requests: int) -> None:
+        """Release the handler, then wait for the server to log its answer."""
+        self.release.set()
+        assert await asyncio.to_thread(self.answered.wait, HANG), "held handler never finished"
+        async with asyncio.timeout(HANG):
+            while len(httpserver.log) < requests:
+                await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
 async def test_wait_batch_replace_deadline_bounds_an_in_flight_read(
-    httpserver: HTTPServer,
+    httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
     _respond(httpserver, _status(_admitted(), accepted=1))
     # The next read answers only after the caller's timeout has passed.
-    slow, handled = _delayed(1.0, _status(_working(), accepted=1))
-    httpserver.expect_oneshot_request(STATUS_PATH, method="POST").respond_with_handler(slow)
+    held = _Held(_status(_working(), accepted=1))
+    httpserver.expect_oneshot_request(STATUS_PATH, method="POST").respond_with_handler(held)
     orders, transport = _orders_service(httpserver)
-    started = time.monotonic()
     try:
+        task = asyncio.create_task(
+            orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=0.4)
+        )
+        await held.wait_arrived()
+        # One poll wait in, the 0.4 s timeout passes while the read is in flight.
+        assert poll_clock.waits == [0.05]
+        poll_clock.advance(0.4)
         with pytest.raises(PolyesterBatchReplaceTimeoutError, match="reconcile") as caught:
-            await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=0.4)
-        elapsed = time.monotonic() - started
+            await asyncio.wait_for(task, HANG)
+        # The wait ended without the answer.
+        assert not held.answered.is_set()
     finally:
         await transport.aclose()
-        await _wait_handled(handled, httpserver, requests=2)
+        await held.finish(httpserver, requests=2)
 
-    assert elapsed < 0.8
     assert len(httpserver.log) == 2
     assert caught.value.last_status is not None
     assert caught.value.last_status.items[0].phase == "admitted"
@@ -326,23 +421,22 @@ async def test_wait_batch_replace_deadline_bounds_an_in_flight_read(
 
 @pytest.mark.asyncio
 async def test_wait_batch_replace_persistent_unavailable_ends_in_the_timeout_error(
-    httpserver: HTTPServer,
+    httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
     # Accepted 59.7 s ago, then every read answers unavailable until the window ends.
-    accepted_ts_ns = time.time_ns() - 59_700_000_000
+    accepted_ts_ns = poll_clock.accepted_ago(59.7)
     _respond(httpserver, _status(_admitted(), accepted=1, accepted_ts_ns=accepted_ts_ns))
     httpserver.expect_request(STATUS_PATH, method="POST").respond_with_json(
         {"code": "unavailable", "message": "catching up"}, status=503
     )
     orders, transport = _orders_service(httpserver)
-    started = time.monotonic()
     try:
         with pytest.raises(PolyesterBatchReplaceTimeoutError, match="reconcile") as caught:
             await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
     finally:
         await transport.aclose()
 
-    assert time.monotonic() - started < 2.0
+    assert poll_clock.now == pytest.approx(0.3, abs=1e-6)
     assert len(httpserver.log) >= 2
     assert caught.value.last_status is not None
     assert caught.value.last_status.items[0].phase == "admitted"
@@ -350,26 +444,25 @@ async def test_wait_batch_replace_persistent_unavailable_ends_in_the_timeout_err
 
 @pytest.mark.asyncio
 async def test_wait_batch_replace_caller_cancellation_still_cancels(
-    httpserver: HTTPServer,
+    httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
-    slow, handled = _delayed(1.0, _status(_working(), accepted=1))
-    httpserver.expect_request(STATUS_PATH, method="POST").respond_with_handler(slow)
+    held = _Held(_status(_working(), accepted=1))
+    httpserver.expect_request(STATUS_PATH, method="POST").respond_with_handler(held)
     orders, transport = _orders_service(httpserver)
-    started = time.monotonic()
     try:
         task = asyncio.create_task(
             orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=5.0)
         )
-        await asyncio.sleep(0.2)
+        await held.wait_arrived()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await task
-        elapsed = time.monotonic() - started
+            await asyncio.wait_for(task, HANG)
+        # Cancelled during the read, without waiting for its answer.
+        assert not held.answered.is_set()
     finally:
         await transport.aclose()
-        await _wait_handled(handled, httpserver, requests=1)
+        await held.finish(httpserver, requests=1)
 
-    assert elapsed < 0.8
     assert len(httpserver.log) == 1
 
 
@@ -383,6 +476,8 @@ async def test_snapshot_refresh_retries_gateway_504_even_when_flag_is_false(http
     _respond(httpserver, _status(_working(), accepted=1))
     orders, transport = _orders_service(httpserver)
     realtime = AsyncRealtimeClient("ws://example.invalid")
+    # Set once the refresh applied a snapshot, or once the stream gave up.
+    settled = asyncio.Event()
     sub = AsyncSnapshotThenStreamSubscription(
         realtime=realtime,
         channel="public:test",
@@ -393,12 +488,12 @@ async def test_snapshot_refresh_retries_gateway_504_even_when_flag_is_false(http
         read_publication=lambda p: [p],
         apply_snapshot=lambda _s, _p: None,
         apply_live_publications=lambda _p: None,
+        on_snapshot_refresh=settled.set,
+        on_terminal=settled.set,
     )
     try:
         sub.request_refresh()
-        async with asyncio.timeout(2):
-            while not sub.is_ready() and not sub.is_disposed():
-                await asyncio.sleep(0.001)
+        await asyncio.wait_for(settled.wait(), HANG)
         assert sub.is_ready()
         assert len(httpserver.log) == 2
         assert sub.last_error is None

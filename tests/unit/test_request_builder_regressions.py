@@ -82,16 +82,19 @@ async def test_since_is_inclusive_microsecond_lower_bound(since):
     request = ledger_read_pb2.ListTransfersRequest.FromString(requests[0].body)
     assert request.ts_min_us == (since or 0)
     # ts_max_us has explicit presence: a sent 0 is an epoch upper bound that
-    # answers an empty page. The SDK sets no upper bound, so it is absent.
+    # answers an empty page. Without until no upper bound is set, so it is absent.
     assert not request.HasField("ts_max_us")
     assert request.limit == 50
 
 
 @pytest.mark.parametrize("wire_format", ["binary", "json"])
 @pytest.mark.parametrize("since", [None, 0, 1_793_922_052_911_123])
-async def test_transfers_list_never_sends_an_upper_time_bound(wire_format, since):
-    """An omitted upper bound is unbounded; a sent ``tsMaxUs: 0`` (or a binary
-    field 5 holding 0) would ask for an empty, epoch-bounded result."""
+@pytest.mark.parametrize("until", [None, 0, 1_793_922_052_911_123, 2**64 - 1])
+async def test_transfers_list_sends_an_upper_time_bound_only_for_until(wire_format, since, until):
+    """An omitted upper bound is unbounded: without ``until`` nothing is sent.
+    ``until`` is sent as given, 0 included: a sent ``tsMaxUs: "0"`` (or a
+    binary field 5 holding 0) asks for an empty, epoch-bounded result, as the
+    contract says."""
     requests: list[ParsedRequest] = []
 
     async def handler(req: ParsedRequest) -> HttpScript:
@@ -106,7 +109,7 @@ async def test_transfers_list_never_sends_an_upper_time_bound(wire_format, since
         credentials=make_test_credentials(),
     )
     try:
-        await AsyncTransfersService(transport, None).list(since=since)
+        await AsyncTransfersService(transport, None).list(since=since, until=until)
     finally:
         await transport.aclose()
         await http.aclose()
@@ -114,11 +117,15 @@ async def test_transfers_list_never_sends_an_upper_time_bound(wire_format, since
     (sent,) = requests
     if wire_format == "json":
         body = json.loads(sent.body)
-        assert "tsMaxUs" not in body
+        if until is None:
+            assert "tsMaxUs" not in body
+        else:
+            assert body["tsMaxUs"] == str(until)
         request = json_format.Parse(sent.body, ledger_read_pb2.ListTransfersRequest())
     else:
         request = ledger_read_pb2.ListTransfersRequest.FromString(sent.body)
-    assert not request.HasField("ts_max_us")
+    assert request.HasField("ts_max_us") is (until is not None)
+    assert request.ts_max_us == (until or 0)
     assert request.ts_min_us == (since or 0)
 
 
@@ -321,9 +328,7 @@ async def test_competing_distance_rejected_before_transport(operation):
         ("trailing_distance_bps", 50, "trailing_distance"),
     ],
 )
-async def test_single_fields_round_trip_including_modify_zero(
-    operation, field, value, oneof
-):
+async def test_single_fields_round_trip_including_modify_zero(operation, field, value, oneof):
     async with capture_transport() as (transport, requests):
         if operation == "trailing_stop" and value == 0:
             with pytest.raises(PolyesterValidationError):

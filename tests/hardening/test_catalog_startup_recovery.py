@@ -32,6 +32,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal, TypeVar
 
+import connectrpc.request
 import pyqwest
 import pytest
 from cryptography import x509
@@ -95,6 +96,10 @@ class _LoopClock:
             loop.call_soon_threadsafe(lambda: None)
 
     async def sleep(self, seconds: float) -> None:
+        # The client's retry backoff moves the clock every read shares. These
+        # tests hold one catalog's reads only once the other has loaded; a
+        # test with two catalogs retrying at once would move one read's
+        # timeout timer during the other's backoff.
         self.advance(max(0.0, seconds))
         await asyncio.sleep(0)
 
@@ -104,6 +109,10 @@ def _use_clock(
 ) -> _LoopClock:
     """Run catalog startup's deadline and backoff, and ``loop``, on a :class:`_LoopClock`."""
     clock = _LoopClock()
+    # connectrpc starts each call's deadline on this clock and waits what is
+    # left of it; the Connect-Timeout-Ms header stays the timeout the caller
+    # gave.
+    monkeypatch.setattr(connectrpc.request, "time", SimpleNamespace(monotonic=clock.time))
     monkeypatch.setattr(catalog_startup, "_monotonic", clock.time)
     monkeypatch.setattr(catalog_startup, "_sleep", clock.sleep)
     monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=clock.time))
@@ -732,7 +741,9 @@ def test_sync_client_starts_when_only_the_funding_config_stalls(
             assert clock.time() - started == pytest.approx(1.0)
             assert held.empty()
         finally:
-            client.close()
+            # Its shutdown waits are bounded on its loop's clock, which no
+            # longer moves.
+            _within_prompt(client.close)
     finally:
         asyncio.run_coroutine_threadsafe(http.aclose(), server_loop).result(10)
         server_loop.call_soon_threadsafe(server_loop.stop)

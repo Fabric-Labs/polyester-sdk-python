@@ -6,11 +6,11 @@ from polyester.codecs.orderbook import exact_int
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.pure_bridge import call, pure
 from polyester.codecs.realtime_decode import decode_ledger_transfer_batch_bytes
+from polyester.codecs.schema_text import schema_violation
 from polyester.errors import PolyesterValidationError
 from polyester.gen.ledger.read.v1.ledger_read_connect import LedgerReadServiceClient
 from polyester.gen.ledger.read.v1.ledger_read_pb2 import ListTransfersRequest
 from polyester.models import LedgerTransfer, TransfersList
-from polyester.models.trading import OrderFieldViolation
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
 from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
@@ -19,11 +19,9 @@ from polyester.services._realtime_subscribe import subscribe_account_proto_batch
 from polyester.services._scope import AccountScope, ScopedSubAccountMixin
 from polyester.services._validation import validate_limit
 
-# ListTransfersRequest's own rule: an upper bound before the lower one, with
-# the contract's message.
+# ListTransfersRequest's own rule: an upper bound before the lower one.
 _RANGE_RULE = "list_transfers.timestamp_range_valid"
 _RANGE_MESSAGE = "until must not be before since (UTC epoch microseconds); 0 lists nothing"
-_RANGE_CONTRACT = "ts_max_us must be >= ts_min_us when both are set"
 _TRANSFER_CODE_MESSAGE = (
     "transfer_code must be a ledger.v1.TransferCode value, or 0 for every reason"
 )
@@ -55,12 +53,11 @@ def _page_token_refusal(page_token: object) -> PolyesterValidationError | None:
     request validation counts them, not bytes."""
     if not isinstance(page_token, str) or len(page_token) <= _PAGE_TOKEN_MAX_LEN:
         return None
-    message = f"must be at most {_PAGE_TOKEN_MAX_LEN} characters"
-    violation = OrderFieldViolation(
-        field_path="page_token", rule_id="string.max_len", message=message
-    )
+    violation = schema_violation(ListTransfersRequest, "page_token", "string.max_len")
+    # The exception is request validation's own top-level message, as the
+    # server answers it.
     return PolyesterValidationError(
-        f"validation error: page_token: {message}", violations=[violation]
+        f"validation error: page_token: {violation.message}", violations=[violation]
     )
 
 
@@ -178,9 +175,7 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         # Then request validation: the request's own rule (0 is an empty
         # range, which it lets through), then its fields in declaration order.
         if until_us and since_us is not None and until_us < since_us:
-            violation = OrderFieldViolation(
-                field_path="", rule_id=_RANGE_RULE, message=_RANGE_CONTRACT
-            )
+            violation = schema_violation(ListTransfersRequest, "", _RANGE_RULE)
             raise PolyesterValidationError(_RANGE_MESSAGE, violations=[violation])
         request = ListTransfersRequest(
             limit=validate_limit(limit, ListTransfersRequest),

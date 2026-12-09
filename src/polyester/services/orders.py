@@ -66,6 +66,7 @@ from polyester.errors import (
     PolyesterValidationError,
     is_not_found,
 )
+from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.orders.v1.orders_connect import OrdersServiceClient
 from polyester.gen.orders.v1.orders_pb2 import CancelOrderRequest
 from polyester.gen.orders.v1.orders_read_connect import OrdersReadServiceClient
@@ -698,7 +699,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # patch field, the key, the request_id, new_price and new_qty's sign,
         # then behavior.
         refuse_modify_head(key, new_price, new_qty, new_attached_risk, clear_attached_risk)
-        exact_request_id(request_id, "mod")
+        exact_request_id(request_id, "mod", request=orders_pb2.ModifyOrderRequest)
         refuse_modify_prices(new_price, new_qty, symbol)
         check_modify_behavior(behavior)
         # The handler authorises the sub-account first, then looks the market
@@ -867,7 +868,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         check_dry_run(dry_run)
         # A refused request_id is held and the catalogs are read as they stand,
         # not awaited; the request is then refused in the server's order.
-        held = request_id_refusal(request_id)
+        held = request_id_refusal(request_id, request=orders_pb2.CancelAllOrdersRequest)
         if (symbol or symbol_list) and held is None:
             await self._ensure_catalogs()
         with validation_order(held):
@@ -882,6 +883,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                         symbols=symbol_list,
                         symbol_ids=id_list,
                         label="orders.cancel_all",
+                        request=orders_pb2.CancelAllOrdersRequest,
                     ),
                     side=side,
                     dry_run=dry_run,
@@ -981,7 +983,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # validation's order: a batch too large, an item that is no item, a
         # repeated target, then the request_id.
         refuse_batch_replace_head(items)
-        exact_request_id(request_id, "batch-replace")
+        exact_request_id(request_id, "batch-replace", request=orders_pb2.BatchReplaceOrdersRequest)
         # The handler authorises the sub-account first, then looks the market
         # up. The catalogs are awaited either way: a failed load, like a market
         # they do not list, gives way to a refused sub-account, and request
@@ -1209,7 +1211,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # the server checks them: a batch too large, an item that is no item,
         # the request_id, then an empty batch, before any item's fields.
         refuse_batch_items("batch_create", items)
-        request_id = exact_request_id(request_id, "batch-create", rule="format")
+        request_id = exact_request_id(
+            request_id, "batch-create", request=orders_pb2.BatchCreateOrdersRequest, rule="format"
+        )
         if not items:
             raise empty_batch_refusal("batch_create")
         # The handler authorises the sub-account after the envelope, before the items.
@@ -1358,7 +1362,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             cancel_side_to_proto(side)
         # A refused request_id is held and the catalogs are read as they stand,
         # not awaited; the request is then refused in the server's order.
-        held = request_id_refusal(request_id)
+        held = request_id_refusal(request_id, request=orders_pb2.CancelAllAfterRequest)
         if symbol_given and held is None:
             await self._ensure_catalogs()
         with validation_order(held):

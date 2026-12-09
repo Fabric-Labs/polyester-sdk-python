@@ -55,6 +55,18 @@ def polyester(
   _UNRESOLVED = "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs"
   _CLIENT_ID_MAX_LEN = 36
   _REQUEST_ID_MAX_LEN = 64
+  # The server's text for the contract rules these builders refuse.
+  _SCHEMA_TEXT = {
+    "fixed64.gt": "must be greater than 0",
+    "int64.gt": "must be greater than 0",
+    "uint32.gt": "must be greater than 0",
+    "string.min_len": "must be at least 1 characters",
+    "string.max_len": "must be at most 36 characters",
+    "string.pattern": "does not match regex pattern `^[A-Za-z0-9._:/-]+$`",
+    "modify_order.patch_required": "at least one of new_price_ticks, new_qty_scaled, or new_attached_risk must be set",
+    "cancel_order.key_required": "exactly one of order_id or client_order_id must be set",
+    "batch_cancel_item.key_required": "exactly one of order_id or client_order_id must be set",
+  }
   # The contract's buf.validate limits; a test holds them to the contract.
   _CLIENT_TRIGGER_ID_MAX_BYTES = 36
   _CLIENT_LIST_ID_MAX_LEN = 36
@@ -232,8 +244,9 @@ def polyester(
       rule, message = _GRID_RULES[code]
       raise _err(str(exc), code, [_violation(path, rule, message)]) from None
 
+  # A contract rule carries the server's text; a handler's, message.
   def _violation(path, rule, message):
-    return {"field_path": path, "rule_id": rule, "message": message}
+    return {"field_path": path, "rule_id": rule, "message": _SCHEMA_TEXT.get(rule, message)}
 
   def _type_name(value):
     return type(value).__name__
@@ -1463,7 +1476,14 @@ def polyester(
         raise _err(message, _INVALID_CLIENT_ORDER_ID, path is not None and [_violation(path, rule, message)] or None)
       return key
     path, rule = missing if key is None else (None, None)
-    raise _rule_err(f"{op} requires an OrderKey (OrderId or ClientOrderId)", path, rule)
+    message = f"{op} requires an OrderKey (OrderId or ClientOrderId)"
+    if rule == "required":
+      raise _err(
+        message,
+        _VALIDATION_ERROR,
+        [{"field_path": path, "rule_id": rule, "message": "exactly one field is required in oneof"}],
+      )
+    raise _rule_err(message, path, rule)
 
   def _order_key(key, op, missing=(None, None)):
     key = _require_order_key(key, op, missing)

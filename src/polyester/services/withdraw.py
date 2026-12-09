@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from google.protobuf.message import DecodeError
 
@@ -54,16 +55,19 @@ def _prepared_request_refusal(
     ``payload_signature``; ``ERROR_CODE_INVALID_REQUEST`` with the field's
     violation), then its handler (the destination chain, the amount, the
     nonce, then an external destination address)."""
+    req = type(request)
     if not request.HasField("payload"):
         return service_schema_refusal(
-            "prepared withdraw request is missing payload", "payload", "required"
+            "prepared withdraw request is missing payload", "payload", "required", request=req
         )
     payload = request.payload
     action_message = "prepared withdraw request has unknown action"
     if payload.action == withdraw_pb2.ACTION_UNSPECIFIED:
-        return service_schema_refusal(action_message, "payload.action", "required")
+        return service_schema_refusal(action_message, "payload.action", "required", request=req)
     if payload.action not in withdraw_pb2.TradingWithdrawAction.values():
-        return service_schema_refusal(action_message, "payload.action", "enum.defined_only")
+        return service_schema_refusal(
+            action_message, "payload.action", "enum.defined_only", request=req
+        )
     amount_message = "prepared withdraw request has invalid amount_e18"
     nonce_message = "prepared withdraw request has invalid nonce"
     schema = (
@@ -90,12 +94,13 @@ def _prepared_request_refusal(
     )
     for refused, message, field_name, rule in schema:
         if refused:
-            return service_schema_refusal(message, f"payload.{field_name}", rule)
+            return service_schema_refusal(message, f"payload.{field_name}", rule, request=req)
     if not request.payload_signature:
         return service_schema_refusal(
             "prepared withdraw request is missing payload_signature",
             "payload_signature",
             "bytes.min_len",
+            request=req,
         )
     external = payload.action == withdraw_pb2.TO_EXTERNAL_CHAIN
     handler = (
@@ -129,13 +134,18 @@ def _validate_prepared_request(request: withdraw_pb2.CreateTradingWithdrawReques
         raise refusal
 
 
-def _signature_refusal(payload_signature: bytes) -> PolyesterValidationError | None:
+def _signature_refusal(
+    payload_signature: bytes, request: Any = withdraw_pb2.CreateTradingWithdrawRequest
+) -> PolyesterValidationError | None:
     """The refusal of an empty ``payload_signature``, which the API's request
     schema refuses after the payload."""
     if payload_signature:
         return None
     return service_schema_refusal(
-        "payload_signature is required for trading withdraw", "payload_signature", "bytes.min_len"
+        "payload_signature is required for trading withdraw",
+        "payload_signature",
+        "bytes.min_len",
+        request=request,
     )
 
 
@@ -164,9 +174,7 @@ class PreparedTradingWithdraw:
         try:
             request.ParseFromString(request_bytes)
         except DecodeError as exc:
-            raise PolyesterValidationError(
-                f"invalid prepared withdraw bytes: {exc}"
-            ) from exc
+            raise PolyesterValidationError(f"invalid prepared withdraw bytes: {exc}") from exc
         _validate_prepared_request(request)
         return cls(request.SerializeToString(deterministic=True))
 
@@ -304,9 +312,7 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
 
     prepare_api_key_to_external = prepare_api_key_to_external_chain
 
-    async def submit_prepared(
-        self, prepared: PreparedTradingWithdraw
-    ) -> WithdrawIntentResult:
+    async def submit_prepared(self, prepared: PreparedTradingWithdraw) -> WithdrawIntentResult:
         if not isinstance(prepared, PreparedTradingWithdraw):
             raise TypeError("prepared must be PreparedTradingWithdraw")
         return await self._create_trading_withdraw(prepared._request())
@@ -396,12 +402,18 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
             destination_chain_id, "destination_chain_id", allow_str=True
         ):
             chain_refusal = service_schema_refusal(
-                str(chain_refusal), "destination_chain_id", "uint64.gt"
+                str(chain_refusal),
+                "destination_chain_id",
+                "uint64.gt",
+                request=withdraw_pb2.ValidateWithdrawDestinationRequest,
             )
         address_refusal: PolyesterValidationError | None = None
         if not destination_address:
             address_refusal = service_schema_refusal(
-                "destination_address is required", "destination_address", "string.min_len"
+                "destination_address is required",
+                "destination_address",
+                "string.min_len",
+                request=withdraw_pb2.ValidateWithdrawDestinationRequest,
             )
         elif not str(destination_address).strip():
             # Blank passes the schema; the SDK refuses it, as before.
@@ -583,10 +595,16 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
             destination_address=destination_address,
             amount_scale=amount_scale,
             deadline_required=True,
+            request=withdraw_pb2.CreateWalletTradingWithdrawRequest,
         )
         raise_first(
             first_unsendable(selection_refusal, refusal),
-            first_schema(refusal, _signature_refusal(payload_signature)),
+            first_schema(
+                refusal,
+                _signature_refusal(
+                    payload_signature, withdraw_pb2.CreateWalletTradingWithdrawRequest
+                ),
+            ),
             # The API decodes the sub-account before it reads the payload.
             first_handler(sub_refusal, refusal),
         )

@@ -361,12 +361,10 @@ PURE_ROWS: dict[str, tuple[Callable[[], Any], str, tuple[str, str, str]]] = {
         "new_qty must be positive; leave it None to keep the order's quantity",
         ("new_qty_scaled", "int64.gt", GT0),
     ),
-    "modify new_client_order_id too long": (
-        lambda: pure.orders.modify(
-            MARKET, key=pure.ClientOrderId("c"), new_price="1", new_client_order_id="a" * 37
-        ),
-        "new_client_order_id must be 1 to 36 characters",
-        ("new_client_order_id", "string.max_len", AT_MOST_36),
+    "modify new_price 0": (
+        lambda: pure.orders.modify(MARKET, key=pure.ClientOrderId("c"), new_price="0"),
+        "new_price must be positive; leave it None to keep the order's price",
+        ("new_price_ticks", "int64.gt", GT0),
     ),
     "cancel without a key": (
         lambda: pure.orders.cancel(MARKET, key=None),

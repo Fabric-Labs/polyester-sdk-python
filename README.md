@@ -576,32 +576,33 @@ one rejected item does not stop the others from being placed. Read each item's
 outcome in `results` (`status` `"accepted"` with `order_id`, or `"rejected"`
 with `code`).
 
-A `batch_create` item mistake the API rejects in that item alone is sent as
-given, not refused before sending: the item's result is `"rejected"` with the
-API's `code` and `violations`, and the valid items are placed. That covers a
-missing market (or `symbol_id` 0), side, sizing or `order_type`; a quantity
-or price that is not positive, and a negative display quantity; quote sizing on the wrong side
-or on an order that is not IOC; a base fee on a sell; a client order ID the API
-refuses (its format or `trg:`) or one another item of the batch already uses,
-for which the API rejects the later item; a GTD expiry out of range; a peg the
-order cannot carry; a slippage bound out of range; and the attached-risk legs
-the API refuses. An item without a market (no symbol, or `symbol_id` 0) is
-sent with `symbol_id` 0 when its amounts are given scaled
-(`Quantity.from_scaled`); one without an `order_type` is sent without its
-execution. What the request cannot carry is still refused
-before sending, naming the item: a field the order's execution has no place
-for (a display, `post_only`, price or `tif` on a market, IOC or FOK order,
-`expires_at` on an order that is not GTD, a slippage bound or reference price
-on a limit order), both slippage bounds, both a stop loss and a trailing stop,
-a label that names nothing, an amount past its scale or tick, an unknown
-symbol, and an item without a market whose amount is a decimal, which has no
-scale to be sent with. So is a value that 0 or empty would send as "none",
-dropping the field: an `attached_risk` with no legs, a trailing stop's
-activation price of 0, a `market_client_ref_price` that is not positive and a
-`display_qty` of 0. `batch_replace` sends
-an attached-risk leg's `mark` trigger source, a trailing stop's
-`max_slippage_bps` of 10000 and a trailing stop without its distance the same
-way. `batch_create`
+A `batch_create` item's own mistake that the API answers on the item is sent
+as given, not refused before sending: the item's result is `"rejected"` with
+the API's `code` and, when the API names a field, its violation at
+`order.<field>`, and the valid items are placed. A refusal that names no field
+(a duplicate or `trg:` client order ID, a sell's 10000 bps market slippage cap,
+a `mark` trigger price source, a trailing stop's 10000 bps slippage cap) leaves
+`violations` empty. That covers a `symbol_id` of 0 with its base quantity given
+scaled (`Quantity.from_scaled`); a missing side, sizing or `order_type`; a
+quantity or price that is not positive; quote sizing on the wrong side or on a
+resting limit order; a base fee on a sell; a client order ID's format, length
+or `trg:` prefix, or one an earlier item uses (the API rejects the later item);
+a GTD expiry that is missing or out of range; a peg the order can't take; a
+slippage cap out of range; and the attached-risk mistakes the API refuses. What
+can't reach the API as an item is still refused before sending, naming the
+item: an unknown label or a wrong type, two values of one oneof, a decimal that
+does not parse (a signed one included) or is finer than its scale, a value past
+its wire type, a field the item's execution has no place for (any execution
+field without an `order_type` included), a peg without a reference, a leg
+without its trigger price or a limit child without its price, an attached risk
+with no leg, an activation price or trailing stop maximum of 0 (the wire reads
+0 as none), a `display_qty` that is not positive, an unknown symbol or a symbol
+name with `symbol_id` 0, an item with no market, and a decimal or quote amount
+on an item whose `symbol_id` is 0. A `market_client_ref_price` that is not
+positive keeps its `ERROR_CODE_BAD_PRICE` refusal, as on a single create.
+`batch_replace` sends a trailing stop with no distance or with a
+`max_slippage_bps` of 10000, and a `mark` trigger price source, the same way.
+`batch_create`
 always sends `request_id` (the caller's value, exactly as given, or a
 generated `batch-create-*` key);
 that batch-level id is the idempotency boundary, so per-item `client_order_id`

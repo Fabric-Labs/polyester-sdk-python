@@ -1191,21 +1191,21 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``accepted_count`` and ``rejected_count`` total them. There is no
         option to make a batch all-or-nothing.
 
-        An item mistake the API rejects in that item alone is sent as given,
-        not refused: the item's result is ``"rejected"`` with the API's
-        ``code`` and ``violations``. That covers a missing market (or
-        ``symbol_id`` 0), side, sizing or order type, an amount or price
-        that is not positive, quote sizing on the wrong side or a non-IOC
-        order, a base fee on a sell, a client order ID the API refuses or
-        one another item already uses (the API rejects the later item), a
-        GTD expiry out of range, a peg the order cannot carry, a slippage
-        bound out of range and the attached-risk legs the API refuses. An
-        item without a market is sent with ``symbol_id`` 0 when its amounts
-        are given scaled. What the request cannot carry, such as a field the
-        order's execution has no place for, and a value that 0 or empty would
-        send as "none" (an attached risk with no legs, a trailing activation
-        price or ``display_qty`` of 0, a ``market_client_ref_price`` that is
-        not positive), are still refused before sending.
+        An item's own mistake that the API answers on the item is sent as
+        given, not refused: the item's result is ``"rejected"`` with the
+        API's ``code`` and, when the API names a field, its violation. That
+        covers a ``symbol_id`` of 0 with its base quantity given scaled, a
+        missing side, sizing or order type, an amount or price that is not
+        positive, quote sizing on the wrong side or a resting limit order, a
+        base fee on a sell, a client order ID's format or ``trg:`` prefix or
+        one an earlier item uses (the API rejects the later item), a GTD
+        expiry missing or out of range, a peg the order can't take, a
+        slippage cap out of range and the attached-risk mistakes the API
+        refuses. What can't reach the API as an item, such as a field the
+        item's execution has no place for, a malformed or signed decimal, or
+        a value the wire would read as none (an attached risk with no leg, an
+        activation price or trailing maximum of 0), is still refused before
+        sending.
 
         ``request_id`` is the batch's idempotency key, sent exactly as given:
         one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or
@@ -1249,10 +1249,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     if isinstance(item, CreateOrderRequest)
                     else normalize_batch_create_item(item)
                 )
-                named = normalized.symbol or symbol
-                if normalized.symbol_id == 0 or (normalized.symbol_id is None and not named):
-                    # No market: sent with symbol_id 0, which the API rejects
-                    # first, when each amount is given scaled; a decimal one
+                if normalized.symbol_id == 0 and normalized.symbol is None:
+                    # symbol_id 0: sent, for the API to reject first, when its
+                    # base amounts are given scaled; a decimal or quote amount
                     # has no scale to be sent with, and is refused.
                     item_scales.append((None, None))
                     markets.append(OrderMarket(None, 0, None))

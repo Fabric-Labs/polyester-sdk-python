@@ -2626,7 +2626,7 @@ REVIEW_ROWS: dict[str, Row] = {
         _batch_create({**LIMIT, "side": None}),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("items[0].side", "defined")],
+        [("items[0].side", "required")],
         False,
     ),
     # A mistake the request cannot carry keeps its code, at its field's place.

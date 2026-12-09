@@ -1682,6 +1682,13 @@ SIGNER_WALLET_VIOLATION = f"does not match regex pattern `{SIGNER_WALLET_PATTERN
             ("payload.idempotency_key", "string.min_len"),
         ),
         (_wallet(nonce="x1", wallet="0x1"), None, NONCE_X1, None),
+        (_wallet(wallet=None), None, "signer_wallet must be a string", None),
+        (
+            _wallet(idempotency_key="", wallet=None),
+            None,
+            "signer_wallet must be a string",
+            None,
+        ),
     ],
     ids=[
         "signer_wallet 0x1",
@@ -1695,6 +1702,8 @@ SIGNER_WALLET_VIOLATION = f"does not match regex pattern `{SIGNER_WALLET_PATTERN
         "signer_wallet 0x1, sub-account malformed",
         "signer_wallet 0x1, idempotency_key empty",
         "signer_wallet 0x1, nonce not decimal digits",
+        "signer_wallet None",
+        "signer_wallet None, idempotency_key empty",
     ],
 )
 async def test_a_malformed_signer_wallet_is_refused_at_its_schema_rank(

@@ -37,6 +37,7 @@ from polyester.realtime.client import AsyncSubscription
 from polyester.realtime.private_orders import (
     PRIVATE_WS_SUBPROTOCOL,
     PrivateOrderStream,
+    private_orders_channel,
     private_ws_url,
 )
 from polyester.services.orders import AsyncOrdersService
@@ -1121,6 +1122,36 @@ async def test_a_consumer_that_joins_during_recovery_and_leaves_is_gone_before_t
         await next_event(sub)
     assert sub.error is None
     assert not sub.is_alive
+
+
+async def test_a_cancelled_subscribe_still_waiting_for_its_confirmation_stays_a_cancellation(
+    server: FakePrivateWsServer, stream: PrivateOrderStream
+) -> None:
+    sub, conn = await open_stream(server, stream)
+    # A new account, while connected: subscribe waits for the server's confirmation.
+    pending = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    request = await conn.expect("subscribe")
+    assert request.account == ACCOUNT_B
+    channel_b = private_orders_channel(ACCOUNT_B)
+    assert not pending.done()
+    assert len(stream._subs[channel_b].consumers) == 1
+
+    pending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+    # Its consumer and its subscription are gone, with no request left for it.
+    assert channel_b not in stream._subs
+    assert not any(p.subscription.channel == channel_b for p in stream._pending.values())
+
+    # The server's late confirmation is unsubscribed, never delivered.
+    await conn.send("s2", subscribed=pb.Subscribed(id=request.id, account=ACCOUNT_B))
+    assert (await conn.expect("unsubscribe")).sub == "s2"
+    assert channel_b not in stream._subs
+    assert "s2" not in stream._by_sub
+    # The other account is untouched.
+    assert list(stream._subs) == [CHANNEL]
+    assert len(stream._subs[CHANNEL].consumers) == 1
+    assert sub.is_alive
 
 
 async def test_close_during_recovery_ends_consumers_without_an_error(

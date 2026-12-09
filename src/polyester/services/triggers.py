@@ -470,9 +470,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`` before sending.
         """
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
 
         def build(pair_id: int, pair_scale: int) -> Any:
@@ -636,9 +636,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         other characters) raises ``PolyesterValidationError`` before sending.
         """
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
 
         def build(pair_id: int, pair_scale: int) -> Any:
@@ -920,9 +920,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         # awaited and before the market is checked.
         trigger_id_to_int(trigger_id)
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with held_before(held_scope):
             resolved_symbol_id = await self._optional_control_symbol_id(

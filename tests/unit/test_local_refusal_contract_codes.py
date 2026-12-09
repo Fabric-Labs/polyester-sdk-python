@@ -3737,17 +3737,16 @@ async def _hydration_failed() -> None:
     raise PolyesterCatalogHydrationError("catalog hydration failed", catalog="spot_config")
 
 
-async def test_a_failed_catalog_load_gives_way_to_a_held_sub_account() -> None:
-    """A catalog load that fails, which the handler would not reach, gives way
-    to the refused sub-account it authorises first."""
+async def test_a_failed_catalog_load_comes_before_a_held_sub_account() -> None:
+    """A catalog load that fails is raised as it is, before a refused
+    sub-account, as the Go and Rust SDKs raise it."""
     orders = AsyncOrdersService(
         MagicMock(), CatalogManager(), None, wait_for_catalogs=_hydration_failed
     )
-    with pytest.raises(PolyesterValidationError) as caught:
+    with pytest.raises(PolyesterCatalogHydrationError):
         await orders.modify(
             key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="1", sub_account_id=0
         )
-    assert (caught.value.code, str(caught.value)) == (None, SUB_ZERO)
 
 
 @pytest.mark.parametrize(

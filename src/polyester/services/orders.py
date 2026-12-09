@@ -702,9 +702,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         refuse_modify_prices(new_price, new_qty, symbol)
         check_modify_behavior(behavior)
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with held_before(held_scope):
             await self._ensure_catalogs()
@@ -986,9 +986,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         refuse_batch_replace_head(items)
         exact_request_id(request_id, "batch-replace")
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with held_before(held_scope):
             await self._ensure_catalogs()

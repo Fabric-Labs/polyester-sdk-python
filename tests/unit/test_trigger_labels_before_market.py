@@ -20,7 +20,7 @@ from werkzeug import Request, Response
 
 from polyester import AsyncPolyester
 from polyester.catalogs import CatalogManager
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterCatalogHydrationError, PolyesterValidationError
 from polyester.services.triggers import AsyncTriggersService
 from tests.unit.test_local_refusal_contract_codes import (
     _CREDS,
@@ -183,3 +183,55 @@ async def test_with_no_schema_mistake_a_market_with_no_scale_is_refused(
         with pytest.raises(PolyesterValidationError) as caught:
             await client.triggers.create(**_DOGE_STOP)
     assert (caught.value.code, str(caught.value)) == (None, _NO_DOGE_SCALE)
+
+
+async def _hydration_failed() -> None:
+    raise PolyesterCatalogHydrationError("catalog hydration failed", catalog="spot_config")
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        lambda t: t.create(**_DOGE_STOP, self_trade_prevention_mode="nope"),
+        lambda t: t.create(
+            **{**_DOGE_STOP, "symbol": "BTC-USDT"}, self_trade_prevention_mode="nope"
+        ),
+        lambda t: t.create(**_DOGE_STOP, self_trade_prevention_mode="nope", sub_account_id=0),
+        lambda t: t.create_oco(**_DOGE_OCO, self_trade_prevention_mode="nope"),
+    ],
+    ids=["create on DOGE", "create on BTC", "create with a sub-account of 0", "OCO"],
+)
+async def test_a_failed_catalog_load_comes_before_a_schema_mistake(send: Send) -> None:
+    """A catalog load that fails is raised as it is, before any refusal of the
+    request, as the Go and Rust SDKs raise it."""
+    triggers = AsyncTriggersService(
+        MagicMock(), CatalogManager(), None, wait_for_catalogs=_hydration_failed
+    )
+    with pytest.raises(PolyesterCatalogHydrationError):
+        await send(triggers)
+
+
+@pytest.mark.parametrize(
+    ("qty", "want"),
+    [
+        # Finer than any pair's scale (18 decimal places): refused without
+        # the pair, as the Go SDK refuses it.
+        (
+            "0.0000000000000000001",
+            (
+                "ERROR_CODE_QTY_STEP_SIZE",
+                "qty supports at most 18 decimal places: 0.0000000000000000001",
+            ),
+        ),
+        # Finer than a pair's scale but not than every pair's: it waits for
+        # the pair, so the unknown market is refused.
+        ("0.0000000001", ("ERROR_CODE_UNKNOWN_SYMBOL", _UNKNOWN_DOGE)),
+    ],
+    ids=["19 decimal places", "10 decimal places"],
+)
+async def test_a_quantity_waits_for_the_pair_unless_finer_than_any(
+    qty: str, want: tuple[str, str]
+) -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        await _loading_triggers().create(**{**_DOGE_STOP, "qty": qty})
+    assert (caught.value.code, str(caught.value)) == want

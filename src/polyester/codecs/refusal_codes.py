@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from typing import TypeVar
 
 from polyester.errors import (
-    PolyesterCatalogHydrationError,
     PolyesterValidationError,
     _is_handler_check,
     _is_not_positive,
@@ -97,34 +96,37 @@ def validation_order(held: PolyesterValidationError | None) -> Iterator[None]:
 @contextmanager
 def held_before(held: PolyesterValidationError | None) -> Iterator[None]:
     """With ``held``, a refused sub-account, the block's market lookup gives
-    way to it when it fails: the catalogs did not load, or do not list the
-    market, or give no scale for it. The server's handler looks the market up
-    after it authorises the sub-account. The block's result stands when it
-    refuses nothing."""
+    way to it when it refuses the market: the catalogs do not list it, or give
+    no scale for it. The server's handler looks the market up after it
+    authorises the sub-account. A catalog load that failed is raised as it
+    is, as the Go and Rust SDKs raise it before any refusal of the request.
+    The block's result stands when it refuses nothing."""
     if held is None:
         yield
         return
     try:
         yield
-    except (PolyesterValidationError, PolyesterCatalogHydrationError):
+    except PolyesterValidationError:
         raise held from None
 
 
 @contextmanager
 def schema_before_market(check: Callable[[], object]) -> Iterator[None]:
-    """When the block's market lookup fails (the catalogs did not load, do
-    not list the market, or give no scale for it), ``check`` builds the
-    request with a stand-in pair. Its refusal of a mistake the server's
+    """When the block's market lookup refuses the market (the catalogs do not
+    list it, or give no scale for it), ``check`` builds the request with a
+    stand-in pair. Its refusal of a mistake the server's
     request validation makes, which needs no pair, is raised instead: the
     server validates the request before it authorises the sub-account and
     looks the market up. A refusal with no code, which may come from the
     stand-in itself, and a handler check (see
     :func:`~polyester.errors._is_handler_check`) give way to the block's
     refusal, as does a request ``check`` builds with no refusal. The block's
-    result stands when it refuses nothing."""
+    result stands when it refuses nothing, and a catalog load that failed is
+    raised as it is, as the Go and Rust SDKs raise it before any refusal of
+    the request."""
     try:
         yield
-    except (PolyesterValidationError, PolyesterCatalogHydrationError) as market:
+    except PolyesterValidationError as market:
         try:
             check()
         except PolyesterValidationError as exc:

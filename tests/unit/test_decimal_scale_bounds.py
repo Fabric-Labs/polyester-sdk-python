@@ -102,7 +102,7 @@ async def test_order_write_refuses_quantity_beyond_int64_at_scale_18(json_wire, 
     assert await _sent_quantities(json_wire, method, 7, "9.223372036854775807") == [INT64_MAX]
     for qty in ["10", "9.223372036854775808", Decimal("18.446744073709551615")]:
         message = await _refused_unsent(json_wire, method, 7, qty)
-        item = "items[0]." if method == "batch" else ""
+        item = "items[0]: " if method == "batch" else ""
         assert message == f"{item}qty exceeds int64 range"
 
 

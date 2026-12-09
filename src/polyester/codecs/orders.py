@@ -34,7 +34,7 @@ from polyester.codecs.scalars import (
     parse_account_id,
     refuse_item_scope,
 )
-from polyester.errors import PolyesterValidationError, _named_field
+from polyester.errors import PolyesterValidationError
 from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.models import BatchReplaceItem, CreateOrderRequest
@@ -131,7 +131,7 @@ _BATCH_ITEM_TYPES: dict[str, tuple[tuple[type, ...], str]] = {
 
 def refuse_batch_items(operation: str, items: Sequence[object]) -> None:
     """Refuse a batch too large, then the first item that is no item of
-    ``operation``, named under its index (``items[i].``) with no code. A
+    ``operation``, named under its index (``items[i]: ``) with no code. A
     request with such an item cannot be built, as the server cannot decode
     it, so it comes before the request ID, the sub-account and every item's
     own fields."""
@@ -141,7 +141,7 @@ def refuse_batch_items(operation: str, items: Sequence[object]) -> None:
         if not isinstance(item, (Mapping, *kinds)):
             label = operation.replace("_", " ")
             raise PolyesterValidationError(
-                f"items[{index}].each {label} item must be {accepted}, not {type(item).__name__}"
+                f"items[{index}]: each {label} item must be {accepted}, not {type(item).__name__}"
             )
 
 
@@ -441,8 +441,8 @@ def replacement_risk_policy(
     the order's take-profit, stop-loss and trailing stop; with a
     ``new_attached_risk`` it raises. Otherwise ``None`` leaves the legs
     unchanged, and an empty risk raises. ``risk_field`` is the field path a
-    refusal names: ``items[i].new_attached_risk`` for an item of a whole batch
-    request.
+    violation names: ``items[i].new_attached_risk`` for an item of a whole
+    batch request.
     """
     built = call(
         pure._replacement_risk,
@@ -459,19 +459,18 @@ _BATCH_CANCEL_ITEM_KEYS = frozenset({"key", "symbol_id"})
 
 @contextmanager
 def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
-    """Name a refusal raised inside under batch item ``index``.
+    """Name a refusal raised inside under batch item ``index``, as the Go SDK
+    names it.
 
-    A :class:`PolyesterValidationError` is raised again with ``items[i].``
-    before its message and before each violation's ``field_path``, unless
-    they already start with it, as the contract's ``FieldViolation.field_path``
-    does for a whole batch request. A message that only contains
-    ``items[i].``, such as a value the caller gave echoed in it, is named;
-    one whose text names the item's field (see
-    :func:`~polyester.errors._named_field`) already names the item. A
-    ``field_path`` under ``path_base`` (a single request's ``order.``, where a
-    batch carries the item itself) is named under the item in its place. The
-    class, code and every other attribute are kept, and the item's own refusal
-    is chained as its cause.
+    A :class:`PolyesterValidationError` that names no field (no violation) is
+    raised again as ``items[i]: <message>``. One that names a field keeps its
+    message, as a single request words it, and each violation's
+    ``field_path`` is named under the item (``items[i].base_qty_scaled``),
+    unless it already is, as the contract's ``FieldViolation.field_path``
+    does for a whole batch request. A ``field_path`` under ``path_base`` (a
+    single request's ``order.``, where a batch carries the item itself) is
+    named under the item in its place. The class, code and every other
+    attribute are kept, and the item's own refusal is chained as its cause.
     """
     prefix = f"items[{index}]."
 
@@ -485,8 +484,7 @@ def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
         yield
     except PolyesterValidationError as exc:
         message = str(exc)
-        names_item = message.startswith(prefix) or _named_field(exc).startswith(prefix)
-        named = message if names_item else prefix + message
+        named = message if exc.violations else f"items[{index}]: {message}"
         violations = [
             v
             if f"{v.field_path}.".startswith(prefix)
@@ -509,13 +507,13 @@ def batch_replace_item_to_proto(
     symbol_id: int | None = None,
     field_prefix: str = "",
 ) -> orders_pb2.BatchReplaceOrderItem:
-    """One batch replace item. A refusal of any of its fields names it under
-    ``field_prefix``: the field alone by default (``new_price_ticks``), under
-    the item's index (``items[i].new_price_ticks``) when
+    """One batch replace item. A violation of any of its fields names it
+    under ``field_prefix``: the field alone by default (``new_price_ticks``),
+    under the item's index (``items[i].new_price_ticks``) when
     :func:`batch_replace_orders_to_proto` encodes a whole request, as the
     contract's ``FieldViolation.field_path`` does. A tick or step violation
-    names the wire field (``new_price_ticks``, ``new_qty_scaled``), the
-    message the argument (``new_price``, ``new_qty``)."""
+    names the wire field (``new_price_ticks``, ``new_qty_scaled``). A message
+    names the argument alone (``new_price``, ``new_qty``), as a modify does."""
     if isinstance(item, BatchReplaceItem):
         item = {
             "key": item.key,
@@ -567,8 +565,9 @@ def batch_replace_item_to_proto(
     new_client_order_id = call(
         pure._optional_client_id,
         item.get("new_client_order_id"),
-        f"{field_prefix}new_client_order_id",
+        "new_client_order_id",
         trim=False,
+        path=f"{field_prefix}new_client_order_id",
     )
     if new_client_order_id is not None:
         proto.new_client_order_id = new_client_order_id
@@ -594,8 +593,9 @@ def batch_create_orders_to_proto(
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     seen_client_order_ids: set[str] = set()
     for index, item in enumerate(items):
-        # An item's refusal names it under its index, as the contract's
-        # FieldViolation.field_path does: items[i]. in place of order.
+        # An item's refusal names it: a violation's path under its index, as
+        # the contract's FieldViolation.field_path does (items[i]. in place of
+        # order.), and a refusal that names no field items[i]: before it.
         intent = _batch_create_item(item, index, quantity_scale, item_scales)
         client_order_id = intent.client_order_id
         if client_order_id and client_order_id in seen_client_order_ids:
@@ -656,22 +656,6 @@ def batch_cancel_item_to_proto(
     return proto
 
 
-@contextmanager
-def batch_cancel_item_refusals(index: int) -> Iterator[None]:
-    """Name a batch cancel item's refusal that names no field under the item
-    (``items[i].``), as :func:`batch_item_refusals` does. One with a violation
-    keeps its message: :func:`batch_cancel_item_to_proto` names its
-    ``field_path`` under the item (``items[i]``, ``items[i].client_order_id``).
-    """
-    try:
-        yield
-    except PolyesterValidationError as exc:
-        if exc.violations:
-            raise
-        with batch_item_refusals(index):
-            raise
-
-
 def batch_cancel_orders_to_proto(
     *,
     items: list[dict[str, Any]],
@@ -682,7 +666,7 @@ def batch_cancel_orders_to_proto(
     proto = orders_pb2.BatchCancelOrdersRequest()
     proto.request_id = refuse_batch_envelope("batch_cancel", request_id, len(items))
     for index, item in enumerate(items):
-        with batch_cancel_item_refusals(index):
+        with batch_item_refusals(index):
             proto.items.append(batch_cancel_item_to_proto(item, path=f"items[{index}]"))
     # The handler's sub-account, after request validation.
     if sub_account_id is not None:
@@ -827,8 +811,9 @@ def batch_replace_orders_to_proto(
     with validation_order(held):
         for index, item in enumerate(items):
             # A refusal of the whole request names the item's field under its
-            # index, as the contract's FieldViolation.field_path does: the item's
-            # own fields by field_prefix, any other refusal of it by the wrapper.
+            # index, as the contract's FieldViolation.field_path does: the
+            # item's own fields' violations by field_prefix, a refusal that
+            # names no field by the wrapper (items[i]: ...).
             proto.items.append(_batch_replace_item(item, index, quantity_scale, symbol, symbol_id))
     # The handler's sub-account, after request validation.
     if sub_account_id is not None:

@@ -71,14 +71,14 @@ _CALLS: dict[str, tuple[Call, str]] = {
             symbol="BTC-USDT",
             items=[{"key": _KEY, "new_price": "2", "new_client_order_id": v}],
         ),
-        "items[0].new_client_order_id",
+        "items[0]: new_client_order_id",
     ),
     "batch_replace BatchReplaceItem new_client_order_id": (
         lambda c, v: c.orders.batch_replace(
             symbol="BTC-USDT",
             items=[BatchReplaceItem(key=_KEY, new_price="2", new_client_order_id=v)],
         ),
-        "items[0].new_client_order_id",
+        "items[0]: new_client_order_id",
     ),
     "batch_replace request_id": (
         lambda c, v: c.orders.batch_replace(
@@ -167,7 +167,7 @@ async def test_client_ids_refuse_other_types_before_sending(
     refusal = field if field == _CREATE_TYPES else f"{field} must be a string"
     if call.startswith("batch_create") and call.endswith("client_order_id"):
         # A batch item's refusal names the item.
-        refusal = f"items[0].{refusal}"
+        refusal = f"items[0]: {refusal}"
     async with _client(httpserver) as client:
         with pytest.raises(PolyesterValidationError, match=rf"^{re.escape(refusal)}$"):
             await send(client, value)
@@ -266,10 +266,10 @@ async def test_new_client_order_id_str_subclass_is_sent_without_comparing_it(
     assert [m.items[0].new_client_order_id for m in sent["BatchReplaceOrders"]] == ["cid-2"]
 
 
-# A batch replace item's refusal names it under the item's index.
+# A batch replace item's refusal names the item before it (items[i]: ).
 @pytest.mark.parametrize(
     ("send", "field"),
-    [(_modify_new_id, "new_client_order_id"), (_replace_new_id, "items[0].new_client_order_id")],
+    [(_modify_new_id, "new_client_order_id"), (_replace_new_id, "items[0]: new_client_order_id")],
     ids=["modify", "batch_replace"],
 )
 async def test_new_client_order_id_equal_to_empty_but_not_a_string_is_refused(

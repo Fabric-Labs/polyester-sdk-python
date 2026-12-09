@@ -39,7 +39,7 @@ CREATE: dict[str, Any] = {
     "price": "100",
 }
 REPLACE: dict[str, Any] = {"key": ClientOrderId("r-0"), "new_price": "101"}
-TARGET: dict[str, Any] = {"key": ClientOrderId("r-9")}
+TARGET: dict[str, Any] = {"key": ClientOrderId("target")}
 CANCEL: dict[str, Any] = {"key": ClientOrderId("c-0")}
 TP: dict[str, Any] = {"trigger_price": "2"}
 FINE_TP: dict[str, Any] = {"trigger_price": "2.0000000001"}

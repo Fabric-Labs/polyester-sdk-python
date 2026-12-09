@@ -311,21 +311,6 @@ def _is_not_positive(refusal: BaseException) -> bool:
     return bool(getattr(refusal, "_not_positive", False))
 
 
-def _mark_named_field(refusal: PolyesterValidationError, field: str) -> PolyesterValidationError:
-    """Record ``field`` as the field ``refusal``'s message names in its text,
-    under any batch item's index (``items[i].new_attached_risk``); see
-    :func:`_named_field`. Returns ``refusal``."""
-    refusal._named_field = field  # type: ignore[attr-defined]
-    return refusal
-
-
-def _named_field(refusal: BaseException) -> str:
-    """The field ``refusal``'s message names in its text, ``""`` for none. A
-    batch item's refusal whose named field is under the item already names
-    the item, wherever its message names it."""
-    return str(getattr(refusal, "_named_field", ""))
-
-
 class PolyesterTransportError(PolyesterError):
     """Raised for network, timeout, or transport/runtime failures."""
 

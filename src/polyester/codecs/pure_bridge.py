@@ -20,7 +20,7 @@ from google.protobuf import json_format
 from google.protobuf.message import Message
 
 from polyester import pure as _module
-from polyester.errors import PolyesterValidationError, _mark_handler_check, _mark_named_field
+from polyester.errors import PolyesterValidationError, _mark_handler_check
 
 # The rules: every name defined inside polyester.pure, which keeps them out
 # of the namespace a restricted runtime shares with other code.
@@ -47,9 +47,6 @@ def translate(exc: ValueError) -> PolyesterValidationError:
     refusal = cls(str(exc), code=getattr(exc, "code", None), violations=violations)
     if getattr(exc, "handler", False):
         _mark_handler_check(refusal)
-    named = getattr(exc, "named", None)
-    if isinstance(named, str) and named:
-        _mark_named_field(refusal, named)
     return refusal
 
 

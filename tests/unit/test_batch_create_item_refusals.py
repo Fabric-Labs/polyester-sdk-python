@@ -3,9 +3,11 @@
 The contract's ``FieldViolation.field_path`` names a ``BatchCreateOrdersRequest``
 item's field as ``items[i].<field>``: the item is the ``OrderIntent`` itself,
 where a single order's is ``order.``. The SDK's refusal of an item reads the
-same way, as ``orders.batch_replace`` names its items: ``items[i].`` before the
-message and in place of ``order.`` in each violation's ``field_path``, with
-the item's own class and code. A refusal of the whole request names no item.
+same way, as ``orders.batch_replace`` and the Go SDK name an item: one that
+names a field keeps its message and has ``items[i].`` in place of ``order.``
+in each violation's ``field_path``; one that names no field reads
+``items[i]: <message>``. The item's own class and code are kept. A refusal of
+the whole request names no item.
 """
 
 from __future__ import annotations
@@ -76,49 +78,49 @@ async def _refused(items: list[Any], **kwargs: Any) -> PolyesterValidationError:
     [
         (
             {"qty": "0.000000001"},
-            "items[1].qty supports at most 8 decimal places: 0.000000001",
+            "qty supports at most 8 decimal places: 0.000000001",
             "ERROR_CODE_QTY_STEP_SIZE",
             ["items[1].base_qty_scaled"],
         ),
         (
             {"price": "100.0000000001"},
-            "items[1].price supports at most 9 decimal places: 100.0000000001",
+            "price supports at most 9 decimal places: 100.0000000001",
             "ERROR_CODE_PRICE_TICK_SIZE",
             ["items[1].limit_gtc.price_ticks"],
         ),
         (
             {"tif": "ioc", "price": "100.0000000001"},
-            "items[1].price supports at most 9 decimal places: 100.0000000001",
+            "price supports at most 9 decimal places: 100.0000000001",
             "ERROR_CODE_PRICE_TICK_SIZE",
             ["items[1].limit_ioc.price_ticks"],
         ),
         (
             {"attached_risk": {"take_profit": {"trigger_price": "120.0000000001"}}},
-            "items[1].take_profit.trigger_price supports at most 9 decimal places: 120.0000000001",
+            "take_profit.trigger_price supports at most 9 decimal places: 120.0000000001",
             "ERROR_CODE_PRICE_TICK_SIZE",
             ["items[1].attached_risk.take_profit.trigger_price_ticks"],
         ),
         (
             {"price": "0"},
-            "items[1].price must be positive",
+            "price must be positive",
             "ERROR_CODE_BAD_PRICE",
             ["items[1].limit_gtc.price_ticks"],
         ),
         (
             {"order_type": "market", "price": None, "market_client_ref_price": "-1"},
-            "items[1].market_client_ref_price must be positive",
+            "items[1]: market_client_ref_price must be positive",
             "ERROR_CODE_BAD_PRICE",
             [],
         ),
         (
             {"order_type": "market", "price": None, "market_client_ref_price": "0"},
-            "items[1].market_client_ref_price must be positive",
+            "items[1]: market_client_ref_price must be positive",
             "ERROR_CODE_BAD_PRICE",
             [],
         ),
         (
             {"side": "sideways"},
-            "items[1].side must be 'buy' or 'sell'",
+            "items[1]: side must be 'buy' or 'sell'",
             "ERROR_CODE_INVALID_SIDE",
             [],
         ),
@@ -130,7 +132,7 @@ async def test_an_item_refusal_names_the_item(
 ) -> None:
     refused = await _refused([GOOD, {**GOOD, **bad}, GOOD])
     if message is None:
-        assert str(refused).startswith("items[1].")
+        assert str(refused).startswith("items[1]: ")
     else:
         assert str(refused) == message
     assert refused.code == code
@@ -138,7 +140,9 @@ async def test_an_item_refusal_names_the_item(
     # The item's own refusal is the cause, with the single order's path.
     cause = refused.__cause__
     assert isinstance(cause, PolyesterValidationError)
-    assert str(refused) == "items[1]." + str(cause)
+    # A refusal that names a field keeps its message; one that names none
+    # names the item before it.
+    assert str(refused) == (str(cause) if paths else "items[1]: " + str(cause))
     assert [v.field_path for v in cause.violations] == [
         path.replace("items[1].", "order.", 1) for path in paths
     ]
@@ -155,7 +159,7 @@ async def test_the_item_refusal_keeps_its_class_and_code() -> None:
         refused = await _refused([{**GOOD}])
     assert type(refused) is _Refusal
     assert (str(refused), refused.code, refused.__cause__) == (
-        "items[0].qty is refused",
+        "items[0]: qty is refused",
         "ERROR_CODE_BAD_QTY",
         own,
     )
@@ -169,7 +173,7 @@ async def test_an_item_with_its_own_scope_is_named() -> None:
     item = {**GOOD, "symbol_id": 1}
     refused = batch_create_refusal(items=[item, {**item, "sub_account_id": 5}])
     assert str(refused) == (
-        "items[1].batch_create item scope is unsupported; use the batch-level sub_account_id"
+        "items[1]: batch_create item scope is unsupported; use the batch-level sub_account_id"
     )
 
 

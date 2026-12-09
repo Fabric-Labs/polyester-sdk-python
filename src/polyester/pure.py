@@ -151,17 +151,16 @@ def polyester(
   }
 
   # bound: a value outside the range its field takes, which a field rule may code.
-  # named: the field the message itself names, under any batch item's index.
-  def _err(message, code=None, violations=None, fractional=False, bound=False, named=None):
+  def _err(message, code=None, violations=None, fractional=False, bound=False):
     exc = ValueError(message)
-    _tag(exc, code, violations, fractional, bound=bound, named=named)
+    _tag(exc, code, violations, fractional, bound=bound)
     return exc
 
-  def _tag(exc, code=None, violations=None, fractional=False, handler=False, bound=False, named=None):
+  def _tag(exc, code=None, violations=None, fractional=False, handler=False, bound=False):
     # CPython keeps the server's code, the field violations, whether a digit
-    # fell past the scale, whether the server's handler refuses it, whether
-    # the value is out of bounds and the field the message names; a runtime
-    # whose exceptions take no attributes keeps the message only.
+    # fell past the scale, whether the server's handler refuses it and whether
+    # the value is out of bounds; a runtime whose exceptions take no
+    # attributes keeps the message only.
     try:
       if code is not None:
         setattr(exc, "code", code)  # noqa: B010
@@ -173,8 +172,6 @@ def polyester(
         setattr(exc, "handler", True)  # noqa: B010
       if bound:
         setattr(exc, "bound", True)  # noqa: B010
-      if named:
-        setattr(exc, "named", named)  # noqa: B010
     except AttributeError:
       pass
 
@@ -1392,8 +1389,9 @@ def polyester(
       raise _err("attached_risk must be an object or AttachedRisk")
     if not data:
       # Never dropped: the call would succeed and leave the legs as they were.
-      # A batch item's refusal names the item (items[i].new_attached_risk).
-      message = (risk_field if "[" in risk_field else "attached_risk") + " requires take_profit and/or a stop leg"
+      # A batch item's names its field alone; the batch names the item (items[i]: ...).
+      field = "new_attached_risk" if "[" in risk_field else "attached_risk"
+      message = field + " requires take_profit and/or a stop leg"
       if risk_field.endswith("new_attached_risk"):
         message += "; to remove the order's attached risk, pass clear_attached_risk=True"
       raise _err(message)
@@ -1424,13 +1422,13 @@ def polyester(
     return risk
 
   def _replacement_risk(new_attached_risk, clear_attached_risk, symbol, risk_field="new_attached_risk"):
-    # risk_field is the path refusals name: the field alone for a modify,
+    # risk_field is the path violations name: the field alone for a modify,
     # under the item's index (items[i].new_attached_risk) for a batch item.
     if not isinstance(clear_attached_risk, bool):
       raise _err("clear_attached_risk must be a bool")
     if clear_attached_risk:
       if new_attached_risk is not None:
-        raise _err(f"pass {risk_field} or clear_attached_risk=True, not both", named=risk_field)
+        raise _err("pass new_attached_risk or clear_attached_risk=True, not both")
       return {}
     # No side here: the server applies the trailing stop's side rule.
     return _risk_policy(new_attached_risk, symbol, None, risk_field)
@@ -1473,12 +1471,13 @@ def polyester(
       return {"orderId": str(_coded(_INVALID_ORDER_ID if typed else None, _id_to_int, key.value, "order_id"))}
     return {"clientOrderId": _required_client_id(key.value, "client_order_id")}
 
-  def _non_positive_error(field):
+  # prefix: a batch item's path (items[i].), which names the violation, not the message.
+  def _non_positive_error(field, prefix=""):
     kept = "price" if field.endswith("new_price") else "quantity"
-    path = field + ("_ticks" if kept == "price" else "_scaled")
+    path = prefix + field + ("_ticks" if kept == "price" else "_scaled")
     return _rule_err(f"{field} must be positive; leave it None to keep the order's {kept}", path, "int64.gt")
 
-  def _refuse_non_positive(value, field):
+  def _refuse_non_positive(value, field, prefix=""):
     if isinstance(value, bool):
       return
     number = value
@@ -1494,28 +1493,28 @@ def polyester(
     except _InvalidOperation:  # Decimal NaN
       return
     if non_positive:
-      raise _non_positive_error(field)
+      raise _non_positive_error(field, prefix)
 
-  def _positive(resolved, field):
+  def _positive(resolved, field, prefix=""):
     if resolved <= 0:
-      raise _non_positive_error(field)
+      raise _non_positive_error(field, prefix)
     return resolved
 
-  # prefix: a batch item's path (items[i].), or none.
+  # prefix: a batch item's path (items[i].) in its violations, or none.
   def _new_price_ticks(value, symbol, prefix=""):
-    field = prefix + "new_price"
-    _refuse_non_positive(value, field)
+    field = "new_price"
+    _refuse_non_positive(value, field, prefix)
     ticks = _grid(_PRICE_TICK_SIZE, prefix + "new_price_ticks", _resolve_price_ticks, value, field, symbol)
-    return _positive(ticks, field)
+    return _positive(ticks, field, prefix)
 
   def _new_qty_scaled(value, quantity_scale, symbol, symbol_id, prefix=""):
-    field = prefix + "new_qty"
-    _refuse_non_positive(value, field)
+    field = "new_qty"
+    _refuse_non_positive(value, field, prefix)
     scale = _codec_scale(value, quantity_scale)
     scaled = _grid(
       _QTY_STEP_SIZE, prefix + "new_qty_scaled", _resolve_qty_scaled, value, scale, field, symbol, symbol_id
     )
-    return _positive(scaled, field)
+    return _positive(scaled, field, prefix)
 
   # A modify's first refusals in request validation's order (its rule, then its
   # key, before its request_id and fields); the key's wire form.

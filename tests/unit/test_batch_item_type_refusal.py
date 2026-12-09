@@ -4,7 +4,7 @@
 ``orders.batch_replace`` a ``BatchReplaceItem`` or a mapping, and
 ``orders.batch_cancel`` a mapping. Any other value (``5``, ``None``, a string,
 a list, an ``OrderKey``, another batch's item) raises
-``PolyesterValidationError`` with no code, named ``items[i].``: it never
+``PolyesterValidationError`` with no code, named ``items[i]: ``: it never
 escapes as ``AttributeError``, and ``None`` is not read as an empty order.
 
 Such a request cannot be built at all, as the server cannot decode it, so the
@@ -113,7 +113,7 @@ def test_a_batch_cancel_item_that_is_not_a_mapping_is_refused(
 ) -> None:
     items = [CANCEL] * index + [value]
     assert _uncoded(_refusal(_cancel(items))) == (
-        f"items[{index}].each batch cancel item must be {CANCEL_TYPES}, not {type_name}"
+        f"items[{index}]: each batch cancel item must be {CANCEL_TYPES}, not {type_name}"
     )
 
 
@@ -124,7 +124,7 @@ def test_a_batch_replace_item_that_is_not_an_item_is_refused(
 ) -> None:
     items = [{**REPLACE, "key": ClientOrderId(f"r-{i}")} for i in range(index)] + [value]
     assert _uncoded(_refusal(_replace(items))) == (
-        f"items[{index}].each batch replace item must be {REPLACE_TYPES}, not {type_name}"
+        f"items[{index}]: each batch replace item must be {REPLACE_TYPES}, not {type_name}"
     )
 
 
@@ -135,7 +135,7 @@ def test_a_batch_create_item_that_is_not_an_item_is_refused(
 ) -> None:
     items = [CREATE] * index + [value]
     assert _uncoded(_refusal(_create(items))) == (
-        f"items[{index}].each batch create item must be {CREATE_TYPES}, not {type_name}"
+        f"items[{index}]: each batch create item must be {CREATE_TYPES}, not {type_name}"
     )
 
 
@@ -143,16 +143,16 @@ def test_another_batch_s_item_is_not_an_item() -> None:
     order = CreateOrderRequest(**CREATE)
     replace = BatchReplaceItem(key=ClientOrderId("r-1"), new_price="101")
     assert _uncoded(_refusal(_cancel([CANCEL, order]))) == (
-        f"items[1].each batch cancel item must be {CANCEL_TYPES}, not CreateOrderRequest"
+        f"items[1]: each batch cancel item must be {CANCEL_TYPES}, not CreateOrderRequest"
     )
     assert _uncoded(_refusal(_cancel([CANCEL, replace]))) == (
-        f"items[1].each batch cancel item must be {CANCEL_TYPES}, not BatchReplaceItem"
+        f"items[1]: each batch cancel item must be {CANCEL_TYPES}, not BatchReplaceItem"
     )
     assert _uncoded(_refusal(_replace([REPLACE, order]))) == (
-        f"items[1].each batch replace item must be {REPLACE_TYPES}, not CreateOrderRequest"
+        f"items[1]: each batch replace item must be {REPLACE_TYPES}, not CreateOrderRequest"
     )
     assert _uncoded(_refusal(_create([CREATE, replace]))) == (
-        f"items[1].each batch create item must be {CREATE_TYPES}, not BatchReplaceItem"
+        f"items[1]: each batch create item must be {CREATE_TYPES}, not BatchReplaceItem"
     )
 
 
@@ -179,15 +179,15 @@ def test_the_first_item_that_is_not_an_item_comes_before_every_other_refusal() -
     bad_cancel = {"key": OrderId(0)}
     assert _uncoded(
         _refusal(_cancel([bad_cancel, None, 5], request_id=" bad ", sub_account_id=0))
-    ) == (f"items[1].each batch cancel item must be {CANCEL_TYPES}, not NoneType")
+    ) == (f"items[1]: each batch cancel item must be {CANCEL_TYPES}, not NoneType")
     bad_create = {**CREATE, "price": "0"}
     assert _uncoded(
         _refusal(_create([bad_create, None, 5], request_id=" bad ", sub_account_id=0))
-    ) == (f"items[1].each batch create item must be {CREATE_TYPES}, not NoneType")
+    ) == (f"items[1]: each batch create item must be {CREATE_TYPES}, not NoneType")
     # A batch replace's repeated target is a rule of the request it cannot build.
     repeated = [REPLACE, REPLACE, 5]
     assert _uncoded(_refusal(_replace(repeated, request_id=" bad ", sub_account_id=0))) == (
-        f"items[2].each batch replace item must be {REPLACE_TYPES}, not int"
+        f"items[2]: each batch replace item must be {REPLACE_TYPES}, not int"
     )
 
 
@@ -209,16 +209,16 @@ async def _service_refusal(
 @pytest.mark.asyncio
 async def test_the_client_refuses_an_item_that_is_not_an_item_and_sends_nothing() -> None:
     refused = await _service_refusal("batch_cancel", _catalogs(), items=[CANCEL, 5])
-    assert _uncoded(refused) == f"items[1].each batch cancel item must be {CANCEL_TYPES}, not int"
+    assert _uncoded(refused) == f"items[1]: each batch cancel item must be {CANCEL_TYPES}, not int"
     refused = await _service_refusal(
         "batch_replace", _catalogs(), items=[REPLACE, None], symbol="BTC-USDT"
     )
     assert _uncoded(refused) == (
-        f"items[1].each batch replace item must be {REPLACE_TYPES}, not NoneType"
+        f"items[1]: each batch replace item must be {REPLACE_TYPES}, not NoneType"
     )
     refused = await _service_refusal("batch_create", _catalogs(), items=[CREATE, None])
     assert _uncoded(refused) == (
-        f"items[1].each batch create item must be {CREATE_TYPES}, not NoneType"
+        f"items[1]: each batch create item must be {CREATE_TYPES}, not NoneType"
     )
 
 
@@ -235,16 +235,16 @@ async def test_the_client_refuses_it_before_the_catalogs_and_the_sub_account() -
         sub_account_id=0,
     )
     assert _uncoded(refused) == (
-        f"items[1].each batch replace item must be {REPLACE_TYPES}, not str"
+        f"items[1]: each batch replace item must be {REPLACE_TYPES}, not str"
     )
     refused = await _service_refusal(
         "batch_create", empty, items=[CREATE, "x"], request_id=" bad ", sub_account_id=0
     )
-    assert _uncoded(refused) == f"items[1].each batch create item must be {CREATE_TYPES}, not str"
+    assert _uncoded(refused) == f"items[1]: each batch create item must be {CREATE_TYPES}, not str"
     refused = await _service_refusal(
         "batch_cancel", empty, items=[CANCEL, "x"], request_id=" bad ", sub_account_id=0
     )
-    assert _uncoded(refused) == f"items[1].each batch cancel item must be {CANCEL_TYPES}, not str"
+    assert _uncoded(refused) == f"items[1]: each batch cancel item must be {CANCEL_TYPES}, not str"
 
 
 def test_the_sync_client_refuses_an_item_that_is_not_an_item_and_sends_nothing() -> None:
@@ -268,15 +268,15 @@ def test_the_sync_client_refuses_an_item_that_is_not_an_item_and_sends_nothing()
         calls: list[tuple[Any, str]] = [
             (
                 lambda: client.orders.batch_cancel(items=[CANCEL, 5]),
-                f"items[1].each batch cancel item must be {CANCEL_TYPES}, not int",
+                f"items[1]: each batch cancel item must be {CANCEL_TYPES}, not int",
             ),
             (
                 lambda: client.orders.batch_replace(items=[None, REPLACE], symbol="BTC-USDT"),
-                f"items[0].each batch replace item must be {REPLACE_TYPES}, not NoneType",
+                f"items[0]: each batch replace item must be {REPLACE_TYPES}, not NoneType",
             ),
             (
                 lambda: client.orders.batch_create(items=[CREATE, CREATE, "x"]),
-                f"items[2].each batch create item must be {CREATE_TYPES}, not str",
+                f"items[2]: each batch create item must be {CREATE_TYPES}, not str",
             ),
         ]
         for call, message in calls:

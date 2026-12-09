@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal, NoReturn, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -53,6 +53,10 @@ from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
 
 WireFormat = Literal["binary", "json"]
 MAX_CONNECT_RESPONSE_BYTES = 4 * 1024 * 1024
+
+# connectrpc's UnaryInterceptor is generic in its request and response.
+REQ = TypeVar("REQ")
+RES = TypeVar("RES")
 
 
 class _ProtoJSONCodec:
@@ -798,10 +802,10 @@ class _CancellationUnaryInterceptor(UnaryInterceptor):
 
     async def intercept_unary(
         self,
-        call_next: Callable[[Message, RequestContext], Awaitable[Message]],
-        request: Message,
+        call_next: Callable[[REQ, RequestContext], Awaitable[RES]],
+        request: REQ,
         ctx: RequestContext,
-    ) -> Message:
+    ) -> RES:
         task = asyncio.current_task()
         cancelling = task.cancelling() if task is not None else 0
         try:

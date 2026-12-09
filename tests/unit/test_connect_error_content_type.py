@@ -36,7 +36,7 @@ OTHER_JSON_CONTENT_TYPES = [
     "text/json",
 ]
 TYPED_CODES = ["BAD_PRICE", "ORDER_SEQUENCE_EXHAUSTED", "ORDER_CREATE_OUTCOME_UNKNOWN"]
-STATUSES = [400, 401, 403, 404, 409, 429, 500, 502, 503]
+STATUSES = [400, 401, 403, 404, 409, 429, 500, 501, 502, 503]
 
 
 def _body(code: str, connect_code: str | None = None) -> str:

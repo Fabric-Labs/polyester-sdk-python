@@ -328,14 +328,18 @@ def test_quote_proceeds_must_be_positive_and_needs_the_quote_scale() -> None:
         )
 
 
-def test_quote_proceeds_with_attached_risk_is_left_to_the_api() -> None:
-    intent = _intent(
-        side="sell",
-        order_type="market",
-        quote_proceeds="100",
-        attached_risk={"stop_loss": {"trigger_price": "70000"}},
-    )
-    assert intent.HasField("attached_risk")
+def test_quote_proceeds_with_attached_risk_is_refused_as_the_api_refuses_it() -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        _intent(
+            side="sell",
+            order_type="market",
+            quote_proceeds="100",
+            attached_risk={"stop_loss": {"trigger_price": "70000"}},
+        )
+    assert caught.value.code == "ERROR_CODE_VALIDATION_ERROR"
+    assert [(v.field_path, v.rule_id) for v in caught.value.violations] == [
+        ("order.quote_proceeds_scaled", "no_attached_risk")
+    ]
 
 
 # --- DECREMENT self-trade prevention ------------------------------------------------------------

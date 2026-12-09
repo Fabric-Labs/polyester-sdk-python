@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 import httpx
 import websockets
 from websockets.asyncio.client import ClientConnection
+from websockets.typing import Subprotocol
 
 from polyester._answer import refused_upgrade
 from polyester._wire import reconnect_delay
@@ -60,7 +61,7 @@ CENTRIFUGO_READ_TIMEOUT = 30.0
 CENTRIFUGO_REPLY_DEADLINE = 30.0
 CENTRIFUGO_RECONNECT_INITIAL_CAP = 0.5
 CENTRIFUGO_RECONNECT_MAX_CAP = 30.0
-CENTRIFUGO_PROTOBUF_SUBPROTOCOL = "centrifuge-protobuf"
+CENTRIFUGO_PROTOBUF_SUBPROTOCOL = Subprotocol("centrifuge-protobuf")
 # Bound inbound websocket frames (DoS / memory); Centrifugo pubs stay well below this.
 WS_MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 
@@ -403,7 +404,11 @@ class AsyncRealtimeClient:
         """Stream an account's orders over the private WebSocket (``/v1/ws/private``).
 
         Every subscription shares one connection, and each account one server
-        subscription. Returns once the server confirmed the subscription.
+        subscription. Returns once the server confirmed the subscription, or at
+        once when joining an account it already confirmed or while the stream
+        waits to reconnect: ``PrivateOrdersConnected`` then follows when the
+        stream resumes, and a failure that ends the subscription is raised
+        from iteration.
         ``order_scales`` maps a pair's ``symbol_id`` to its ``(base, quote)``
         quantity scales, which the stream's orders and fills are decoded with
         (``orders.subscribe`` passes the catalogs'). ``order_symbols`` maps a

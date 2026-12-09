@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from polyester.codecs.decode.guard_signer import (
@@ -16,6 +17,7 @@ from polyester.codecs.guard_signer import (
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.scalars import refuse_item_scope
+from polyester.errors import PolyesterValidationError
 from polyester.gen.chain.guard.v1.guard_signer_connect import GuardSignerServiceClient
 from polyester.gen.chain.guard.v1.guard_signer_pb2 import (
     BatchSignProtectedActionItem,
@@ -127,6 +129,17 @@ class AsyncGuardSignerService(ScopedSubAccountMixin, BaseService):
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
     ) -> BatchSignProtectedActionsResult:
+        """Sign several protected actions in one request, one mapping per
+        action. An action that is no mapping is refused with
+        ``PolyesterValidationError`` and no code, named under its index
+        (``actions[i]: ``), before any action's own fields and the
+        sub-account: such a request cannot be built. Nothing is sent."""
+        for index, item in enumerate(actions):
+            if not isinstance(item, Mapping):
+                raise PolyesterValidationError(
+                    f"actions[{index}]: each batch sign protected actions item must be a dict, "
+                    f"not {type(item).__name__}"
+                )
         items = []
         for item in actions:
             refuse_item_scope(item, "batch_sign_protected_actions")

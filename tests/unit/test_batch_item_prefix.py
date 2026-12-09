@@ -1,18 +1,18 @@
-"""A batch item's refusal names the item when its message starts with it.
+"""A batch item's refusal names the item, whatever its message says.
 
-A refusal raised for item ``i`` is named ``items[i].`` before its message and
-its violations' ``field_path``, unless the message or path already starts
-with ``items[i].``. A value the caller gave can echo ``items[i].`` anywhere
-in a message (a symbol, a field name): that does not name the item, and the
-refusal is still named. The SDK's own message that names the item's field
-inside its text (``pass items[i].new_attached_risk or ...``) is not named
-twice. A batch-level ``symbol`` is the items' market on a batch create, so its
-refusal names the item it resolves; on a batch replace it is the request's
-own field and names no item.
+A refusal raised for item ``i`` that names no field reads
+``items[i]: <message>``, as the Go SDK names it. A value the caller gave can
+echo ``items[i].`` anywhere in a message (a symbol, a field name), and even a
+message that starts with ``items[i].`` is named: no message is spared. One
+that names a field keeps its message, and its violations' ``field_path``
+names the field under the item, unless it already does. A batch-level
+``symbol`` is the items' market on a batch create, so its refusal names the
+item it resolves; on a batch replace it is the request's own field and names
+no item.
 
 A batch cancel item's refusal that names no field (an order ID that is 0 or
 no public ID, an unsupported field, the item's own scope or market) is named
-``items[i].`` the same way. One that names a field keeps its message: its
+``items[i]: `` the same way. One that names a field keeps its message: its
 violation's ``field_path`` (``items[i]``, ``items[i].client_order_id``) names
 the item. A single cancel, and an item encoded alone, name no item.
 """
@@ -74,15 +74,14 @@ def _named(index: int, refusal: PolyesterValidationError) -> PolyesterValidation
 @pytest.mark.parametrize(
     ("message", "named"),
     [
-        ("Unknown symbol 'items[1].X'", "items[1].Unknown symbol 'items[1].X'"),
-        ("unsupported fields: items[1].x", "items[1].unsupported fields: items[1].x"),
-        ("qty must be positive", "items[1].qty must be positive"),
-        ("items[1].qty must be positive", "items[1].qty must be positive"),
-        # Another item's index is not this item's.
-        ("items[10].qty must be positive", "items[1].items[10].qty must be positive"),
+        ("Unknown symbol 'items[1].X'", "items[1]: Unknown symbol 'items[1].X'"),
+        ("unsupported fields: items[1].x", "items[1]: unsupported fields: items[1].x"),
+        ("qty must be positive", "items[1]: qty must be positive"),
+        ("items[1].qty must be positive", "items[1]: items[1].qty must be positive"),
+        ("items[10].qty must be positive", "items[1]: items[10].qty must be positive"),
     ],
 )
-def test_a_message_is_named_unless_it_starts_with_the_item(message: str, named: str) -> None:
+def test_a_message_naming_no_field_is_named(message: str, named: str) -> None:
     refused = _named(1, PolyesterValidationError(message))
     assert str(refused) == named
 
@@ -118,14 +117,14 @@ async def _batch_create_refusal(items: list[Any], **kwargs: Any) -> PolyesterVal
 @pytest.mark.asyncio
 async def test_a_batch_create_item_symbol_echoing_an_item_is_named() -> None:
     refused = await _batch_create_refusal([GOOD, {**GOOD, "symbol": "items[1].X"}])
-    assert str(refused) == f"items[1].Unknown symbol 'items[1].X'; {UNKNOWN}"
+    assert str(refused) == f"items[1]: Unknown symbol 'items[1].X'; {UNKNOWN}"
     assert refused.code == "ERROR_CODE_UNKNOWN_SYMBOL"
 
 
 @pytest.mark.asyncio
 async def test_a_batch_create_item_field_name_echoing_its_item_is_named() -> None:
     refused = await _batch_create_refusal([{**GOOD, "items[0].x": 1}])
-    assert str(refused) == "items[0].unsupported create order argument(s): items[0].x"
+    assert str(refused) == "items[0]: unsupported create order argument(s): items[0].x"
 
 
 @pytest.mark.asyncio
@@ -134,7 +133,7 @@ async def test_a_batch_create_level_symbol_names_the_item_it_resolves(index: int
     unpriced = {key: value for key, value in GOOD.items() if key != "symbol"}
     items = [GOOD] * index + [unpriced]
     refused = await _batch_create_refusal(items, symbol="NOPE-USDT")
-    assert str(refused) == f"items[{index}].Unknown symbol 'NOPE-USDT'; {UNKNOWN}"
+    assert str(refused) == f"items[{index}]: Unknown symbol 'NOPE-USDT'; {UNKNOWN}"
     assert refused.code == "ERROR_CODE_UNKNOWN_SYMBOL"
 
 
@@ -148,10 +147,10 @@ def test_a_batch_replace_item_field_name_echoing_its_item_is_named() -> None:
     first = {"key": ClientOrderId("cid-0"), "new_price": "1"}
     second = {"key": ClientOrderId("cid-1"), "new_price": "1", "items[1].x": 1}
     refused = _batch_replace([first, second])
-    assert str(refused) == "items[1].batch_replace item has unsupported fields: items[1].x"
+    assert str(refused) == "items[1]: batch_replace item has unsupported fields: items[1].x"
 
 
-def test_the_sdks_own_item_field_in_a_message_is_not_named_twice() -> None:
+def test_the_sdks_own_message_names_the_field_alone_and_the_item_once() -> None:
     first = BatchReplaceItem(key=ClientOrderId("cid-0"), new_price=Price.from_ticks(100))
     second = BatchReplaceItem(
         key=ClientOrderId("cid-1"),
@@ -159,7 +158,7 @@ def test_the_sdks_own_item_field_in_a_message_is_not_named_twice() -> None:
         clear_attached_risk=True,
     )
     refused = _batch_replace([first, second])
-    assert str(refused) == "pass items[1].new_attached_risk or clear_attached_risk=True, not both"
+    assert str(refused) == "items[1]: pass new_attached_risk or clear_attached_risk=True, not both"
 
 
 @pytest.mark.asyncio
@@ -237,7 +236,7 @@ def test_a_batch_cancel_item_refusal_naming_no_field_is_named(case: str, index: 
     refused = _batch_cancel([_CANCEL_OK] * index + [item])
     assert type(refused) is PolyesterValidationError
     assert (str(refused), refused.code, refused.violations) == (
-        f"items[{index}].{message}",
+        f"items[{index}]: {message}",
         code,
         [],
     )
@@ -300,7 +299,7 @@ async def test_the_client_names_a_batch_cancel_item_and_sends_nothing() -> None:
         await service.batch_cancel(items=[_CANCEL_OK, {"key": OrderId(0)}])
     assert capture.calls == 0
     assert (str(refused.value), refused.value.code) == (
-        f"items[1].{_ZERO_ID}",
+        f"items[1]: {_ZERO_ID}",
         "ERROR_CODE_INVALID_ORDER_ID",
     )
 

@@ -311,21 +311,6 @@ def _is_not_positive(refusal: BaseException) -> bool:
     return bool(getattr(refusal, "_not_positive", False))
 
 
-def _mark_named_field(refusal: PolyesterValidationError, field: str) -> PolyesterValidationError:
-    """Record ``field`` as the field ``refusal``'s message names in its text,
-    under any batch item's index (``items[i].new_attached_risk``); see
-    :func:`_named_field`. Returns ``refusal``."""
-    refusal._named_field = field  # type: ignore[attr-defined]
-    return refusal
-
-
-def _named_field(refusal: BaseException) -> str:
-    """The field ``refusal``'s message names in its text, ``""`` for none. A
-    batch item's refusal whose named field is under the item already names
-    the item, wherever its message names it."""
-    return str(getattr(refusal, "_named_field", ""))
-
-
 class PolyesterTransportError(PolyesterError):
     """Raised for network, timeout, or transport/runtime failures."""
 
@@ -984,6 +969,13 @@ class PolyesterRealtimeOverflowError(PolyesterRealtimeError):
 
     Subscriptions fail instead of silently dropping updates so callers can
     recover (reconnect, resubscribe, or slow their consumer).
+
+    A managed order book's or market overview's recovery buffer that fills
+    while the stream waits to read its snapshot again after a refused read
+    has that refusal as its ``__cause__``, whose ``status_code`` and
+    ``retry_after`` stay readable there. The overflow itself is never
+    retryable (:func:`is_retryable_error` is false for it, whatever its
+    cause): the subscription is closed, so create it again.
     """
 
 

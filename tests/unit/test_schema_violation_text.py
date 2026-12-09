@@ -205,28 +205,28 @@ ROWS: dict[str, tuple[Callable[[], Any], str, tuple[str, str, str]]] = {
     ),
     "batch_replace item without a patch": (
         _replace([{"key": ClientOrderId("c0")}]),
-        "items[0].each batch item requires new_price, new_qty, new_attached_risk, "
+        "each batch item requires new_price, new_qty, new_attached_risk, "
         "and/or clear_attached_risk",
         ("items[0]", "batch_replace_item.patch_required", ITEM_PATCH),
     ),
     "batch_replace item without a key": (
         _replace([{"new_price": "1"}]),
-        f"items[0].each batch replace item {KEYLESS}",
+        f"each batch replace item {KEYLESS}",
         ("items[0].key", "required", ONEOF),
     ),
     "batch_replace item key characters": (
         _replace([{"key": ClientOrderId("a b"), "new_price": "1"}]),
-        f"items[0].{CID_CHARS}",
+        CID_CHARS,
         ("items[0].client_order_id", "string.pattern", PATTERN),
     ),
     "batch_replace item new_price 0": (
         _replace([{"key": ClientOrderId("c0"), "new_price": "0"}]),
-        "items[0].new_price must be positive; leave it None to keep the order's price",
+        "new_price must be positive; leave it None to keep the order's price",
         ("items[0].new_price_ticks", "int64.gt", GT0),
     ),
     "batch_replace item new_client_order_id characters": (
         _replace([{"key": ClientOrderId("c0"), "new_price": "1", "new_client_order_id": "a b"}]),
-        f"items[0].{NEW_CID_CHARS}",
+        NEW_CID_CHARS,
         ("items[0].new_client_order_id", "string.pattern", PATTERN),
     ),
     "batch_replace symbol_id 0": (

@@ -46,7 +46,7 @@ def test_batch_replace_names_the_refused_items_index() -> None:
 
 
 def test_batch_replace_set_and_clear_names_the_items_index() -> None:
-    with pytest.raises(PolyesterValidationError, match=r"items\[1\]\.new_attached_risk"):
+    with pytest.raises(PolyesterValidationError, match=r"^items\[1\]: pass new_attached_risk "):
         _batch(
             BatchReplaceItem(
                 key=ClientOrderId("cid-1"),
@@ -73,7 +73,7 @@ def test_batch_replace_empty_risk_names_the_item_and_keeps_the_clear_hint(empty:
     with pytest.raises(PolyesterValidationError) as caught:
         _batch(BatchReplaceItem(key=ClientOrderId("cid-1"), new_attached_risk=empty))  # type: ignore[arg-type]
     assert str(caught.value) == (
-        "items[1].new_attached_risk requires take_profit and/or a stop leg; "
+        "items[1]: new_attached_risk requires take_profit and/or a stop leg; "
         "to remove the order's attached risk, pass clear_attached_risk=True"
     )
 
@@ -92,7 +92,8 @@ def test_modify_empty_risk_keeps_its_message() -> None:
 # Every field refusal of an item follows the same rule: its new price, new
 # quantity and new client order ID too, at any index. A tick or step violation
 # names the wire field (``new_price_ticks``, ``new_qty_scaled``) under the
-# index; the message names the argument under it.
+# index; the message names the argument alone, as a modify does, and a
+# refusal that names no field names the item before it (``items[i]: ``).
 _FIELD_REFUSALS = {
     "new_price tick": (
         {"new_price": "0.1234567890123"},
@@ -146,7 +147,8 @@ def test_batch_replace_names_every_refused_field_under_its_items_index(
         batch_replace_orders_to_proto(
             items=_items(index, refused), symbol_id=1, symbol="BTC-USDT", quantity_scale=8
         )
-    assert str(caught.value).startswith(f"items[{index}].{argument} ")
+    start = f"{argument} " if wire is not None else f"items[{index}]: {argument} "
+    assert str(caught.value).startswith(start)
     assert caught.value.code == code
     paths = [v.field_path for v in caught.value.violations]
     assert paths == ([] if wire is None else [f"items[{index}].{wire}"])
@@ -191,8 +193,9 @@ def test_an_item_encoded_alone_names_its_risk_alone() -> None:
 
 
 # Every other refusal of an item, wherever its rule lives, is named under the
-# item's index too: the item's own refusal, with ``items[i].`` before its
-# message and its violations' paths, the same class and code, chained from it.
+# item's index too: the item's own refusal, with ``items[i]: `` before its
+# message when it names no field and ``items[i].`` before its violations'
+# paths when it does, the same class and code, chained from it.
 _TP = {"trigger_price": "90000", "child": {"market_ioc": {}}}
 _SL = {"trigger_price": "50000", "child": {"market_ioc": {}}}
 _ITEM_REFUSALS: dict[str, tuple[dict[str, object], str]] = {
@@ -258,7 +261,7 @@ def test_batch_replace_names_every_item_refusal_under_its_index(case: str, index
         )
     batch = caught.value
     assert type(batch) is type(alone)
-    assert str(batch) == f"items[{index}].{alone}"
+    assert str(batch) == (str(alone) if alone.violations else f"items[{index}]: {alone}")
     assert batch.code == alone.code
     assert [(v.field_path, v.rule_id) for v in batch.violations] == [
         (f"items[{index}].{v.field_path}", v.rule_id) for v in alone.violations
@@ -267,7 +270,7 @@ def test_batch_replace_names_every_item_refusal_under_its_index(case: str, index
     assert str(batch.__cause__) == str(alone)
 
 
-def test_a_refusal_that_already_names_the_item_is_not_named_twice() -> None:
+def test_a_refusal_naming_the_replaced_risk_names_the_item_once() -> None:
     with pytest.raises(PolyesterValidationError) as caught:
         _batch(
             BatchReplaceItem(
@@ -277,7 +280,7 @@ def test_a_refusal_that_already_names_the_item_is_not_named_twice() -> None:
             )
         )
     assert str(caught.value) == (
-        "pass items[1].new_attached_risk or clear_attached_risk=True, not both"
+        "items[1]: pass new_attached_risk or clear_attached_risk=True, not both"
     )
 
 
@@ -329,6 +332,6 @@ async def test_the_client_names_the_refused_items_index(case: str, index: int) -
                 items=_items(index, {"key": ClientOrderId(f"cid-{index}"), **fields}),
             )
     assert type(caught.value) is PolyesterValidationError
-    assert str(caught.value) == f"items[{index}].{_CLIENT_REFUSALS[case]}"
+    assert str(caught.value) == f"items[{index}]: {_CLIENT_REFUSALS[case]}"
     assert caught.value.code is None
     assert isinstance(caught.value.__cause__, PolyesterValidationError)

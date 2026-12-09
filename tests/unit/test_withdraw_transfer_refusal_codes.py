@@ -150,11 +150,11 @@ def _wallet(signature: bytes = SIGNATURE, quantity: str = "1", sub: Any = None, 
         amount=quantity,
         idempotency_key=kw.pop("idempotency_key", "k"),
         payload_signature=signature,
-        signer_wallet=WALLET,
+        signer_wallet=kw.pop("wallet", WALLET),
         sub_account_id=sub,
         destination_chain_id=kw.pop("destination_chain_id", 0),
         deadline_ts_sec=DEADLINE,
-        nonce="42",
+        nonce=kw.pop("nonce", "42"),
         destination_address=kw.pop("destination_address", ""),
     )
 
@@ -1646,3 +1646,155 @@ def test_request_violations_stay_off_an_answer_other_than_invalid_argument(code:
         code=code,
     )
     assert coded.violations == []
+
+
+SIGNER_WALLET_PATTERN = "^0x[0-9a-fA-F]{40}$"
+SIGNER_WALLET_MSG = f"signer_wallet must match {SIGNER_WALLET_PATTERN}"
+# protovalidate's own text for the rule, as the API answers it.
+SIGNER_WALLET_VIOLATION = f"does not match regex pattern `{SIGNER_WALLET_PATTERN}`"
+
+
+@pytest.mark.parametrize(
+    ("send", "code", "message", "violation"),
+    [
+        (
+            _wallet(wallet="0x1"),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(wallet="0X" + "ab" * 20),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(wallet=""),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(wallet="0x" + "ab" * 20 + "\n"),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(quantity="0", wallet="0x1"),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(b"", wallet="0x1"),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(destination_chain_id=5, wallet="0x1"),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(sub=format_id(0), wallet="0x1"),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(sub=MALFORMED, wallet="0x1"),
+            INVALID_REQUEST,
+            SIGNER_WALLET_MSG,
+            ("signer_wallet", "string.pattern"),
+        ),
+        (
+            _wallet(idempotency_key="", wallet="0x1"),
+            INVALID_REQUEST,
+            WITHDRAW_KEY_MSG,
+            ("payload.idempotency_key", "string.min_len"),
+        ),
+        (_wallet(nonce="x1", wallet="0x1"), None, NONCE_X1, None),
+        (_wallet(wallet=None), None, "signer_wallet must be a string", None),
+        (
+            _wallet(idempotency_key="", wallet=None),
+            None,
+            "signer_wallet must be a string",
+            None,
+        ),
+    ],
+    ids=[
+        "signer_wallet 0x1",
+        "signer_wallet 0X prefix",
+        "signer_wallet empty",
+        "signer_wallet with a trailing newline",
+        "signer_wallet 0x1, amount 0",
+        "signer_wallet 0x1, signature empty",
+        "signer_wallet 0x1, funding naming a chain",
+        "signer_wallet 0x1, sub-account 0",
+        "signer_wallet 0x1, sub-account malformed",
+        "signer_wallet 0x1, idempotency_key empty",
+        "signer_wallet 0x1, nonce not decimal digits",
+        "signer_wallet None",
+        "signer_wallet None, idempotency_key empty",
+    ],
+)
+async def test_a_malformed_signer_wallet_is_refused_at_its_schema_rank(
+    httpserver: HTTPServer,
+    send: Callable[[AsyncPolyester], Any],
+    code: str | None,
+    message: str,
+    violation: tuple[str, str] | None,
+) -> None:
+    seen: list[Request] = []
+
+    def handler(request: Request) -> Response:
+        seen.append(request)
+        return Response("{}", status=500, content_type="application/json")
+
+    httpserver.expect_request("").respond_with_handler(handler)
+    client = AsyncPolyester(
+        api_url=httpserver.url_for("").rstrip("/"),
+        api_key_id=_CREDS.key_id,
+        api_private_key=_CREDS.private_key,
+        hydrate_catalogs=False,
+    )
+    async with client:
+        with pytest.raises(PolyesterValidationError) as caught:
+            await send(client)
+    refusal = caught.value
+    got = [(v.field_path, v.rule_id, v.message) for v in refusal.violations]
+    if violation == ("signer_wallet", "string.pattern"):
+        # The violation carries the API's text; the error, the SDK's sentence.
+        want = [(*violation, SIGNER_WALLET_VIOLATION)]
+    else:
+        want = [] if violation is None else [(*violation, SERVER_TEXT[violation])]
+    assert (refusal.code, str(refusal), got) == (code, message, want)
+    assert seen == []
+
+
+@pytest.mark.parametrize("wallet", ["0x" + "ab" * 20, "0x" + "AB" * 20, "0x" + "0F" * 20])
+async def test_a_well_formed_signer_wallet_is_sent_as_given(
+    httpserver: HTTPServer, wallet: str
+) -> None:
+    bodies: list[bytes] = []
+
+    def handler(request: Request) -> Response:
+        bodies.append(request.get_data())
+        return Response("{}", status=500, content_type="application/json")
+
+    httpserver.expect_request("").respond_with_handler(handler)
+    client = AsyncPolyester(
+        api_url=httpserver.url_for("").rstrip("/"),
+        api_key_id=_CREDS.key_id,
+        api_private_key=_CREDS.private_key,
+        hydrate_catalogs=False,
+    )
+    async with client:
+        with pytest.raises(PolyesterError):  # the test server answers 500
+            await _wallet(wallet=wallet)(client)
+    sent = withdraw_pb2.CreateWalletTradingWithdrawRequest.FromString(bodies[0])
+    assert sent.signer_wallet == wallet

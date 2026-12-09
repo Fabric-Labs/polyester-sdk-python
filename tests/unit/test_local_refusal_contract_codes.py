@@ -239,7 +239,7 @@ ROWS: dict[str, Row] = {
             items=[{**MARKET_ORDER, "qty": "0.002", "max_slippage_bps": 0}], quantity_scale=8
         ),
         "ERROR_CODE_MAX_SLIPPAGE_INVALID",
-        "items[0].max_slippage_bps must be between 1 and 10000",
+        "max_slippage_bps must be between 1 and 10000",
         [("items[0].market_ioc.max_slippage_bps", "range")],
         False,
     ),
@@ -263,7 +263,7 @@ ROWS: dict[str, Row] = {
             items=[LIMIT, {**LIMIT, "client_order_id": "a" * 37}], quantity_scale=8
         ),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
-        "items[1].client_order_id must be 1 to 36 characters",
+        "client_order_id must be 1 to 36 characters",
         [("items[1].client_order_id", "format")],
         False,
     ),
@@ -278,7 +278,7 @@ ROWS: dict[str, Row] = {
     "batch_replace item new_client_order_id": (
         _replace({"new_client_order_id": "a" * 37}),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
-        "items[0].new_client_order_id must be 1 to 36 characters",
+        "new_client_order_id must be 1 to 36 characters",
         [("items[0].new_client_order_id", "string.max_len")],
         False,
     ),
@@ -314,7 +314,7 @@ ROWS: dict[str, Row] = {
     "batch_replace item key ClientOrderId": (
         _replace({"key": ClientOrderId("cid 1")}),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
-        f"items[0].client_order_id contains invalid characters; {CID_ALLOWED}",
+        f"client_order_id contains invalid characters; {CID_ALLOWED}",
         [("items[0].client_order_id", "string.pattern")],
         False,
     ),
@@ -394,7 +394,7 @@ ROWS: dict[str, Row] = {
             items=[LIMIT, {**LIMIT, "price": None}], quantity_scale=8
         ),
         "ERROR_CODE_BAD_PRICE",
-        "items[1].limit orders require price",
+        "limit orders require price",
         [("items[1].limit_gtc.price_ticks", "positive")],
         False,
     ),
@@ -1449,7 +1449,7 @@ VALIDATION_ROWS: dict[str, Row] = {
     "batch_create item without symbol or symbol_id": (
         _batch_create({**LIMIT, "symbol": None, "symbol_id": None}),
         VALIDATION_ERROR,
-        "items[0].orders.create requires symbol or symbol_id",
+        "orders.create requires symbol or symbol_id",
         [("items[0].symbol_id", "required")],
         False,
     ),
@@ -1505,7 +1505,7 @@ VALIDATION_ROWS: dict[str, Row] = {
     "batch_create item max_quote_debit on a sell": (
         _batch_create({**MARKET_ORDER, "side": "sell", "max_quote_debit": "5"}),
         VALIDATION_ERROR,
-        "items[0].max_quote_debit is only valid for buy market or limit IOC orders",
+        "max_quote_debit is only valid for buy market or limit IOC orders",
         [("items[0].max_quote_debit_scaled", "buy_only")],
         False,
     ),
@@ -1541,7 +1541,7 @@ VALIDATION_ROWS: dict[str, Row] = {
     "batch_create item oco without a stop leg": (
         _batch_create({**LIMIT, "attached_risk": TP_ONLY_OCO}),
         VALIDATION_ERROR,
-        f"items[0].{OCO_LEGS}",
+        f"{OCO_LEGS}",
         [("items[0].attached_risk.oco", "oco_legs")],
         False,
     ),
@@ -1705,35 +1705,35 @@ VALIDATION_ROWS: dict[str, Row] = {
     "batch_replace item without a patch": (
         _replace({"new_price": None}),
         VALIDATION_ERROR,
-        f"items[0].each batch item requires {NO_PATCH}",
+        f"each batch item requires {NO_PATCH}",
         [("items[0]", "batch_replace_item.patch_required")],
         False,
     ),
     "batch_replace item new_price 0": (
         _replace({"new_price": "0"}),
         VALIDATION_ERROR,
-        "items[0].new_price must be positive; leave it None to keep the order's price",
+        "new_price must be positive; leave it None to keep the order's price",
         [("items[0].new_price_ticks", "int64.gt")],
         False,
     ),
     "batch_replace item new_qty 0": (
         _replace({"new_price": None, "new_qty": "0"}),
         VALIDATION_ERROR,
-        "items[0].new_qty must be positive; leave it None to keep the order's quantity",
+        "new_qty must be positive; leave it None to keep the order's quantity",
         [("items[0].new_qty_scaled", "int64.gt")],
         False,
     ),
     "batch_replace item without a key": (
         _replace({"key": None}),
         VALIDATION_ERROR,
-        f"items[0].each batch replace item {KEYLESS}",
+        f"each batch replace item {KEYLESS}",
         [("items[0].key", "required")],
         False,
     ),
     "batch_replace item oco without a stop leg": (
         _replace({"new_attached_risk": TP_ONLY_OCO}),
         VALIDATION_ERROR,
-        f"items[0].{OCO_LEGS}",
+        f"{OCO_LEGS}",
         [("items[0].new_attached_risk", OCO_RULE)],
         False,
     ),
@@ -2026,7 +2026,7 @@ FIRST_OF_TWO: dict[str, Row] = {
     "batch_create: the first item's market before the next item's qty 0": (
         _batch_create({**LIMIT, "symbol": None, "symbol_id": None}, {**LIMIT, "qty": "0"}),
         VALIDATION_ERROR,
-        "items[0].orders.create requires symbol or symbol_id",
+        "orders.create requires symbol or symbol_id",
         [("items[0].symbol_id", "required")],
         False,
     ),
@@ -2060,7 +2060,7 @@ FIRST_OF_TWO: dict[str, Row] = {
     "batch_replace: an item's patch before its key": (
         _replace({"key": None, "new_price": None}),
         VALIDATION_ERROR,
-        f"items[0].each batch item requires {NO_PATCH}",
+        f"each batch item requires {NO_PATCH}",
         [("items[0]", "batch_replace_item.patch_required")],
         False,
     ),
@@ -2099,7 +2099,7 @@ FIRST_OF_TWO: dict[str, Row] = {
     "batch_replace: an item's new_price 0 before its new_client_order_id": (
         _replace({"new_price": "0", "new_client_order_id": BAD_ID}),
         VALIDATION_ERROR,
-        "items[0].new_price must be positive; leave it None to keep the order's price",
+        "new_price must be positive; leave it None to keep the order's price",
         [("items[0].new_price_ticks", "int64.gt")],
         False,
     ),
@@ -2610,7 +2610,7 @@ REVIEW_ROWS: dict[str, Row] = {
     "batch_create item: qty 0 before no order_type": (
         _batch_create({**LIMIT, "order_type": None, "qty": "0"}),
         "ERROR_CODE_BAD_QTY",
-        "items[0].qty must be positive",
+        "qty must be positive",
         [("items[0].base_qty_scaled", "positive")],
         False,
     ),
@@ -2624,7 +2624,7 @@ REVIEW_ROWS: dict[str, Row] = {
     "batch_create item without side": (
         _batch_create({**LIMIT, "side": None}),
         "ERROR_CODE_INVALID_SIDE",
-        "items[0].Invalid orders.create request: side",
+        "Invalid orders.create request: side",
         [("items[0].side", "defined")],
         False,
     ),
@@ -2642,7 +2642,7 @@ REVIEW_ROWS: dict[str, Row] = {
             {**MARKET_ORDER, "qty": "0.002", "tif": "fok"},
         ),
         VALIDATION_ERROR,
-        "items[0].orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
+        "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
         [("items[0].symbol_id", "required")],
         False,
     ),
@@ -2652,7 +2652,7 @@ REVIEW_ROWS: dict[str, Row] = {
             {**LIMIT, "symbol": None, "symbol_id": 0},
         ),
         "ERROR_CODE_INVALID_TIME_IN_FORCE",
-        "items[0].tif='fok' is only valid for limit orders",
+        "items[0]: tif='fok' is only valid for limit orders",
         [],
         False,
     ),
@@ -3216,7 +3216,7 @@ _DUPLICATE_TARGETS = [
                 ],
             ),
             VALIDATION_ERROR,
-            "items[0].batch_create symbol_id must be non-zero when explicitly supplied",
+            "batch_create symbol_id must be non-zero when explicitly supplied",
             [("items[0].symbol_id", "required")],
         ),
         (
@@ -3724,7 +3724,7 @@ def _services_with_catalogs_loading() -> tuple[AsyncOrdersService, AsyncTriggers
                 symbol="BTC-USDT", items=[{"new_price": "1"}], sub_account_id=0
             ),
             VALIDATION_ERROR,
-            f"items[0].each batch replace item {KEYLESS}",
+            f"each batch replace item {KEYLESS}",
             [("items[0].key", "required")],
         ),
         (
@@ -3805,7 +3805,7 @@ async def test_a_failed_catalog_load_gives_way_to_a_held_sub_account() -> None:
         ),
         (
             _replace({"key": ClientOrderId("")}),
-            "items[0].each batch replace item requires a non-empty ClientOrderId",
+            "each batch replace item requires a non-empty ClientOrderId",
             [("items[0].client_order_id", "string.min_len")],
         ),
     ],

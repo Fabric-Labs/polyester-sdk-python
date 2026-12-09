@@ -681,7 +681,11 @@ Withdraw and internal transfer calls refuse mistakes before sending under the
 same rules, with their services' codes:
 - A mistake of the request's schema: `ERROR_CODE_INVALID_REQUEST`, with the
   field and rule the API answers, as a withdraw payload's empty
-  `idempotency_key` (`payload.idempotency_key` / `string.min_len`), a missing
+  `idempotency_key` (`payload.idempotency_key` / `string.min_len`), a wallet
+  withdraw's `signer_wallet` that is no 0x-prefixed 20-byte hex address, an
+  empty one included (`signer_wallet` / `string.pattern`; its message reads
+  `signer_wallet must match ^0x[0-9a-fA-F]{40}$`, and its violation carries
+  the API's own text), a missing
   `payload_signature` (`payload_signature` / `bytes.min_len`), a transfer
   without a destination (`destination` / `required`), a destination ID of 0
   (`destination_account_id` / `fixed64.gt`), an empty smart account address as
@@ -711,7 +715,8 @@ same rules, with their services' codes:
 
 A request with several mistakes is refused for the first the API meets: one
 the request can't carry, then the schema's in field order (a withdraw's
-payload before its signature; a batch's legs before its key), then the
+payload, then a wallet withdraw's `signer_wallet`, then its signature; a
+batch's legs before its key), then the
 handler's in its order (a wallet withdraw's sub-account, then a withdraw's
 destination chain, amount and nonce, then its address; a transfer's
 sub-account, blank key, amount and destination; a batch's blank key, then
@@ -3254,7 +3259,13 @@ the list; a root key cannot subscribe to a sub-account's channels.
   `refresh_snapshot()` to rebuild from a snapshot at once.
 - Managed snapshot-then-stream subscriptions (order books, market overviews)
   keep their state across a resume that recovered every missed publication,
-  and load a fresh snapshot after a gap. Buffered publications survive a failed snapshot retry and are merged exactly once
+  and load a fresh snapshot after a gap. When that snapshot read is refused
+  with `Retry-After`, the SDK reads it again after the longer of its retry
+  backoff and the delay asked for, up to 30 seconds; a refusal that asks for
+  longer closes the subscription at once, with the refusal (and its
+  `retry_after`) in `last_error`. A recovery buffer that overflows while the
+  retry waits closes it with `PolyesterRealtimeOverflowError`, whose
+  `__cause__` is that refusal. Buffered publications survive a failed snapshot retry and are merged exactly once
   after recovery, and a snapshot with the publications buffered behind it adds
   one view; cancellation closes the replacement socket. Managed create
   methods await the handshake and initial snapshot before returning.

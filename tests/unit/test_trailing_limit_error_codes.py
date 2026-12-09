@@ -326,6 +326,12 @@ def test_batch_create_sends_only_a_negative_maximum_in_ticks(maximum: dict[str, 
         return
     sell = _refusal(lambda s: _batch_create("sell", s), stop, "must be positive")
     _assert_rule(sell, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT", "buy_required")
+    signed = isinstance(value, str | Decimal) and str(value).strip().startswith("-")
+    if not signed and (in_ticks or isinstance(value, str | Decimal | Price)):
+        # On a buy parent a maximum of 0 is no maximum, as the API reads it.
+        sent = _batch_create("buy", stop).items[0].attached_risk.trailing_stop
+        assert sent.limit_price_ticks == 0
+        return
     buy = _refusal(lambda s: _batch_create("buy", s), stop, "unset when the order buys")
     _assert_rule(buy, "ERROR_CODE_TRAILING_CHILD_NOT_MARKET", "sell_unset")
 

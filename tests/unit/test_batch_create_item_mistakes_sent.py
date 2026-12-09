@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from google.protobuf import json_format
 
 from polyester import Price, Quantity
 from polyester.catalogs import CatalogManager
@@ -220,6 +221,53 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
             },
         },
         lambda i: i.attached_risk.trailing_stop.limit_price_ticks == -5,
+    ),
+    # On a buy parent a maximum of 0 is no maximum, as the API reads it.
+    "trailing maximum 0 on a buy": (
+        {
+            **GOOD,
+            "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price": "0"}},
+        },
+        lambda i: (
+            i.attached_risk.HasField("trailing_stop")
+            and i.attached_risk.trailing_stop.limit_price_ticks == 0
+        ),
+    ),
+    "trailing maximum 0 ticks on a buy": (
+        {
+            **GOOD,
+            "attached_risk": {
+                "trailing_stop": {"trailing_distance_bps": 50, "limit_price_ticks": 0}
+            },
+        },
+        lambda i: i.attached_risk.trailing_stop.limit_price_ticks == 0,
+    ),
+    "trailing maximum Price(0) on a buy": (
+        {
+            **GOOD,
+            "attached_risk": {
+                "trailing_stop": {"trailing_distance_bps": 50, "limit_price": Price(ticks=0)}
+            },
+        },
+        lambda i: i.attached_risk.trailing_stop.limit_price_ticks == 0,
+    ),
+    "trailing maximum limitPriceTicks 0 on a buy": (
+        {
+            **GOOD,
+            "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limitPriceTicks": 0}},
+        },
+        lambda i: "limitPriceTicks" not in json_format.MessageToDict(i.attached_risk.trailing_stop),
+    ),
+    # A tick count that fits int64 is sent, its minimum included.
+    "trailing maximum at the int64 minimum": (
+        {
+            **GOOD,
+            "side": "sell",
+            "attached_risk": {
+                "trailing_stop": {"trailing_distance_bps": 50, "limit_price_ticks": -(2**63)}
+            },
+        },
+        lambda i: i.attached_risk.trailing_stop.limit_price_ticks == -(2**63),
     ),
     "max_quote_debit on a sell": (
         {**MARKET, "side": "sell", "qty": None, "max_quote_debit": "5"},
@@ -494,6 +542,15 @@ KEPT: dict[str, dict[str, Any]] = {
         "side": "sell",
         "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price": "0"}},
     },
+    # Without a side, a maximum of 0 has no reading: refused.
+    "trailing maximum 0 without a side": {
+        **{k: v for k, v in GOOD.items() if k != "side"},
+        "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price": "0"}},
+    },
+    "trailing maximum -0 on a buy": {
+        **GOOD,
+        "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price": "-0"}},
+    },
     "trailing maximum 0 ticks": {
         **GOOD,
         "side": "sell",
@@ -633,3 +690,14 @@ def test_a_single_market_order_with_a_reference_price_keeps_its_checks(
 ) -> None:
     order = {**MARKET, "market_client_ref_price": "100", "attached_risk": risk}
     assert _single_create_refusal(order).code == code
+
+
+# Without a side, a trailing maximum of 0 is refused as the API refuses a
+# stop that buys back without its limit: BUY_REQUIRES_LIMIT at its field.
+@pytest.mark.asyncio
+async def test_a_trailing_maximum_of_0_without_a_side_requires_a_limit() -> None:
+    refused = await _refused([GOOD, KEPT["trailing maximum 0 without a side"]])
+    assert refused.code == "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"
+    assert [(v.field_path, v.rule_id) for v in refused.violations] == [
+        ("items[1].attached_risk.trailing_stop.limit_price_ticks", "buy_required")
+    ]

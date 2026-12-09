@@ -122,8 +122,35 @@ def test_quote_proceeds_without_attached_risk_and_quote_debit_with_it_are_sent()
             NO_RISK,
             [("order.quote_proceeds_scaled", "no_attached_risk")],
         ),
+        # The API only falls back to no_attached_risk: a precise code it
+        # checks later answers instead.
+        (
+            {"attached_risk": STOP_LOSS, "fee_asset": "base"},
+            "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
+            None,
+            [],
+        ),
+        (
+            {"attached_risk": STOP_LOSS, "client_order_id": "a b"},
+            "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+            None,
+            [("order.client_order_id", "format")],
+        ),
+        (
+            {"attached_risk": STOP_LOSS, "self_trade_prevention_mode": "nope"},
+            "ERROR_CODE_INVALID_STP_MODE",
+            None,
+            [],
+        ),
     ],
-    ids=["positive_first", "sell_only_first", "before_ioc_only"],
+    ids=[
+        "positive_first",
+        "sell_only_first",
+        "before_ioc_only",
+        "fee_asset_after",
+        "client_order_id_after",
+        "stp_mode_after",
+    ],
 )
 def test_quote_proceeds_with_attached_risk_in_the_servers_order(
     changes: dict[str, Any], code: str, message: str | None, violations: list[tuple[str, str]]

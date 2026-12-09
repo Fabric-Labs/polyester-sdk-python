@@ -342,16 +342,16 @@ def _builtin_scopes(source: str, name: str = "polyester") -> list[str]:
 
 
 def _tags(node: ast.Call) -> bool:
-    # setattr(exc, "code" | "violations" | "fractional" | "handler" | "bound", ...)
-    # is how a refusal carries the server's code where the runtime allows it;
-    # nothing else.
+    # setattr(exc, "code" | "violations" | "fractional" | "handler" | "bound" |
+    # "named", ...) is how a refusal carries the server's code where the
+    # runtime allows it; nothing else.
     first = node.args[0] if node.args else None
     name = node.args[1] if len(node.args) > 1 else None
     return (
         isinstance(first, ast.Name)
         and first.id == "exc"
         and isinstance(name, ast.Constant)
-        and name.value in ("code", "violations", "fractional", "handler", "bound")
+        and name.value in ("code", "violations", "fractional", "handler", "bound", "named")
     )
 
 

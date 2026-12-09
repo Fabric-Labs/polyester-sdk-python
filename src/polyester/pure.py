@@ -151,16 +151,17 @@ def polyester(
   }
 
   # bound: a value outside the range its field takes, which a field rule may code.
-  def _err(message, code=None, violations=None, fractional=False, bound=False):
+  # named: the field the message itself names, under any batch item's index.
+  def _err(message, code=None, violations=None, fractional=False, bound=False, named=None):
     exc = ValueError(message)
-    _tag(exc, code, violations, fractional, bound=bound)
+    _tag(exc, code, violations, fractional, bound=bound, named=named)
     return exc
 
-  def _tag(exc, code=None, violations=None, fractional=False, handler=False, bound=False):
+  def _tag(exc, code=None, violations=None, fractional=False, handler=False, bound=False, named=None):
     # CPython keeps the server's code, the field violations, whether a digit
-    # fell past the scale, whether the server's handler refuses it and whether
-    # the value is out of bounds; a runtime whose exceptions take no
-    # attributes keeps the message only.
+    # fell past the scale, whether the server's handler refuses it, whether
+    # the value is out of bounds and the field the message names; a runtime
+    # whose exceptions take no attributes keeps the message only.
     try:
       if code is not None:
         setattr(exc, "code", code)  # noqa: B010
@@ -172,6 +173,8 @@ def polyester(
         setattr(exc, "handler", True)  # noqa: B010
       if bound:
         setattr(exc, "bound", True)  # noqa: B010
+      if named:
+        setattr(exc, "named", named)  # noqa: B010
     except AttributeError:
       pass
 
@@ -1427,7 +1430,7 @@ def polyester(
       raise _err("clear_attached_risk must be a bool")
     if clear_attached_risk:
       if new_attached_risk is not None:
-        raise _err(f"pass {risk_field} or clear_attached_risk=True, not both")
+        raise _err(f"pass {risk_field} or clear_attached_risk=True, not both", named=risk_field)
       return {}
     # No side here: the server applies the trailing stop's side rule.
     return _risk_policy(new_attached_risk, symbol, None, risk_field)

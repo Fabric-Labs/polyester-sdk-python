@@ -301,6 +301,21 @@ def _read_by_status(status: int) -> _AnswerError:
     return _AnswerError(_connect_code_for_status(status), _status_line(status), [])
 
 
+def _redirect_not_followed(response: pyqwest.FullResponse) -> GatewayProblemError:
+    """A redirect this client does not follow: the request was not processed
+    where it was sent, so it proves nothing about it, a server error whose
+    outcome is unknown, as the Rust SDK reads it. Nothing in its body is read,
+    and its ``Location`` is not repeated, since it may name anything."""
+    status = response.status
+    return GatewayProblemError(
+        Code.INTERNAL,
+        "",
+        http_status=status,
+        detail=f"HTTP {status}: redirect not followed",
+        retry_after=_retry_after_header(response),
+    )
+
+
 def _raise_for_gateway_rejection(
     response: pyqwest.FullResponse, procedure: str = ""
 ) -> pyqwest.FullResponse:
@@ -332,6 +347,8 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     """
     if response.status == 200:
         return response
+    if 300 <= response.status < 400:
+        raise _redirect_not_followed(response)
     content_type = response.headers.get("content-type", "")
     is_json = "json" in content_type.lower()
     # Whether the body is read as a ConnectRPC error, as connect-go reads one.
@@ -744,7 +761,7 @@ def unread_answer_error(status: int, headers: pyqwest.Headers) -> ConnectError:
         _raise_for_gateway_rejection(pyqwest.FullResponse(status, headers, b"", pyqwest.Headers()))
     except ConnectError as exc:
         return exc
-    # An answer below 400 that is no redirect: Connect reads it by status.
+    # An answer below 300: Connect reads it by status.
     error = _AnswerError(_connect_code_for_status(status), _status_line(status))
     error.http_status = status
     error.retry_after = retry_after_from_headers(headers)

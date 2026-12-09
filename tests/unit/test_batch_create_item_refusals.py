@@ -3,11 +3,12 @@
 The contract's ``FieldViolation.field_path`` names a ``BatchCreateOrdersRequest``
 item's field as ``items[i].<field>``: the item is the ``OrderIntent`` itself,
 where a single order's is ``order.``. The SDK's refusal of an item reads the
-same way, as ``orders.batch_replace`` and the Go SDK name an item: one that
-names a field keeps its message and has ``items[i].`` in place of ``order.``
-in each violation's ``field_path``; one that names no field reads
-``items[i]: <message>``. The item's own class and code are kept. A refusal of
-the whole request names no item.
+same way, as ``orders.batch_replace`` names an item: one that names a field
+keeps its message and has ``items[i].`` in place of ``order.`` in each
+violation's ``field_path``; one that names no field reads
+``items[i]: <message>``, with the Go SDK's separator. The item's own class and
+code are kept. A refusal of the whole request names no item; a repeated
+``client_order_id`` names its second item.
 """
 
 from __future__ import annotations
@@ -188,11 +189,6 @@ def batch_create_refusal(**kwargs: Any) -> PolyesterValidationError:
     ("items", "kwargs", "message"),
     [
         ([], {}, "batch_create requires at least one item"),
-        (
-            [{**GOOD, "client_order_id": "a"}, {**GOOD, "client_order_id": "a"}],
-            {},
-            "batch_create has duplicate client_order_id 'a'",
-        ),
         ([GOOD], {"request_id": " padded "}, None),
     ],
 )

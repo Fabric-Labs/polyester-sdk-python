@@ -459,18 +459,18 @@ _BATCH_CANCEL_ITEM_KEYS = frozenset({"key", "symbol_id"})
 
 @contextmanager
 def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
-    """Name a refusal raised inside under batch item ``index``, as the Go SDK
-    names it.
+    """Name a refusal raised inside under batch item ``index``.
 
     A :class:`PolyesterValidationError` that names no field (no violation) is
-    raised again as ``items[i]: <message>``. One that names a field keeps its
-    message, as a single request words it, and each violation's
-    ``field_path`` is named under the item (``items[i].base_qty_scaled``),
-    unless it already is, as the contract's ``FieldViolation.field_path``
-    does for a whole batch request. A ``field_path`` under ``path_base`` (a
-    single request's ``order.``, where a batch carries the item itself) is
-    named under the item in its place. The class, code and every other
-    attribute are kept, and the item's own refusal is chained as its cause.
+    raised again as ``items[i]: <message>``, with the Go SDK's separator. One
+    that names a field keeps its message, as a single request words it, and
+    each violation's ``field_path`` is named under the item
+    (``items[i].base_qty_scaled``), unless it already is, as the contract's
+    ``FieldViolation.field_path`` does for a whole batch request. A
+    ``field_path`` under ``path_base`` (a single request's ``order.``, where
+    a batch carries the item itself) is named under the item in its place.
+    The class, code and every other attribute are kept, and the item's own
+    refusal is chained as its cause.
     """
     prefix = f"items[{index}]."
 
@@ -599,8 +599,9 @@ def batch_create_orders_to_proto(
         intent = _batch_create_item(item, index, quantity_scale, item_scales)
         client_order_id = intent.client_order_id
         if client_order_id and client_order_id in seen_client_order_ids:
+            # Named on its second item, as the Go SDK names it.
             raise PolyesterValidationError(
-                f"batch_create has duplicate client_order_id {client_order_id!r}"
+                f"items[{index}]: batch_create has duplicate client_order_id {client_order_id!r}"
             )
         if client_order_id:
             seen_client_order_ids.add(client_order_id)

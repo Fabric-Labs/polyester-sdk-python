@@ -1,12 +1,15 @@
-"""A batch item's refusal names the item as the Go SDK names it.
+"""A batch item's refusal names the item with the Go SDK's separator.
 
 A refusal of item ``i`` that names no field (no violation) reads
-``items[i]: <message>``. One that names a field keeps its message as a
-single request words it; its violations' ``field_path`` names the field
-under the item (``items[i].base_qty_scaled``). No message is spared because
-it already starts with ``items[i].``, and no SDK message writes the item into
-its own text, so no refusal names the item twice. The error's class and code
-are the item's own refusal's. A single create, modify or cancel names no item.
+``items[i]: <message>``, as the Go SDK's does. One that names a field keeps
+its message as a single request words it; its violations' ``field_path``
+names the field under the item (``items[i].base_qty_scaled``), a price or
+quantity finer than its tick or step included, as the API names it. No
+message is spared because it already starts with ``items[i].``, and no SDK
+message writes the item into its own text, so no refusal names the item
+twice. A batch create's repeated ``client_order_id`` names its second item.
+The error's class and code are the item's own refusal's. A single create,
+modify or cancel names no item.
 """
 
 from __future__ import annotations

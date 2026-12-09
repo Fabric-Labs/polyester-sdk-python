@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from polyester.codecs.pure_bridge import pure as pure_rules
 from polyester.codecs.schema_text import schema_message, schema_violation
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
@@ -173,3 +174,63 @@ def test_a_rule_the_contract_does_not_carry_is_refused(path: str, rule: str) -> 
 def test_one_bound_of_a_range_is_not_the_ranges_rule() -> None:
     with pytest.raises(LookupError):
         schema_message(triggers_pb2.ModifyTriggerRequest, "max_slippage_bps", "int32.gte")
+
+
+# Every field polyester.pure refuses for each rule in its _SCHEMA_TEXT table:
+# the table's text must be each one's rule text, as the contract gives it.
+_PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
+    "fixed64.gt": [
+        (triggers_pb2.ModifyTriggerRequest, "trigger_id"),
+        (triggers_pb2.CancelTriggerRequest, "trigger_id"),
+        (triggers_pb2.PauseTriggerRequest, "trigger_id"),
+        (triggers_pb2.ResumeTriggerRequest, "trigger_id"),
+        (triggers_pb2.BatchCancelTriggersRequest, "trigger_ids[0]"),
+    ],
+    "int64.gt": [
+        (orders_pb2.ModifyOrderRequest, "new_price_ticks"),
+        (orders_pb2.ModifyOrderRequest, "new_qty_scaled"),
+        (orders_pb2.ModifyOrderRequest, "new_attached_risk.trailing_stop.limit_price_ticks"),
+        (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_price_ticks"),
+        (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_qty_scaled"),
+    ],
+    "uint32.gt": [
+        (orders_pb2.ModifyOrderRequest, "symbol_id"),
+        (triggers_pb2.CreateTriggerRequest, "trigger.symbol_id"),
+        (triggers_pb2.CreateOcoRequest, "oco.symbol_id"),
+    ],
+    "string.min_len": [
+        (orders_pb2.ModifyOrderRequest, "client_order_id"),
+        (orders_pb2.CancelOrderRequest, "client_order_id"),
+        (orders_pb2.BatchReplaceOrdersRequest, "items[0].client_order_id"),
+    ],
+    "string.max_len": [
+        (orders_pb2.ModifyOrderRequest, "client_order_id"),
+        (orders_pb2.ModifyOrderRequest, "new_client_order_id"),
+        (orders_pb2.CancelOrderRequest, "client_order_id"),
+        (orders_pb2.BatchReplaceOrdersRequest, "items[0].client_order_id"),
+        (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_client_order_id"),
+        (orders_pb2.BatchCancelItem, "client_order_id"),
+    ],
+    "string.pattern": [
+        (orders_pb2.ModifyOrderRequest, "client_order_id"),
+        (orders_pb2.ModifyOrderRequest, "new_client_order_id"),
+        (orders_pb2.CancelOrderRequest, "client_order_id"),
+        (orders_pb2.BatchReplaceOrdersRequest, "items[0].client_order_id"),
+        (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_client_order_id"),
+    ],
+    "modify_order.patch_required": [(orders_pb2.ModifyOrderRequest, "")],
+    "cancel_order.key_required": [(orders_pb2.CancelOrderRequest, "")],
+    "batch_cancel_item.key_required": [
+        (orders_pb2.BatchCancelOrdersRequest, "items[0]"),
+        (orders_pb2.BatchCancelItem, ""),
+    ],
+}
+
+
+def test_every_pure_schema_text_names_the_rule_of_each_field_it_serves() -> None:
+    table = pure_rules._SCHEMA_TEXT
+    # Each entry has its fields here, and each field here has an entry.
+    assert set(table) == set(_PURE_RULE_FIELDS)
+    for rule, fields in _PURE_RULE_FIELDS.items():
+        for request, path in fields:
+            assert schema_message(request, path, rule) == table[rule], (rule, path)

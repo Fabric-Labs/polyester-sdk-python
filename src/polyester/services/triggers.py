@@ -110,12 +110,17 @@ def _cancel_all_symbols(symbols: object) -> list[str] | None:
 def _refuse_zero_batch_cancel_subaccount(sub_account_id: object, account: object) -> None:
     """Refuse a batch cancel's explicit sub-account that decodes to 0 with the
     batch cancel's own code, ``ERROR_CODE_INVALID_ARGUMENT``, before the call's
-    scope reads it. Any other refusal of the ID is left to the scope."""
+    scope reads it. Any other refusal of the ID, and passing both, is left to
+    the scope."""
+    if sub_account_id is not None and account is not None:
+        return
     explicit = sub_account_id
-    if explicit is None and isinstance(account, dict):
+    if isinstance(account, dict):
         explicit = account.get("subaccountId")
         if explicit is None:
             explicit = account.get("sub_account_id")
+    elif isinstance(account, str) and account not in ("main", "active"):
+        explicit = account
     if isinstance(explicit, bool) or not isinstance(explicit, (str, int)):
         return
     try:

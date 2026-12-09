@@ -63,7 +63,7 @@ async def send_amount(transport, path, amount, scale):
         return await service.create_wallet_trading_withdraw(
             **kwargs,
             action="to_funding",
-            signer_wallet="0xlocal",
+            signer_wallet="0x" + "11" * 20,
             payload_signature=b"capture",
         )
     if path == "prepare":

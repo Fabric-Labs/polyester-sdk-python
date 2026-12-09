@@ -984,6 +984,13 @@ class PolyesterRealtimeOverflowError(PolyesterRealtimeError):
 
     Subscriptions fail instead of silently dropping updates so callers can
     recover (reconnect, resubscribe, or slow their consumer).
+
+    A managed order book's or market overview's recovery buffer that fills
+    while the stream waits to read its snapshot again after a refused read
+    has that refusal as its ``__cause__``, whose ``status_code`` and
+    ``retry_after`` stay readable there. The overflow itself is never
+    retryable (:func:`is_retryable_error` is false for it, whatever its
+    cause): the subscription is closed, so create it again.
     """
 
 

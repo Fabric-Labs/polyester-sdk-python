@@ -6,7 +6,7 @@ import threading
 from collections.abc import Awaitable, Callable
 from typing import Any, Generic, TypeVar
 
-from polyester._wire import reconnect_delay
+from polyester._wire import reconnect_delay, retry_delay
 from polyester.errors import (
     PolyesterAuthError,
     PolyesterRealtimeError,
@@ -25,7 +25,7 @@ from polyester.realtime.events import Disconnected, Publication, Resumed, Subscr
 TSnapshot = TypeVar("TSnapshot")
 TPublication = TypeVar("TPublication")
 
-# Indirection so tests can record the reconnect delays.
+# Indirection so tests can record the reconnect and snapshot retry delays.
 _sleep = asyncio.sleep
 
 _RECONNECT_SNAPSHOT_RETRIES = 1
@@ -57,6 +57,11 @@ def _retrieve(task: asyncio.Future[Any]) -> None:
 
 _REQUEST_REFRESH_INITIAL_BACKOFF = 0.05
 _REQUEST_REFRESH_MAX_BACKOFF = 0.4
+_RECONNECT_SNAPSHOT_BACKOFF = 0.05
+# The longest a refused snapshot read's ``Retry-After`` holds the next read
+# back. A server that asks for longer closes the stream at once with its
+# refusal, which carries the delay: the view would stay unready that long.
+_SNAPSHOT_RETRY_AFTER_MAX_DELAY = 30.0
 
 
 class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
@@ -454,11 +459,15 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                             )
                         self._fail_closed(error)
                     return
-                delay = min(
+                backoff = min(
                     _REQUEST_REFRESH_INITIAL_BACKOFF * (2 ** (attempts - 1)),
                     _REQUEST_REFRESH_MAX_BACKOFF,
                 )
-                await asyncio.sleep(delay)
+                # A refused read waits what it asked for, when longer.
+                delay = self._snapshot_retry_delay(backoff) if not succeeded else backoff
+                if delay is None:
+                    return
+                await _sleep(delay)
         except asyncio.CancelledError:
             return
 
@@ -477,7 +486,10 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 # finished regardless: nothing to retry.
                 return
             if attempt < _RECONNECT_SNAPSHOT_RETRIES:
-                await asyncio.sleep(0.05)
+                delay = self._snapshot_retry_delay(_RECONNECT_SNAPSHOT_BACKOFF)
+                if delay is None:
+                    return
+                await _sleep(delay)
         # Fail closed: stop the stream with the stored snapshot error.
         if self._last_error is None:
             self._last_error = PolyesterRealtimeError(
@@ -485,6 +497,26 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             )
         error = self._last_error
         self._fail_closed(error if isinstance(error, Exception) else Exception(str(error)))
+
+    def _snapshot_retry_delay(self, backoff: float) -> float | None:
+        """The wait before reading the snapshot again after the read that just
+        failed: ``backoff``, or the ``Retry-After`` its refusal asked for when
+        longer. A refusal that asks for more than
+        ``_SNAPSHOT_RETRY_AFTER_MAX_DELAY`` closes the stream with it instead,
+        and ``None`` is returned, as it is for a stream already stopped.
+
+        Called right after the failed ``_refresh`` returns, before anything
+        awaits: no other refresh runs between that failure and this close."""
+        if self._disposed:
+            return None
+        error = self._last_error
+        if error is None:
+            return backoff
+        delay = retry_delay(error, backoff)
+        if delay <= _SNAPSHOT_RETRY_AFTER_MAX_DELAY:
+            return delay
+        self._fail_closed(error if isinstance(error, Exception) else Exception(str(error)))
+        return None
 
     async def _run_ws_loop(self) -> None:
         first = True

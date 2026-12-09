@@ -3201,7 +3201,11 @@ the list; a root key cannot subscribe to a sub-account's channels.
   `refresh_snapshot()` to rebuild from a snapshot at once.
 - Managed snapshot-then-stream subscriptions (order books, market overviews)
   keep their state across a resume that recovered every missed publication,
-  and load a fresh snapshot after a gap. Buffered publications survive a failed snapshot retry and are merged exactly once
+  and load a fresh snapshot after a gap. When that snapshot read is refused
+  with `Retry-After`, the SDK reads it again after the longer of its retry
+  backoff and the delay asked for, up to 30 seconds; a refusal that asks for
+  longer closes the subscription at once, with the refusal (and its
+  `retry_after`) in `last_error`. Buffered publications survive a failed snapshot retry and are merged exactly once
   after recovery, and a snapshot with the publications buffered behind it adds
   one view; cancellation closes the replacement socket. Managed create
   methods await the handshake and initial snapshot before returning.

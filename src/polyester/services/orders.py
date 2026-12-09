@@ -44,8 +44,8 @@ from polyester.codecs.orders import (
     normalize_create_order_request,
     parse_optional_subaccount_id,
     preview_order_to_proto,
+    refuse_batch_items,
     refuse_batch_replace_head,
-    refuse_batch_too_large,
     refuse_modify_head,
     refuse_modify_prices,
     resolve_quantity_scale,
@@ -972,8 +972,8 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come in request
-        # validation's order: a batch too large, a repeated target, then the
-        # request_id.
+        # validation's order: a batch too large, an item that is no item, a
+        # repeated target, then the request_id.
         refuse_batch_replace_head(items)
         exact_request_id(request_id, "batch-replace")
         # The handler authorises the sub-account first, then looks the market
@@ -1200,9 +1200,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come first, as
-        # the server checks them: a batch too large, the request_id, then an
-        # empty batch, before any item.
-        refuse_batch_too_large("batch_create", len(items))
+        # the server checks them: a batch too large, an item that is no item,
+        # the request_id, then an empty batch, before any item's fields.
+        refuse_batch_items("batch_create", items)
         request_id = exact_request_id(request_id, "batch-create", rule="format")
         if not items:
             raise empty_batch_refusal("batch_create")
@@ -1285,6 +1285,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         generates one but does not return it, so such a batch cannot be
         retried safely.
         """
+        # A batch too large, or one with an item that is no item, comes first:
+        # a refusal with no code would give way to a held sub-account.
+        refuse_batch_items("batch_cancel", items)
         # The handler authorises the sub-account after request validation.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with validation_order(held_scope):

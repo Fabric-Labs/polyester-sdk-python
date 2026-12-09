@@ -1,5 +1,5 @@
 import operator
-from typing import SupportsIndex
+from typing import SupportsIndex, cast
 
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.polyester.type.v1 import depth_tier_pb2
@@ -64,7 +64,8 @@ def orderbook_snapshot_depth(depth: int) -> int:
 
 def depth_tier_value(levels: int) -> depth_tier_pb2.DepthTier:
     """The ``DepthTier`` of ``levels`` per side, which must be a tier."""
-    return depth_tier_pb2.DepthTier.Value(f"DEPTH_{levels}")
+    # protoc's stubs type an enum's values as its class; EnumTypeWrapper.Value() as int.
+    return cast(depth_tier_pb2.DepthTier, depth_tier_pb2.DepthTier.Value(f"DEPTH_{levels}"))
 
 
 def require_served_tier(operation: str, served: int, levels: int) -> int:

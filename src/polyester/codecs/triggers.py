@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from polyester.catalogs import CatalogManager
-from polyester.codecs.contract_limits import contract_string_max_bytes
+from polyester.codecs.contract_limits import contract_repeated_items, contract_string_max_bytes
 from polyester.codecs.correlation_id import exact_request_id
 from polyester.codecs.orders import cancel_scope_too_large, check_dry_run, held_sub_account
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
@@ -268,8 +268,7 @@ def modify_trigger_to_proto(
 
 def _contract_max_trigger_ids() -> int:
     """The ``trigger_ids`` limit the public contract sets on a batch cancel."""
-    field = triggers_pb2.BatchCancelTriggersRequest.DESCRIPTOR.fields_by_name["trigger_ids"]
-    return int(field.GetOptions().Extensions[validate_pb2.field].repeated.max_items)
+    return contract_repeated_items(triggers_pb2.BatchCancelTriggersRequest, "trigger_ids")[1]
 
 
 # Trigger IDs one BatchCancelTriggers request accepts, from the contract.

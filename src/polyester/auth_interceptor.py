@@ -2,19 +2,23 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from functools import partial
+from typing import TypeVar
 
 from connectrpc.code import Code
 from connectrpc.codec import Codec
 from connectrpc.errors import ConnectError
 from connectrpc.interceptor import UnaryInterceptor
 from connectrpc.request import RequestContext
-from google.protobuf.message import Message
 
 from polyester.auth import ApiKeyCredentials, _sign_request_async
 from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
 
 # The request deadline the Connect protocol sends the server, in milliseconds.
 _CONNECT_TIMEOUT_HEADER = "connect-timeout-ms"
+
+# connectrpc's UnaryInterceptor is generic in its request and response.
+REQ = TypeVar("REQ")
+RES = TypeVar("RES")
 
 
 def _seconds_left(ctx: RequestContext) -> float:
@@ -33,10 +37,10 @@ class UserAgentUnaryInterceptor(UnaryInterceptor):
 
     async def intercept_unary(
         self,
-        call_next: Callable[[Message, RequestContext], Awaitable[Message]],
-        request: Message,
+        call_next: Callable[[REQ, RequestContext], Awaitable[RES]],
+        request: REQ,
         ctx: RequestContext,
-    ) -> Message:
+    ) -> RES:
         ctx.request_headers()[USER_AGENT_HEADER] = USER_AGENT
         return await call_next(request, ctx)
 
@@ -65,10 +69,10 @@ class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
 
     async def intercept_unary(
         self,
-        call_next: Callable[[Message, RequestContext], Awaitable[Message]],
-        request: Message,
+        call_next: Callable[[REQ, RequestContext], Awaitable[RES]],
+        request: REQ,
         ctx: RequestContext,
-    ) -> Message:
+    ) -> RES:
         info = ctx.method()
         url = f"{self._base_url}/{info.service_name}/{info.name}"
         body = self._codec.encode(request)

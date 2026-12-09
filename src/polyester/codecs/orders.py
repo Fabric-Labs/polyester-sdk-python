@@ -34,7 +34,7 @@ from polyester.codecs.scalars import (
     parse_account_id,
     refuse_item_scope,
 )
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterValidationError, _named_field
 from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.models import BatchReplaceItem, CreateOrderRequest
@@ -439,11 +439,15 @@ def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
 
     A :class:`PolyesterValidationError` is raised again with ``items[i].``
     before its message and before each violation's ``field_path``, unless
-    they already name the item, as the contract's ``FieldViolation.field_path``
-    does for a whole batch request. A ``field_path`` under ``path_base`` (a
-    single request's ``order.``, where a batch carries the item itself) is
-    named under the item in its place. The class, code and every other
-    attribute are kept, and the item's own refusal is chained as its cause.
+    they already start with it, as the contract's ``FieldViolation.field_path``
+    does for a whole batch request. A message that only contains
+    ``items[i].``, such as a value the caller gave echoed in it, is named;
+    one whose text names the item's field (see
+    :func:`~polyester.errors._named_field`) already names the item. A
+    ``field_path`` under ``path_base`` (a single request's ``order.``, where a
+    batch carries the item itself) is named under the item in its place. The
+    class, code and every other attribute are kept, and the item's own refusal
+    is chained as its cause.
     """
     prefix = f"items[{index}]."
 
@@ -457,7 +461,8 @@ def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
         yield
     except PolyesterValidationError as exc:
         message = str(exc)
-        named = message if prefix in message else prefix + message
+        names_item = message.startswith(prefix) or _named_field(exc).startswith(prefix)
+        named = message if names_item else prefix + message
         violations = [
             v
             if f"{v.field_path}.".startswith(prefix)

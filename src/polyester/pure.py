@@ -1053,8 +1053,6 @@ def polyester(
       eligible = f"{field} is only valid for {want} market or limit IOC orders"
       if side != want:
         raise _rule_err(eligible, f"order.{field}_scaled", want + "_only")
-      if proceeds is not None and request.get("attached_risk") is not None:
-        raise _rule_err("quote proceeds sizing cannot carry attached risk", f"order.{field}_scaled", "no_attached_risk")
     if symbol_id is None:
       raise _err(_UNRESOLVED)
     intent["symbolId"] = int(symbol_id)
@@ -1070,6 +1068,9 @@ def polyester(
       intent["feeAsset"] = _FEE_ASSETS[fee_asset]
     if request.get("self_trade_prevention_mode") is not None:
       intent["selfTradePreventionMode"] = _stp_mode(request["self_trade_prevention_mode"])
+    # After the precise codes above: the API only falls back to no_attached_risk.
+    if proceeds is not None and request.get("attached_risk") is not None:
+      raise _rule_err("quote proceeds sizing cannot carry attached risk", f"order.{field}_scaled", "no_attached_risk")
     # The execution, a missing one first, its expiry and display, then quote sizing's time in force, before the price.
     if order_type is None:
       raise _rule_err("Invalid orders.create request: order_type", "order.execution", "required")

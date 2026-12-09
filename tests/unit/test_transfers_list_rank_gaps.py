@@ -24,7 +24,7 @@ from polyester.services.transfers import AsyncTransfersService
 from tests.unit.support import CaptureUnary
 
 MAX_US = 9_223_372_036_854_775
-TOKEN_MESSAGE = "validation error: page_token: value length must be at most 512 characters"
+TOKEN_MESSAGE = "validation error: page_token: must be at most 512 characters"
 RANGE_RULE = "list_transfers.timestamp_range_valid"
 SUB_ZERO = [
     {"sub_account_id": 0},
@@ -142,7 +142,7 @@ async def test_a_page_token_over_512_characters_is_refused_for_its_rule(token: s
     assert type(refused) is PolyesterValidationError
     assert (str(refused), refused.code) == (TOKEN_MESSAGE, None)
     assert [(v.field_path, v.rule_id, v.message) for v in refused.violations] == [
-        ("page_token", "string.max_len", "value length must be at most 512 characters")
+        ("page_token", "string.max_len", "must be at most 512 characters")
     ]
 
 

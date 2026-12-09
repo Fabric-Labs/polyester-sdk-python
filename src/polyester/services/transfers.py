@@ -55,7 +55,7 @@ def _page_token_refusal(page_token: object) -> PolyesterValidationError | None:
     request validation counts them, not bytes."""
     if not isinstance(page_token, str) or len(page_token) <= _PAGE_TOKEN_MAX_LEN:
         return None
-    message = f"value length must be at most {_PAGE_TOKEN_MAX_LEN} characters"
+    message = f"must be at most {_PAGE_TOKEN_MAX_LEN} characters"
     violation = OrderFieldViolation(
         field_path="page_token", rule_id="string.max_len", message=message
     )

@@ -100,12 +100,12 @@ async def test_create_wallet_trading_withdraw_sets_subaccount_id() -> None:
             amount="1",
             idempotency_key="wallet-1",
             payload_signature=b"\xcc",
-            signer_wallet="0xsigner",
+            signer_wallet="0x" + "ab" * 20,
             nonce=42,
             deadline_ts_sec=1_800_000_000,
         )
     assert isinstance(capture.request, withdraw_pb2.CreateWalletTradingWithdrawRequest)
-    assert capture.request.signer_wallet == "0xsigner"
+    assert capture.request.signer_wallet == "0x" + "ab" * 20
     assert capture.request.subaccount_id == 12
 
 

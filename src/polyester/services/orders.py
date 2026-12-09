@@ -968,13 +968,16 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         never trimmed or replaced. Left out (``None``), the SDK generates one
         but does not return it, so such a batch cannot be retried safely.
 
-        Every refusal of an item before sending names it under the item's
-        index, as the contract's ``FieldViolation.field_path`` does: a
-        violation's ``field_path`` is ``items[i].new_price_ticks``,
-        ``items[i].new_qty_scaled`` or under ``items[i].new_attached_risk``,
-        and the message starts with ``items[i].`` (``items[i].new_price must
-        be positive...``, ``items[i].quantity scale mismatch: ...``). The
-        error's class and code are those of the item's own refusal.
+        Every refusal of an item before sending names it. One that names a
+        field keeps its message, as a modify words it
+        (``new_price must be positive...``), and its violation's
+        ``field_path`` names the field under the item's index, as the
+        contract's ``FieldViolation.field_path`` does:
+        ``items[i].new_price_ticks``, ``items[i].new_qty_scaled`` or under
+        ``items[i].new_attached_risk``. One that names no field reads
+        ``items[i]: <message>``, with the Go SDK's separator
+        (``items[i]: quantity scale mismatch: ...``). The error's class and
+        code are those of the item's own refusal.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come in request
@@ -1194,15 +1197,18 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         generates a ``batch-create-*`` one but does not return it, so such a
         batch cannot be retried safely.
 
-        Every refusal of an item before sending names it under the item's
-        index, as the contract's ``FieldViolation.field_path`` does: the
-        message starts with ``items[i].`` (``items[i].qty supports at most 8
-        decimal places: ...``) and a violation's ``field_path`` is the item's
-        field, ``items[i].base_qty_scaled`` or ``items[i].limit_gtc.price_ticks``
-        where a single order's refusal reads ``order.``. The error's class and
-        code are those of the item's own refusal. A refusal of the whole
-        request (its size, ``request_id``, ``sub_account_id`` or a repeated
-        ``client_order_id``) names no item.
+        Every refusal of an item before sending names it. One that names a
+        field keeps its message, as a single order
+        words it (``qty supports at most 8 decimal places: ...``), and its
+        violation's ``field_path`` is the item's field, as the contract's
+        ``FieldViolation.field_path`` names it: ``items[i].base_qty_scaled``
+        or ``items[i].limit_gtc.price_ticks`` where a single order's refusal
+        reads ``order.``. One that names no field reads
+        ``items[i]: <message>``, with the Go SDK's separator
+        (``items[i]: side must be 'buy' or 'sell'``), and so does a repeated
+        ``client_order_id``, on its second item. The error's class and code
+        are those of the item's own refusal. A refusal of the whole request
+        (its size, ``request_id`` or ``sub_account_id``) names no item.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come first, as
@@ -1219,7 +1225,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         item_scales: list[tuple[int, int]] = []
         markets: list[OrderMarket] = []
         for index, item in enumerate(items):
-            # Each item's refusal names it under its index (items[i].).
+            # Each item's refusal names it: items[i]: or its violations' items[i]. paths.
             with batch_item_refusals(index, "order."):
                 normalized = (
                     item

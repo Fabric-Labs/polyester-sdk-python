@@ -893,9 +893,8 @@ def polyester(
       return ""
     key = value.strip().lower() if isinstance(value, str) else ""
     if key in ("mark", "mark_price"):
-      raise _verr(
-        f"{field} mark is not supported on spot markets; use last or index", _SOURCE_UNSUPPORTED, path, "defined_only"
-      )
+      # MARK_PRICE is a defined value: no field rule names this, so no violation.
+      raise _err(f"{field} mark is not supported on spot markets; use last or index", _SOURCE_UNSUPPORTED)
     if key not in _PRICE_SOURCES:
       message = f"{field} must be last or index"
       raise _verr(message, _SOURCE_UNSUPPORTED, path, "defined_only") if isinstance(value, str) else _err(message)

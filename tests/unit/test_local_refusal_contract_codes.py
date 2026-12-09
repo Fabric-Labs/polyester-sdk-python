@@ -560,7 +560,8 @@ ROWS: dict[str, Row] = {
         _risk("buy", {"take_profit": {"trigger_price": "110", "trigger_price_source": "mark"}}),
         "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
         "take_profit.trigger_price_source mark is not supported on spot markets; use last or index",
-        [("order.attached_risk.take_profit.trigger_price_source", "defined_only")],
+        # MARK_PRICE is a defined value: the contract has no rule it breaks.
+        [],
         False,
     ),
     "attached leg unknown source": (
@@ -577,7 +578,8 @@ ROWS: dict[str, Row] = {
         "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
         "attached_risk.trailing_stop.trigger_price_source mark is not supported on spot markets; "
         "use last or index",
-        [("order.attached_risk.trailing_stop.trigger_price_source", "defined_only")],
+        # MARK_PRICE is a defined value: the contract has no rule it breaks.
+        [],
         False,
     ),
     "attached trailing without distance": (
@@ -1037,7 +1039,15 @@ ROWS: dict[str, Row] = {
         _trigger(trigger_price_source="mark"),
         "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
         "trigger_price_source mark is not supported on spot markets; use last or index",
-        [("trigger.strategy.stop_loss.trigger_price_source", "defined_only")],
+        # MARK_PRICE is a defined value: the contract has no rule it breaks.
+        [],
+        False,
+    ),
+    "trailing MARK_PRICE source": (
+        _trailing("sell", trigger_price_source="MARK_PRICE"),
+        "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+        "trigger_price_source mark is not supported on spot markets; use last or index",
+        [],
         False,
     ),
     "twap mark source": (
@@ -1319,7 +1329,8 @@ ROWS: dict[str, Row] = {
         _oco(stop_loss={"trigger_price": "90", "trigger_price_source": "mark"}),
         "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
         "stop_loss.trigger_price_source mark is not supported on spot markets; use last or index",
-        [("oco.stop_loss.trigger_price_source", "defined_only")],
+        # MARK_PRICE is a defined value: the contract has no rule it breaks.
+        [],
         False,
     ),
 }

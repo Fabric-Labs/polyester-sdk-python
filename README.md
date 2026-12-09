@@ -2095,7 +2095,10 @@ current threshold.
 Stop-loss, take-profit and trailing-stop triggers, standalone or attached to
 an order, watch the last trade price unless `trigger_price_source` names
 another: `"last"` or `"index"`. Spot markets have no mark price, so `"mark"`
-raises `PolyesterValidationError`. Reads report the same label
+raises `PolyesterValidationError` with code
+`ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` and no violation; a string that
+names no source raises the same code with a `defined_only` violation on the
+leg's or trigger's `trigger_price_source`. Reads report the same label
 (`Trigger.trigger_price_source`, `RiskLeg.trigger_price_source`,
 `TrailingStop.trigger_price_source`), so a leg read from an order can be
 passed back to create unchanged.

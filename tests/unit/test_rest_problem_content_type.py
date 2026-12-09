@@ -16,7 +16,12 @@ import json
 
 import pytest
 
-from polyester.errors import PolyesterApiError, is_retryable_error, mutation_outcome_unknown
+from polyester.errors import (
+    PolyesterApiError,
+    PolyesterServerError,
+    is_retryable_error,
+    mutation_outcome_unknown,
+)
 from polyester.gen.orders.v1 import orders_pb2
 from tests.unit.test_readable_error_bodies import _call
 
@@ -101,6 +106,32 @@ async def test_a_504_body_is_read_whatever_its_content_type(
     assert _reading(error) == _reading(as_problem), repr(error)
     assert getattr(error, "code", None) == f"ERROR_CODE_{OUTCOME_UNKNOWN}"
     assert mutation_outcome_unknown(error)
+    assert calls == 1
+
+
+@pytest.mark.parametrize("content_type", OTHER_CONTENT_TYPES)
+@pytest.mark.parametrize(
+    ("code", "unknown"),
+    [("ORDER_SEQUENCE_EXHAUSTED", False), ("BAD_PRICE", True)],
+    ids=["final-order-code", "other-rest-code"],
+)
+async def test_any_code_in_a_504_body_reads_whatever_its_content_type(
+    content_type: str, code: str, unknown: bool
+) -> None:
+    # Read exactly as an application/problem+json 504: a final order code is
+    # the refusal it is, its outcome known; another code is kept, with the
+    # body's message, and the outcome stays unknown.
+    body = json.dumps({"code": code, "detail": "d"})
+    error, calls = await _call("write", 504, content_type, body)
+    as_problem, _ = await _call("write", 504, "application/problem+json", body)
+    assert _reading(error) == _reading(as_problem), repr(error)
+    assert (type(error), getattr(error, "code", None), str(error)) == (
+        PolyesterServerError,
+        code,
+        "d",
+    )
+    assert mutation_outcome_unknown(error) is unknown
+    assert not is_retryable_error(error)
     assert calls == 1
 
 

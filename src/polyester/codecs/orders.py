@@ -21,7 +21,6 @@ from polyester.codecs.refusal_codes import (
     BATCH_TOO_LARGE,
     CANCEL_ALL_AFTER_TIMEOUT_INVALID,
     CANCEL_SCOPE_TOO_LARGE,
-    DRY_RUN_INVALID,
     INVALID_MODIFY_BEHAVIOR,
     INVALID_SIDE,
 )
@@ -576,9 +575,10 @@ def check_modify_behavior(behavior: object) -> None:
         return
     name = behavior.lower() if isinstance(behavior, str) else ""
     if name not in pure._MODIFY_BEHAVIORS:
+        # A string that names none carries the code; another type does not.
         raise PolyesterValidationError(
             "behavior must be amend_or_replace, amend_only, or replace_only",
-            code=INVALID_MODIFY_BEHAVIOR,
+            code=INVALID_MODIFY_BEHAVIOR if isinstance(behavior, str) else None,
         )
 
 
@@ -590,14 +590,16 @@ def cancel_side_to_proto(side: object) -> Any:
     """
     key = side.lower() if isinstance(side, str) else ""
     if key not in ORDER_SIDE_TO_PROTO:
-        raise PolyesterValidationError("side must be buy or sell", code=INVALID_SIDE)
+        code = INVALID_SIDE if isinstance(side, str) else None
+        raise PolyesterValidationError("side must be buy or sell", code=code)
     return getattr(orders_pb2, ORDER_SIDE_TO_PROTO[key])
 
 
 def check_dry_run(dry_run: object) -> bool:
-    """A cancel-all's ``dry_run``, which must be a ``bool``."""
+    """A cancel-all's ``dry_run``, which must be a ``bool``: any other value,
+    ``0`` and ``1`` included, is refused with no code."""
     if not isinstance(dry_run, bool):
-        raise PolyesterValidationError("dry_run must be a bool", code=DRY_RUN_INVALID)
+        raise PolyesterValidationError("dry_run must be a bool")
     return dry_run
 
 

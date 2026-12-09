@@ -16,6 +16,7 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
 from polyester import AsyncPolyester, Price
+from polyester.catalogs import CatalogManager
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import (
     batch_create_orders_to_proto,
@@ -37,7 +38,7 @@ from polyester.codecs.triggers import (
     modify_trigger_to_proto,
 )
 from polyester.errors import PolyesterValidationError
-from polyester.models import ClientOrderId, OrderId
+from polyester.models import ClientOrderId, CreateOrderRequest, OrderId
 from polyester.pure import polyester as pure
 from polyester.services._symbols import resolve_cancel_all_symbol_ids, resolve_symbol_id
 from tests.hardening_support import make_test_credentials
@@ -55,6 +56,30 @@ LIMIT = {
 }
 MARKET_ORDER = {"symbol": "BTC-USDT", "symbol_id": 1, "side": "buy", "order_type": "market"}
 TRAILING_LIMIT = "trigger.strategy.trailing_stop.limit_price_ticks"
+MARKET_PRICE = (
+    "price is not valid for market orders; use market_client_ref_price for a reservation reference"
+)
+SPOT_CONFIG = {
+    "pairs": [
+        {
+            "symbol": "BTC-USDT",
+            "symbol_id": 1,
+            "base_asset": "BTC",
+            "base_quantity_scale": 8,
+            "quote_quantity_scale": 6,
+            "reference_price_scale": 2,
+        }
+    ],
+    "assets": [{"asset": "BTC", "market_data_volume_scale": 8}],
+}
+
+
+def _catalogs() -> CatalogManager:
+    catalogs = CatalogManager()
+    catalogs.hydrate_spot_config(SPOT_CONFIG)
+    return catalogs
+
+
 ATTACHED_TRAILING_LIMIT = "order.attached_risk.trailing_stop.limit_price_ticks"
 
 
@@ -273,6 +298,57 @@ ROWS: dict[str, Row] = {
         False,
     ),
     # Prices and quantities.
+    "market order with price 0": (
+        _market(price="0"),
+        None,
+        MARKET_PRICE,
+        [],
+        False,
+    ),
+    "market order with a price finer than the tick": (
+        _market(price="1.0000000001"),
+        None,
+        MARKET_PRICE,
+        [],
+        False,
+    ),
+    "market order with a price that does not parse": (
+        _market(price="abc"),
+        None,
+        MARKET_PRICE,
+        [],
+        False,
+    ),
+    "limit order without price": (
+        _limit(price=None),
+        "ERROR_CODE_BAD_PRICE",
+        "limit orders require price",
+        [("order.limit_gtc.price_ticks", "positive")],
+        False,
+    ),
+    "limit FOK order without price": (
+        _limit(price=None, tif="fok"),
+        "ERROR_CODE_BAD_PRICE",
+        "limit orders require price",
+        [("order.limit_fok.price_ticks", "positive")],
+        False,
+    ),
+    "pegged limit order without price": (
+        _limit(price=None, peg={"reference": "best_bid"}),
+        "ERROR_CODE_BAD_PRICE",
+        "limit orders require price",
+        [("order.limit_gtc.price_ticks", "positive")],
+        False,
+    ),
+    "batch_create item without price": (
+        lambda: batch_create_orders_to_proto(
+            items=[LIMIT, {**LIMIT, "price": None}], quantity_scale=8
+        ),
+        "ERROR_CODE_BAD_PRICE",
+        "items[1].limit orders require price",
+        [("items[1].limit_gtc.price_ticks", "positive")],
+        False,
+    ),
     "limit price 0": (
         _limit(price="0"),
         "ERROR_CODE_BAD_PRICE",
@@ -337,9 +413,18 @@ ROWS: dict[str, Row] = {
         [],
         False,
     ),
-    "unknown symbol": (
-        lambda: resolve_symbol_id(None, symbol="NOPE-USDT", symbol_id=None, label="orders.create"),
+    "unknown symbol in the catalog": (
+        lambda: resolve_symbol_id(
+            _catalogs(), symbol="NOPE-USDT", symbol_id=None, label="orders.create"
+        ),
         "ERROR_CODE_UNKNOWN_SYMBOL",
+        "Unknown symbol 'NOPE-USDT'; call get_spot_config first or pass symbol_id",
+        [],
+        False,
+    ),
+    "unknown symbol with no catalog": (
+        lambda: resolve_symbol_id(None, symbol="NOPE-USDT", symbol_id=None, label="orders.create"),
+        None,
         "Unknown symbol 'NOPE-USDT'; call get_spot_config first or pass symbol_id",
         [],
         False,
@@ -612,6 +697,13 @@ ROWS: dict[str, Row] = {
         [],
         False,
     ),
+    "triggers batch_cancel sub_account '11'": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[1], sub_account_id="11"),
+        "ERROR_CODE_INVALID_ARGUMENT",
+        "sub_account_id must be a non-zero ID, not 0",
+        [],
+        False,
+    ),
     "triggers batch_cancel sub_account '1'": (
         lambda: batch_cancel_triggers_to_proto(trigger_ids=[1], sub_account_id="1"),
         "ERROR_CODE_INVALID_ARGUMENT",
@@ -663,21 +755,52 @@ ROWS: dict[str, Row] = {
     ),
     "cancel_all dry_run 'y'": (
         lambda: cancel_all_orders_to_proto(dry_run="y"),  # type: ignore[arg-type]
-        "ERROR_CODE_DRY_RUN_INVALID",
+        None,
         "dry_run must be a bool",
         [],
         False,
     ),
     "cancel_all dry_run 2": (
         lambda: cancel_all_orders_to_proto(dry_run=2),  # type: ignore[arg-type]
-        "ERROR_CODE_DRY_RUN_INVALID",
+        None,
+        "dry_run must be a bool",
+        [],
+        False,
+    ),
+    "cancel_all dry_run 0": (
+        lambda: cancel_all_orders_to_proto(dry_run=0),  # type: ignore[arg-type]
+        None,
+        "dry_run must be a bool",
+        [],
+        False,
+    ),
+    "cancel_all dry_run 1": (
+        lambda: cancel_all_orders_to_proto(dry_run=1),  # type: ignore[arg-type]
+        None,
         "dry_run must be a bool",
         [],
         False,
     ),
     "triggers.cancel_all dry_run 'y'": (
         lambda: cancel_all_triggers_to_proto(dry_run="y"),  # type: ignore[arg-type]
-        "ERROR_CODE_DRY_RUN_INVALID",
+        None,
+        "dry_run must be a bool",
+        [],
+        False,
+    ),
+    "triggers.cancel_all dry_run 1": (
+        lambda: cancel_all_triggers_to_proto(dry_run=1),  # type: ignore[arg-type]
+        None,
+        "dry_run must be a bool",
+        [],
+        False,
+    ),
+    "triggers.cancel_all dry_run before request_id": (
+        lambda: cancel_all_triggers_to_proto(
+            dry_run="y",  # type: ignore[arg-type]
+            request_id="bad id",
+        ),
+        None,
         "dry_run must be a bool",
         [],
         False,
@@ -692,8 +815,116 @@ ROWS: dict[str, Row] = {
     # Trigger create.
     "trigger side not a string": (
         _trigger(side=1),
-        "ERROR_CODE_INVALID_SIDE",
+        None,
         "side must be buy or sell",
+        [],
+        False,
+    ),
+    "trigger tif not a string": (
+        _trigger(order_type="limit", limit_price="89", tif=1),
+        None,
+        "tif must be one of 'gtc', 'ioc', or 'fok'",
+        [],
+        False,
+    ),
+    "trigger order_type not a string": (
+        _trigger(order_type=1),
+        None,
+        "order_type must be limit or market",
+        [],
+        False,
+    ),
+    "trigger type not a string": (
+        _trigger(trigger_type=1),
+        None,
+        "trigger_type must be stop_loss, take_profit, trailing_stop, twap, ladder, or pov",
+        [],
+        False,
+    ),
+    "trigger stp not a string": (
+        _trigger(self_trade_prevention_mode=1),
+        None,
+        "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        [],
+        False,
+    ),
+    "trigger source not a string": (
+        _trigger(trigger_price_source=1),
+        None,
+        "trigger_price_source must be last or index",
+        [],
+        False,
+    ),
+    "oco side not a string": (
+        _oco(side=1),
+        None,
+        "side must be buy or sell",
+        [],
+        False,
+    ),
+    "cancel side not a string": (
+        lambda: cancel_side_to_proto(1),
+        None,
+        "side must be buy or sell",
+        [],
+        False,
+    ),
+    "triggers.cancel_all side not a string": (
+        lambda: cancel_all_triggers_to_proto(side=1),  # type: ignore[arg-type]
+        None,
+        "side must be buy or sell",
+        [],
+        False,
+    ),
+    "modify behavior not a string": (
+        _modify(behavior=1),
+        None,
+        "behavior must be amend_or_replace, amend_only, or replace_only",
+        [],
+        False,
+    ),
+    "modify behavior not a string, checked first": (
+        lambda: check_modify_behavior(1),
+        None,
+        "behavior must be amend_or_replace, amend_only, or replace_only",
+        [],
+        False,
+    ),
+    "modify key OrderId(True)": (
+        _modify(key=OrderId(True)),  # type: ignore[arg-type]
+        None,
+        "order_id must be a base58 string or an integer ID",
+        [],
+        False,
+    ),
+    "modify key OrderId(1.5)": (
+        _modify(key=OrderId(1.5)),  # type: ignore[arg-type]
+        None,
+        "order_id must be a base58 string or an integer ID",
+        [],
+        False,
+    ),
+    "create struct side not a string": (
+        lambda: order_intent_from_request(
+            CreateOrderRequest(**{**LIMIT, "side": 1}),  # type: ignore[arg-type]
+            quantity_scale=8,
+        ),
+        None,
+        "side must be 'buy' or 'sell'",
+        [],
+        False,
+    ),
+    "attached leg order_type not a string": (
+        _risk("buy", {"take_profit": {"trigger_price": "110", "order_type": 1}}),
+        None,
+        "take_profit order_type must be 'market' or 'limit' (got 1)",
+        [],
+        False,
+    ),
+    "peg reference not a string": (
+        _limit(peg={"reference": 1}),
+        None,
+        "peg reference must be 'best_bid' or 'best_ask' (got 1)",
         [],
         False,
     ),
@@ -797,7 +1028,7 @@ ROWS: dict[str, Row] = {
     ),
     "trigger fee_asset not a string": (
         _trigger(fee_asset=1),
-        "ERROR_CODE_FEE_ASSET_INVALID",
+        None,
         "fee_asset must be quote or base",
         [],
         False,
@@ -807,6 +1038,47 @@ ROWS: dict[str, Row] = {
         "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
         "trigger_price_source mark is not supported on spot markets; use last or index",
         [("trigger.strategy.stop_loss.trigger_price_source", "defined_only")],
+        False,
+    ),
+    "twap mark source": (
+        _trigger(
+            trigger_type="twap",
+            trigger_price=None,
+            twap_duration_ms=60000,
+            twap_slice_interval_ms=1000,
+            trigger_price_source="mark",
+        ),
+        "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+        "trigger_price_source mark is not supported on spot markets; use last or index",
+        [],
+        False,
+    ),
+    "ladder mark source": (
+        _trigger(
+            trigger_type="ladder",
+            trigger_price=None,
+            ladder_price_min="90",
+            ladder_price_max="95",
+            ladder_levels=2,
+            trigger_price_source="mark",
+        ),
+        "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+        "trigger_price_source mark is not supported on spot markets; use last or index",
+        [],
+        False,
+    ),
+    "pov mark source": (
+        _trigger(
+            trigger_type="pov",
+            trigger_price=None,
+            limit_price="90",
+            pov_participation_rate_bps=500,
+            pov_duration_ms=60000,
+            trigger_price_source="mark",
+        ),
+        "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+        "trigger_price_source mark is not supported on spot markets; use last or index",
+        [],
         False,
     ),
     "trigger unknown source": (
@@ -1021,6 +1293,13 @@ ROWS: dict[str, Row] = {
         [],
         False,
     ),
+    "oco stp label": (
+        _oco(self_trade_prevention_mode="never"),
+        "ERROR_CODE_INVALID_STP_MODE",
+        "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        [],
+        False,
+    ),
     "oco stp decrement": (
         _oco(self_trade_prevention_mode="decrement"),
         "ERROR_CODE_STP_MODE_NOT_ALLOWED",
@@ -1088,19 +1367,66 @@ def test_the_single_file_builders_carry_the_same_code(
 
 
 _CREDS = make_test_credentials()
-_SPOT_CONFIG = {
-    "pairs": [
-        {
-            "symbol": "BTC-USDT",
-            "symbol_id": 1,
-            "base_asset": "BTC",
-            "base_quantity_scale": 8,
-            "quote_quantity_scale": 6,
-            "reference_price_scale": 2,
-        }
-    ],
-    "assets": [{"asset": "BTC", "market_data_volume_scale": 8}],
-}
+
+
+def test_a_rule_codes_only_its_own_field_and_rule() -> None:
+    """A refusal is coded only when its message is exactly the field's rule."""
+    when = pure._sdk["_when"]
+
+    def refuse(message: str) -> None:
+        raise ValueError(message)
+
+    rule = ("qty must be positive", "ERROR_CODE_BAD_QTY", "order.base_qty_scaled", "positive")
+    with pytest.raises(ValueError) as caught:
+        when(*rule, refuse, "display_qty must be positive")
+    assert getattr(caught.value, "code", None) is None
+    with pytest.raises(ValueError) as caught:
+        when(*rule, refuse, "qty must be positive")
+    assert getattr(caught.value, "code", None) == "ERROR_CODE_BAD_QTY"
+
+
+def test_a_zero_batch_cancel_sub_account_is_refused_by_one_helper() -> None:
+    """One builder makes the coded refusal; the SDK does not read its message."""
+    helper = pure._sdk["_batch_cancel_subaccount_id"]
+    for value in (0, "1", "11"):
+        with pytest.raises(ValueError) as caught:
+            helper(value)
+        assert str(caught.value) == "sub_account_id must be a non-zero ID, not 0"
+        assert getattr(caught.value, "code", None) == "ERROR_CODE_INVALID_ARGUMENT"
+    assert helper("2") == 1
+    with pytest.raises(ValueError) as caught:
+        helper("0OO")
+    assert getattr(caught.value, "code", None) is None
+
+
+def test_the_single_file_builders_code_an_unknown_symbol_only_with_a_market() -> None:
+    key = pure.ClientOrderId("cid-1")
+    with pytest.raises(ValueError) as caught:
+        pure.orders.cancel(key=key, symbol="NOPE-USDT")
+    assert getattr(caught.value, "code", None) is None
+    with pytest.raises(ValueError) as caught:
+        pure.orders.cancel(MARKET, key=key, symbol="NOPE-USDT")
+    assert getattr(caught.value, "code", None) == "ERROR_CODE_UNKNOWN_SYMBOL"
+
+
+async def test_the_client_leaves_an_unknown_symbol_uncoded_without_catalogs(
+    httpserver: HTTPServer,
+) -> None:
+    httpserver.expect_request("").respond_with_data("{}", status=500)
+    client = AsyncPolyester(
+        api_url=httpserver.url_for("").rstrip("/"),
+        api_key_id=_CREDS.key_id,
+        api_private_key=_CREDS.private_key,
+        hydrate_catalogs=False,
+    )
+    async with client:
+        with pytest.raises(PolyesterValidationError) as caught:
+            await client.orders.create(
+                symbol="NOPE-USDT", side="buy", order_type="limit", qty="0.01", price="1"
+            )
+    assert caught.value.code is None
+    assert str(caught.value).startswith("Unknown symbol 'NOPE-USDT'")
+    assert httpserver.log == []
 
 
 @pytest.mark.parametrize(
@@ -1110,25 +1436,51 @@ _SPOT_CONFIG = {
             # A local server only. The dry_run under test is not a bool, so these
             # three never pass dry_run=True: each is refused before sending.
             lambda c: c.orders.cancel_all(dry_run="y"),  # not dry_run=True: refused
-            "ERROR_CODE_DRY_RUN_INVALID",
+            None,
             "dry_run must be a bool",
         ),
         (
             lambda c: c.orders.cancel_all(dry_run=2),  # not dry_run=True: refused
-            "ERROR_CODE_DRY_RUN_INVALID",
+            None,
+            "dry_run must be a bool",
+        ),
+        (
+            lambda c: c.orders.cancel_all(dry_run=1),  # not dry_run=True: refused
+            None,
             "dry_run must be a bool",
         ),
         (
             lambda c: c.triggers.cancel_all(dry_run="y"),  # not dry_run=True: refused
-            "ERROR_CODE_DRY_RUN_INVALID",
+            None,
             "dry_run must be a bool",
         ),
         (
             lambda c: c.triggers.create(
                 symbol="BTC-USDT", trigger_type="stop_loss", side=1, qty="0.002", trigger_price="90"
             ),
-            "ERROR_CODE_INVALID_SIDE",
+            None,
             "side must be buy or sell",
+        ),
+        (
+            lambda c: c.orders.create(
+                symbol="NOPE-USDT", side="buy", order_type="limit", qty="0.01", price="1"
+            ),
+            "ERROR_CODE_UNKNOWN_SYMBOL",
+            "Unknown symbol 'NOPE-USDT'; call get_spot_config first or pass symbol_id",
+        ),
+        (
+            lambda c: c.orders.create(
+                symbol="BTC-USDT", side="buy", order_type="market", qty="0.01", price="0"
+            ),
+            None,
+            MARKET_PRICE,
+        ),
+        (
+            lambda c: c.orders.create(
+                symbol="BTC-USDT", side="buy", order_type="limit", qty="0.01"
+            ),
+            "ERROR_CODE_BAD_PRICE",
+            "limit orders require price",
         ),
         (
             lambda c: c.orders.create(
@@ -1151,8 +1503,12 @@ _SPOT_CONFIG = {
     ids=[
         "cancel_all dry_run 'y'",
         "cancel_all dry_run 2",
+        "cancel_all dry_run 1",
         "triggers.cancel_all dry_run 'y'",
         "triggers.create side 1",
+        "orders.create unknown symbol",
+        "orders.create market price 0",
+        "orders.create limit without price",
         "orders.create bps 0",
         "triggers.batch_cancel sub_account_id 0",
         "triggers.batch_cancel account '1'",
@@ -1174,7 +1530,7 @@ async def test_the_client_refuses_before_sending(
         api_private_key=_CREDS.private_key,
         hydrate_catalogs=False,
     )
-    client.catalogs.hydrate_spot_config(_SPOT_CONFIG)
+    client.catalogs.hydrate_spot_config(SPOT_CONFIG)
     async with client:
         with pytest.raises(PolyesterValidationError) as caught:
             await send(client)

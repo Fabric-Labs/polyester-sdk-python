@@ -598,12 +598,19 @@ A refusal the SDK makes before sending, on the orders and triggers calls, is
 for example `ERROR_CODE_MAX_SLIPPAGE_INVALID` for a market order's
 `max_slippage_bps` of 0, `ERROR_CODE_INVALID_CLIENT_ORDER_ID` for a client
 order ID that is too long, `ERROR_CODE_BATCH_TOO_LARGE` for a batch over its
-limit, or `ERROR_CODE_INVALID_SIDE` for a side label that names no side. Where
+limit, or `ERROR_CODE_INVALID_SIDE` for a side string that names no side. Where
 the refusal names one field, `violations` holds it, with its path in the
 request and a rule ID (`order.market_ioc.max_slippage_bps` / `range`). A value
 of the wrong type, and a check the contract gives no code for, raise it with
 no `code`; an order given as keywords or a mapping with a field of the wrong
 type is refused as `Invalid orders.create request: <field>`.
+
+A limit order requires `price`: without one, create, preview and batch create
+raise `ERROR_CODE_BAD_PRICE` (`limit orders require price`, violation
+`order.limit_gtc.price_ticks` / `positive`, or that of its time in force). A
+market order takes none: any `price` on it raises `price is not valid for
+market orders; use market_client_ref_price for a reservation reference`, with
+no `code`, before the price is read.
 
 Attached take-profit / stop-loss use the same friendly keys as the read
 model (`trigger_price`, `trigger_price_source`, `order_type`, `limit_price`). Child execution is
@@ -1821,7 +1828,9 @@ after creating the client; there is no need to call `wait_for_catalogs()`
 first. If the load failed, the method raises `PolyesterCatalogHydrationError`,
 whose `__cause__` is the failure; create a new client to load the catalogs
 again. A symbol the loaded catalogs don't know raises
-`PolyesterValidationError` ("Unknown symbol"). A method that takes both
+`PolyesterValidationError` ("Unknown symbol", code
+`ERROR_CODE_UNKNOWN_SYMBOL`); with no catalog loaded the same refusal has no
+`code`. A method that takes both
 `symbol` and `symbol_id` needs the loaded catalogs to show that they name one
 market: a name the catalog maps to another market, or a name it doesn't know
 paired with an ID it does, raises `PolyesterValidationError` (`... symbol

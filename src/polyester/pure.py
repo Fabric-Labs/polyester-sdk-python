@@ -110,6 +110,7 @@ def polyester(
   _ICEBERG_NOT_ALLOWED = "ERROR_CODE_ICEBERG_NOT_ALLOWED"
   _ICEBERG_DISPLAY_INVALID = "ERROR_CODE_ICEBERG_DISPLAY_INVALID"
   _INVALID_PEG = "ERROR_CODE_INVALID_PEG"
+  _INVALID_ARGUMENT = "ERROR_CODE_INVALID_ARGUMENT"
   _GRID_RULES = {
     _QTY_STEP_SIZE: ("step_size", "quantity does not align with the pair step size"),
     _PRICE_TICK_SIZE: ("tick_size", "price does not align with the pair tick size"),
@@ -178,19 +179,25 @@ def polyester(
         _tag(exc, code)
       raise
 
-  # fn(*args), with code and path's rule on a refusal of its own that says
-  # tail, such as " positive"; any other refusal is raised as it is.
-  def _when(tail, code, path, rule, fn, *args):
+  # fn(*args), with code and path's rule on the one refusal whose message is
+  # exactly message, the field's rule; any other refusal is raised as it is.
+  def _when(message, code, path, rule, fn, *args):
     try:
       return fn(*args)
     except ValueError as exc:
-      if tail not in str(exc) or getattr(exc, "code", None) is not None:
+      if str(exc) != message or getattr(exc, "code", None) is not None:
         raise
-      raise _verr(str(exc), code, path, rule) from None
+      raise _verr(message, code, path, rule) from None
 
-  # An order's price or quantity at path: off the pair's grid is grid, not positive is code.
-  def _order_amount(grid, code, path, fn, *args):
-    return _when(" positive", code, path, "positive", _grid, grid, path, fn, *args)
+  # An order's price or quantity, field, at path: off the pair's grid is grid,
+  # not positive is code.
+  def _order_amount(grid, code, path, field, fn, *args):
+    return _when(f"{field} must be positive", code, path, "positive", _grid, grid, path, fn, *args)
+
+  # A refusal of a label: one that is a string naming nothing carries code; a
+  # value of another type carries none.
+  def _label_err(value, message, code):
+    return _err(message, code if isinstance(value, str) else None)
 
   # A refusal with code and, when path is given, its one field violation.
   def _verr(message, code, path=None, rule=None):
@@ -407,7 +414,8 @@ def polyester(
       text = _B58[digit] + text
     return text or "1"
 
-  def _parse_id(value, label):
+  # zero: the code a value that decodes to 0 is refused with, if any.
+  def _parse_id(value, label, zero=None):
     if isinstance(value, bool) or not isinstance(value, (int, str)):
       raise _err(f"{label} must be a base58 string or an integer ID")
     if isinstance(value, int):
@@ -430,18 +438,23 @@ def polyester(
         raise _err(f"{label} exceeds uint64 range")
     if _encode_id(parsed) != value:
       if parsed == 0:
-        raise _err(f"{label} must be a non-zero ID, not 0")
+        raise _err(f"{label} must be a non-zero ID, not 0", zero)
       raise _err(
         f"{label} must be a public ID in canonical form, as the SDK writes it "
         "(no leading 1); use the ID as the SDK or the app shows it, or pass the integer"
       )
     return parsed
 
-  def _id_to_int(value, label="id"):
-    parsed = _parse_id(value, label)
+  def _id_to_int(value, label="id", zero=None):
+    parsed = _parse_id(value, label, zero)
     if parsed == 0:
-      raise _err(f"{label} must be a non-zero ID, not 0")
+      raise _err(f"{label} must be a non-zero ID, not 0", zero)
     return parsed
+
+  # A batch trigger cancel's explicit sub-account: one that decodes to 0 names
+  # no account there, and is INVALID_ARGUMENT.
+  def _batch_cancel_subaccount_id(value):
+    return _id_to_int(value, "sub_account_id", _INVALID_ARGUMENT)
 
   def _str(value, field):
     if not isinstance(value, str):
@@ -795,7 +808,9 @@ def polyester(
         return resolved
     if symbol is None:
       raise _err(f"{label} requires symbol or symbol_id")
-    raise _err(f"Unknown symbol {symbol!r}; call get_spot_config first or pass symbol_id", _UNKNOWN_SYMBOL)
+    # UNKNOWN_SYMBOL only when a catalog was read and has no such pair.
+    code = _UNKNOWN_SYMBOL if lookup is not None else None
+    raise _err(f"Unknown symbol {symbol!r}; call get_spot_config first or pass symbol_id", code)
 
   def _symbol_id_for(market, symbol, symbol_id, label):
     if symbol is None and symbol_id is None:
@@ -882,15 +897,15 @@ def polyester(
         f"{field} mark is not supported on spot markets; use last or index", _SOURCE_UNSUPPORTED, path, "defined_only"
       )
     if key not in _PRICE_SOURCES:
-      raise _verr(f"{field} must be last or index", _SOURCE_UNSUPPORTED, path, "defined_only")
+      message = f"{field} must be last or index"
+      raise _verr(message, _SOURCE_UNSUPPORTED, path, "defined_only") if isinstance(value, str) else _err(message)
     return _PRICE_SOURCES[key]
 
   def _stp_mode(value):
     key = value.lower() if isinstance(value, str) else ""
     if key not in _STP_MODES:
-      raise _err(
-        "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement", _INVALID_STP_MODE
-      )
+      message = "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement"
+      raise _label_err(value, message, _INVALID_STP_MODE)
     return _STP_MODES[key]
 
   _CREATE_ORDER_FIELDS = (
@@ -943,11 +958,11 @@ def polyester(
     if symbol is None and symbol_id is None:
       raise _err("orders.create requires symbol or symbol_id")
     if side not in _SIDES:
-      raise _err("side must be 'buy' or 'sell'", _INVALID_SIDE)
+      raise _label_err(side, "side must be 'buy' or 'sell'", _INVALID_SIDE)
     if order_type not in _ORDER_TYPES:
-      raise _err("order_type must be 'limit' or 'market'", _INVALID_ORDER_TYPE)
+      raise _label_err(order_type, "order_type must be 'limit' or 'market'", _INVALID_ORDER_TYPE)
     if tif is not None and tif not in _TIFS:
-      raise _err(f"tif must be one of '{_TIF_VALUES}'", _INVALID_TIF)
+      raise _label_err(tif, f"tif must be one of '{_TIF_VALUES}'", _INVALID_TIF)
     qty, debit, proceeds = [request.get(k) for k in ("qty", "max_quote_debit", "quote_proceeds")]
     if len([size for size in (qty, debit, proceeds) if size is not None]) != 1:
       raise _err("orders.create requires exactly one of qty, max_quote_debit or quote_proceeds")
@@ -963,7 +978,7 @@ def polyester(
       scale = _codec_scale(qty, quantity_scale)
       path = "order.base_qty_scaled"
       intent["baseQtyScaled"] = str(
-        _order_amount(_QTY_STEP_SIZE, _BAD_QTY, path, _resolve_qty_scaled, qty, scale, "qty", symbol, symbol_id)
+        _order_amount(_QTY_STEP_SIZE, _BAD_QTY, path, "qty", _resolve_qty_scaled, qty, scale, "qty", symbol, symbol_id)
       )
     else:
       field = "max_quote_debit" if debit is not None else "quote_proceeds"
@@ -972,7 +987,7 @@ def polyester(
           f"quote quantity scale is required for {field}; await client.wait_for_catalogs() or pass quote_quantity_scale"
         )
       scaled = _when(
-        " positive",
+        f"{field} must be positive",
         _BAD_QTY,
         f"order.{field}_scaled",
         "positive",
@@ -997,10 +1012,13 @@ def polyester(
       intent["selfTradePreventionMode"] = _stp_mode(request["self_trade_prevention_mode"])
     price, price_ticks = request.get("price"), None
     if price is not None:
+      # A market order takes no price, whatever its value: refused before it is read.
+      if order_type == "market":
+        raise _err("price is not valid for market orders; use market_client_ref_price for a reservation reference")
       execution = {"gtd": "limit_gtd", "ioc": "limit_ioc", "fok": "limit_fok"}.get(tif, "limit_gtc")
       path = f"order.{execution}.price_ticks"
       price_ticks = _order_amount(
-        _PRICE_TICK_SIZE, _BAD_PRICE, path, _resolve_price_ticks, price, "price", symbol, True
+        _PRICE_TICK_SIZE, _BAD_PRICE, path, "price", _resolve_price_ticks, price, "price", symbol, True
       )
     tif = tif or "gtc"
     expires_at = request.get("expires_at")
@@ -1027,8 +1045,6 @@ def polyester(
         raise _err(f"tif='{request['tif']}' is only valid for limit orders", _INVALID_TIF)
       if post_only:
         raise _err("post_only is only valid for limit GTC or GTD orders", _POST_ONLY_LIMIT_ONLY)
-      if price is not None:
-        raise _err(f"price is not valid for market orders; use {name} for a reservation reference")
       market = {}
       if ref is not None:
         s = isinstance(ref, str) and ref.strip() or ""
@@ -1042,21 +1058,16 @@ def polyester(
       # Out of range, either is MAX_SLIPPAGE_INVALID; one that is not an integer is refused as such.
       path = "order.market_ioc.max_slippage_"
       if slip_ticks is not None:
+        slip = "max_slippage_ticks"
         ticks = _when(
-          " positive", _MAX_SLIPPAGE_INVALID, path + "ticks", "positive", _tick_count, slip_ticks, "max_slippage_ticks"
+          f"{slip} must be positive", _MAX_SLIPPAGE_INVALID, path + "ticks", "positive", _tick_count, slip_ticks, slip
         )
         market["maxSlippageTicks"] = str(ticks)
       elif slip_bps is not None:
+        most = _max_slippage_bps_for_side(side)
+        message = f"max_slippage_bps must be between 1 and {most}"
         market["maxSlippageBps"] = _when(
-          " between",
-          _MAX_SLIPPAGE_INVALID,
-          path + "bps",
-          "range",
-          _bps,
-          slip_bps,
-          "max_slippage_bps",
-          False,
-          _max_slippage_bps_for_side(side),
+          message, _MAX_SLIPPAGE_INVALID, path + "bps", "range", _bps, slip_bps, "max_slippage_bps", False, most
         )
       intent["marketIoc"] = market
     else:
@@ -1064,7 +1075,9 @@ def polyester(
         raise _err("max_slippage_ticks and max_slippage_bps are only valid for market orders")
       if ref is not None:
         raise _err(f"{name} is only valid for market orders")
-      body = _put({}, "priceTicks", str(price_ticks) if price_ticks is not None else "")
+      if price_ticks is None:
+        raise _verr("limit orders require price", _BAD_PRICE, f"order.limit_{tif}.price_ticks", "positive")
+      body = {"priceTicks": str(price_ticks)}
       if tif in ("gtc", "gtd"):
         _put(body, "postOnly", bool(post_only))
         if tif == "gtd":
@@ -1106,7 +1119,8 @@ def polyester(
     reference = value["reference"]
     key = reference.strip().lower() if isinstance(reference, str) else ""
     if key not in _PEG_REFERENCES:
-      raise _peg_err(f"peg reference must be 'best_bid' or 'best_ask' (got {reference!r})")
+      message = f"peg reference must be 'best_bid' or 'best_ask' (got {reference!r})"
+      raise _peg_err(message) if isinstance(reference, str) else _err(message)
     offset = _first(value, _peg_offset, "offset_increments")
     return _put({"reference": _PEG_REFERENCES[key]}, "offsetIncrements", str(offset) if offset else "")
 
@@ -1147,7 +1161,9 @@ def polyester(
     label = str(order_type).strip().lower()
     if label in ("market", "market_ioc", "limit", "limit_gtc"):
       return "market" if label[0] == "m" else "limit"
-    raise _err(f"{field} order_type must be 'market' or 'limit' (got {order_type!r})", _INVALID_ORDER_TYPE)
+    raise _label_err(
+      order_type, f"{field} order_type must be 'market' or 'limit' (got {order_type!r})", _INVALID_ORDER_TYPE
+    )
 
   def _risk_child_friendly(data, field, symbol, path, price_code):
     if (_first(data, lambda v: _child_kind(v, field), "order_type") or "market") == "market":
@@ -1380,7 +1396,7 @@ def polyester(
   def _require_order_key(key, op):
     if _is(key, "order_id"):
       if key.value is None or isinstance(key.value, str) and not key.value.strip():
-        raise _err(f"{op} requires a non-empty OrderId", _INVALID_ORDER_ID)
+        raise _label_err(key.value, f"{op} requires a non-empty OrderId", _INVALID_ORDER_ID)
       return key
     if _is(key, "client_order_id"):
       if not _str(key.value, "client_order_id").strip():
@@ -1391,7 +1407,9 @@ def polyester(
   def _order_key(key, op):
     key = _require_order_key(key, op)
     if _is(key, "order_id"):
-      return {"orderId": str(_coded(_INVALID_ORDER_ID, _id_to_int, key.value, "order_id"))}
+      # An ID of another type is refused as such, with no code.
+      typed = isinstance(key.value, (int, str)) and not isinstance(key.value, bool)
+      return {"orderId": str(_coded(_INVALID_ORDER_ID if typed else None, _id_to_int, key.value, "order_id"))}
     return {"clientOrderId": _required_client_id(key.value, "client_order_id")}
 
   def _non_positive_error(field):
@@ -1467,7 +1485,9 @@ def polyester(
     if behavior is not None:
       name = behavior.lower() if isinstance(behavior, str) else ""
       if name not in _MODIFY_BEHAVIORS:
-        raise _err("behavior must be amend_or_replace, amend_only, or replace_only", _INVALID_MODIFY_BEHAVIOR)
+        raise _label_err(
+          behavior, "behavior must be amend_or_replace, amend_only, or replace_only", _INVALID_MODIFY_BEHAVIOR
+        )
       request["behavior"] = _MODIFY_BEHAVIORS[name]
     _put(request, "newClientOrderId", _optional_client_id(new_client_order_id, "new_client_order_id", trim=False))
     if risk is not None:
@@ -1477,9 +1497,8 @@ def polyester(
   def _trigger_type_key(trigger_type):
     key = trigger_type.lower().replace("-", "_") if isinstance(trigger_type, str) else ""
     if key not in _TRIGGER_TYPES:
-      raise _err(
-        "trigger_type must be stop_loss, take_profit, trailing_stop, twap, ladder, or pov", _INVALID_TRIGGER_TYPE
-      )
+      message = "trigger_type must be stop_loss, take_profit, trailing_stop, twap, ladder, or pov"
+      raise _label_err(trigger_type, message, _INVALID_TRIGGER_TYPE)
     return key
 
   def _market_slippage(slip_ticks, slip_bps, max_bps):
@@ -1552,11 +1571,11 @@ def polyester(
     if symbol_id <= 0:
       raise _err("create trigger requires a resolved symbol_id")
     kind = _trigger_type_key(trigger_type)
-    side = side.lower() if isinstance(side, str) else ""
+    label, side = side, side.lower() if isinstance(side, str) else ""
     if side not in ("buy", "sell"):
-      raise _err("side must be buy or sell", _INVALID_SIDE)
+      raise _label_err(label, "side must be buy or sell", _INVALID_SIDE)
     if order_type is not None and not isinstance(order_type, str):
-      raise _err("order_type must be limit or market", _INVALID_ORDER_TYPE)
+      raise _err("order_type must be limit or market")
     if kind in ("ladder", "pov"):
       # A ladder places limit GTC orders only, a pov limit IOC: any other type is refused.
       if order_type is not None and order_type.lower() != "limit":
@@ -1598,7 +1617,7 @@ def polyester(
         _LIMIT_CHILD_SLIPPAGE_SET if kind == "twap" else None,
       )
     if tif is not None and (not isinstance(tif, str) or tif.lower() not in ("gtc", "ioc", "fok")):
-      raise _err("tif must be one of 'gtc', 'ioc', or 'fok'", _INVALID_TIF)
+      raise _label_err(tif, "tif must be one of 'gtc', 'ioc', or 'fok'", _INVALID_TIF)
     tif = tif.lower() if tif is not None else None
     # A market child and a trailing stop execute IOC: they take ioc or no tif.
     if kind == "pov":
@@ -1621,15 +1640,15 @@ def polyester(
     if fee_asset is not None:
       fee = fee_asset.lower() if isinstance(fee_asset, str) else ""
       if fee not in _FEE_ASSETS:
-        raise _err("fee_asset must be quote or base", _FEE_ASSET_INVALID)
+        raise _label_err(fee_asset, "fee_asset must be quote or base", _FEE_ASSET_INVALID)
       if side == "sell" and fee != "quote":
         raise _err("a sell trigger must use fee_asset=quote", _FEE_ASSET_NOT_ALLOWED)
       intent["feeAsset"] = _FEE_ASSETS[fee]
     if self_trade_prevention_mode is not None:
       intent["selfTradePreventionMode"] = _stp_mode(self_trade_prevention_mode)
-    source = _price_source(
-      trigger_price_source, "trigger_price_source", f"trigger.strategy.{kind}.trigger_price_source"
-    )
+    # TWAP, ladder and POV have no source field to name.
+    path = f"trigger.strategy.{kind}.trigger_price_source" if kind not in ("twap", "ladder", "pov") else None
+    source = _price_source(trigger_price_source, "trigger_price_source", path)
     if source and kind in ("twap", "ladder", "pov"):
       raise _err("trigger_price_source applies to stop_loss, take_profit and trailing_stop only")
     if kind in ("stop_loss", "take_profit"):
@@ -1884,9 +1903,9 @@ def polyester(
   ):
     if symbol_id <= 0:
       raise _err("create OCO requires a resolved symbol_id")
-    side = side.lower() if isinstance(side, str) else ""
+    label, side = side, side.lower() if isinstance(side, str) else ""
     if side not in ("buy", "sell"):
-      raise _err("side must be buy or sell", _INVALID_SIDE)
+      raise _label_err(label, "side must be buy or sell", _INVALID_SIDE)
     qty_scaled = _coded(_TRIGGER_QTY_INVALID, _resolve_qty_scaled, qty, quantity_scale, "qty", symbol, symbol_id)
     intent = {"symbolId": symbol_id, "side": _SIDES[side], "qtyScaled": str(qty_scaled)}
     if client_list_id is not None:

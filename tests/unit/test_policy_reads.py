@@ -96,7 +96,7 @@ async def test_list_subaccount_policies_sends_no_sub_account_when_none_is_select
     assert result.policies[0] == SubaccountPolicy(
         id=format_id(POLICY_ID),
         name="desk",
-        actions=["READ_API_POLICIES"],
+        actions=["read_api_policies"],
         max_open_orders=5,
         revision=3,
     )
@@ -165,7 +165,7 @@ async def test_list_api_policies_sends_no_key_when_none_is_named() -> None:
     assert isinstance(result, ApiPoliciesList)
     assert result.policies == [
         ApiPolicy(
-            id=format_id(POLICY_ID), name="bot", actions=["READ_SUBACCOUNT_POLICIES"], revision=2
+            id=format_id(POLICY_ID), name="bot", actions=["read_subaccount_policies"], revision=2
         )
     ]
 

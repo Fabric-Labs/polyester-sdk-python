@@ -104,7 +104,9 @@ def test_sell_conditional_market_child_rejects_10000_bps(trigger_type: str) -> N
 @pytest.mark.parametrize("side", ["buy", "sell"])
 def test_standalone_trailing_stop_rejects_10000_bps(side: str) -> None:
     assert _trigger("trailing_stop", side, max_slippage_bps=9_999).trigger.trailing_stop
-    with pytest.raises(PolyesterValidationError, match=CAP_ERROR):
+    # As the exchange answers it: below 10000, by the stop's side.
+    message = f"max_slippage_bps must be below 10000 for a {side.upper()} trailing stop"
+    with pytest.raises(PolyesterValidationError, match=f"^{message}$"):
         _trigger("trailing_stop", side, max_slippage_bps=10_000)
 
 

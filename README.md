@@ -2110,12 +2110,18 @@ trailing stop takes no `limit_price`. Before sending, `triggers.create` raises
 `PolyesterValidationError` with `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` for a
 buy trailing stop whose `limit_price` is left out or zero (violation
 `trigger.strategy.trailing_stop.limit_price_ticks` / `buy_required`),
-`ERROR_CODE_BAD_PRICE` for one below `activation_price`, and
-`ERROR_CODE_TRAILING_CHILD_NOT_MARKET` for a sell trailing stop given a
-`limit_price` (`sell_unset`) or `order_type="limit"`. Every trailing stop,
-standalone or attached to an order, takes `max_slippage_bps` from 1 to 9999;
+`ERROR_CODE_BAD_PRICE` for one below `activation_price` (violation
+`buy_at_least_activation` on the same path), and, as the exchange answers it,
+`ERROR_CODE_BAD_PRICE` for a sell trailing stop given a `limit_price`
+(`sell_unset`). A sell trailing stop given `order_type="limit"` raises
+`ERROR_CODE_TRAILING_CHILD_NOT_MARKET`. Every trailing stop, standalone or
+attached to an order, takes `max_slippage_bps` from 1 to 9999;
 `triggers.create` and an order's attached trailing stop raise
-`ERROR_CODE_MAX_SLIPPAGE_INVALID` for 10000 or more. A standalone
+`ERROR_CODE_MAX_SLIPPAGE_INVALID` for 10000 or more. For a standalone
+trailing stop's 10000, as the exchange answers it, the message is
+`max_slippage_bps must be below 10000 for a SELL trailing stop` (or `BUY`)
+with the violation `trigger.strategy.trailing_stop.max_slippage_bps` /
+`sell_below_10000` (or `buy_below_10000`). A standalone
 trailing stop's `trailing_distance_bps` is 1 to 10000 to buy and 1 to 9999 to
 sell (at 100% a sell's trigger price would be zero): `triggers.create` refuses
 a sell's 10000 before sending with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.

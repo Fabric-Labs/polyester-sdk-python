@@ -185,7 +185,7 @@ def test_trigger_slippage_bps_cap() -> None:
         trailing_distance_bps=100,
         max_slippage_bps=9999,
     )
-    with pytest.raises(PolyesterValidationError, match="1 and 9999"):
+    with pytest.raises(PolyesterValidationError, match="below 10000 for a SELL trailing stop"):
         create_trigger_to_proto(
             symbol="BTC-USDT",
             symbol_id=1,

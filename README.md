@@ -2183,10 +2183,12 @@ positive on a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
 `buy_required`; below the activation price on an order that does not buy
 `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A maximum that does not
 parse, is finer than the price tick or is beyond int64 keeps its own error, on
-every side. `modify` sends a positive maximum as given: it does
-not know the order's side, so the server applies the side rule and answers
-`ERROR_CODE_BAD_PRICE` with no violation. It refuses one that is not positive
-before sending: below zero with `ERROR_CODE_VALIDATION_ERROR`
+every side. `modify` refuses a positive maximum below an `activation_price`
+given with it before sending, with `ERROR_CODE_BAD_PRICE` /
+`buy_at_least_activation`. Otherwise it sends a positive maximum as given: it
+does not know the order's side, so the server applies the side rule and
+answers `ERROR_CODE_BAD_PRICE` with no violation. It refuses one that is not
+positive before sending: below zero with `ERROR_CODE_VALIDATION_ERROR`
 (`new_attached_risk.trailing_stop.limit_price_ticks` / `int64.gt`), as the
 server's request validation does; zero, which the server reads as no maximum,
 with no code and no violation.

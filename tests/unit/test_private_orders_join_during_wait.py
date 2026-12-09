@@ -23,6 +23,7 @@ import pytest
 import pytest_asyncio
 
 from polyester import PolyesterAuthError
+from polyester.codecs.scalars import format_id
 from polyester.models import (
     PrivateOrdersConnected,
     PrivateOrdersDisconnected,
@@ -34,6 +35,7 @@ from polyester.realtime.client import AsyncSubscription
 from polyester.realtime.private_orders import PrivateOrderStream, private_ws_url
 from tests.unit.test_private_orders_reconnect_pacing import RefusingServer
 from tests.unit.test_private_orders_stream import (
+    ACCOUNT_B,
     ACCOUNT_B58,
     FakeConnection,
     Tokens,
@@ -295,8 +297,71 @@ async def test_a_subscribe_after_every_consumer_left_keeps_the_backoff(
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
 
 
+async def test_a_new_account_subscribed_during_the_wait_returns_at_once_and_outlasts_a_refusal(
+    server: RefusingServer, stream: PrivateOrderStream, clock: FakeClock
+) -> None:
+    first, conn = await connected(server, stream)
+    await refused_for_an_hour(server, clock, first, conn)
+
+    other = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    await turns()
+    assert other.done()
+    joined = other.result()
+
+    # The reconnect is refused again: the new account's subscription stays,
+    # since nothing waits on it in subscribe, and is subscribed on the reconnect.
+    server.refuse(503, {"Retry-After": str(int(HOUR))})
+    clock.advance(HOUR)
+    assert isinstance(await next_event(first), PrivateOrdersError)
+    await until_waiting(clock)
+    assert clock.waiting() == [HOUR]
+    assert joined.is_alive
+
+    clock.advance(HOUR)
+    conn = await server.next_connection()
+    await conn.expect("auth")
+    assert (await conn.confirm("s2")).cursor == "c1"
+    await conn.confirm("s3")
+    assert isinstance(await next_event(first), PrivateOrdersConnected)
+    assert isinstance(await next_event(joined), PrivateOrdersConnected)
+
+
 def first_order_id() -> str:
     """The order ID the one-order view carries."""
-    from polyester.codecs.scalars import format_id
-
     return format_id(1)
+
+
+@pytest.mark.parametrize(("up_for", "next_step"), [(10.0, MIN_JITTER_FIRST), (1.0, 1.0)])
+async def test_a_connection_every_consumer_leaves_resets_the_backoff_only_once_stable(
+    server: RefusingServer,
+    stream: PrivateOrderStream,
+    clock: FakeClock,
+    up_for: float,
+    next_step: float,
+) -> None:
+    first, conn = await connected(server, stream)
+    # A reconnect after the first backoff step: the next step would be 1 s.
+    await conn.close(1001)
+    assert isinstance(await next_event(first), PrivateOrdersDisconnected)
+    await until_waiting(clock)
+    clock.advance(MIN_JITTER_FIRST)
+    second = await server.next_connection()
+    await second.expect("auth")
+    await second.confirm("s2")
+    assert isinstance(await next_event(first), PrivateOrdersConnected)
+
+    # Every consumer leaves while it is up; another subscribes, and its
+    # connection is dropped.
+    clock.advance(up_for)
+    await first.aclose()
+    again = asyncio.create_task(stream.subscribe(ACCOUNT_B58))
+    third = await server.next_connection()
+    await third.expect("auth")
+    await third.confirm("s3")
+    sub = await again
+    assert isinstance(await next_event(sub), PrivateOrdersConnected)
+    await third.close(1001)
+    assert isinstance(await next_event(sub), PrivateOrdersDisconnected)
+    await until_waiting(clock)
+    # Ten seconds up reset the backoff, as a close would have; one did not.
+    assert clock.waiting() == [next_step]

@@ -3355,7 +3355,12 @@ async with subscription:
 - `subscribe()` returns once the server confirmed the subscription; the first
   event is `PrivateOrdersConnected`. A failure before that raises (for
   example `PolyesterAuthError` for a refused token, or
-  `PolyesterRealtimeError` with `code == "FORBIDDEN"`).
+  `PolyesterRealtimeError` with `code == "FORBIDDEN"`). It never waits out a
+  reconnect delay: joining an account the server already confirmed, or
+  subscribing while the stream waits to reconnect, returns at once. Its first
+  event is still `PrivateOrdersConnected`, followed by the account's view for
+  a consumer that joins, when the stream resumes; a failure that ends the
+  subscription before then is raised from iteration.
 - Live events are shared: every subscription of the same account receives the
   same event objects, their lists and the `Order` models in them, nested
   `lineage` and risk models included. Treat them as read-only, and copy what
@@ -3394,7 +3399,10 @@ async with subscription:
   at 24 hours, or one second after it closes a connection with code 1013
   (try again later). A subscription token refused with `Retry-After` while
   the stream subscribes again on its connection is waited the same way. A
-  token refused for good (401 or 403) still ends the stream. A refusal
+  token refused for good (401 or 403) still ends the stream. The pacing is
+  the stream's, not its consumers': if every consumer leaves during a wait
+  and another subscribes, the next connect still waits out what is left of
+  it, and the backoff goes on from where it was. A refusal
   arrives as a `PrivateOrdersError` with `kind == "connection"` (the upgrade)
   or `"connection_token"`; its error carries
   `status_code` and `retry_after`, the delay as the server sent it.

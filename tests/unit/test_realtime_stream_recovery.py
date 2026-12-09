@@ -13,7 +13,7 @@ import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-import httpx
+import pyqwest
 import pytest
 import websockets
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -21,8 +21,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from polyester.auth import ApiKeyCredentials
 from polyester.errors import PolyesterAuthError, PolyesterRealtimeError, PolyesterRedirectError
 from polyester.realtime import Disconnected, Publication, Resumed
+from polyester.realtime.auth import TokenHTTP
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
+from tests.pyqwest_fake import FakeRequest, FakeTransport, fake_http, realtime_client
+from tests.pyqwest_fake import response as fake_response
 from tests.unit.test_server_unsubscribe import unsubscribe
 
 CHANNEL = "public:spot:trades:1:proto"
@@ -471,19 +474,19 @@ async def test_refused_token_on_reconnect_ends_the_subscription() -> None:
     channel = "private:ledger:transfers:2305843009213693953:proto"
     refusing = False
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/v1/rt/subscribe" and refusing:
-            return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
-        return httpx.Response(200, json={"token": "t"})
+    def respond(request: FakeRequest) -> pyqwest.Response:
+        if request.path == "/v1/rt/subscribe" and refusing:
+            return fake_response(403, json={"code": "permission_denied", "message": "no"})
+        return fake_response(200, json={"token": "t"})
 
     credentials = ApiKeyCredentials(
         key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
     )
     async with (
         HistoryServer() as server,
-        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+        fake_http(respond) as http,
     ):
-        rt = AsyncRealtimeClient(
+        rt = realtime_client(
             server.url, api_url="https://api.test", credentials=credentials, http=http
         )
         sub = await rt.subscribe_proto(channel, decode=lambda data: data)
@@ -721,12 +724,12 @@ async def test_managed_stream_reports_a_drop_closed_once() -> None:
     refusing = False
     refused = 0
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: FakeRequest) -> pyqwest.Response:
         nonlocal refused
-        if request.url.path == "/v1/rt/subscribe" and refusing:
+        if request.path == "/v1/rt/subscribe" and refusing:
             refused += 1
-            return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
-        return httpx.Response(200, json={"token": "t"})
+            return fake_response(403, json={"code": "permission_denied", "message": "no"})
+        return fake_response(200, json={"token": "t"})
 
     credentials = ApiKeyCredentials(
         key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
@@ -743,10 +746,10 @@ async def test_managed_stream_reports_a_drop_closed_once() -> None:
 
     async with (
         HistoryServer() as server,
-        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+        fake_http(respond) as http,
     ):
         server.keep_history(channel, "e1")
-        rt = AsyncRealtimeClient(
+        rt = realtime_client(
             server.url, api_url="https://api.test", credentials=credentials, http=http
         )
 
@@ -831,22 +834,22 @@ async def test_managed_stream_closes_again_after_a_recovered_resume() -> None:
     refusing = False
     refused = 0
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: FakeRequest) -> pyqwest.Response:
         nonlocal refused
-        if request.url.path == "/v1/rt/subscribe" and refusing:
+        if request.path == "/v1/rt/subscribe" and refusing:
             refused += 1
-            return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
-        return httpx.Response(200, json={"token": "t"})
+            return fake_response(403, json={"code": "permission_denied", "message": "no"})
+        return fake_response(200, json={"token": "t"})
 
     credentials = ApiKeyCredentials(
         key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
     )
     async with (
         HistoryServer() as server,
-        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+        fake_http(respond) as http,
     ):
         server.keep_history(channel, "e1")
-        rt = AsyncRealtimeClient(
+        rt = realtime_client(
             server.url, api_url="https://api.test", credentials=credentials, http=http
         )
         logged = LoggedStream(rt, channel)
@@ -937,24 +940,24 @@ async def test_managed_stream_whose_token_is_redirected_on_reconnect_ends() -> N
     redirecting = False
     redirected = 0
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: FakeRequest) -> pyqwest.Response:
         nonlocal redirected
-        if request.url.path == "/v1/rt/subscribe" and redirecting:
+        if request.path == "/v1/rt/subscribe" and redirecting:
             redirected += 1
-            return httpx.Response(
+            return fake_response(
                 307, headers={"Location": "https://elsewhere.invalid/v1/rt/subscribe"}
             )
-        return httpx.Response(200, json={"token": "t"})
+        return fake_response(200, json={"token": "t"})
 
     credentials = ApiKeyCredentials(
         key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
     )
     async with (
         HistoryServer() as server,
-        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+        fake_http(respond) as http,
     ):
         server.keep_history(channel, "e1")
-        rt = AsyncRealtimeClient(
+        rt = realtime_client(
             server.url, api_url="https://api.test", credentials=credentials, http=http
         )
         logged = LoggedStream(rt, channel)
@@ -972,10 +975,10 @@ async def test_managed_stream_whose_token_is_refused_during_its_first_fetch_fail
     channel = "private:ledger:transfers:2305843009213693953:proto"
     refusing = False
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/v1/rt/subscribe" and refusing:
-            return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
-        return httpx.Response(200, json={"token": "t"})
+    def respond(request: FakeRequest) -> pyqwest.Response:
+        if request.path == "/v1/rt/subscribe" and refusing:
+            return fake_response(403, json={"code": "permission_denied", "message": "no"})
+        return fake_response(200, json={"token": "t"})
 
     credentials = ApiKeyCredentials(
         key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
@@ -990,10 +993,10 @@ async def test_managed_stream_whose_token_is_refused_during_its_first_fetch_fail
 
     async with (
         HistoryServer() as server,
-        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http,
+        fake_http(respond) as http,
     ):
         server.keep_history(channel, "e1")
-        rt = AsyncRealtimeClient(
+        rt = realtime_client(
             server.url, api_url="https://api.test", credentials=credentials, http=http
         )
         stream = AsyncSnapshotThenStreamSubscription[str, bytes](
@@ -1048,31 +1051,31 @@ class HangingFetches:
                 await asyncio.sleep(0.005)
 
 
-def _token_api(state: dict[str, int]) -> httpx.MockTransport:
+def _token_api(state: dict[str, int]) -> FakeTransport:
     """A token API whose subscription token answer is ``state["status"]``:
     200 with a token, 403 refused or 307 redirected."""
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/v1/rt/subscribe":
+    def respond(request: FakeRequest) -> pyqwest.Response:
+        if request.path == "/v1/rt/subscribe":
             if state["status"] == 403:
-                return httpx.Response(403, json={"code": "permission_denied", "message": "no"})
+                return fake_response(403, json={"code": "permission_denied", "message": "no"})
             if state["status"] == 307:
-                return httpx.Response(
+                return fake_response(
                     307, headers={"Location": "https://elsewhere.invalid/v1/rt/subscribe"}
                 )
-        return httpx.Response(200, json={"token": "t"})
+        return fake_response(200, json={"token": "t"})
 
-    return httpx.MockTransport(respond)
+    return FakeTransport(respond)
 
 
 PRIVATE_CHANNEL = "private:ledger:transfers:2305843009213693953:proto"
 
 
-def _private_client(server: HistoryServer, http: httpx.AsyncClient) -> AsyncRealtimeClient:
+def _private_client(server: HistoryServer, http: TokenHTTP) -> AsyncRealtimeClient:
     credentials = ApiKeyCredentials(
         key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
     )
-    return AsyncRealtimeClient(
+    return realtime_client(
         server.url, api_url="https://api.test", credentials=credentials, http=http
     )
 
@@ -1083,7 +1086,7 @@ async def test_managed_stream_whose_token_is_redirected_during_its_first_fetch_f
     state = {"status": 200}
     async with (
         HistoryServer() as server,
-        httpx.AsyncClient(transport=_token_api(state)) as http,
+        fake_http(_token_api(state)) as http,
     ):
         server.keep_history(PRIVATE_CHANNEL, "e1")
         rt = _private_client(server, http)
@@ -1169,7 +1172,7 @@ async def test_managed_stream_whose_first_subscribe_token_is_refused_ends_as_ter
     state = {"status": status}
     async with (
         HistoryServer() as server,
-        httpx.AsyncClient(transport=_token_api(state)) as http,
+        fake_http(_token_api(state)) as http,
     ):
         rt = _private_client(server, http)
         logged = LoggedStream(rt, PRIVATE_CHANNEL)

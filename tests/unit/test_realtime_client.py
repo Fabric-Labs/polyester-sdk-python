@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -79,7 +79,6 @@ async def test_subscribe_proto_private_requires_credentials() -> None:
     client = AsyncRealtimeClient(
         "wss://api.devnet.polyester.com",
         api_url="https://api.devnet.polyester.com",
-        http=MagicMock(),
     )
     with pytest.raises(PolyesterAuthError, match="without API-key credentials"):
         await client.subscribe_proto(
@@ -91,12 +90,10 @@ async def test_subscribe_proto_private_requires_credentials() -> None:
 @pytest.mark.asyncio
 async def test_subscribe_proto_private_fetches_tokens_before_subscribe() -> None:
     credentials = ApiKeyCredentials(key_id="ak_test", private_key=b"\x01" * 32)
-    http = MagicMock()
     client = AsyncRealtimeClient(
         "wss://api.devnet.polyester.com",
         api_url="https://api.devnet.polyester.com",
         credentials=credentials,
-        http=http,
     )
 
     class FakeWS:

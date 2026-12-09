@@ -18,7 +18,6 @@ import threading
 import types
 import uuid
 
-import httpx
 import pytest
 
 import polyester.auth as auth_module
@@ -26,6 +25,7 @@ from polyester.auth import ApiKeyCredentials, sign_request_async
 from polyester.errors import PolyesterRateLimitError, PolyesterRealtimeError
 from polyester.realtime.auth import fetch_connection_token
 from tests.hardening_support import HttpScript, MockHttpServer, make_test_credentials
+from tests.pyqwest_fake import sdk_token_http
 
 FROZEN_MS = 1_800_000_000_000
 # The deadline of the token request, as in a client built with timeout=0.1.
@@ -80,7 +80,7 @@ async def _next_timestamp(creds: ApiKeyCredentials) -> int:
 async def test_token_deadline_bounds_the_signing_wait(clock: _FrozenSigningClock) -> None:
     http = await MockHttpServer.spawn(lambda _req: HttpScript.never_respond())
     creds = _credentials()
-    client = httpx.AsyncClient(timeout=TIMEOUT)
+    client = sdk_token_http(TIMEOUT)
     try:
         # With capacity free the server never answers: the GET's own timeout.
         with pytest.raises(PolyesterRealtimeError) as transport_timeout:
@@ -124,7 +124,7 @@ async def test_a_token_request_out_of_time_after_signing_is_not_sent(
         return timestamp
 
     monkeypatch.setattr(allocator, "next_async", slow_signing)
-    client = httpx.AsyncClient(timeout=TIMEOUT)
+    client = sdk_token_http(TIMEOUT)
     try:
         async with asyncio.timeout(GUARD):
             with pytest.raises(PolyesterRealtimeError, match="timed out"):
@@ -140,7 +140,7 @@ async def test_a_cancelled_token_request_is_never_signed_or_sent(
 ) -> None:
     http = await MockHttpServer.spawn(lambda _req: HttpScript.json(200, {"token": "t"}))
     creds = _credentials()
-    client = httpx.AsyncClient(timeout=30.0)
+    client = sdk_token_http(30.0)
     try:
         last = _occupy_signing_capacity(creds)
         task = asyncio.create_task(fetch_connection_token(client, creds, api_url=http.base_url))

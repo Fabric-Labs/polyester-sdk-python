@@ -13,7 +13,6 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-import httpx
 import pytest
 
 from polyester import AsyncPolyester
@@ -26,6 +25,7 @@ from tests.hardening_support import (
     ParsedRequest,
     make_test_credentials,
 )
+from tests.pyqwest_fake import sdk_token_http
 
 TIMEOUT = 0.4
 REFUSED = "http://127.0.0.1:1"
@@ -191,7 +191,7 @@ async def test_api_refused_redirect_carries_the_answer(malformed: bool, op: str)
 
 async def _token(base_url: str) -> None:
     creds = make_test_credentials()
-    async with httpx.AsyncClient(timeout=TIMEOUT) as http:
+    async with sdk_token_http(TIMEOUT) as http:
         await fetch_rt_token(
             http, creds, url=f"{base_url}/v1/rt/token", label="realtime connection token"
         )

@@ -5,6 +5,7 @@ a refused WebSocket upgrade and a JSON-RPC endpoint's failed answer."""
 from __future__ import annotations
 
 import httpx
+import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from websockets.datastructures import Headers
@@ -20,6 +21,8 @@ from polyester.errors import (
     PolyesterTransportError,
 )
 from polyester.realtime.auth import fetch_rt_token
+from tests.pyqwest_fake import FakeRequest, fake_http
+from tests.pyqwest_fake import response as fake_response
 
 
 def _creds() -> ApiKeyCredentials:
@@ -40,10 +43,10 @@ def _creds() -> ApiKeyCredentials:
 async def test_realtime_token_answer_carries_its_metadata(
     status: int, body: bytes, kind: type
 ) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, content=body, headers={"Retry-After": "30"})
+    def handler(request: FakeRequest) -> pyqwest.Response:
+        return fake_response(status, content=body, headers={"Retry-After": "30"})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=2.0) as http:
+    async with fake_http(handler, timeout=2.0) as http:
         with pytest.raises(kind) as raised:
             await fetch_rt_token(
                 http,

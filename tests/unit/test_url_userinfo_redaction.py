@@ -6,16 +6,18 @@ import base64
 import logging
 import socket
 
-import httpx
+import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from polyester import AsyncPolyester
 from polyester.auth import ApiKeyCredentials, sign_request
 from polyester.errors import PolyesterAuthError, PolyesterError
-from polyester.realtime.auth import fetch_connection_token, fetch_subscription_token
+from polyester.realtime.auth import TokenHTTP, fetch_connection_token, fetch_subscription_token
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.transport import TransportConfig, TransportFactory
+from tests.pyqwest_fake import FakeHTTP, FakeRequest, fake_http
+from tests.pyqwest_fake import response as fake_response
 
 # An obviously fake password placed in URL userinfo.
 FAKE_URL_PASSWORD = "fake-url-password-marker"
@@ -28,11 +30,12 @@ def _credentials() -> ApiKeyCredentials:
     )
 
 
-def _http(status: int) -> httpx.AsyncClient:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, json={"code": "permission_denied", "message": "refused"})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+def _http(status: int) -> FakeHTTP:
+    return fake_http(
+        lambda request: fake_response(
+            status, json={"code": "permission_denied", "message": "refused"}
+        )
+    )
 
 
 def _assert_no_userinfo(path: str, err: BaseException) -> None:
@@ -72,7 +75,7 @@ async def test_token_auth_errors_redact_url_userinfo(
 async def test_unparsable_api_url_error_redacts_userinfo() -> None:
     api_url = f"https://fake-user:{FAKE_URL_PASSWORD}@{HOST}:notaport"
     async with _http(401) as http:
-        with pytest.raises((PolyesterError, httpx.InvalidURL, ValueError)) as caught:
+        with pytest.raises((PolyesterError, ValueError)) as caught:
             await fetch_connection_token(http, _credentials(), api_url=api_url)
     _assert_no_userinfo("unparsable URL", caught.value)
 
@@ -108,26 +111,24 @@ def test_transport_config_repr_redacts_url_userinfo() -> None:
 TOKEN_PATHS = ["connection", "subscription"]
 
 
-async def _fetch(http: httpx.AsyncClient, path: str, api_url: str) -> str:
+async def _fetch(http: TokenHTTP, path: str, api_url: str) -> str:
     if path == "connection":
         return await fetch_connection_token(http, _credentials(), api_url=api_url)
     return await fetch_subscription_token(http, _credentials(), api_url=api_url, channel="orders:1")
 
 
-def _scripted_http(
-    outcome: str, seen: list[httpx.Request], *, auth: httpx.Auth | None = None
-) -> httpx.AsyncClient:
-    def handler(request: httpx.Request) -> httpx.Response:
+def _scripted_http(outcome: str, seen: list[FakeRequest]) -> FakeHTTP:
+    def handler(request: FakeRequest) -> pyqwest.Response:
         seen.append(request)
         if outcome == "transport":
-            raise httpx.ConnectError("connection failed", request=request)
+            raise ConnectionError(f"connection failed for url ({request.url})")
         if outcome == "timeout":
-            raise httpx.ReadTimeout("read timed out", request=request)
+            raise TimeoutError(f"read timed out for url ({request.url})")
         if outcome == "refusal":
-            return httpx.Response(403, json={"code": "permission_denied", "message": "refused"})
-        return httpx.Response(200, json={"token": "fake-token"})
+            return fake_response(403, json={"code": "permission_denied", "message": "refused"})
+        return fake_response(200, json={"token": "fake-token"})
 
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler), auth=auth)
+    return fake_http(handler)
 
 
 def _assert_nothing_carries_userinfo(path: str, rendered: str) -> None:
@@ -142,7 +143,7 @@ async def test_token_requests_keep_userinfo_out_of_logs_and_errors(
     path: str, outcome: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     api_url = f"https://fake-user:{FAKE_URL_PASSWORD}@{HOST}"
-    seen: list[httpx.Request] = []
+    seen: list[FakeRequest] = []
     caught: BaseException | None = None
     with caplog.at_level(logging.DEBUG):
         async with _scripted_http(outcome, seen) as http:
@@ -155,7 +156,7 @@ async def test_token_requests_keep_userinfo_out_of_logs_and_errors(
     for record in caplog.records:
         _assert_nothing_carries_userinfo(f"{label} log", record.getMessage())
     for request in seen:
-        _assert_nothing_carries_userinfo(f"{label} request URL", str(request.url))
+        _assert_nothing_carries_userinfo(f"{label} request URL", request.url)
     chained = caught
     while chained is not None:
         _assert_nothing_carries_userinfo(f"{label} {type(chained).__name__}", str(chained))
@@ -163,10 +164,6 @@ async def test_token_requests_keep_userinfo_out_of_logs_and_errors(
         _assert_nothing_carries_userinfo(
             f"{label} {type(chained).__name__} vars", repr(getattr(chained, "__dict__", {}))
         )
-        request = getattr(chained, "_request", None)
-        if request is not None:
-            _assert_nothing_carries_userinfo(f"{label} error request", repr(request))
-            _assert_nothing_carries_userinfo(f"{label} error request URL", str(request.url))
         chained = chained.__cause__ or chained.__context__
 
 
@@ -184,7 +181,7 @@ async def test_token_requests_keep_userinfo_out_of_logs_and_errors(
 async def test_token_requests_keep_basic_auth_from_userinfo(
     path: str, userinfo: str, expected: str
 ) -> None:
-    seen: list[httpx.Request] = []
+    seen: list[FakeRequest] = []
     async with _scripted_http("success", seen) as http:
         await _fetch(http, path, f"https://{userinfo}@{HOST}")
     (request,) = seen
@@ -192,22 +189,30 @@ async def test_token_requests_keep_basic_auth_from_userinfo(
         "Basic " + base64.b64encode(expected.encode()).decode()
     )
     assert "x-api-signature" in {name.lower() for name in request.headers}
-    assert request.url.host == HOST
-    assert request.url.raw_path == (
-        b"/v1/rt/token" if path == "connection" else b"/v1/rt/subscribe?channel=orders%3A1"
+    assert request.host == HOST
+    assert request.target == (
+        "/v1/rt/token" if path == "connection" else "/v1/rt/subscribe?channel=orders%3A1"
     )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", TOKEN_PATHS)
-async def test_client_auth_still_wins_over_url_userinfo(path: str) -> None:
-    seen: list[httpx.Request] = []
-    async with _scripted_http("success", seen, auth=httpx.BasicAuth("fake-client", "x")) as http:
-        await _fetch(http, path, f"https://fake-user:{FAKE_URL_PASSWORD}@{HOST}")
-    (request,) = seen
-    assert (
-        request.headers["authorization"] == "Basic " + base64.b64encode(b"fake-client:x").decode()
+async def test_a_refused_token_connection_names_no_userinfo(path: str) -> None:
+    # pyqwest names the URL it requested in its errors, password included:
+    # the SDK requests the URL without its userinfo, and redacts the rest.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    api_url = f"http://fake-user:{FAKE_URL_PASSWORD}@127.0.0.1:{port}"
+    client = AsyncRealtimeClient(
+        "ws://127.0.0.1:9/unused", api_url=api_url, credentials=_credentials(), timeout=5.0
     )
+    try:
+        with pytest.raises(ConnectionError) as caught:
+            await _fetch(client._require_http(), path, api_url)
+    finally:
+        await client.aclose()
+    _assert_chain_has_no_userinfo(f"{path} refused connection", caught.value)
 
 
 MALFORMED_API_URLS = [
@@ -234,7 +239,7 @@ def _assert_chain_has_no_userinfo(label: str, err: BaseException | None) -> None
 async def test_malformed_api_url_token_errors_redact_userinfo(
     path: str, api_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    seen: list[httpx.Request] = []
+    seen: list[FakeRequest] = []
     with caplog.at_level(logging.DEBUG):
         async with _scripted_http("success", seen) as http:
             with pytest.raises(PolyesterAuthError) as caught:

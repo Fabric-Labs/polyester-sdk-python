@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
-from contextvars import ContextVar
-from urllib.parse import quote
+from dataclasses import dataclass
+from urllib.parse import quote, unquote, urlsplit
 
-import httpx
+import pyqwest
 
 from polyester._answer import attach_answer
 from polyester._problem import decode_http_problem, loads_bounded
-from polyester._redact import url_for_error, url_without_userinfo
+from polyester._redact import redact_exception_chain, url_for_error, url_without_userinfo
 from polyester._redirects import redirect_refusal
 from polyester.auth import ApiKeyCredentials, _sign_request_async
 from polyester.codecs.timestamp_window import timestamp_window_from_json
@@ -21,11 +22,42 @@ from polyester.errors import (
     PolyesterTimestampSkewError,
     PolyesterTransportError,
 )
-from polyester.user_agent import cloudflare_1010_message, is_cloudflare_browser_ban
+from polyester.user_agent import (
+    USER_AGENT,
+    USER_AGENT_HEADER,
+    cloudflare_1010_message,
+    is_cloudflare_browser_ban,
+)
 
 MAX_TOKEN_RESPONSE_BYTES = 64 * 1024
 _MAX_ERROR_BODY_CHARS = 512
-_DEFAULT_TIMEOUT_SECONDS = 10.0
+DEFAULT_TIMEOUT_SECONDS = 10.0
+# What pyqwest raises for a request that got no full answer, a timeout apart:
+# a connection refused or reset, or a body or Location cut short or broken.
+_TRANSPORT_ERRORS = (
+    ConnectionError,
+    pyqwest.ReadError,
+    pyqwest.WriteError,
+    pyqwest.RemoteProtocolError,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class TokenHTTP:
+    """The client a signed realtime GET goes through, and the seconds it may take.
+
+    The client's transport must never follow a redirect: it would carry the
+    signed headers to the redirect target.
+    """
+
+    client: pyqwest.Client
+    timeout: float
+
+
+def token_timeout(timeout: float | None) -> float:
+    """``timeout`` as a signed realtime GET's budget in seconds:
+    :data:`DEFAULT_TIMEOUT_SECONDS` for ``None``."""
+    return DEFAULT_TIMEOUT_SECONDS if timeout is None else float(timeout)
 
 
 def connection_token_url(api_url: str) -> str:
@@ -37,21 +69,9 @@ def subscription_token_url(api_url: str, channel: str) -> str:
     return f"{base}?channel={quote(channel, safe='')}"
 
 
-def _client_timeout_seconds(http: httpx.AsyncClient) -> float:
-    """Resolve the SDK-configured timeout as one absolute wall-clock budget."""
-    timeout = http.timeout
-    if timeout is None:
-        return _DEFAULT_TIMEOUT_SECONDS
-    if isinstance(timeout, (int, float)):
-        return float(timeout)
-    for name in ("read", "write", "connect", "pool"):
-        value = getattr(timeout, name, None)
-        if isinstance(value, (int, float)):
-            return float(value)
-    return _DEFAULT_TIMEOUT_SECONDS
-
-
-def _content_length_exceeds_limit(response: httpx.Response, max_bytes: int) -> bool:
+def _content_length_exceeds_limit(
+    response: pyqwest.Response | pyqwest.FullResponse, max_bytes: int
+) -> bool:
     raw = response.headers.get("content-length")
     if raw is None:
         return False
@@ -68,16 +88,16 @@ def _truncate_body(raw: bytes) -> str:
     return text
 
 
-async def _read_limited(response: httpx.Response, max_bytes: int, *, label: str) -> bytes:
+async def _read_limited(response: pyqwest.Response, max_bytes: int, *, label: str) -> bytes:
     if _content_length_exceeds_limit(response, max_bytes):
         raise PolyesterRealtimeError(f"{label}: response exceeds {max_bytes} bytes")
     chunks: list[bytes] = []
     total = 0
-    async for chunk in response.aiter_bytes():
+    async for chunk in response.content:
         total += len(chunk)
         if total > max_bytes:
             raise PolyesterRealtimeError(f"{label}: response exceeds {max_bytes} bytes")
-        chunks.append(chunk)
+        chunks.append(bytes(chunk))
     return b"".join(chunks)
 
 
@@ -136,48 +156,23 @@ def _auth_http_error(
     return error
 
 
-# The answers a signed GET in this task received, recorded by a response hook:
-# httpx runs it when an answer's headers arrive, before it reads the body or a
-# redirect's Location, either of which can fail.
-_answers: ContextVar[list[httpx.Response] | None] = ContextVar(
-    "polyester_signed_answers", default=None
-)
+def _userinfo_authorization(url: str) -> str | None:
+    """The ``Authorization: Basic`` value of ``url``'s userinfo, or ``None``.
 
-
-async def _record_answer(response: httpx.Response) -> None:
-    answers = _answers.get()
-    if answers is not None:
-        answers.append(response)
-
-
-def _capture_answers(http: httpx.AsyncClient) -> None:
-    """Have ``http`` record each answer a signed GET receives (see ``_answers``).
-
-    The hook records nothing outside a signed GET, so ``http`` is otherwise
-    unchanged.
+    pyqwest neither turns a URL's userinfo into Basic auth nor keeps it out
+    of its errors, which print the URL they requested. So the SDK requests
+    the URL without its userinfo and sends this header instead, the user
+    name and password percent-decoded.
     """
-    hooks = http.event_hooks
-    if _record_answer not in hooks.get("response", []):
-        http.event_hooks = {**hooks, "response": [*hooks.get("response", []), _record_answer]}
-
-
-def _userinfo_auth(http: httpx.AsyncClient, url: str) -> httpx.Auth | None:
-    """The Basic auth httpx would derive from ``url``'s userinfo, or ``None``.
-
-    httpx logs a request's URL and keeps it on its errors, password included,
-    so the SDK gives it the URL without userinfo and sends this auth instead.
-    httpx prefers the client's own auth, and so does this.
-    """
-    if http.auth is not None:
+    parts = urlsplit(url)
+    if parts.username is None and parts.password is None:
         return None
-    parsed = httpx.URL(url)
-    if not (parsed.username or parsed.password):
-        return None
-    return httpx.BasicAuth(parsed.username, parsed.password)
+    pair = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}"
+    return "Basic " + base64.b64encode(pair.encode()).decode("ascii")
 
 
 async def signed_get(
-    http: httpx.AsyncClient,
+    http: TokenHTTP,
     credentials: ApiKeyCredentials,
     *,
     url: str,
@@ -186,17 +181,18 @@ async def signed_get(
 ) -> bytes:
     """One API-key-signed GET; 401 and 403 raise ``PolyesterAuthError``."""
     # Drop userinfo before anything can quote the URL: signing refuses a
-    # malformed URL by naming it, and httpx logs the URL it requests. Only the
-    # path and query are signed, so the signature is the same.
+    # malformed URL by naming it, and pyqwest names the URL it requests in
+    # its errors. Only the path and query are signed, so the signature is the
+    # same.
     target = url_without_userinfo(url)
     # One absolute wall-clock deadline covers the wait for a signing timestamp,
     # request headers and the bounded body. It starts before signing: the
     # API key's timestamps are shared, and a burst can make signing wait for
-    # the clock. httpx per-phase timeouts alone are insufficient: slow-drip
-    # chunks can each arrive within the read timeout while the total exceeds
-    # the SDK budget.
+    # the clock. Per-phase timeouts alone are insufficient: slow-drip chunks
+    # can each arrive within a read timeout while the total exceeds the SDK
+    # budget.
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + _client_timeout_seconds(http)
+    deadline = loop.time() + http.timeout
 
     def time_left() -> float:
         return deadline - loop.time()
@@ -205,7 +201,7 @@ async def signed_get(
         # The allocator waits at most the time left, in this task, and checks
         # it under its lock before taking a timestamp: a request out of time,
         # or cancelled, takes none and leaves the allocator as it was.
-        headers = await _sign_request_async(
+        signed = await _sign_request_async(
             credentials, method="GET", url=target, body=b"", time_left=time_left
         )
     except TimeoutError as exc:
@@ -213,64 +209,59 @@ async def signed_get(
     if time_left() <= 0:
         # Out of time once signed: never sent.
         raise PolyesterRealtimeError(f"{label}: timed out")
-    auth = _userinfo_auth(http, url) if target != url else None
-    # Each answer is recorded when its headers arrive: whatever then cuts its
-    # body off, or makes its Location unreadable, the deadline included, the
-    # error made from a failed answer carries its status and delay.
-    _capture_answers(http)
-    answers: list[httpx.Response] = []
-    recording = _answers.set(answers)
+    headers = {USER_AGENT_HEADER: USER_AGENT, **signed}
+    authorization = _userinfo_authorization(url) if target != url else None
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    # The answer, once its headers arrive: whatever then cuts its body off,
+    # the deadline included, the error made from a failed answer carries its
+    # status and delay.
+    answer: pyqwest.Response | None = None
     try:
         async with asyncio.timeout_at(deadline):
-            # Never follow a redirect, whatever the client's own setting: it
+            # The client's transport never follows a redirect (TokenHTTP): it
             # would carry the signed headers to the redirect target.
-            stream = (
-                http.stream("GET", target, headers=headers, follow_redirects=False)
-                if auth is None
-                else http.stream("GET", target, headers=headers, auth=auth, follow_redirects=False)
-            )
-            async with stream as response:
+            async with http.client.stream("GET", target, headers=headers) as response:
+                answer = response
                 try:
                     return await _read_signed_answer(
                         response, url=url, target=target, label=label, max_bytes=max_bytes
                     )
                 except PolyesterError as error:
                     # Every error from a failed answer carries its status and delay.
-                    if response.status_code >= 300:
-                        attach_answer(error, response.status_code, response.headers)
+                    if response.status >= 300:
+                        attach_answer(error, response.status, response.headers)
                     raise
-    except httpx.TransportError as exc:
-        # The body was cut short or broken, or a redirect's Location could
-        # not be read: a failed answer reads by its status alone.
-        failed = _failed_answer(answers)
-        if failed is not None:
-            raise _unread_answer_error(failed, url=url, target=target, label=label) from exc
-        if isinstance(exc, httpx.TimeoutException):
-            raise PolyesterRealtimeError(f"{label}: timed out") from exc
-        raise
     except TimeoutError as exc:
-        failed = _failed_answer(answers)
+        failed = _failed_answer(answer)
         if failed is not None:
             raise _unread_answer_error(failed, url=url, target=target, label=label) from exc
+        redact_exception_chain(exc)
         raise PolyesterRealtimeError(f"{label}: timed out") from exc
-    finally:
-        _answers.reset(recording)
+    except _TRANSPORT_ERRORS as exc:
+        # The body was cut short or broken: a failed answer reads by its
+        # status alone. pyqwest names the URL in its errors, which print as
+        # every SDK error's URL does.
+        redact_exception_chain(exc)
+        failed = _failed_answer(answer)
+        if failed is not None:
+            raise _unread_answer_error(failed, url=url, target=target, label=label) from exc
+        raise
 
 
-def _failed_answer(answers: list[httpx.Response]) -> httpx.Response | None:
+def _failed_answer(answer: pyqwest.Response | None) -> pyqwest.Response | None:
     """The failed answer the signed GET received, if it received one."""
-    if answers and answers[-1].status_code >= 300:
-        return answers[-1]
+    if answer is not None and answer.status >= 300:
+        return answer
     return None
 
 
 def _unread_answer_error(
-    response: httpx.Response, *, url: str, target: str, label: str
+    response: pyqwest.Response, *, url: str, target: str, label: str
 ) -> PolyesterError:
-    """The error of a failed answer whose body or Location could not be read:
-    a refused redirect, or else its status alone, carrying the answer's
-    metadata."""
-    status = response.status_code
+    """The error of a failed answer whose body could not be read: a refused
+    redirect, or else its status alone, carrying the answer's metadata."""
+    status = response.status
     error: PolyesterError | None = redirect_refusal(
         status, response.headers.get("location"), target
     )
@@ -281,10 +272,10 @@ def _unread_answer_error(
 
 
 async def _read_signed_answer(
-    response: httpx.Response, *, url: str, target: str, label: str, max_bytes: int
+    response: pyqwest.Response, *, url: str, target: str, label: str, max_bytes: int
 ) -> bytes:
     """A signed GET's answer: its body when it succeeded, else the error it maps to."""
-    refusal = redirect_refusal(response.status_code, response.headers.get("location"), target)
+    refusal = redirect_refusal(response.status, response.headers.get("location"), target)
     if refusal is not None:
         raise refusal
     try:
@@ -293,8 +284,8 @@ async def _read_signed_answer(
         # Ensure the streamed peer is aborted promptly on cancel (E6).
         await response.aclose()
         raise
-    if response.status_code >= 300:
-        raise _answer_error(response.status_code, raw, url=url, label=label)
+    if response.status >= 300:
+        raise _answer_error(response.status, raw, url=url, label=label)
     return raw
 
 
@@ -315,7 +306,7 @@ def _answer_error(status: int, raw: bytes, *, url: str, label: str) -> Polyester
 
 
 async def fetch_rt_token(
-    http: httpx.AsyncClient,
+    http: TokenHTTP,
     credentials: ApiKeyCredentials,
     *,
     url: str,
@@ -336,7 +327,7 @@ async def fetch_rt_token(
 
 
 async def fetch_connection_token(
-    http: httpx.AsyncClient,
+    http: TokenHTTP,
     credentials: ApiKeyCredentials,
     *,
     api_url: str,
@@ -350,7 +341,7 @@ async def fetch_connection_token(
 
 
 async def fetch_subscription_token(
-    http: httpx.AsyncClient,
+    http: TokenHTTP,
     credentials: ApiKeyCredentials,
     *,
     api_url: str,

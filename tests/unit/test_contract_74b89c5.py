@@ -13,7 +13,6 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from google.protobuf import json_format
@@ -54,6 +53,7 @@ from tests.hardening_support import (
     connect_proto_response,
     make_test_credentials,
 )
+from tests.pyqwest_fake import fake_http, realtime_client
 from tests.unit.support import next_publication
 from tests.unit.test_server_unsubscribe import (
     FAST,
@@ -242,11 +242,11 @@ def _funding_update() -> ledger_read_pb2.BalanceUpdate:
 
 def _realtime(server: CentrifugoServer, api: ResumeApi) -> AsyncRealtimeClient:
     private = Ed25519PrivateKey.generate().private_bytes_raw()
-    client = AsyncRealtimeClient(
+    client = realtime_client(
         server.url,
         api_url="https://api.test",
         credentials=ApiKeyCredentials(key_id="ak_test", private_key=private),
-        http=httpx.AsyncClient(transport=api.transport),
+        http=fake_http(api.transport),
     )
     client._access = SubaccountAccess(client, FAST)
     return client

@@ -14,7 +14,6 @@ import socket
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-import httpx
 import pytest
 import websockets.asyncio.server
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -29,6 +28,7 @@ from polyester.gen.auth.v1.account_scope_pb2 import SCOPE_ROOT
 from polyester.gen.auth.v1.auth_connect import AuthServiceClient
 from polyester.gen.auth.v1.auth_pb2 import MeRequest, MeResponse
 from polyester.models.order_key import OrderId
+from polyester.realtime import AsyncRealtimeClient
 from polyester.realtime.auth import fetch_connection_token
 from polyester.realtime.private_orders import _is_terminal_token_error
 
@@ -160,23 +160,28 @@ async def test_signed_call_is_not_forwarded_across_origins(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
-@pytest.mark.parametrize("caller_client", [False, True])
 async def test_realtime_token_request_is_not_forwarded_across_origins(
-    origins: tuple[HTTPServer, HTTPServer], status: int, caller_client: bool
+    origins: tuple[HTTPServer, HTTPServer], status: int
 ) -> None:
     redirecting, destination = origins
     redirecting.expect_request(_ANY_PATH).respond_with_handler(_redirect_to(destination, status))
     credentials = ApiKeyCredentials(
         key_id=_KEY_ID, private_key=Ed25519PrivateKey.generate().private_bytes_raw()
     )
-    # A caller-supplied httpx client that follows redirects, or one like the
-    # SDK's own.
-    http = httpx.AsyncClient(timeout=5.0, follow_redirects=caller_client)
+    # The realtime client's own token client, which never follows a redirect.
+    client = AsyncRealtimeClient(
+        "ws://127.0.0.1:9/unused",
+        api_url=_base_url(redirecting),
+        credentials=credentials,
+        timeout=5.0,
+    )
     try:
         with pytest.raises(PolyesterRedirectError) as raised:
-            await fetch_connection_token(http, credentials, api_url=_base_url(redirecting))
+            await fetch_connection_token(
+                client._require_http(), credentials, api_url=_base_url(redirecting)
+            )
     finally:
-        await http.aclose()
+        await client.aclose()
 
     received = [request for request, _ in destination.log]
     assert [r for r in received if _signed(r)] == []

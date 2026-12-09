@@ -262,7 +262,7 @@ class AsyncPolyester:
             self.ws_url,
             api_url=self.api_url,
             credentials=credentials,
-            http=self._transport.public_http,
+            timeout=timeout,
         )
         self.auth = AsyncAuthService(self._transport, realtime=self.realtime)
         self.chain_analytics = AsyncChainAnalyticsService(self._transport)

@@ -12,7 +12,7 @@ import threading
 import traceback
 from collections.abc import Iterator
 
-import httpx
+import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from websockets.exceptions import InvalidURI
@@ -23,6 +23,8 @@ from polyester.auth import ApiKeyCredentials
 from polyester.errors import PolyesterAuthError, is_retryable_error, mutation_outcome_unknown
 from polyester.realtime._ws_uri import checked_ws_uri
 from polyester.realtime.auth import fetch_subscription_token
+from tests.pyqwest_fake import FakeRequest, fake_http
+from tests.pyqwest_fake import response as fake_response
 
 SECRETS = (
     "synthetic-location-user",
@@ -179,13 +181,13 @@ def test_websocket_url_errors_have_no_userinfo_query_or_fragment(url: str) -> No
 
 @pytest.mark.asyncio
 async def test_token_error_endpoint_has_no_query() -> None:
-    def refuse(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"code": "unauthenticated", "message": "refused"})
+    def refuse(request: FakeRequest) -> pyqwest.Response:
+        return fake_response(401, json={"code": "unauthenticated", "message": "refused"})
 
     credentials = ApiKeyCredentials(
         key_id="ak_redirect_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
     )
-    async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as http:
+    async with fake_http(refuse) as http:
         with pytest.raises(PolyesterAuthError) as raised:
             await fetch_subscription_token(
                 http, credentials, api_url="https://api.example.test", channel="orders:1"

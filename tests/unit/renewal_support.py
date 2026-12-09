@@ -14,12 +14,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import Enum
 
-import httpx
+import pyqwest
 import websockets
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from polyester.auth import ApiKeyCredentials
 from polyester.realtime.client import AsyncRealtimeClient
+from tests.pyqwest_fake import FakeRequest, FakeTransport, fake_http, realtime_client
+from tests.pyqwest_fake import response as fake_response
 
 
 def _varint(value: int) -> bytes:
@@ -193,7 +195,7 @@ class RenewalServer:
     def __post_init__(self) -> None:
         if self.grace is None:
             self.grace = self.unit * 0.3
-        self.transport = httpx.MockTransport(self._handle_http)
+        self.transport = FakeTransport(self._handle_http)
 
     async def __aenter__(self) -> RenewalServer:
         self._server = await websockets.serve(
@@ -213,35 +215,35 @@ class RenewalServer:
 
     def client(self, *, renewal_unit: float | None = None) -> AsyncRealtimeClient:
         private = Ed25519PrivateKey.generate().private_bytes_raw()
-        client = AsyncRealtimeClient(
+        client = realtime_client(
             self.url,
             api_url="https://api.test",
             credentials=ApiKeyCredentials(key_id="ak_test", private_key=private),
-            http=httpx.AsyncClient(transport=self.transport),
+            http=fake_http(self.transport),
             max_queue_size=10_000,
         )
         if renewal_unit is not None:
             client._renewal_unit = renewal_unit
         return client
 
-    async def _handle_http(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/v1/rt/token":
+    async def _handle_http(self, request: FakeRequest) -> pyqwest.Response:
+        if request.path == "/v1/rt/token":
             self.conn_tokens += 1
             kind, serial = "conn", self.conn_tokens
-        elif request.url.path == "/v1/rt/subscribe":
+        elif request.path == "/v1/rt/subscribe":
             self.sub_tokens += 1
             kind, serial = "sub", self.sub_tokens
         else:
-            return httpx.Response(404)
+            return fake_response(404)
         if self.token_hook is not None:
             status = await self.token_hook(kind)
             if status != 200:
-                return httpx.Response(
+                return fake_response(
                     status, json={"code": "permission_denied", "message": "token refused"}
                 )
         token = f"{kind}-{serial}"
         self.minted[token] = False
-        return httpx.Response(200, json={"token": token})
+        return fake_response(200, json={"token": token})
 
     def _use_token(self, token: str) -> bool:
         if self.minted.get(token, True):

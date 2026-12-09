@@ -15,9 +15,17 @@ import json as jsonlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import pyqwest
+
+from polyester.realtime import AsyncRealtimeClient
+from polyester.realtime.auth import TokenHTTP
+from polyester.transport import _new_http_transport
+
+# The seconds a fake signed GET may take: httpx's default timeout, which the
+# realtime tests were written against.
+DEFAULT_TIMEOUT = 5.0
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,11 @@ class FakeRequest:
     @property
     def path(self) -> str:
         return urlsplit(self.url).path
+
+    @property
+    def params(self) -> dict[str, str]:
+        """The query's parameters, decoded."""
+        return dict(parse_qsl(urlsplit(self.url).query))
 
     @property
     def target(self) -> str:
@@ -97,3 +110,52 @@ class FakeTransport:
 def fake_client(handler: Handler) -> pyqwest.Client:
     """A ``pyqwest.Client`` whose every request ``handler`` answers."""
     return pyqwest.Client(FakeTransport(handler))
+
+
+@dataclass(frozen=True, slots=True)
+class FakeHTTP(TokenHTTP):
+    """A :class:`TokenHTTP` over a fake transport; ``async with`` gives it back."""
+
+    async def __aenter__(self) -> FakeHTTP:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        return None
+
+
+def fake_http(answer: Handler | FakeTransport, *, timeout: float = DEFAULT_TIMEOUT) -> FakeHTTP:
+    """The client of signed realtime GETs that ``answer`` (a handler, or a
+    :class:`FakeTransport`) answers, each within ``timeout`` seconds."""
+    transport = answer if isinstance(answer, FakeTransport) else FakeTransport(answer)
+    return FakeHTTP(pyqwest.Client(transport), timeout)
+
+
+def realtime_client(ws_url: str, *, http: TokenHTTP, **kwargs: Any) -> AsyncRealtimeClient:
+    """An ``AsyncRealtimeClient`` whose signed token requests go through ``http``."""
+    client = AsyncRealtimeClient(ws_url, timeout=http.timeout, **kwargs)
+    client._http = http
+    return client
+
+
+@dataclass(frozen=True, slots=True)
+class OwnTokenHTTP(TokenHTTP):
+    """The SDK's own client of signed realtime GETs, over the network; it
+    closes its transport on :meth:`aclose`, or leaving ``async with``."""
+
+    transport: pyqwest.HTTPTransport
+
+    async def aclose(self) -> None:
+        await self.transport.aclose()
+
+    async def __aenter__(self) -> OwnTokenHTTP:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
+
+def sdk_token_http(timeout: float) -> OwnTokenHTTP:
+    """The client an ``AsyncRealtimeClient`` builds for its signed token
+    requests (it never follows a redirect), each within ``timeout`` seconds."""
+    transport = _new_http_transport(follow_redirects=False)
+    return OwnTokenHTTP(pyqwest.Client(transport), timeout, transport)

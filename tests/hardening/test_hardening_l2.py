@@ -12,7 +12,6 @@ import contextlib
 import json
 import time
 
-import httpx
 import pytest
 
 from polyester import AsyncPolyester, Quantity
@@ -54,6 +53,7 @@ from tests.hardening_support import (
     make_test_credentials,
     wait_until,
 )
+from tests.pyqwest_fake import OwnTokenHTTP, realtime_client, sdk_token_http
 
 PRIVATE_CHANNEL = "private:spot:trades:acct:proto"
 PUBLIC_CHANNEL = "public:spot:market:trades:1:proto"
@@ -68,10 +68,10 @@ async def _private_rt(
     ws: MockWsServer,
     http: MockHttpServer,
     timeout: float = 0.4,
-) -> tuple[AsyncRealtimeClient, httpx.AsyncClient]:
+) -> tuple[AsyncRealtimeClient, OwnTokenHTTP]:
     creds = make_test_credentials()
-    client_http = httpx.AsyncClient(timeout=timeout)
-    rt = AsyncRealtimeClient(
+    client_http = sdk_token_http(timeout)
+    rt = realtime_client(
         ws.ws_url(),
         api_url=http.base_url,
         credentials=creds,

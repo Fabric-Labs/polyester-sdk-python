@@ -754,39 +754,37 @@ async def test_subscribe_right_after_the_last_consumer_left_opens_a_new_connecti
 async def test_orders_subscribe_routes_through_the_private_socket(
     server: FakePrivateWsServer,
 ) -> None:
-    import httpx
-
     from polyester.realtime.client import AsyncRealtimeClient
 
-    async with httpx.AsyncClient(timeout=5.0) as http:
-        realtime = AsyncRealtimeClient(
-            "ws://127.0.0.1:1",
-            api_url=server.api_url,
-            credentials=make_test_credentials(),
-            http=http,
-        )
-        service = AsyncOrdersService(
-            transport=None,
-            catalogs=None,  # type: ignore[arg-type]
-            default_sub_account_id=None,
-            default_account_id=ACCOUNT_B58,
-            realtime=realtime,
-        )
-        task = asyncio.create_task(service.subscribe())
-        conn = await server.next_connection()
-        assert (await conn.expect("auth")).token == "connect-token"
-        request = await conn.confirm()
-        assert request.token == "sub-token"
-        sub = await asyncio.wait_for(task, EVENT_TIMEOUT)
-        assert isinstance(await next_event(sub), PrivateOrdersConnected)
-        assert server.ws_paths == ["/v1/ws/private"]
-        assert server.http_paths == [
-            "/v1/rt/token",
-            f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3Aacc_{ACCOUNT_B58}",
-        ]
-        await realtime.aclose()
-        with pytest.raises(StopAsyncIteration):
-            await next_event(sub)
+    # The realtime client's own token client, against the fake server.
+    realtime = AsyncRealtimeClient(
+        "ws://127.0.0.1:1",
+        api_url=server.api_url,
+        credentials=make_test_credentials(),
+        timeout=5.0,
+    )
+    service = AsyncOrdersService(
+        transport=None,
+        catalogs=None,  # type: ignore[arg-type]
+        default_sub_account_id=None,
+        default_account_id=ACCOUNT_B58,
+        realtime=realtime,
+    )
+    task = asyncio.create_task(service.subscribe())
+    conn = await server.next_connection()
+    assert (await conn.expect("auth")).token == "connect-token"
+    request = await conn.confirm()
+    assert request.token == "sub-token"
+    sub = await asyncio.wait_for(task, EVENT_TIMEOUT)
+    assert isinstance(await next_event(sub), PrivateOrdersConnected)
+    assert server.ws_paths == ["/v1/ws/private"]
+    assert server.http_paths == [
+        "/v1/rt/token",
+        f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3Aacc_{ACCOUNT_B58}",
+    ]
+    await realtime.aclose()
+    with pytest.raises(StopAsyncIteration):
+        await next_event(sub)
 
 
 async def test_unanswered_resubscribe_on_a_confirmed_stream_retries_and_recovers(

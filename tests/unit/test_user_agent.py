@@ -1,10 +1,14 @@
+import pyqwest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
 from polyester._wire import map_connect_error
 from polyester.errors import PolyesterAuthError, PolyesterTransportError
-from polyester.transport import TransportConfig, TransportFactory
+from polyester.realtime.auth import fetch_rt_token
 from polyester.user_agent import USER_AGENT, is_cloudflare_browser_ban
+from tests.hardening_support import make_test_credentials
+from tests.pyqwest_fake import FakeRequest, fake_http
+from tests.pyqwest_fake import response as fake_response
 
 
 def test_user_agent_is_polyester_sdk_identity() -> None:
@@ -13,9 +17,21 @@ def test_user_agent_is_polyester_sdk_identity() -> None:
     assert "python-httpx" not in USER_AGENT
 
 
-def test_transport_http_client_sets_user_agent() -> None:
-    factory = TransportFactory(TransportConfig(api_url="https://example.test"))
-    assert factory.public_http.headers["user-agent"] == USER_AGENT
+async def test_realtime_token_requests_send_the_sdk_user_agent() -> None:
+    seen: list[FakeRequest] = []
+
+    def handler(request: FakeRequest) -> pyqwest.Response:
+        seen.append(request)
+        return fake_response(200, json={"token": "t"})
+
+    await fetch_rt_token(
+        fake_http(handler),
+        make_test_credentials(),
+        url="https://example.test/v1/rt/token",
+        label="realtime connection token",
+    )
+    [request] = seen
+    assert request.headers["user-agent"] == USER_AGENT
 
 
 def test_cloudflare_1010_is_transport_not_auth() -> None:

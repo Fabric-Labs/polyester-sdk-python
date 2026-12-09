@@ -8,7 +8,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
-import httpx
+import pyqwest
 import websockets
 from websockets.asyncio.client import ClientConnection
 
@@ -24,7 +24,12 @@ from polyester.errors import (
 )
 from polyester.realtime._ws_log import WS_CLIENT_LOGGER
 from polyester.realtime._ws_uri import checked_ws_uri, connect_without_redirects
-from polyester.realtime.auth import fetch_connection_token, fetch_subscription_token
+from polyester.realtime.auth import (
+    TokenHTTP,
+    fetch_connection_token,
+    fetch_subscription_token,
+    token_timeout,
+)
 from polyester.realtime.events import Disconnected, Resumed, SubscriptionEvent
 from polyester.realtime.events import Publication as StreamPublication
 from polyester.realtime.protocol import (
@@ -46,6 +51,7 @@ from polyester.realtime.resubscribe import (
     ServerUnsubscribedError,
     SubaccountAccess,
 )
+from polyester.transport import _new_http_transport
 
 if TYPE_CHECKING:
     from polyester.codecs.decode.orders import OrderScales, PairSymbols
@@ -339,7 +345,13 @@ class AsyncSubscription(Generic[T]):
 
 
 class AsyncRealtimeClient:
-    """Realtime client: Centrifugo protobuf channels and the private order WebSocket."""
+    """Realtime client: Centrifugo protobuf channels and the private order WebSocket.
+
+    ``timeout`` bounds each signed token request a private channel sends, in
+    seconds: signing, the answer and its body (10 by default). Those requests
+    go through an HTTP client of the realtime client's own, which never
+    follows a redirect, and which :meth:`aclose` closes.
+    """
 
     def __init__(
         self,
@@ -347,13 +359,16 @@ class AsyncRealtimeClient:
         *,
         api_url: str | None = None,
         credentials: ApiKeyCredentials | None = None,
-        http: httpx.AsyncClient | None = None,
+        timeout: float | None = None,
         max_queue_size: int = 1000,
     ) -> None:
         self._ws_url = normalize_ws_url(ws_url)
         self._api_url = api_url
         self._credentials = credentials
-        self._http = http
+        self._timeout = token_timeout(timeout)
+        # Built on first use (_require_http).
+        self._http: TokenHTTP | None = None
+        self._http_transport: pyqwest.HTTPTransport | None = None
         # Decides whether a subscription the server ended may resume.
         self._access = SubaccountAccess(self)
         self._max_queue_size = max_queue_size
@@ -392,6 +407,9 @@ class AsyncRealtimeClient:
         if self._private_orders is not None:
             await self._private_orders.aclose()
             self._private_orders = None
+        transport, self._http_transport = self._http_transport, None
+        if transport is not None:
+            await transport.aclose()
 
     async def subscribe_private_orders(
         self,
@@ -1040,9 +1058,11 @@ class AsyncRealtimeClient:
             raise PolyesterRealtimeError("Realtime private channels require api_url")
         return self._api_url
 
-    def _require_http(self) -> httpx.AsyncClient:
+    def _require_http(self) -> TokenHTTP:
+        """The client signed token requests go through, built on first use."""
         if self._http is None:
-            raise PolyesterRealtimeError("Realtime private channels require an HTTP client")
+            self._http_transport = _new_http_transport(follow_redirects=False)
+            self._http = TokenHTTP(pyqwest.Client(self._http_transport), self._timeout)
         return self._http
 
     async def _centrifugo_connect(

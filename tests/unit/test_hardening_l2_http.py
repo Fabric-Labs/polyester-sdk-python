@@ -10,13 +10,15 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import httpx
+import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from polyester.auth import ApiKeyCredentials
 from polyester.errors import PolyesterAuthError
 from polyester.realtime.auth import fetch_rt_token
+from tests.pyqwest_fake import FakeRequest, fake_http, sdk_token_http
+from tests.pyqwest_fake import response as fake_response
 
 
 def _free_port() -> int:
@@ -26,6 +28,8 @@ def _free_port() -> int:
 
 
 class _StallHandler(BaseHTTPRequestHandler):
+    # A chunked body needs HTTP/1.1: an HTTP/1.0 answer can't carry one.
+    protocol_version = "HTTP/1.1"
     stall_seconds = 30.0
 
     def do_GET(self) -> None:  # noqa: N802
@@ -56,12 +60,12 @@ def stall_server():
 
 @pytest.mark.asyncio
 async def test_l1_token_headers_then_stalled_body_times_out(stall_server: str) -> None:
-    """L1: private fetch_rt_token respects httpx body timeout (F-18)."""
+    """L1: private fetch_rt_token respects its body deadline (F-18)."""
     private = Ed25519PrivateKey.generate().private_bytes_raw()
     creds = ApiKeyCredentials(key_id="ak_test", private_key=private)
-    timeout = httpx.Timeout(0.4)
+    timeout = 0.4
     started = time.monotonic()
-    async with httpx.AsyncClient(timeout=timeout) as http:
+    async with sdk_token_http(timeout) as http:
         with pytest.raises(Exception) as exc_info:
             await fetch_rt_token(
                 http,
@@ -72,13 +76,7 @@ async def test_l1_token_headers_then_stalled_body_times_out(stall_server: str) -
     elapsed = time.monotonic() - started
     assert elapsed < 1.2, f"body likely outside timeout; elapsed={elapsed}"
     msg = str(exc_info.value).lower()
-    assert (
-        "timeout" in msg
-        or "timed out" in msg
-        or isinstance(
-            exc_info.value, (httpx.TimeoutException, httpx.ReadTimeout, httpx.ConnectTimeout)
-        )
-    )
+    assert "timeout" in msg or "timed out" in msg or isinstance(exc_info.value, TimeoutError)
 
 
 @pytest.mark.asyncio
@@ -89,6 +87,8 @@ async def test_l1_token_slow_drip_hits_wall_clock_deadline() -> None:
     timeout = 0.4
 
     class _SlowHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:  # noqa: N802
             self.send_response(200)
             self.send_header("Transfer-Encoding", "chunked")
@@ -108,7 +108,7 @@ async def test_l1_token_slow_drip_hits_wall_clock_deadline() -> None:
     thread.start()
     try:
         started = time.monotonic()
-        async with httpx.AsyncClient(timeout=timeout) as http:
+        async with sdk_token_http(timeout) as http:
             with pytest.raises(Exception) as exc_info:
                 await fetch_rt_token(
                     http,
@@ -128,13 +128,12 @@ async def test_l1_token_slow_drip_hits_wall_clock_deadline() -> None:
 async def test_l1_token_403_is_auth_not_realtime() -> None:
     body = b'{"code":"permission_denied","message":"missing transfer:read"}'
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, content=body)
+    def handler(request: FakeRequest) -> pyqwest.Response:
+        return fake_response(403, content=body)
 
     private = Ed25519PrivateKey.generate().private_bytes_raw()
     creds = ApiKeyCredentials(key_id="ak_test", private_key=private)
-    transport = httpx.MockTransport(handler)
-    async with httpx.AsyncClient(transport=transport, timeout=2.0) as http:
+    async with fake_http(handler, timeout=2.0) as http:
         with pytest.raises(PolyesterAuthError) as exc_info:
             await fetch_rt_token(
                 http,

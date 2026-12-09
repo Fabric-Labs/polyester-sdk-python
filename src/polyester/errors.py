@@ -337,8 +337,8 @@ class PolyesterRedirectError(PolyesterError):
 
     ``origin`` is also empty for a realtime token request, or the sub-account
     list a resubscribe reads, answered with a redirect that names nothing to
-    follow: no ``Location``, or a 304 or 305, whose ``Location`` is never
-    read.
+    follow: no ``Location``, or a 300, 304 or 305, whose ``Location`` is
+    never read.
 
     ``malformed`` is true when the redirect's ``Location`` does not parse as a
     URL; ``origin`` is then empty. Such a redirect cannot be followed, and the

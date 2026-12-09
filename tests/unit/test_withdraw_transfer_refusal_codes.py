@@ -966,6 +966,38 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
 ]
 
 
+# The text the server's request validation answers for each violation: the
+# message protovalidate writes for a standard rule, or the contract's own for
+# a custom one. The exception keeps the SDK's sentence.
+SERVER_TEXT: dict[tuple[str, str], str] = {
+    ("", "message.oneof"): "one of request_id, idempotency_key must be set",
+    ("destination", "required"): "exactly one field is required in oneof",
+    ("legs[0].destination", "required"): "exactly one field is required in oneof",
+    ("destination_address", "string.min_len"): "must be at least 1 characters",
+    ("destination_smart_account_address", "string.min_len"): "must be at least 1 characters",
+    ("legs[0].destination_smart_account_address", "string.min_len"): (
+        "must be at least 1 characters"
+    ),
+    ("destination_chain_id", "uint64.gt"): "must be greater than 0",
+    ("asset_id", "uint32.gt"): "must be greater than 0",
+    ("legs[0].asset_id", "uint32.gt"): "must be greater than 0",
+    ("idempotency_key", "string.min_len"): "must be at least 1 characters",
+    ("idempotency_key", "string.max_len"): "must be at most 128 characters",
+    ("legs", "repeated.min_items"): "must contain at least 1 item(s)",
+    ("payload", "required"): "value is required",
+    ("payload.action", "required"): "value is required",
+    ("payload.action", "enum.defined_only"): "value must be one of the defined enum values",
+    ("payload.asset_id", "uint32.gt"): "must be greater than 0",
+    ("payload.amount_e18", "required"): "value is required",
+    ("payload.deadline_ts_sec", "uint64.gt"): "must be greater than 0",
+    ("payload.nonce", "required"): "value is required",
+    ("payload.idempotency_key", "string.min_len"): "must be at least 1 characters",
+    ("payload_signature", "bytes.min_len"): "must be at least 1 bytes",
+    ("request_id", "string.max_len"): "must be at most 39 characters",
+    ("request_id", "string.pattern"): "does not match regex pattern `^[1-9][0-9]*$`",
+}
+
+
 def _assert_refusal(
     refusal: PolyesterValidationError,
     code: str | None,
@@ -973,7 +1005,7 @@ def _assert_refusal(
     violation: tuple[str, str] | None,
 ) -> None:
     got = [(v.field_path, v.rule_id, v.message) for v in refusal.violations]
-    want = [] if violation is None else [(violation[0], violation[1], message)]
+    want = [] if violation is None else [(*violation, SERVER_TEXT[violation])]
     assert (refusal.code, str(refusal), got) == (code, message, want)
 
 
@@ -1317,14 +1349,14 @@ def _answer(*details: Any, code: Code = Code.INVALID_ARGUMENT) -> Any:
 
 
 KEY_VIOLATION = _buf_violation(
-    "string.min_len", "value length must be at least 1 characters", "payload", "idempotency_key"
+    "string.min_len", "must be at least 1 characters", "payload", "idempotency_key"
 )
-LEG_VIOLATION = _buf_violation("uint32.gt", "value must be greater than 0", ("legs", 0), "asset_id")
+LEG_VIOLATION = _buf_violation("uint32.gt", "must be greater than 0", ("legs", 0), "asset_id")
 TIMEOUT_VIOLATION = _buf_violation(
     "cancel_all_after.timeout_range", "timeout_sec must be 0 or between 10 and 120"
 )
 TRIGGER_ID_VIOLATION = _buf_violation(
-    "string.min_len", "value length must be at least 1 characters", "client_trigger_id"
+    "string.min_len", "must be at least 1 characters", "client_trigger_id"
 )
 
 
@@ -1340,7 +1372,7 @@ def test_a_withdraw_schema_answer_reads_the_service_code_with_the_request_violat
     assert type(error) is PolyesterWithdrawError
     assert error.code == INVALID_REQUEST
     assert _violations(error) == [
-        ("payload.idempotency_key", "string.min_len", "value length must be at least 1 characters")
+        ("payload.idempotency_key", "string.min_len", "must be at least 1 characters")
     ]
 
 
@@ -1351,7 +1383,7 @@ def test_a_transfer_schema_answer_reads_the_service_code_with_the_request_violat
     )
     assert type(error) is PolyesterApiError
     assert error.code == INVALID_REQUEST
-    assert _violations(error) == [("legs[0].asset_id", "uint32.gt", "value must be greater than 0")]
+    assert _violations(error) == [("legs[0].asset_id", "uint32.gt", "must be greater than 0")]
 
 
 def test_an_orders_detail_keeps_its_own_violations() -> None:
@@ -1383,7 +1415,7 @@ def test_an_orders_detail_without_violations_takes_the_request_violations() -> N
     )
     assert error.code == "ERROR_CODE_CLIENT_TRIGGER_ID_INVALID"
     assert _violations(error) == [
-        ("client_trigger_id", "string.min_len", "value length must be at least 1 characters")
+        ("client_trigger_id", "string.min_len", "must be at least 1 characters")
     ]
 
 
@@ -1391,7 +1423,7 @@ def test_request_violations_alone_read_invalid_argument_with_them() -> None:
     error = _answer(validate_pb2.Violations(violations=[LEG_VIOLATION]))
     assert type(error) is PolyesterApiError
     assert error.code == "invalid_argument"
-    assert _violations(error) == [("legs[0].asset_id", "uint32.gt", "value must be greater than 0")]
+    assert _violations(error) == [("legs[0].asset_id", "uint32.gt", "must be greater than 0")]
 
 
 def test_request_violations_with_a_code_0_detail_read_invalid_argument_with_them() -> None:
@@ -1401,7 +1433,7 @@ def test_request_violations_with_a_code_0_detail_read_invalid_argument_with_them
     )
     assert type(error) is PolyesterApiError
     assert error.code == "invalid_argument"
-    assert _violations(error) == [("legs[0].asset_id", "uint32.gt", "value must be greater than 0")]
+    assert _violations(error) == [("legs[0].asset_id", "uint32.gt", "must be greater than 0")]
 
 
 def test_a_service_detail_alone_reads_as_before() -> None:

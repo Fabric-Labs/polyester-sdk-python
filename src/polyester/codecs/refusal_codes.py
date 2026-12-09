@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import TypeVar
+from typing import Any, TypeVar
 
+from polyester.codecs.schema_text import schema_violation
 from polyester.errors import (
     PolyesterCatalogHydrationError,
     PolyesterValidationError,
@@ -60,12 +61,23 @@ INVALID_DESTINATION_CHAIN = "ERROR_CODE_INVALID_DESTINATION_CHAIN"
 INVALID_SUBACCOUNT_ID = "ERROR_CODE_INVALID_SUBACCOUNT_ID"
 
 
-def validation_refusal(message: str, path: str, rule: str) -> PolyesterValidationError:
+def validation_refusal(
+    message: str, path: str, rule: str, *, request: Any | None
+) -> PolyesterValidationError:
     """The refusal of a mistake only the contract's request validation names:
     ``ERROR_CODE_VALIDATION_ERROR``, as the server answers it, and one
-    violation, ``path``'s ``rule``. ``path`` is the field's path in the
-    request, ``""`` for a rule on the request itself."""
-    violation = OrderFieldViolation(field_path=path, rule_id=rule, message=message)
+    violation, ``path``'s ``rule`` in ``request`` (a generated message class),
+    with the rule's text as the server writes it (see
+    :func:`~polyester.codecs.schema_text.schema_violation`). ``path`` is the
+    field's path in the request, ``""`` for a rule on the request itself.
+    ``message``, the SDK's own sentence, is the exception's. With ``request``
+    ``None`` the rule is a handler's own (a batch create's ``format`` or
+    ``min_items``), not the contract's: its violation keeps ``message``."""
+    violation = (
+        OrderFieldViolation(field_path=path, rule_id=rule, message=message)
+        if request is None
+        else schema_violation(request, path, rule)
+    )
     return PolyesterValidationError(message, code=VALIDATION_ERROR, violations=[violation])
 
 
@@ -126,17 +138,16 @@ def refusal_code(code: str | None) -> Iterator[None]:
 
 
 def service_schema_refusal(
-    message: str, path: str, rule: str, *, server_message: str | None = None
+    message: str, path: str, rule: str, *, request: Any
 ) -> PolyesterValidationError:
     """The refusal of a mistake a withdraw or internal transfer request's
     schema names: ``ERROR_CODE_INVALID_REQUEST``, as those services answer
     their request validation's refusals, and one violation, ``path``'s
-    ``rule``. ``path`` is ``""`` for a rule on the request itself. The
-    violation's message is ``server_message``, the text the server's request
-    validation answers, when given, else ``message``."""
-    violation = OrderFieldViolation(
-        field_path=path, rule_id=rule, message=message if server_message is None else server_message
-    )
+    ``rule`` in ``request``, with the rule's text as the server writes it (see
+    :func:`~polyester.codecs.schema_text.schema_violation`). ``path`` is
+    ``""`` for a rule on the request itself. ``message``, the SDK's own
+    sentence, is the exception's."""
+    violation = schema_violation(request, path, rule)
     return PolyesterValidationError(message, code=INVALID_REQUEST, violations=[violation])
 
 

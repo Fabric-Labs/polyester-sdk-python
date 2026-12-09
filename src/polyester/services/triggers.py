@@ -42,6 +42,7 @@ from polyester.codecs.triggers import (
 from polyester.errors import PolyesterValidationError
 from polyester.gen.triggers.v1.triggers_connect import TriggersServiceClient
 from polyester.gen.triggers.v1.triggers_pb2 import (
+    CancelAllTriggersRequest,
     CancelOcoRequest,
     CancelTriggerRequest,
     GetTriggerRequest,
@@ -801,7 +802,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         id_list = None if symbol_ids is None else cancel_all_trigger_symbol_ids(symbol_ids)
         # A refused request_id is held and the catalogs are read as they stand,
         # not awaited; the request is then refused in the server's order.
-        held = request_id_refusal(request_id)
+        held = request_id_refusal(request_id, request=CancelAllTriggersRequest)
         if (symbol or symbol_list) and held is None:
             await self._ensure_catalogs()
         with validation_order(held):
@@ -816,6 +817,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                         symbols=symbol_list,
                         symbol_ids=id_list,
                         label="triggers.cancel_all",
+                        request=CancelAllTriggersRequest,
                     ),
                     side=side,
                     trigger_types=trigger_types,

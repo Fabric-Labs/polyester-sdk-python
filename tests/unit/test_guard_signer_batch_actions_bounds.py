@@ -126,8 +126,10 @@ async def test_one_to_twenty_actions_are_sent_control(count: int) -> None:
         {**ACTION, "action": None},
         {**ACTION, "action": "unspecified"},
         {**ACTION, "action": "PROTECTED_ACTION_UNSPECIFIED"},
+        {**ACTION, "action": ""},
+        {**ACTION, "action": "  "},
     ],
-    ids=["missing", "None", "unspecified", "enum-name-unspecified"],
+    ids=["missing", "None", "unspecified", "enum-name-unspecified", "empty", "blank"],
 )
 @pytest.mark.parametrize("index", [0, 1])
 async def test_an_action_without_an_action_is_refused_by_the_contract_required(
@@ -154,16 +156,47 @@ async def test_a_mistake_the_request_cannot_carry_comes_first() -> None:
 
 @pytest.mark.asyncio
 async def test_the_list_s_rules_come_before_each_action_s() -> None:
+    # One refusal lists every violation in the server's order: the list's
+    # bounds, then each action's; its message names the first.
     missing = {k: v for k, v in ACTION.items() if k != "action"}
     refused, _ = await _call(actions=[missing, *([ACTION] * 20)])
-    assert _reading(refused)[2] == [("actions", "repeated.max_items", MAX_ITEMS)]
+    assert _reading(refused) == (
+        "batch_sign_protected_actions accepts at most 20 actions; received 21",
+        "invalid_argument",
+        [
+            ("actions", "repeated.max_items", MAX_ITEMS),
+            ("actions[0].action", "required", REQUIRED),
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_every_action_without_an_action_is_listed_by_index() -> None:
+    missing = {k: v for k, v in ACTION.items() if k != "action"}
+    refused, sent = await _call(actions=[missing, ACTION, {**ACTION, "action": ""}])
+    assert _reading(refused) == (
+        "actions[0]: action is required",
+        "invalid_argument",
+        [
+            ("actions[0].action", "required", REQUIRED),
+            ("actions[2].action", "required", REQUIRED),
+        ],
+    )
+    assert sent == []
 
 
 @pytest.mark.asyncio
 async def test_the_first_action_without_an_action_comes_before_the_sub_account() -> None:
     missing = {k: v for k, v in ACTION.items() if k != "action"}
     refused, sent = await _call(actions=[ACTION, missing, missing], sub_account_id=0)
-    assert _reading(refused)[2] == [("actions[1].action", "required", REQUIRED)]
+    assert _reading(refused) == (
+        "actions[1]: action is required",
+        "invalid_argument",
+        [
+            ("actions[1].action", "required", REQUIRED),
+            ("actions[2].action", "required", REQUIRED),
+        ],
+    )
     assert sent == []
 
 

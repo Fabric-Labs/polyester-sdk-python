@@ -201,17 +201,19 @@ class PolyesterError(Exception):
 
     Every error that comes from an HTTP answer carries that answer's
     metadata: ``status_code``, its HTTP status, and ``retry_after``, the delay
-    in seconds it asked for with ``Retry-After`` (or ``Retry-After-Ms``, or a
-    rate-limit detail's ``retry_after_ms``), ``None`` when it named none.
-    ``Retry-After`` may be delta-seconds or an HTTP-date: a date asks for the
-    time from when the SDK reads the answer until that date, and ``0`` (retry
-    now) once it has passed. A date is read after every other header, since it
-    depends on this machine's clock agreeing with the server's. That
-    includes a server deadline, an authentication or permission refusal and an
-    answer whose body cannot be read. The SDK captures it once, where the
-    transport reads the answer; an error with no answer behind it, such as a
-    refused connection or a check made before sending, carries neither. The
-    SDK's own retries of safe reads wait at least ``retry_after``.
+    in seconds it asked for, ``None`` when it named none. That includes a
+    server deadline, an authentication or permission refusal and an answer
+    whose body cannot be read. The delay is the first of these the answer
+    names, in this order: a rate-limit detail's ``retry_after_ms``, a numeric
+    ``Retry-After`` (delta-seconds), ``Retry-After-Ms``,
+    ``Grpc-Retry-Pushback-Ms``, then a ``Retry-After`` HTTP-date. A date asks
+    for the time from when the SDK reads the answer until that date, and ``0``
+    (retry now) once it has passed; it comes last since it depends on this
+    machine's clock agreeing with the server's. The SDK captures it once,
+    where the transport reads the answer; an error with no answer behind it,
+    such as a refused connection or a check made before sending, carries
+    neither. The SDK's own retries of safe reads wait at least
+    ``retry_after``.
     """
 
     problem: HTTPProblem | None = None
@@ -449,10 +451,11 @@ class PolyesterServerError(PolyesterTransportError):
     ``code`` keeps the answer's code (a 503 problem's ``UPSTREAM_ERROR``, or
     an unrecognised code kept for diagnosis), and ``status_code`` the HTTP
     status. ``retry_after``
-    is the delay in seconds a temporary failure's ``Retry-After`` or
-    ``Retry-After-Ms`` asked for (a ``Retry-After`` HTTP-date only when no
-    clock-independent header names one), on an HTTP 503, 502 or 504 answer or
-    a ConnectRPC ``unavailable`` one; ``None`` when it named none. The SDK's
+    is the delay in seconds a temporary failure's ``Retry-After``,
+    ``Retry-After-Ms`` or ``Grpc-Retry-Pushback-Ms`` asked for, read in that
+    order (a ``Retry-After`` HTTP-date only when no clock-independent header
+    names one), on an HTTP 503, 502 or 504 answer or a ConnectRPC
+    ``unavailable`` one; ``None`` when it named none. The SDK's
     own retries of safe reads wait at least that long.
     """
 

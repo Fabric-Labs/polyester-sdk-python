@@ -54,7 +54,8 @@ _INVALID_ARGUMENT = "invalid_argument"
 
 def _schema_refusal(message: str, path: str, rule: str, native: str) -> PolyesterValidationError:
     """A mistake the guard signer contract's request validation refuses: its
-    code, and one violation carrying protovalidate's own text (``native``)."""
+    code, and one violation carrying protovalidate v1.3.0's native text
+    (``native``), as the API sends it."""
     violation = OrderFieldViolation(field_path=path, rule_id=rule, message=native)
     return PolyesterValidationError(message, code=_INVALID_ARGUMENT, violations=[violation])
 
@@ -212,7 +213,7 @@ class AsyncGuardSignerService(ScopedSubAccountMixin, BaseService):
                 "batch_sign_protected_actions requires at least one action",
                 "actions",
                 "repeated.min_items",
-                f"value must contain at least {BATCH_SIGN_ACTIONS_MIN} item(s)",
+                f"must contain at least {BATCH_SIGN_ACTIONS_MIN} item(s)",
             )
         if len(items) > BATCH_SIGN_ACTIONS_MAX:
             raise _schema_refusal(
@@ -220,7 +221,7 @@ class AsyncGuardSignerService(ScopedSubAccountMixin, BaseService):
                 f"received {len(items)}",
                 "actions",
                 "repeated.max_items",
-                f"value must contain no more than {BATCH_SIGN_ACTIONS_MAX} item(s)",
+                f"must contain no more than {BATCH_SIGN_ACTIONS_MAX} item(s)",
             )
         if missing_action is not None:
             raise _schema_refusal(

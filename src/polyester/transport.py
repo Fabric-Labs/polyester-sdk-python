@@ -181,6 +181,8 @@ _NO_RECOGNISED_CODE_STATUS_TO_CODE = {
 # other JSON body, an application/problem+json one included, is no ConnectRPC
 # error.
 _CONNECT_ERROR_CONTENT_TYPES = frozenset({"application/json", "application/json; charset=utf-8"})
+# The content types, in any case, whose error body is read at all.
+_JSON_CONTENT_TYPE_PREFIXES = ("application/json", "application/problem+json")
 
 # Statuses that refuse a request whatever their code says.
 _REFUSAL_STATUSES = frozenset({401, 403})
@@ -301,6 +303,21 @@ def _read_by_status(status: int) -> _AnswerError:
     return _AnswerError(_connect_code_for_status(status), _status_line(status), [])
 
 
+def _redirect_not_followed(response: pyqwest.FullResponse) -> GatewayProblemError:
+    """A redirect this client does not follow: the request was not processed
+    where it was sent, so it proves nothing about it, a server error whose
+    outcome is unknown, as the Rust SDK reads it. Nothing in its body is read,
+    and its ``Location`` is not repeated, since it may name anything."""
+    status = response.status
+    return GatewayProblemError(
+        Code.INTERNAL,
+        "",
+        http_status=status,
+        detail=f"HTTP {status}: redirect not followed",
+        retry_after=_retry_after_header(response),
+    )
+
+
 def _raise_for_gateway_rejection(
     response: pyqwest.FullResponse, procedure: str = ""
 ) -> pyqwest.FullResponse:
@@ -332,12 +349,18 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     """
     if response.status == 200:
         return response
+    if 300 <= response.status < 400:
+        raise _redirect_not_followed(response)
     content_type = response.headers.get("content-type", "")
-    is_json = "json" in content_type.lower()
+    # A JSON or problem body, as the Go and Rust SDKs read one: any other
+    # content type reads by its status alone.
+    is_json = content_type.lower().startswith(_JSON_CONTENT_TYPE_PREFIXES)
     # Whether the body is read as a ConnectRPC error, as connect-go reads one.
     connect_json = content_type in _CONNECT_ERROR_CONTENT_TYPES
     body = None
-    if is_json:
+    # A 504's body is read whatever its content type: it may name the outcome
+    # it leaves unknown.
+    if is_json or response.status == 504:
         with suppress(Exception):
             body = response.json()
         if body is None:
@@ -744,7 +767,7 @@ def unread_answer_error(status: int, headers: pyqwest.Headers) -> ConnectError:
         _raise_for_gateway_rejection(pyqwest.FullResponse(status, headers, b"", pyqwest.Headers()))
     except ConnectError as exc:
         return exc
-    # An answer below 400 that is no redirect: Connect reads it by status.
+    # An answer below 300: Connect reads it by status.
     error = _AnswerError(_connect_code_for_status(status), _status_line(status))
     error.http_status = status
     error.retry_after = retry_after_from_headers(headers)

@@ -635,7 +635,12 @@ def batch_cancel_item_to_proto(
     item: dict[str, Any], *, path: str = ""
 ) -> orders_pb2.BatchCancelItem:
     """One batch cancel item; ``path`` names it in the request
-    (``items[i]``), where request validation refuses an item without a key."""
+    (``items[i]``), where request validation refuses an item without a key.
+    An item that is no mapping is refused under ``path`` with no code, as
+    :func:`refuse_batch_items` refuses it in a batch."""
+    if not isinstance(item, Mapping):
+        message = f"each batch cancel item must be a dict, not {type(item).__name__}"
+        raise PolyesterValidationError(f"{path}: {message}" if path else message)
     refuse_item_scope(item, "batch_cancel")
     key = _item_order_key(
         item, label="each batch cancel item", missing=(path, "batch_cancel_item.key_required")

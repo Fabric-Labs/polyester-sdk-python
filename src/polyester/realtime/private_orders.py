@@ -27,7 +27,8 @@ from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
 from polyester._answer import refused_upgrade
-from polyester._wire import retry_delay
+from polyester._wire import RETRY_AFTER_MAX_DELAY as RETRY_AFTER_MAX_DELAY
+from polyester._wire import reconnect_delay
 from polyester.codecs.decode.orders import OrderScales, PairSymbols
 from polyester.codecs.decode.private_orders import (
     private_orders_from_proto,
@@ -64,9 +65,6 @@ PRIVATE_WS_SUBPROTOCOL = "polyester.v1.proto"
 HEARTBEAT_TIMEOUT = 3.0
 RECONNECT_BASE_DELAY = 0.5
 RECONNECT_MAX_DELAY = 10.0
-# The longest a refusal's Retry-After holds a reconnect back: a longer one, or a
-# far-future HTTP-date read on a skewed clock, waits this long instead.
-RETRY_AFTER_MAX_DELAY = 24 * 60 * 60.0
 # A connection that stayed up this long resets the reconnect backoff.
 STABLE_CONNECTION = 10.0
 OPEN_TIMEOUT = 10.0
@@ -93,6 +91,12 @@ DECODE_ERRORS = (PolyesterValidationError, PolyesterResponseContractError)
 _sleep = asyncio.sleep
 
 
+def _call_later(delay: float, callback: Callable[[], None]) -> asyncio.TimerHandle:
+    """Run ``callback`` after ``delay`` seconds; indirection so tests can
+    record the resubscribe delays."""
+    return asyncio.get_running_loop().call_later(delay, callback)
+
+
 def private_ws_url(api_url: str) -> str:
     """The private WebSocket URL on the API host (``wss://`` for ``https://``)."""
     parts = urlsplit(api_url.rstrip("/"))
@@ -113,10 +117,10 @@ def _backoff_delay(attempt: int) -> float:
     return ceiling / 2 + (secrets.randbelow(1_000_001) / 1_000_000) * (ceiling / 2)
 
 
-def _refused_delay(error: BaseException, attempt: int) -> float:
+def _refused_delay(error: BaseException | None, attempt: int) -> float:
     """The reconnect delay after ``error``: the backoff, or the ``Retry-After``
-    the refusal asked for when longer, up to ``RETRY_AFTER_MAX_DELAY``."""
-    return min(retry_delay(error, _backoff_delay(attempt)), RETRY_AFTER_MAX_DELAY)
+    the refusal asked for when longer, up to 24 hours (``reconnect_delay``)."""
+    return reconnect_delay(error, _backoff_delay(attempt))
 
 
 def _is_terminal_token_error(exc: BaseException) -> bool:
@@ -748,7 +752,8 @@ class PrivateOrderStream:
             del self._pending[request_id]
             self._fail(s, "subscription_token", exc, terminal=_is_terminal_token_error(exc))
             if self._is_current(s):
-                self._retry_subscribe(ws, s)
+                # Never sooner than the Retry-After the token answer asked for.
+                self._retry_subscribe(ws, s, exc)
             return
         if self._ws is not ws or self._pending.get(request_id) is not request:
             return
@@ -792,8 +797,11 @@ class PrivateOrderStream:
         if self._ws is ws and self._is_current(s) and not s.sub:
             self._retry_subscribe(ws, s)
 
-    def _retry_subscribe(self, ws: ClientConnection, s: _Subscription) -> None:
-        """Subscribe again after a backoff that grows until the subscription delivers data."""
+    def _retry_subscribe(
+        self, ws: ClientConnection, s: _Subscription, error: BaseException | None = None
+    ) -> None:
+        """Subscribe again after a backoff that grows until the subscription
+        delivers data, or the longer delay ``error``'s answer asked for."""
         self._clear_retry(s)
 
         def retry() -> None:
@@ -801,7 +809,7 @@ class PrivateOrderStream:
             if self._ws is ws and self._is_current(s) and not s.sub:
                 self._spawn(self._subscribe(ws, s), ws, s)
 
-        s.retry_handle = asyncio.get_running_loop().call_later(_backoff_delay(s.retries), retry)
+        s.retry_handle = _call_later(_refused_delay(error, s.retries), retry)
         s.retries += 1
 
     def _clear_retry(self, s: _Subscription) -> None:

@@ -3169,8 +3169,12 @@ the list; a root key cannot subscribe to a sub-account's channels.
 - Subscription queues are bounded. If the consumer falls behind, the SDK raises
   `PolyesterRealtimeOverflowError` and faults the subscription; it does **not**
   silently drop updates.
-- Reconnects use capped exponential backoff with per-subscription jitter.
-  `set_on_error(...)` observes background feed interruptions; async iteration
+- Reconnects use capped exponential backoff with per-subscription jitter. A
+  server at capacity refuses the upgrade (HTTP 429 or 503) or a token request
+  with `Retry-After`: the reconnect then waits at least that long, read as for
+  REST errors and capped at 24 hours. So do a managed order book's or market
+  overview's subscribe after its subscription ended, and the resume after the
+  server ended a subscription. `set_on_error(...)` observes background feed interruptions; async iteration
   still raises terminal failures. A lost connection is no failure: the
   subscription yields `Disconnected` and resumes (see Reconnects and stream
   recovery below).
@@ -3202,8 +3206,9 @@ A Centrifugo subscription yields, in stream order, the events in
 `polyester.realtime`: `Publication(value)` for each publication, and its
 connection's state in the same stream. A lost connection yields
 `Disconnected(error)` right after the last publication received before it;
-the subscription stays open and reconnects with backoff, and `error`, the
-cause, also goes to `set_on_error`. Only an error it will not retry ends it,
+the subscription stays open and reconnects with backoff, or after the
+`Retry-After` of a refusal when that is longer (up to 24 hours), and `error`,
+the cause, also goes to `set_on_error`. Only an error it will not retry ends it,
 such as a refused token or channel, or the subscription closed.
 
 On reconnect the subscription asks the server to recover every publication it
@@ -3323,8 +3328,9 @@ async with subscription:
   the `Retry-After` of a refused upgrade (HTTP 503) or connect token (HTTP
   429 or 503), read as for REST errors with an HTTP-date included and capped
   at 24 hours, or one second after it closes a connection with code 1013
-  (try again later). A token refused for good (401 or 403) still ends the
-  stream. A refusal arrives as a `PrivateOrdersError` with `kind ==
+  (try again later). A subscription token refused with `Retry-After` while
+  the stream subscribes again on its connection is waited the same way. A
+  token refused for good (401 or 403) still ends the stream. A refusal arrives as a `PrivateOrdersError` with `kind ==
   "connection"` (the upgrade) or `"connection_token"`; its error carries
   `status_code` and `retry_after`, the delay as the server sent it.
 - `PrivateOrdersStale(stale=True)` means the account's live view is

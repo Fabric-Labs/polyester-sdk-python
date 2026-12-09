@@ -1,0 +1,484 @@
+"""A batch create item the API rejects on its own is sent, not refused.
+
+The API checks a batch's envelope (its size and request ID) before the items,
+then admits or rejects each item on its own: a rejected item gets a rejected
+result naming its field under ``order.``, and the other items go on. So an
+item mistake the API answers per item is sent as given, the valid items
+beside it are placed, and the item's rejection reaches the caller unchanged in
+``results``. Only what the request cannot carry, and the whole request's own
+mistakes, are still refused before sending.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from polyester.catalogs import CatalogManager
+from polyester.errors import PolyesterValidationError
+from polyester.gen.orders.v1 import orders_pb2
+from polyester.models import OrderFieldViolation
+from polyester.services.orders import AsyncOrdersService
+
+GOOD: dict[str, Any] = {
+    "symbol": "BTC-USDT",
+    "side": "buy",
+    "order_type": "limit",
+    "qty": "0.01",
+    "price": "100",
+}
+MARKET: dict[str, Any] = {
+    "symbol": "BTC-USDT",
+    "side": "buy",
+    "order_type": "market",
+    "qty": "0.01",
+}
+TP = {"trigger_price": "110"}
+SL = {"trigger_price": "90"}
+
+# The rejection the API answers for the bad item; the SDK hands it on as it is.
+REJECTION = orders_pb2.ErrorDetail(
+    code=orders_pb2.ERROR_CODE_VALIDATION_ERROR,
+    violations=[
+        orders_pb2.FieldViolation(
+            field_path="order.side", rule_id="defined", message="side must be BUY or SELL"
+        )
+    ],
+)
+
+
+def _catalogs() -> CatalogManager:
+    catalogs = CatalogManager()
+    catalogs.hydrate_spot_config(
+        {
+            "pairs": [
+                {
+                    "symbol": "BTC-USDT",
+                    "symbol_id": 1,
+                    "base_quantity_scale": 8,
+                    "quote_quantity_scale": 6,
+                }
+            ]
+        }
+    )
+    return catalogs
+
+
+class _Server:
+    """Answers a batch: the items at ``rejected`` with ``REJECTION``, the
+    others accepted, as the API answers a batch it admitted item by item."""
+
+    def __init__(self, rejected: frozenset[int]) -> None:
+        self.rejected = rejected
+        self.requests: list[orders_pb2.BatchCreateOrdersRequest] = []
+
+    async def __call__(self, _t: Any, _c: Any, _call: Any, request: Any, decoder: Any) -> Any:
+        self.requests.append(request)
+        results = []
+        for index, item in enumerate(request.items):
+            if index in self.rejected:
+                outcome = {"rejected": orders_pb2.BatchCreateRejected(error=REJECTION)}
+            else:
+                outcome = {"accepted": orders_pb2.BatchCreateAccepted(order_id=index + 1)}
+            results.append(
+                orders_pb2.BatchCreateResultItem(client_order_id=item.client_order_id, **outcome)
+            )
+        return decoder(
+            orders_pb2.BatchCreateOrdersResponse(
+                results=results,
+                accepted_count=len(request.items) - len(self.rejected),
+                rejected_count=len(self.rejected),
+            )
+        )
+
+
+async def _batch(items: list[Any], rejected: frozenset[int] = frozenset({1}), **kwargs: Any):
+    server = _Server(rejected)
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    with patch("polyester.services.orders.unary_auth_decoded", server):
+        result = await service.batch_create(items=items, request_id="b-1", **kwargs)
+    (request,) = server.requests
+    return request, result
+
+
+async def _refused(items: list[Any]) -> PolyesterValidationError:
+    server = _Server(frozenset())
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    with (
+        patch("polyester.services.orders.unary_auth_decoded", server),
+        pytest.raises(PolyesterValidationError) as refused,
+    ):
+        await service.batch_create(items=items, request_id="b-1")
+    assert server.requests == []
+    return refused.value
+
+
+def _ticks(price: str) -> int:
+    """The wire ticks of a positive price, as a valid order sends it."""
+    from polyester.codecs.orders import batch_create_orders_to_proto
+
+    proto = batch_create_orders_to_proto(
+        items=[{**GOOD, "symbol_id": 1, "price": price}], request_id="t", quantity_scale=8
+    )
+    return int(proto.items[0].limit_gtc.price_ticks)
+
+
+Check = Callable[[orders_pb2.OrderIntent], bool]
+
+# (the bad item, what its wire form carries as given)
+SENT: dict[str, tuple[dict[str, Any], Check]] = {
+    "symbol_id 0": ({**GOOD, "symbol": None, "symbol_id": 0}, lambda i: i.symbol_id == 0),
+    "no market": (
+        {k: v for k, v in GOOD.items() if k != "symbol"},
+        lambda i: i.symbol_id == 0,
+    ),
+    "no side": (
+        {k: v for k, v in GOOD.items() if k != "side"},
+        lambda i: i.side == orders_pb2.SIDE_UNSPECIFIED and i.limit_gtc.price_ticks > 0,
+    ),
+    "no sizing": (
+        {k: v for k, v in GOOD.items() if k != "qty"},
+        lambda i: i.WhichOneof("sizing") is None and i.limit_gtc.price_ticks > 0,
+    ),
+    "no order_type": (
+        {k: v for k, v in GOOD.items() if k not in ("order_type", "price")},
+        lambda i: i.WhichOneof("execution") is None and i.base_qty_scaled == 1_000_000,
+    ),
+    "qty 0": (
+        {**GOOD, "qty": "0"},
+        lambda i: i.WhichOneof("sizing") == "base_qty_scaled" and i.base_qty_scaled == 0,
+    ),
+    "qty negative": ({**GOOD, "qty": "-0.01"}, lambda i: i.base_qty_scaled == -1_000_000),
+    "max_quote_debit 0": (
+        {**MARKET, "qty": None, "max_quote_debit": "0"},
+        lambda i: (
+            i.WhichOneof("sizing") == "max_quote_debit_scaled" and i.max_quote_debit_scaled == 0
+        ),
+    ),
+    "price 0": (
+        {**GOOD, "price": "0"},
+        lambda i: i.WhichOneof("execution") == "limit_gtc" and i.limit_gtc.price_ticks == 0,
+    ),
+    "price negative": (
+        {**GOOD, "price": "-100"},
+        lambda i: i.limit_gtc.price_ticks == -_ticks("100"),
+    ),
+    "limit without price": (
+        {k: v for k, v in GOOD.items() if k != "price"},
+        lambda i: i.WhichOneof("execution") == "limit_gtc" and i.limit_gtc.price_ticks == 0,
+    ),
+    "max_quote_debit on a sell": (
+        {**MARKET, "side": "sell", "qty": None, "max_quote_debit": "5"},
+        lambda i: i.side == orders_pb2.SELL and i.max_quote_debit_scaled == 5_000_000,
+    ),
+    "quote_proceeds on a buy": (
+        {**MARKET, "qty": None, "quote_proceeds": "5"},
+        lambda i: i.side == orders_pb2.BUY and i.quote_proceeds_scaled == 5_000_000,
+    ),
+    "quote sizing on a limit GTC": (
+        {**GOOD, "qty": None, "max_quote_debit": "5"},
+        lambda i: (
+            i.max_quote_debit_scaled == 5_000_000 and i.WhichOneof("execution") == "limit_gtc"
+        ),
+    ),
+    "base fee on a sell": (
+        {**GOOD, "side": "sell", "fee_asset": "base"},
+        lambda i: i.side == orders_pb2.SELL and i.fee_asset == orders_pb2.BASE,
+    ),
+    "client_order_id format": (
+        {**GOOD, "client_order_id": "has space"},
+        lambda i: i.client_order_id == "has space",
+    ),
+    "client_order_id too long": (
+        {**GOOD, "client_order_id": "c" * 37},
+        lambda i: i.client_order_id == "c" * 37,
+    ),
+    "client_order_id trg:": (
+        {**GOOD, "client_order_id": "trg:mine"},
+        lambda i: i.client_order_id == "trg:mine",
+    ),
+    "GTD in the past": (
+        {**GOOD, "tif": "gtd", "expires_at": "2020-01-01T00:00:00Z"},
+        lambda i: i.limit_gtd.expire_at.ToJsonString() == "2020-01-01T00:00:00Z",
+    ),
+    "GTD too far": (
+        {**GOOD, "tif": "gtd", "expires_at": "2200-01-01T00:00:00Z"},
+        lambda i: i.limit_gtd.expire_at.ToJsonString() == "2200-01-01T00:00:00Z",
+    ),
+    "peg on a market order": (
+        {**MARKET, "peg": {"reference": "best_bid"}},
+        lambda i: i.WhichOneof("execution") == "market_ioc" and i.peg.reference != 0,
+    ),
+    "peg with quote sizing": (
+        {
+            **GOOD,
+            "qty": None,
+            "max_quote_debit": "5",
+            "tif": "ioc",
+            "peg": {"reference": "best_bid"},
+        },
+        lambda i: i.max_quote_debit_scaled == 5_000_000 and i.HasField("peg"),
+    ),
+    "peg with attached risk": (
+        {**GOOD, "peg": {"reference": "best_bid"}, "attached_risk": {"take_profit": TP}},
+        lambda i: i.HasField("peg") and i.attached_risk.HasField("take_profit"),
+    ),
+    "slippage bps 0": (
+        {**MARKET, "max_slippage_bps": 0},
+        lambda i: (
+            i.market_ioc.WhichOneof("max_slippage") == "max_slippage_bps"
+            and i.market_ioc.max_slippage_bps == 0
+        ),
+    ),
+    "slippage bps above 10000": (
+        {**MARKET, "max_slippage_bps": 10001},
+        lambda i: i.market_ioc.max_slippage_bps == 10001,
+    ),
+    "slippage bps 10000 on a sell": (
+        {**MARKET, "side": "sell", "max_slippage_bps": 10000},
+        lambda i: i.market_ioc.max_slippage_bps == 10000,
+    ),
+    "slippage ticks 0": (
+        {**MARKET, "max_slippage_ticks": 0},
+        lambda i: (
+            i.market_ioc.WhichOneof("max_slippage") == "max_slippage_ticks"
+            and i.market_ioc.max_slippage_ticks == 0
+        ),
+    ),
+    "negative display_qty": (
+        {**GOOD, "display_qty": "-0.01"},
+        lambda i: i.limit_gtc.display_qty_scaled == -1_000_000,
+    ),
+    "empty attached risk": (
+        {**GOOD, "attached_risk": {}},
+        lambda i: i.HasField("attached_risk") and i.attached_risk.ByteSize() == 0,
+    ),
+    "stop_loss and trailing_stop": (
+        {
+            **GOOD,
+            "attached_risk": {"stop_loss": SL, "trailing_stop": {"trailing_distance_bps": 50}},
+        },
+        lambda i: (
+            i.attached_risk.HasField("stop_loss") and i.attached_risk.HasField("trailing_stop")
+        ),
+    ),
+    "oco without a stop leg": (
+        {**GOOD, "attached_risk": {"take_profit": TP, "oco": True}},
+        lambda i: i.attached_risk.oco and not i.attached_risk.HasField("stop_loss"),
+    ),
+    "take profit at 0": (
+        {**GOOD, "attached_risk": {"take_profit": {"trigger_price": "0"}}},
+        lambda i: (
+            i.attached_risk.HasField("take_profit")
+            and i.attached_risk.take_profit.trigger_price_ticks == 0
+        ),
+    ),
+    "take profit without a trigger price": (
+        {**GOOD, "attached_risk": {"take_profit": {"order_type": "market"}}},
+        lambda i: (
+            i.attached_risk.HasField("take_profit")
+            and i.attached_risk.take_profit.trigger_price_ticks == 0
+        ),
+    ),
+    "limit child without a price": (
+        {**GOOD, "attached_risk": {"stop_loss": {**SL, "order_type": "limit"}}},
+        lambda i: (
+            i.attached_risk.stop_loss.child.WhichOneof("execution") == "limit_gtc"
+            and i.attached_risk.stop_loss.child.limit_gtc.price_ticks == 0
+        ),
+    ),
+    "limit child at 0": (
+        {**GOOD, "attached_risk": {"stop_loss": {**SL, "order_type": "limit", "limit_price": "0"}}},
+        lambda i: i.attached_risk.stop_loss.child.limit_gtc.price_ticks == 0,
+    ),
+    "trailing stop without a distance": (
+        {**GOOD, "attached_risk": {"trailing_stop": {}}},
+        lambda i: (
+            i.attached_risk.HasField("trailing_stop")
+            and i.attached_risk.trailing_stop.WhichOneof("trailing_distance") is None
+        ),
+    ),
+    "trailing distance 0": (
+        {**GOOD, "attached_risk": {"trailing_stop": {"trailing_distance_ticks": 0}}},
+        lambda i: (
+            i.attached_risk.trailing_stop.WhichOneof("trailing_distance")
+            == "trailing_distance_ticks"
+            and i.attached_risk.trailing_stop.trailing_distance_ticks == 0
+        ),
+    ),
+    "trailing distance above 10000 bps": (
+        {**GOOD, "attached_risk": {"trailing_stop": {"trailing_distance_bps": 10001}}},
+        lambda i: i.attached_risk.trailing_stop.trailing_distance_bps == 10001,
+    ),
+    "trailing slippage bps 0": (
+        {
+            **GOOD,
+            "attached_risk": {
+                "trailing_stop": {"trailing_distance_bps": 50, "max_slippage_bps": 0}
+            },
+        },
+        lambda i: (
+            i.attached_risk.trailing_stop.WhichOneof("max_slippage") == "max_slippage_bps"
+            and i.attached_risk.trailing_stop.max_slippage_bps == 0
+        ),
+    ),
+    "trailing limit price on a buy": (
+        {
+            **GOOD,
+            "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "limit_price": "120"}},
+        },
+        lambda i: i.attached_risk.trailing_stop.limit_price_ticks == _ticks("120"),
+    ),
+    "trailing stop of a sell without a limit price": (
+        {**GOOD, "side": "sell", "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50}}},
+        lambda i: (
+            i.side == orders_pb2.SELL
+            and i.attached_risk.HasField("trailing_stop")
+            and i.attached_risk.trailing_stop.limit_price_ticks == 0
+        ),
+    ),
+    "trailing limit price below activation": (
+        {
+            **GOOD,
+            "side": "sell",
+            "attached_risk": {
+                "trailing_stop": {
+                    "trailing_distance_bps": 50,
+                    "activation_price": "120",
+                    "limit_price": "110",
+                }
+            },
+        },
+        lambda i: (
+            i.attached_risk.trailing_stop.activation_price_ticks == _ticks("120")
+            and i.attached_risk.trailing_stop.limit_price_ticks == _ticks("110")
+        ),
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", sorted(SENT))
+async def test_an_item_the_api_rejects_alone_is_sent_beside_a_valid_one(case: str) -> None:
+    bad, carries = SENT[case]
+    bad = {k: v for k, v in bad.items() if v is not None}
+    request, result = await _batch([GOOD, bad])
+    assert len(request.items) == 2
+    alone, _ = await _batch([GOOD], rejected=frozenset())
+    # The valid item is sent as it is sent alone; the bad one as given.
+    assert request.items[0] == alone.items[0]
+    assert carries(request.items[1]), request.items[1]
+    # Each item's outcome is the API's: the bad item's rejection unchanged.
+    good, rejected = result.results
+    assert (good.status, good.order_id) == ("accepted", "2")
+    assert (rejected.status, rejected.code) == ("rejected", "ERROR_CODE_VALIDATION_ERROR")
+    assert rejected.violations == [
+        OrderFieldViolation(
+            field_path="order.side", rule_id="defined", message="side must be BUY or SELL"
+        )
+    ]
+    assert (result.accepted_count, result.rejected_count) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_client_order_id_is_sent_and_the_api_rejects_the_later_item() -> None:
+    first = {**GOOD, "client_order_id": "mine-1"}
+    request, result = await _batch([first, {**first, "price": "101"}])
+    assert [item.client_order_id for item in request.items] == ["mine-1", "mine-1"]
+    assert [r.status for r in result.results] == ["accepted", "rejected"]
+    assert result.results[1].client_order_id == "mine-1"
+
+
+@pytest.mark.asyncio
+async def test_several_bad_items_are_all_sent() -> None:
+    items = [GOOD, {**GOOD, "qty": "0"}, {**GOOD, "client_order_id": "trg:x"}, GOOD]
+    request, result = await _batch(items, rejected=frozenset({1, 2}))
+    assert [i.base_qty_scaled for i in request.items] == [1_000_000, 0, 1_000_000, 1_000_000]
+    assert [r.status for r in result.results] == ["accepted", "rejected", "rejected", "accepted"]
+
+
+# What the request cannot carry, or the whole request refuses, is still refused
+# before sending, named under the item.
+KEPT: dict[str, dict[str, Any]] = {
+    "display on a market order": {**MARKET, "display_qty": "0.001"},
+    "display on an IOC order": {**GOOD, "tif": "ioc", "display_qty": "0.001"},
+    "post_only on a market order": {**MARKET, "post_only": True},
+    "post_only on an IOC order": {**GOOD, "tif": "ioc", "post_only": True},
+    "price on a market order": {**MARKET, "price": "100"},
+    "tif on a market order": {**MARKET, "tif": "gtc"},
+    "expires_at on a GTC order": {**GOOD, "expires_at": "2100-01-01T00:00:00Z"},
+    "slippage on a limit order": {**GOOD, "max_slippage_bps": 50},
+    "reference price on a limit order": {**GOOD, "market_client_ref_price": "100"},
+    "both slippage bounds": {**MARKET, "max_slippage_bps": 50, "max_slippage_ticks": 5},
+    "a side naming nothing": {**GOOD, "side": "long"},
+    "an order type naming nothing": {**GOOD, "order_type": "stop"},
+    "two sizings": {**GOOD, "max_quote_debit": "5"},
+    "a qty past the pair's scale": {**GOOD, "qty": "0.000000001"},
+    "a float qty": {**GOOD, "qty": 0.01},
+    "an unknown symbol": {**GOOD, "symbol": "NOPE-USDT"},
+    "an unknown field": {**GOOD, "colour": "red"},
+    "an expiry that is no timestamp": {**GOOD, "tif": "gtd", "expires_at": "tomorrow"},
+    "a qty and a post_only on a market order": {**MARKET, "qty": "0", "post_only": True},
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", sorted(KEPT))
+async def test_what_the_request_cannot_carry_is_still_refused(case: str) -> None:
+    refused = await _refused([GOOD, KEPT[case]])
+    # Named under the item: its message, or its field's violation.
+    paths = [v.field_path for v in refused.violations]
+    assert str(refused).startswith("items[1]") or (
+        paths and all(p.startswith("items[1]") for p in paths)
+    )
+
+
+# --- batch replace -------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("risk", "carries"),
+    [
+        (
+            {"take_profit": {"trigger_price": "110", "trigger_price_source": "mark"}},
+            lambda r: r.take_profit.trigger_price_source == orders_pb2.TRIGGER_PRICE_SOURCE_MARK,
+        ),
+        (
+            {"trailing_stop": {"trailing_distance_bps": 50, "max_slippage_bps": 10000}},
+            lambda r: r.trailing_stop.max_slippage_bps == 10000,
+        ),
+        (
+            {"trailing_stop": {}},
+            lambda r: (
+                r.HasField("trailing_stop")
+                and r.trailing_stop.WhichOneof("trailing_distance") is None
+            ),
+        ),
+    ],
+)
+async def test_a_batch_replace_item_the_api_rejects_alone_is_sent(
+    risk: dict[str, Any], carries: Callable[[Any], bool]
+) -> None:
+    from tests.unit.support import CaptureUnary
+
+    capture = CaptureUnary(orders_pb2.BatchReplaceOrdersResponse())
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    items = [
+        {"key": {"order_id": "2"}, "new_price": "100"},
+        {"key": {"order_id": "3"}, "new_attached_risk": risk},
+    ]
+    with patch("polyester.services.orders.unary_auth_decoded", capture):
+        try:
+            await service.batch_replace(symbol="BTC-USDT", items=items, request_id="r-1")
+        except PolyesterValidationError:
+            raise
+        except Exception:
+            # The fake answer may not decode; the request was sent.
+            pass
+    assert capture.calls == 1
+    assert isinstance(capture.request, orders_pb2.BatchReplaceOrdersRequest)
+    assert carries(capture.request.items[1].new_attached_risk), capture.request.items[1]

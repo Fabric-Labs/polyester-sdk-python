@@ -16,7 +16,7 @@ from polyester.codecs.scalars import (
     parse_qty_scaled,
     validate_protocol_scale,
 )
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterValidationError, _mark_not_positive
 
 
 class QuantityDomain(StrEnum):
@@ -282,7 +282,7 @@ def resolve_asset_amount_scaled(
     if isinstance(value, AssetAmount):
         value.compatible_with(domain=domain, scale=scale, asset_id=asset_id)
         if value.scaled <= 0:
-            raise PolyesterValidationError(f"{field_name} must be positive")
+            raise _mark_not_positive(PolyesterValidationError(f"{field_name} must be positive"))
         return value.scaled
     if isinstance(value, Quantity):
         raise PolyesterValidationError(f"{field_name} expects AssetAmount, not order Quantity")
@@ -332,7 +332,7 @@ def resolve_asset_amount_scaled_with_input_scale(
         scaled = decimal_to_scaled(value, source_scale, field_name)
 
     if scaled <= 0:
-        raise PolyesterValidationError(f"{field_name} must be positive")
+        raise _mark_not_positive(PolyesterValidationError(f"{field_name} must be positive"))
     if source_scale < target_scale:
         scaled *= 10 ** (target_scale - source_scale)
     elif source_scale > target_scale:

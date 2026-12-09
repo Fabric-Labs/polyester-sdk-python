@@ -165,7 +165,10 @@ async def test_python_address_only_rejects_blanks(address):
         service = AsyncInternalTransfersService(transport, CatalogManager(), None)
         kwargs = {"destination_smart_account_address": address}
         if not address.strip():
-            with pytest.raises(PolyesterValidationError, match="exactly one"):
+            # Alone, an empty address breaks its field's min_len and a blank
+            # one is no smart account address, as the server refuses them.
+            refused = "is required" if not address else "is not a valid smart account address"
+            with pytest.raises(PolyesterValidationError, match=refused):
                 await service.create(asset_id=7, quantity="1", idempotency_key="capture", **kwargs)
             assert not requests
         else:

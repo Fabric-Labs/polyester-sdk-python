@@ -11,9 +11,25 @@ from polyester.codecs.decode.withdraw import (
     withdraw_intent_from_proto,
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
+from polyester.codecs.refusal_codes import (
+    INVALID_AMOUNT,
+    INVALID_DESTINATION_ADDRESS,
+    INVALID_DESTINATION_CHAIN,
+    INVALID_REQUEST,
+    INVALID_SUBACCOUNT_ID,
+    attempt,
+    first_handler,
+    first_schema,
+    first_unsendable,
+    handler_refusal,
+    raise_first,
+    service_schema_refusal,
+)
 from polyester.codecs.scalars import UINT64_MAX, exact_integer
 from polyester.codecs.withdraw import (
+    _zero_integer,
     new_trading_withdraw_nonce,
+    trading_withdraw_payload_refusal,
     trading_withdraw_payload_to_proto,
 )
 from polyester.errors import PolyesterAuthError, PolyesterValidationError
@@ -30,37 +46,108 @@ def _u128_value(value) -> int:
     return (int(value.hi) << 64) | int(value.lo)
 
 
-def _validate_prepared_request(request: withdraw_pb2.CreateTradingWithdrawRequest) -> None:
+def _prepared_request_refusal(
+    request: withdraw_pb2.CreateTradingWithdrawRequest,
+) -> PolyesterValidationError | None:
+    """The refusal of a prepared request the withdraw API would refuse, for
+    the first mistake it meets: the request's schema (the payload, then
+    ``payload_signature``; ``ERROR_CODE_INVALID_REQUEST`` with the field's
+    violation), then its handler (the destination chain, the amount, the
+    nonce, then an external destination address)."""
     if not request.HasField("payload"):
-        raise PolyesterValidationError("prepared withdraw request is missing payload")
-    if not request.payload_signature:
-        raise PolyesterValidationError("prepared withdraw request is missing payload_signature")
-    payload = request.payload
-    if payload.action not in (withdraw_pb2.TO_FUNDING, withdraw_pb2.TO_EXTERNAL_CHAIN):
-        raise PolyesterValidationError("prepared withdraw request has unknown action")
-    if payload.asset_id <= 0:
-        raise PolyesterValidationError("prepared withdraw request has invalid asset_id")
-    if not payload.HasField("amount_e18") or _u128_value(payload.amount_e18) <= 0:
-        raise PolyesterValidationError("prepared withdraw request has invalid amount_e18")
-    if payload.deadline_ts_sec <= 0:
-        raise PolyesterValidationError("prepared withdraw request has invalid deadline_ts_sec")
-    if not payload.HasField("nonce") or _u128_value(payload.nonce) <= 0:
-        raise PolyesterValidationError("prepared withdraw request has invalid nonce")
-    if not payload.idempotency_key:
-        raise PolyesterValidationError("prepared withdraw request is missing idempotency_key")
-    if payload.action == withdraw_pb2.TO_FUNDING and payload.destination_chain_id != 0:
-        raise PolyesterValidationError(
-            "prepared funding withdraw must have destination_chain_id=0"
+        return service_schema_refusal(
+            "prepared withdraw request is missing payload", "payload", "required"
         )
-    if payload.action == withdraw_pb2.TO_EXTERNAL_CHAIN:
-        if payload.destination_chain_id <= 0:
-            raise PolyesterValidationError(
-                "prepared external withdraw has invalid destination_chain_id"
-            )
-        if not payload.destination_address.strip():
-            raise PolyesterValidationError(
-                "prepared external withdraw is missing destination_address"
-            )
+    payload = request.payload
+    action_message = "prepared withdraw request has unknown action"
+    if payload.action == withdraw_pb2.ACTION_UNSPECIFIED:
+        return service_schema_refusal(action_message, "payload.action", "required")
+    if payload.action not in withdraw_pb2.TradingWithdrawAction.values():
+        return service_schema_refusal(action_message, "payload.action", "enum.defined_only")
+    amount_message = "prepared withdraw request has invalid amount_e18"
+    nonce_message = "prepared withdraw request has invalid nonce"
+    schema = (
+        (
+            payload.asset_id == 0,
+            "prepared withdraw request has invalid asset_id",
+            "asset_id",
+            "uint32.gt",
+        ),
+        (not payload.HasField("amount_e18"), amount_message, "amount_e18", "required"),
+        (
+            payload.deadline_ts_sec == 0,
+            "prepared withdraw request has invalid deadline_ts_sec",
+            "deadline_ts_sec",
+            "uint64.gt",
+        ),
+        (not payload.HasField("nonce"), nonce_message, "nonce", "required"),
+        (
+            not payload.idempotency_key,
+            "prepared withdraw request is missing idempotency_key",
+            "idempotency_key",
+            "string.min_len",
+        ),
+    )
+    for refused, message, field_name, rule in schema:
+        if refused:
+            return service_schema_refusal(message, f"payload.{field_name}", rule)
+    if not request.payload_signature:
+        return service_schema_refusal(
+            "prepared withdraw request is missing payload_signature",
+            "payload_signature",
+            "bytes.min_len",
+        )
+    external = payload.action == withdraw_pb2.TO_EXTERNAL_CHAIN
+    handler = (
+        (
+            not external and payload.destination_chain_id != 0,
+            "prepared funding withdraw must have destination_chain_id=0",
+            INVALID_DESTINATION_CHAIN,
+        ),
+        (
+            external and payload.destination_chain_id == 0,
+            "prepared external withdraw has invalid destination_chain_id",
+            INVALID_DESTINATION_CHAIN,
+        ),
+        (_u128_value(payload.amount_e18) == 0, amount_message, INVALID_AMOUNT),
+        (_u128_value(payload.nonce) == 0, nonce_message, INVALID_REQUEST),
+        (
+            external and not payload.destination_address.strip(),
+            "prepared external withdraw is missing destination_address",
+            INVALID_DESTINATION_ADDRESS,
+        ),
+    )
+    for refused, message, code in handler:
+        if refused:
+            return handler_refusal(message, code)
+    return None
+
+
+def _validate_prepared_request(request: withdraw_pb2.CreateTradingWithdrawRequest) -> None:
+    refusal = _prepared_request_refusal(request)
+    if refusal is not None:
+        raise refusal
+
+
+def _signature_refusal(payload_signature: bytes) -> PolyesterValidationError | None:
+    """The refusal of an empty ``payload_signature``, which the API's request
+    schema refuses after the payload."""
+    if payload_signature:
+        return None
+    return service_schema_refusal(
+        "payload_signature is required for trading withdraw", "payload_signature", "bytes.min_len"
+    )
+
+
+def _external_address_refusal(destination_address: str) -> PolyesterValidationError | None:
+    """The refusal of an external withdraw without a destination address,
+    which the API's handler makes last, when it checks the whitelist."""
+    if destination_address:
+        return None
+    return handler_refusal(
+        "destination_address is required for external-chain withdraw",
+        INVALID_DESTINATION_ADDRESS,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +235,12 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
             destination_address=destination_address,
             amount_scale=amount_scale,
         )
+        if action == "to_external_chain" and not destination_address.strip():
+            # The handler checks the address last, after the payload's checks.
+            raise handler_refusal(
+                "destination_address is required for external-chain withdraw",
+                INVALID_DESTINATION_ADDRESS,
+            )
         payload_bytes = payload.SerializeToString(deterministic=True)
         request = withdraw_pb2.CreateTradingWithdrawRequest(
             payload=payload,
@@ -197,10 +290,6 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
         deadline_ts_sec: int | None = None,
         nonce: str | int | None = None,
     ) -> PreparedTradingWithdraw:
-        if not destination_address.strip():
-            raise PolyesterValidationError(
-                "destination_address is required for external-chain withdraw"
-            )
         return self._prepare_api_key(
             action="to_external_chain",
             asset_id=asset_id,
@@ -295,15 +384,32 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
         to an external chain takes the same ID and refuses another with
         ``ERROR_CODE_INVALID_DESTINATION_CHAIN``, which is not retryable.
         """
-        chain_id = exact_integer(
+        chain_id, chain_refusal = attempt(
+            exact_integer,
             destination_chain_id,
             "destination_chain_id",
             min_value=1,
             max_value=UINT64_MAX,
             allow_str=True,
         )
-        if not str(destination_address or "").strip():
-            raise PolyesterValidationError("destination_address is required")
+        if chain_refusal is not None and _zero_integer(
+            destination_chain_id, "destination_chain_id", allow_str=True
+        ):
+            chain_refusal = service_schema_refusal(
+                str(chain_refusal), "destination_chain_id", "uint64.gt"
+            )
+        address_refusal: PolyesterValidationError | None = None
+        if not destination_address:
+            address_refusal = service_schema_refusal(
+                "destination_address is required", "destination_address", "string.min_len"
+            )
+        elif not str(destination_address).strip():
+            # Blank passes the schema; the SDK refuses it, as before.
+            address_refusal = PolyesterValidationError("destination_address is required")
+        raise_first(
+            first_unsendable(chain_refusal, address_refusal),
+            first_schema(chain_refusal, address_refusal),
+        )
         request = withdraw_pb2.ValidateWithdrawDestinationRequest(
             destination_chain_id=chain_id,
             destination_address=str(destination_address),
@@ -370,13 +476,7 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
         applies to wallet withdrawals, not this API-key request.
         """
         self._validate_api_key_scope(account, sub_account_id)
-        if not payload_signature:
-            raise PolyesterValidationError("payload_signature is required for trading withdraw")
-        if deadline_ts_sec is None:
-            raise PolyesterValidationError(
-                "deadline_ts_sec is required when payload_signature is precomputed"
-            )
-        payload = trading_withdraw_payload_to_proto(
+        payload, refusal = trading_withdraw_payload_refusal(
             action="to_funding",
             asset_id=asset_id,
             amount=quantity,
@@ -385,6 +485,12 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
             nonce=nonce,
             destination_address=destination_address,
             amount_scale=amount_scale,
+            deadline_required=True,
+        )
+        raise_first(
+            first_unsendable(refusal),
+            first_schema(refusal, _signature_refusal(payload_signature)),
+            first_handler(refusal),
         )
         request = withdraw_pb2.CreateTradingWithdrawRequest(
             payload=payload,
@@ -409,17 +515,7 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
     ) -> WithdrawIntentResult:
         """Withdraw using the API key's scope; SDK default subaccounts do not route this call."""
         self._validate_api_key_scope(account, sub_account_id)
-        if not payload_signature:
-            raise PolyesterValidationError("payload_signature is required for trading withdraw")
-        if deadline_ts_sec is None:
-            raise PolyesterValidationError(
-                "deadline_ts_sec is required when payload_signature is precomputed"
-            )
-        if not destination_address:
-            raise PolyesterValidationError(
-                "destination_address is required for external-chain withdraw"
-            )
-        payload = trading_withdraw_payload_to_proto(
+        payload, refusal = trading_withdraw_payload_refusal(
             action="to_external_chain",
             asset_id=asset_id,
             amount=quantity,
@@ -429,6 +525,14 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
             nonce=nonce,
             destination_address=destination_address,
             amount_scale=amount_scale,
+            deadline_required=True,
+        )
+        raise_first(
+            first_unsendable(refusal),
+            first_schema(refusal, _signature_refusal(payload_signature)),
+            # The API checks the address against the whitelist, after the
+            # payload's own checks.
+            first_handler(refusal, _external_address_refusal(destination_address)),
         )
         request = withdraw_pb2.CreateTradingWithdrawRequest(
             payload=payload,
@@ -465,13 +569,10 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
         destination_address: str = "",
         amount_scale: int | None = None,
     ) -> WithdrawIntentResult:
-        if not payload_signature:
-            raise PolyesterValidationError("payload_signature is required for trading withdraw")
-        if deadline_ts_sec is None:
-            raise PolyesterValidationError(
-                "deadline_ts_sec is required when payload_signature is precomputed"
-            )
-        payload = trading_withdraw_payload_to_proto(
+        sub_id, selection_refusal, sub_refusal = self._handler_sub_account(
+            sub_account_id, account=account, malformed_code=INVALID_SUBACCOUNT_ID
+        )
+        payload, refusal = trading_withdraw_payload_refusal(
             action=action,
             asset_id=asset_id,
             amount=amount,
@@ -481,17 +582,21 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
             nonce=nonce,
             destination_address=destination_address,
             amount_scale=amount_scale,
+            deadline_required=True,
+        )
+        raise_first(
+            first_unsendable(selection_refusal, refusal),
+            first_schema(refusal, _signature_refusal(payload_signature)),
+            # The API decodes the sub-account before it reads the payload.
+            first_handler(sub_refusal, refusal),
         )
         request = withdraw_pb2.CreateWalletTradingWithdrawRequest(
             payload=payload,
             signer_wallet=signer_wallet,
             payload_signature=payload_signature,
         )
-        parsed_sub = parse_optional_subaccount_id(
-            self._resolve_sub_account_id(sub_account_id, account=account)
-        )
-        if parsed_sub is not None:
-            request.subaccount_id = parsed_sub
+        if sub_id:
+            request.subaccount_id = sub_id
         return await unary_auth_decoded(
             self._transport,
             WithdrawServiceClient,

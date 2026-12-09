@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC
 from typing import Any
@@ -66,6 +67,7 @@ from polyester.errors import (
 )
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts_pb2
 from polyester.gen.auth.v1 import auth_pb2
+from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
@@ -140,6 +142,49 @@ def _unpack_error_detail(detail: Message) -> Message | None:
                 return unpacked
         return None
     return detail
+
+
+def _field_path(path: validate_pb2.FieldPath) -> str:
+    """A protovalidate field path as the server names it: field names joined
+    by ``.``, each with its subscript (``legs[0]``, ``labels["key"]``)."""
+    parts = []
+    for element in path.elements:
+        subscript = element.WhichOneof("subscript")
+        if subscript is None:
+            parts.append(element.field_name)
+        elif subscript == "string_key":
+            parts.append(f"{element.field_name}[{json.dumps(element.string_key)}]")
+        elif subscript == "bool_key":
+            parts.append(f"{element.field_name}[{str(element.bool_key).lower()}]")
+        else:
+            parts.append(f"{element.field_name}[{getattr(element, subscript)}]")
+    return ".".join(parts)
+
+
+def _request_violations(details) -> list[OrderFieldViolation]:
+    """The field violations of the answer's request validation detail
+    (``buf.validate.Violations``), empty when it has none."""
+    for detail in details:
+        if isinstance(detail, validate_pb2.Violations):
+            violations = detail
+        elif isinstance(detail, AnyMessage) and detail.Is(validate_pb2.Violations.DESCRIPTOR):
+            violations = validate_pb2.Violations()
+            try:
+                detail.Unpack(violations)
+            except DecodeError:
+                continue
+        else:
+            continue
+        if violations.violations:
+            return [
+                OrderFieldViolation(
+                    field_path=_field_path(item.field),
+                    rule_id=item.rule_id,
+                    message=item.message,
+                )
+                for item in violations.violations
+            ]
+    return []
 
 
 _FINAL_RESOURCE_CODES = frozenset(
@@ -498,11 +543,16 @@ def _map_connect_error(exc: ConnectError):
             return PolyesterApiError(
                 error_message, code=_error_code_from_rest(error_message.strip())
             )
+        request_violations = _request_violations(exc.details)
         for unpacked in unpacked_details:
             mapped = _map_error_detail(exc, unpacked, error_message)
             if mapped is None:
                 continue
-            return mapped
+            return _with_request_violations(exc, mapped, request_violations)
+        if request_violations:
+            # Request validation's violations name the fields to fix even
+            # without a service code; a placeholder detail's stand behind them.
+            placeholder_violations = request_violations
     code = exc.code.value
     message_code = (exc.message or "").strip()
     if is_placeholder_code(message_code):
@@ -554,6 +604,26 @@ def _map_connect_error(exc: ConnectError):
     if code in AMBIGUOUS_CONNECT_CODES:
         return PolyesterServerError(error_message, code=future_code)
     return PolyesterApiError(error_message, code=code, violations=placeholder_violations)
+
+
+def _with_request_violations(
+    exc: ConnectError, mapped: Any, violations: list[OrderFieldViolation]
+) -> Any:
+    """``mapped``, a request validation refusal the service's detail coded,
+    with request validation's field violations when that detail named none:
+    the service's code with the fields to fix. A refusal not answered
+    ``invalid_argument``, an unknown outcome and a final code are left as
+    they are."""
+    if (
+        violations
+        and exc.code.value == "invalid_argument"
+        and type(mapped) in (PolyesterApiError, PolyesterWithdrawError)
+        and not mapped.violations
+        and not (mapped.code or "").endswith("_OUTCOME_UNKNOWN")
+        and mapped.code not in _FINAL_RESOURCE_CODES
+    ):
+        mapped.violations = list(violations)
+    return mapped
 
 
 def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):

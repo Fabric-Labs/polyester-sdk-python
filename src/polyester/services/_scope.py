@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Literal
 
+from polyester.codecs.refusal_codes import handler_refusal
 from polyester.codecs.scalars import format_id, parse_account_id
 from polyester.errors import PolyesterValidationError
 
@@ -46,6 +48,41 @@ def _public_id(value: str | int, label: str) -> str:
     return value
 
 
+def _held_public_id(value: str | int, label: str) -> str:
+    """A supplied sub-account ID as :func:`_public_id` reads it, except that a
+    string is returned as given and an ``int`` 0 as its public ID, for
+    :func:`read_held_id` to read and refuse where the server does."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool) and value == 0:
+        return format_id(0)
+    return _public_id(value, label)
+
+
+def _id_fault(value: object) -> Literal["zero", "malformed", "unsendable"]:
+    """Why :func:`parse_account_id` refused ``value``: it decodes to 0
+    (``0``, or a string of base58 zero digits, ``"1"``), which the wire reads
+    as unset; it is a string that is no public ID; or it can't be sent at all
+    (another type, or an ``int`` outside uint64)."""
+    if isinstance(value, str):
+        return "zero" if value and not value.strip("1") else "malformed"
+    if isinstance(value, int) and not isinstance(value, bool) and value == 0:
+        return "zero"
+    return "unsendable"
+
+
+def read_held_id(
+    value: str | int, label: str
+) -> tuple[int, PolyesterValidationError | None, Literal["zero", "malformed", "unsendable"] | None]:
+    """``value`` read as a public ID: the ID and no refusal, or 0, the refusal
+    and its fault (see :func:`_id_fault`), for the caller to rank where the
+    server meets the mistake."""
+    try:
+        return parse_account_id(value, label), None, None
+    except PolyesterValidationError as exc:
+        return 0, exc, _id_fault(value)
+
+
 def default_sub_account_scope(value: str | int | None) -> str | None:
     """Check a client's ``default_sub_account_id`` and return it as a string.
 
@@ -86,11 +123,12 @@ def resolve_sub_account_from_scope(
     account: AccountScope | None = None,
     sub_account_id: str | int | None = None,
     default: str | None = None,
+    read_id: Callable[[str | int, str], str] = _public_id,
 ) -> str | None:
     if sub_account_id is not None and account is not None:
         raise PolyesterValidationError("Pass account or sub_account_id, not both")
     if sub_account_id is not None:
-        return _public_id(sub_account_id, "sub_account_id")
+        return read_id(sub_account_id, "sub_account_id")
     if account is None or account == "active":
         return default
     if account == "main":
@@ -105,9 +143,9 @@ def resolve_sub_account_from_scope(
             raise PolyesterValidationError(
                 "account subaccountId must be a base58 string or an integer ID"
             )
-        return _public_id(scoped, "sub_account_id")
+        return read_id(scoped, "sub_account_id")
     if isinstance(account, str):
-        return _public_id(account, "sub_account_id")
+        return read_id(account, "sub_account_id")
     raise PolyesterValidationError("account must be 'main', 'active', a subaccount id, or a dict")
 
 
@@ -166,3 +204,36 @@ class ScopedSubAccountMixin:
             return self._resolve_sub_account_id(sub_account_id, account=account), None
         except PolyesterValidationError as exc:
             return None, exc
+
+    def _handler_sub_account(
+        self,
+        sub_account_id: str | int | None,
+        *,
+        account: AccountScope | None,
+        malformed_code: str,
+    ) -> tuple[int, PolyesterValidationError | None, PolyesterValidationError | None]:
+        """The call's sub-account for a withdraw or internal transfer, whose
+        server decodes it in its handler, after request validation: its wire
+        ID (0 for none), the refusal of a selection that names no ID (both
+        ``account`` and ``sub_account_id``, say), which can't be sent, and the
+        refusal of the ID itself, a handler check. An ID that is no public ID
+        carries ``malformed_code``, as the server answers it; one that decodes
+        to 0, which the wire can't tell from no sub-account, carries no code.
+        """
+        try:
+            value = resolve_sub_account_from_scope(
+                account=account,
+                sub_account_id=sub_account_id,
+                default=self._default_sub_account_id,
+                read_id=_held_public_id,
+            )
+        except PolyesterValidationError as exc:
+            return 0, exc, None
+        if value is None:
+            return 0, None, None
+        parsed, refusal, fault = read_held_id(value, "sub_account_id")
+        if refusal is None:
+            return parsed, None, None
+        if fault == "unsendable":
+            return 0, refusal, None
+        return 0, None, handler_refusal(refusal, malformed_code if fault == "malformed" else None)

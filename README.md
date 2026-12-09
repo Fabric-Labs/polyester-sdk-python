@@ -3205,7 +3205,9 @@ the list; a root key cannot subscribe to a sub-account's channels.
   with `Retry-After`, the SDK reads it again after the longer of its retry
   backoff and the delay asked for, up to 30 seconds; a refusal that asks for
   longer closes the subscription at once, with the refusal (and its
-  `retry_after`) in `last_error`. Buffered publications survive a failed snapshot retry and are merged exactly once
+  `retry_after`) in `last_error`. A recovery buffer that overflows while the
+  retry waits closes it with `PolyesterRealtimeOverflowError`, whose
+  `__cause__` is that refusal. Buffered publications survive a failed snapshot retry and are merged exactly once
   after recovery, and a snapshot with the publications buffered behind it adds
   one view; cancellation closes the replacement socket. Managed create
   methods await the handshake and initial snapshot before returning.

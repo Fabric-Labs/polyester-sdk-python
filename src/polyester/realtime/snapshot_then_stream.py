@@ -141,6 +141,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         # A gap's snapshot refresh while the subscription keeps being read; a
         # close or a failure cancels it.
         self._gap_refresh: asyncio.Future[None] | None = None
+        # The failed snapshot read a refresh waits to retry, while it waits: a
+        # recovery buffer that overflows meanwhile names it as the cause.
+        self._retry_failure: BaseException | None = None
 
     @property
     def last_error(self) -> BaseException | None:
@@ -407,6 +410,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     overflow = PolyesterRealtimeOverflowError(
                         "snapshot recovery buffer full; recreate the subscription"
                     )
+                    # A refresh waits to retry a refused read: keep the
+                    # refusal, and the delay it asked for.
+                    overflow.__cause__ = self._retry_failure
         if overflow is not None:
             self._fail_closed(overflow)
             return
@@ -463,11 +469,14 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                     _REQUEST_REFRESH_INITIAL_BACKOFF * (2 ** (attempts - 1)),
                     _REQUEST_REFRESH_MAX_BACKOFF,
                 )
+                if succeeded:
+                    await _sleep(backoff)
+                    continue
                 # A refused read waits what it asked for, when longer.
-                delay = self._snapshot_retry_delay(backoff) if not succeeded else backoff
+                delay = self._snapshot_retry_delay(backoff)
                 if delay is None:
                     return
-                await _sleep(delay)
+                await self._wait_to_retry(delay)
         except asyncio.CancelledError:
             return
 
@@ -489,7 +498,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 delay = self._snapshot_retry_delay(_RECONNECT_SNAPSHOT_BACKOFF)
                 if delay is None:
                     return
-                await _sleep(delay)
+                await self._wait_to_retry(delay)
         # Fail closed: stop the stream with the stored snapshot error.
         if self._last_error is None:
             self._last_error = PolyesterRealtimeError(
@@ -517,6 +526,19 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             return delay
         self._fail_closed(error if isinstance(error, Exception) else Exception(str(error)))
         return None
+
+    async def _wait_to_retry(self, delay: float) -> None:
+        """Wait ``delay`` before reading the snapshot again after the read
+        that just failed. While it waits, that failure is held: a recovery
+        buffer that overflows meanwhile names it as the overflow's cause. The
+        hold ends with the wait, however the wait ends."""
+        failure = self._last_error
+        self._retry_failure = failure
+        try:
+            await _sleep(delay)
+        finally:
+            if self._retry_failure is failure:
+                self._retry_failure = None
 
     async def _run_ws_loop(self) -> None:
         first = True

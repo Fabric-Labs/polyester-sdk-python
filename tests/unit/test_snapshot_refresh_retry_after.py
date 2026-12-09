@@ -4,8 +4,10 @@ refused read.
 A server at capacity refuses the snapshot read with ``Retry-After``. The next
 attempt waits the longer of its backoff and the delay asked for, up to 30
 seconds; a server that asks for longer closes the stream at once with its
-refusal. A refusal that asks for no delay waits the backoff. Each wait is
-recorded instead of waited, so every delay is exact and none is slept.
+refusal. A refusal that asks for no delay waits the backoff. A recovery
+buffer that overflows during the wait closes the stream with the overflow,
+caused by the refusal it waited on. Each wait is recorded instead of waited,
+so every delay is exact and none is slept.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ import pytest
 from websockets.datastructures import Headers
 
 from polyester._answer import attach_answer
-from polyester.errors import PolyesterRealtimeError
+from polyester.errors import PolyesterRealtimeError, PolyesterRealtimeOverflowError
 from polyester.realtime import snapshot_then_stream
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
@@ -31,12 +33,12 @@ SECOND_BACKOFF = 0.1
 RECONNECT_BACKOFF = 0.05
 
 
-def refused(retry_after: str | None) -> PolyesterRealtimeError:
-    """A snapshot read refused by an HTTP answer, with ``retry_after`` as its
-    ``Retry-After`` header (none for ``None``)."""
+def refused(retry_after: str | None, status: int = 503) -> PolyesterRealtimeError:
+    """A snapshot read refused by an HTTP answer of ``status``, with
+    ``retry_after`` as its ``Retry-After`` header (none for ``None``)."""
     headers = Headers({"Retry-After": retry_after} if retry_after is not None else {})
     error = PolyesterRealtimeError("snapshot read refused")
-    attach_answer(error, 503, headers)
+    attach_answer(error, status, headers)
     return error
 
 
@@ -54,9 +56,10 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
 class Reads:
     """Snapshot reads that answer, in order, each queued outcome: an error to
-    raise or a snapshot to return."""
+    raise, a snapshot to return, or an event to wait for before returning
+    one."""
 
-    def __init__(self, *outcomes: BaseException | str) -> None:
+    def __init__(self, *outcomes: BaseException | str | asyncio.Event) -> None:
         self.outcomes = list(outcomes)
         self.count = 0
 
@@ -65,7 +68,14 @@ class Reads:
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, BaseException):
             raise outcome
+        if isinstance(outcome, asyncio.Event):
+            await outcome.wait()
+            return "snapshot"
         return outcome
+
+
+# The recovery buffer of the streams below: one more publication overflows it.
+MAX_BUFFERED = 2
 
 
 def managed_stream(
@@ -79,8 +89,15 @@ def managed_stream(
         read_publication=lambda value: [value],
         apply_snapshot=lambda _snapshot, _pending: None,
         apply_live_publications=lambda _pending: None,
+        max_buffered_publications=MAX_BUFFERED,
         on_error=on_error,
     )
+
+
+def overflow(stream: AsyncSnapshotThenStreamSubscription[str, str]) -> None:
+    """Publish one more publication than the stream's recovery buffer holds."""
+    for _ in range(MAX_BUFFERED + 1):
+        stream._handle_publication("publication")
 
 
 async def requested_refresh(stream: AsyncSnapshotThenStreamSubscription[str, str]) -> None:
@@ -214,3 +231,66 @@ async def test_a_refresh_after_a_reconnect_asked_for_over_30_seconds_closes_with
     assert reads.count == 1
     assert stream.is_disposed()
     assert stream.terminal_error is refusal
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["requested", "reconnect"])
+@pytest.mark.parametrize(("status", "retry_after"), [(429, "20"), (503, "5")])
+async def test_an_overflow_while_a_retry_waits_is_caused_by_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, path: str, status: int, retry_after: str
+) -> None:
+    refusal = refused(retry_after, status)
+    reads = Reads(refusal, "snapshot")
+    stream = managed_stream(reads)
+    waits: list[float] = []
+
+    async def overflow_while_waiting(delay: float) -> None:
+        # Publications keep coming while the retry waits, more than the
+        # recovery buffer holds.
+        waits.append(delay)
+        overflow(stream)
+        await _real_sleep(0)
+
+    monkeypatch.setattr(snapshot_then_stream, "_sleep", overflow_while_waiting)
+    if path == "requested":
+        await requested_refresh(stream)
+    else:
+        async with asyncio.timeout(5):
+            await stream._refresh_after_reconnect()
+    assert waits == [float(retry_after)]
+    # The stream closed with the overflow, and never read again; the
+    # refusal it waited on, and the delay that refusal asked for, are its
+    # cause.
+    assert reads.count == 1
+    error = stream.terminal_error
+    assert isinstance(error, PolyesterRealtimeOverflowError)
+    assert error.__cause__ is refusal
+    assert refusal.status_code == status
+    assert refusal.retry_after == float(retry_after)
+
+
+@pytest.mark.asyncio
+async def test_an_overflow_after_a_retry_succeeded_has_no_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder(monkeypatch)
+    fetching = asyncio.Event()
+    reads = Reads(refused("2"), "snapshot", fetching)
+    stream = managed_stream(reads)
+    await requested_refresh(stream)
+    assert stream.is_ready()
+    # A later refresh holds publications back while it reads, with no
+    # refusal waited on: an overflow then has no cause.
+    stream.request_refresh()
+    task = stream._request_refresh_task
+    assert task is not None
+    async with asyncio.timeout(5):
+        while reads.count < 3:
+            await _real_sleep(0)
+    overflow(stream)
+    fetching.set()
+    async with asyncio.timeout(5):
+        await asyncio.wait({task})
+    error = stream.terminal_error
+    assert isinstance(error, PolyesterRealtimeOverflowError)
+    assert error.__cause__ is None

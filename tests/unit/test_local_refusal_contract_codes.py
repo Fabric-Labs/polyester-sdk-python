@@ -18,7 +18,7 @@ import pytest
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import AsyncPolyester, Price
+from polyester import AsyncPolyester, Price, Quantity
 from polyester.catalogs import CatalogManager
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import (
@@ -230,15 +230,6 @@ ROWS: dict[str, Row] = {
         [],
         False,
     ),
-    "batch_create item market bps 0": (
-        lambda: batch_create_orders_to_proto(
-            items=[{**MARKET_ORDER, "qty": "0.002", "max_slippage_bps": 0}], quantity_scale=8
-        ),
-        "ERROR_CODE_MAX_SLIPPAGE_INVALID",
-        "max_slippage_bps must be between 1 and 10000",
-        [("items[0].market_ioc.max_slippage_bps", "range")],
-        False,
-    ),
     # Client order IDs.
     "client_order_id 37 characters": (
         _limit(client_order_id="a" * 37),
@@ -252,15 +243,6 @@ ROWS: dict[str, Row] = {
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
         f"client_order_id contains invalid characters; {CID_ALLOWED}",
         [("order.client_order_id", "format")],
-        False,
-    ),
-    "batch_create item client_order_id": (
-        lambda: batch_create_orders_to_proto(
-            items=[LIMIT, {**LIMIT, "client_order_id": "a" * 37}], quantity_scale=8
-        ),
-        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
-        "client_order_id must be 1 to 36 characters",
-        [("items[1].client_order_id", "format")],
         False,
     ),
     "modify new_client_order_id": (
@@ -383,15 +365,6 @@ ROWS: dict[str, Row] = {
         "ERROR_CODE_BAD_PRICE",
         "limit orders require price",
         [("order.limit_gtc.price_ticks", "positive")],
-        False,
-    ),
-    "batch_create item without price": (
-        lambda: batch_create_orders_to_proto(
-            items=[LIMIT, {**LIMIT, "price": None}], quantity_scale=8
-        ),
-        "ERROR_CODE_BAD_PRICE",
-        "limit orders require price",
-        [("items[1].limit_gtc.price_ticks", "positive")],
         False,
     ),
     "limit price 0": (
@@ -1442,13 +1415,6 @@ VALIDATION_ROWS: dict[str, Row] = {
         [],
         False,
     ),
-    "batch_create item without symbol or symbol_id": (
-        _batch_create({**LIMIT, "symbol": None, "symbol_id": None}),
-        VALIDATION_ERROR,
-        "orders.create requires symbol or symbol_id",
-        [("items[0].symbol_id", "required")],
-        False,
-    ),
     "create without a size": (
         _limit(qty=None),
         VALIDATION_ERROR,
@@ -1498,13 +1464,6 @@ VALIDATION_ROWS: dict[str, Row] = {
         [("order.quote_proceeds_scaled", "ioc_only")],
         False,
     ),
-    "batch_create item max_quote_debit on a sell": (
-        _batch_create({**MARKET_ORDER, "side": "sell", "max_quote_debit": "5"}),
-        VALIDATION_ERROR,
-        "max_quote_debit is only valid for buy market or limit IOC orders",
-        [("items[0].max_quote_debit_scaled", "buy_only")],
-        False,
-    ),
     "display_qty negative": (
         _limit(display_qty=Decimal("-1")),
         VALIDATION_ERROR,
@@ -1532,13 +1491,6 @@ VALIDATION_ROWS: dict[str, Row] = {
         VALIDATION_ERROR,
         OCO_LEGS,
         [("order.attached_risk.oco", "oco_legs")],
-        False,
-    ),
-    "batch_create item oco without a stop leg": (
-        _batch_create({**LIMIT, "attached_risk": TP_ONLY_OCO}),
-        VALIDATION_ERROR,
-        f"{OCO_LEGS}",
-        [("items[0].attached_risk.oco", "oco_legs")],
         False,
     ),
     "create without order_type": (
@@ -2017,13 +1969,6 @@ FIRST_OF_TWO: dict[str, Row] = {
         VALIDATION_ERROR,
         BAD_RID_CHARS,
         [("request_id", "format")],
-        False,
-    ),
-    "batch_create: the first item's market before the next item's qty 0": (
-        _batch_create({**LIMIT, "symbol": None, "symbol_id": None}, {**LIMIT, "qty": "0"}),
-        VALIDATION_ERROR,
-        "orders.create requires symbol or symbol_id",
-        [("items[0].symbol_id", "required")],
         False,
     ),
     # orders.batch_cancel
@@ -2603,25 +2548,11 @@ REVIEW_ROWS: dict[str, Row] = {
         [("order.execution", "required")],
         False,
     ),
-    "batch_create item: qty 0 before no order_type": (
-        _batch_create({**LIMIT, "order_type": None, "qty": "0"}),
-        "ERROR_CODE_BAD_QTY",
-        "qty must be positive",
-        [("items[0].base_qty_scaled", "positive")],
-        False,
-    ),
     "create: an order_type label keeps INVALID_ORDER_TYPE": (
         _create_kwargs(order_type="stop"),
         "ERROR_CODE_INVALID_ORDER_TYPE",
         "order_type must be 'limit' or 'market'",
         [],
-        False,
-    ),
-    "batch_create item without side": (
-        _batch_create({**LIMIT, "side": None}),
-        "ERROR_CODE_INVALID_SIDE",
-        "Invalid orders.create request: side",
-        [("items[0].side", "defined")],
         False,
     ),
     # A mistake the request cannot carry keeps its code, at its field's place.
@@ -2632,14 +2563,22 @@ REVIEW_ROWS: dict[str, Row] = {
         [("order.symbol_id", "required")],
         False,
     ),
-    "batch_create: item 0's symbol_id 0 before item 1's market FOK": (
+    # Item 0's symbol_id 0, with its qty given scaled, is sent for the API to
+    # reject alone: item 1's market FOK, which the request cannot carry, is the
+    # refusal.
+    "batch_create: item 0's symbol_id 0 is sent, item 1's market FOK is not": (
         _batch_create(
-            {**LIMIT, "symbol": None, "symbol_id": 0},
+            {
+                **LIMIT,
+                "symbol": None,
+                "symbol_id": 0,
+                "qty": Quantity.from_scaled(200_000, scale=8),
+            },
             {**MARKET_ORDER, "qty": "0.002", "tif": "fok"},
         ),
-        VALIDATION_ERROR,
-        "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
-        [("items[0].symbol_id", "required")],
+        "ERROR_CODE_INVALID_TIME_IN_FORCE",
+        "items[1]: tif='fok' is only valid for limit orders",
+        [],
         False,
     ),
     "batch_create: item 0's market FOK before item 1's symbol_id 0": (
@@ -3165,16 +3104,6 @@ _DUPLICATE_TARGETS = [
             [("request_id", "format")],
         ),
         (
-            lambda c: c.orders.batch_create(
-                items=[
-                    {"symbol_id": 0, "side": "buy", "order_type": "limit", "qty": "1", "price": "1"}
-                ],
-            ),
-            VALIDATION_ERROR,
-            "batch_create symbol_id must be non-zero when explicitly supplied",
-            [("items[0].symbol_id", "required")],
-        ),
-        (
             lambda c: c.orders.batch_replace(
                 symbol="BTC-USDT", items=_DUPLICATE_TARGETS, request_id="a b"
             ),
@@ -3253,7 +3182,6 @@ _DUPLICATE_TARGETS = [
         "triggers.modify: trigger_id 0 before trigger_price 0",
         "orders.batch_create: the request_id before the items",
         "orders.batch_create: the request_id before an item's market",
-        "orders.batch_create: an item's market",
         "orders.batch_replace: a repeated target before the request_id",
         "orders.cancel: the key before the handler's market",
         "orders.modify: new_price 0 before the handler's sub-account of 0",

@@ -560,10 +560,11 @@ item and `BatchReplaceAdmissionItem.existing_order_id` on a batch replace item
 whose new client order ID is held (empty otherwise).
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
 `-`. The prefix `trg:` (lower case, exactly) is reserved for the orders a
-trigger places (`trg:<n>:<child_seq>`, an opaque name): `create`, `preview`
-and `batch_create` refuse a client order ID that starts with it with
+trigger places (`trg:<n>:<child_seq>`, an opaque name): `create` and
+`preview` refuse a client order ID that starts with it with
 `PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, the code
 the API answers) before sending; `TRG:1` or `xtrg:1` are not refused. A
+`batch_create` item's is sent, and the API rejects that item alone. A
 modify's or batch replace's `new_client_order_id` is sent as given and left to
 the API, since an order a trigger placed may keep its own `trg:` name when it
 is modified. Get, cancel or modify a trigger's child by its `trg:` name as by
@@ -573,7 +574,34 @@ most 50, and refuse an item field they don't support. `batch_create`
 admits or rejects each item on its own: a batch is never all-or-nothing, so
 one rejected item does not stop the others from being placed. Read each item's
 outcome in `results` (`status` `"accepted"` with `order_id`, or `"rejected"`
-with `code`). `batch_create`
+with `code`).
+
+A `batch_create` item mistake the API rejects in that item alone is sent as
+given, not refused before sending: the item's result is `"rejected"` with the
+API's `code` and `violations`, and the valid items are placed. That covers a
+missing market (or `symbol_id` 0), side, sizing or `order_type`; a quantity
+or price that is not positive, and a negative display quantity; quote sizing on the wrong side
+or on an order that is not IOC; a base fee on a sell; a client order ID the API
+refuses (its format or `trg:`) or one another item of the batch already uses,
+for which the API rejects the later item; a GTD expiry out of range; a peg the
+order cannot carry; a slippage bound out of range; and the attached-risk legs
+the API refuses. An item without a market (no symbol, or `symbol_id` 0) is
+sent with `symbol_id` 0 when its amounts are given scaled
+(`Quantity.from_scaled`); one without an `order_type` is sent without its
+execution. What the request cannot carry is still refused
+before sending, naming the item: a field the order's execution has no place
+for (a display, `post_only`, price or `tif` on a market, IOC or FOK order,
+`expires_at` on an order that is not GTD, a slippage bound or reference price
+on a limit order), both slippage bounds, both a stop loss and a trailing stop,
+a label that names nothing, an amount past its scale or tick, an unknown
+symbol, and an item without a market whose amount is a decimal, which has no
+scale to be sent with. So is a value that 0 or empty would send as "none",
+dropping the field: an `attached_risk` with no legs, a trailing stop's
+activation price of 0, a `market_client_ref_price` that is not positive and a
+`display_qty` of 0. `batch_replace` sends
+an attached-risk leg's `mark` trigger source, a trailing stop's
+`max_slippage_bps` of 10000 and a trailing stop without its distance the same
+way. `batch_create`
 always sends `request_id` (the caller's value, exactly as given, or a
 generated `batch-create-*` key);
 that batch-level id is the idempotency boundary, so per-item `client_order_id`

@@ -17,10 +17,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from polyester import Quantity
 from polyester.catalogs import CatalogManager
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
-from polyester.models import OrderFieldViolation
+from polyester.models import ClientOrderId, OrderFieldViolation
 from polyester.services.orders import AsyncOrdersService
 
 GOOD: dict[str, Any] = {
@@ -37,6 +38,7 @@ MARKET: dict[str, Any] = {
     "qty": "0.01",
 }
 TP = {"trigger_price": "110"}
+SCALED = Quantity.from_scaled(1_000_000, scale=8)
 SL = {"trigger_price": "90"}
 
 # The rejection the API answers for the bad item; the SDK hands it on as it is.
@@ -130,10 +132,14 @@ Check = Callable[[orders_pb2.OrderIntent], bool]
 
 # (the bad item, what its wire form carries as given)
 SENT: dict[str, tuple[dict[str, Any], Check]] = {
-    "symbol_id 0": ({**GOOD, "symbol": None, "symbol_id": 0}, lambda i: i.symbol_id == 0),
+    # Without a market, an amount given scaled is sent; a decimal one has no scale.
+    "symbol_id 0": (
+        {**GOOD, "symbol": None, "symbol_id": 0, "qty": SCALED},
+        lambda i: i.symbol_id == 0 and i.base_qty_scaled == 1_000_000,
+    ),
     "no market": (
-        {k: v for k, v in GOOD.items() if k != "symbol"},
-        lambda i: i.symbol_id == 0,
+        {**{k: v for k, v in GOOD.items() if k != "symbol"}, "qty": SCALED},
+        lambda i: i.symbol_id == 0 and i.base_qty_scaled == 1_000_000,
     ),
     "no side": (
         {k: v for k, v in GOOD.items() if k != "side"},
@@ -149,6 +155,10 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
     ),
     "qty 0": (
         {**GOOD, "qty": "0"},
+        lambda i: i.WhichOneof("sizing") == "base_qty_scaled" and i.base_qty_scaled == 0,
+    ),
+    "qty minus zero": (
+        {**GOOD, "qty": "-0"},
         lambda i: i.WhichOneof("sizing") == "base_qty_scaled" and i.base_qty_scaled == 0,
     ),
     "qty negative": ({**GOOD, "qty": "-0.01"}, lambda i: i.base_qty_scaled == -1_000_000),
@@ -251,19 +261,6 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
     "negative display_qty": (
         {**GOOD, "display_qty": "-0.01"},
         lambda i: i.limit_gtc.display_qty_scaled == -1_000_000,
-    ),
-    "empty attached risk": (
-        {**GOOD, "attached_risk": {}},
-        lambda i: i.HasField("attached_risk") and i.attached_risk.ByteSize() == 0,
-    ),
-    "stop_loss and trailing_stop": (
-        {
-            **GOOD,
-            "attached_risk": {"stop_loss": SL, "trailing_stop": {"trailing_distance_bps": 50}},
-        },
-        lambda i: (
-            i.attached_risk.HasField("stop_loss") and i.attached_risk.HasField("trailing_stop")
-        ),
     ),
     "oco without a stop leg": (
         {**GOOD, "attached_risk": {"take_profit": TP, "oco": True}},
@@ -412,6 +409,22 @@ KEPT: dict[str, dict[str, Any]] = {
     "expires_at on a GTC order": {**GOOD, "expires_at": "2100-01-01T00:00:00Z"},
     "slippage on a limit order": {**GOOD, "max_slippage_bps": 50},
     "reference price on a limit order": {**GOOD, "market_client_ref_price": "100"},
+    "stop_loss and trailing_stop": {
+        **GOOD,
+        "attached_risk": {"stop_loss": SL, "trailing_stop": {"trailing_distance_bps": 50}},
+    },
+    # 0 or empty on the wire means none: sent, it would drop the field.
+    "attached risk with no legs": {**GOOD, "attached_risk": {}},
+    "attached risk with only oco": {**GOOD, "attached_risk": {"oco": True}},
+    "trailing activation price 0": {
+        **GOOD,
+        "attached_risk": {"trailing_stop": {"trailing_distance_bps": 50, "activation_price": "0"}},
+    },
+    "display_qty 0": {**GOOD, "display_qty": "0"},
+    "market_client_ref_price 0": {**MARKET, "market_client_ref_price": "0"},
+    # Without a market, a decimal amount has no scale to be sent with.
+    "symbol_id 0 with a decimal qty": {**GOOD, "symbol": None, "symbol_id": 0},
+    "no market with a decimal qty": {k: v for k, v in GOOD.items() if k != "symbol"},
     "both slippage bounds": {**MARKET, "max_slippage_bps": 50, "max_slippage_ticks": 5},
     "a side naming nothing": {**GOOD, "side": "long"},
     "an order type naming nothing": {**GOOD, "order_type": "stop"},
@@ -445,7 +458,7 @@ async def test_what_the_request_cannot_carry_is_still_refused(case: str) -> None
     [
         (
             {"take_profit": {"trigger_price": "110", "trigger_price_source": "mark"}},
-            lambda r: r.take_profit.trigger_price_source == orders_pb2.TRIGGER_PRICE_SOURCE_MARK,
+            lambda r: r.take_profit.trigger_price_source == orders_pb2.MARK_PRICE,
         ),
         (
             {"trailing_stop": {"trailing_distance_bps": 50, "max_slippage_bps": 10000}},
@@ -468,8 +481,8 @@ async def test_a_batch_replace_item_the_api_rejects_alone_is_sent(
     capture = CaptureUnary(orders_pb2.BatchReplaceOrdersResponse())
     service = AsyncOrdersService(MagicMock(), _catalogs(), None)
     items = [
-        {"key": {"order_id": "2"}, "new_price": "100"},
-        {"key": {"order_id": "3"}, "new_attached_risk": risk},
+        {"key": ClientOrderId("c-2"), "new_price": "100"},
+        {"key": ClientOrderId("c-3"), "new_attached_risk": risk},
     ]
     with patch("polyester.services.orders.unary_auth_decoded", capture):
         try:

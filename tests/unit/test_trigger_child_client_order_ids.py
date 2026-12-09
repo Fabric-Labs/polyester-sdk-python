@@ -28,12 +28,6 @@ NEW_ORDER_CALLS: dict[str, Any] = {
     "create CreateOrderRequest": lambda c, v: c.orders.create(
         CreateOrderRequest(**_ORDER, client_order_id=v)
     ),
-    "batch_create dict": lambda c, v: c.orders.batch_create(
-        items=[{**_ORDER, "client_order_id": v}]
-    ),
-    "batch_create CreateOrderRequest": lambda c, v: c.orders.batch_create(
-        items=[CreateOrderRequest(**_ORDER, client_order_id=v)]
-    ),
     "preview keywords": lambda c, v: c.orders.preview(**_ORDER, client_order_id=v),
 }
 # A new client order ID on an existing order: the API decides.
@@ -63,10 +57,8 @@ async def test_a_new_order_named_trg_is_refused_before_sending(
             await NEW_ORDER_CALLS[call](client, value)
     assert seen == []
     assert error.value.code == INVALID_CLIENT_ORDER_ID
-    item = "items[0]: " if call.startswith("batch_create") else ""
     assert str(error.value) == (
-        f"{item}{field} must not start with 'trg:': "
-        "the API reserves it for the orders a trigger places"
+        f"{field} must not start with 'trg:': the API reserves it for the orders a trigger places"
     )
 
 

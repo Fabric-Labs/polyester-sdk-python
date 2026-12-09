@@ -33,8 +33,10 @@ ACTION: dict[str, Any] = {
     "external_polychain_chain_id": 137,
     "external_addresses": ["0x" + "ab" * 20],
 }
-MIN_ITEMS = "value must contain at least 1 item(s)"
-MAX_ITEMS = "value must contain no more than 20 item(s)"
+# protovalidate v1.3.0's native texts (native_repeated.go), as the API sends
+# them: no "value " prefix, unlike the rules' CEL expressions.
+MIN_ITEMS = "must contain at least 1 item(s)"
+MAX_ITEMS = "must contain no more than 20 item(s)"
 REQUIRED = "value is required"
 
 

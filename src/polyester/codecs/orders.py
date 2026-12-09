@@ -23,6 +23,7 @@ from polyester.codecs.refusal_codes import (
     CANCEL_SCOPE_TOO_LARGE,
     INVALID_MODIFY_BEHAVIOR,
     INVALID_SIDE,
+    validation_refusal,
 )
 from polyester.codecs.scalars import (
     UINT32_MAX,
@@ -68,6 +69,8 @@ BATCH_MAX_ITEMS: dict[str, int] = {
 
 QTY_STEP_SIZE: str = pure._QTY_STEP_SIZE
 PRICE_TICK_SIZE: str = pure._PRICE_TICK_SIZE
+
+
 def gtd_expires_at_text(value: object) -> str | None:
     """A caller's ``expires_at``: ``None`` or an RFC3339 string. Any other
     type (an int of seconds or milliseconds, a ``datetime``) is refused by
@@ -87,8 +90,14 @@ def parse_gtd_expire_at(
 
 
 def validate_batch_size(operation: str, length: int) -> None:
+    refuse_batch_too_large(operation, length)
     if length == 0:
-        raise PolyesterValidationError(f"{operation} requires at least one item")
+        raise empty_batch_refusal(operation)
+
+
+def refuse_batch_too_large(operation: str, length: int) -> None:
+    """Refuse a batch over its limit, ``ERROR_CODE_BATCH_TOO_LARGE``, which
+    the server answers before any other refusal of the batch."""
     limit = BATCH_MAX_ITEMS[operation]
     if length > limit:
         raise PolyesterValidationError(
@@ -97,9 +106,38 @@ def validate_batch_size(operation: str, length: int) -> None:
         )
 
 
-def require_order_key(key: OrderKey, op: str) -> OrderKey:
-    """Validate a typed OrderKey for ``op`` (get/cancel/modify/batch)."""
-    return call(pure._require_order_key, key, op)
+def empty_batch_refusal(operation: str) -> PolyesterValidationError:
+    """The refusal of a batch with no item: a batch create's handler answers
+    ``min_items``; request validation, which checks the other batches,
+    ``repeated.min_items``."""
+    rule = "min_items" if operation == "batch_create" else "repeated.min_items"
+    return validation_refusal(f"{operation} requires at least one item", "items", rule)
+
+
+def refuse_batch_envelope(
+    operation: str, request_id: object, count: int, *, rule: str | None = None
+) -> str:
+    """A batch's request_id, then an empty batch, refused as the server refuses
+    them, after a batch too large and before any item; the request_id to send
+    (one is generated for ``None``)."""
+    prefix = {"batch_create": "batch-create", "batch_cancel": "batch-cancel"}.get(
+        operation, "batch-replace"
+    )
+    checked = exact_request_id(request_id, prefix, rule=rule)
+    if count == 0:
+        raise empty_batch_refusal(operation)
+    return checked
+
+
+def require_order_key(
+    key: OrderKey, op: str, missing: tuple[str | None, str | None] = (None, None)
+) -> OrderKey:
+    """Validate a typed OrderKey for ``op`` (get/cancel/modify/batch).
+
+    ``missing`` is the field path and rule of the server's refusal of no key
+    (``None``), when it has one: that refusal then carries
+    ``ERROR_CODE_VALIDATION_ERROR``."""
+    return call(pure._require_order_key, key, op, missing)
 
 
 def set_order_key(target: Any, key: OrderKey, *, op: str) -> None:
@@ -111,13 +149,15 @@ def set_order_key(target: Any, key: OrderKey, *, op: str) -> None:
         target.client_order_id = built["clientOrderId"]
 
 
-def _item_order_key(item: dict[str, Any], *, label: str) -> OrderKey:
+def _item_order_key(
+    item: dict[str, Any], *, label: str, missing: tuple[str | None, str | None]
+) -> OrderKey:
     if "order_id" in item or "client_order_id" in item:
         raise PolyesterValidationError(
             f"{label} items use key=OrderId(...) or key=ClientOrderId(...); "
             "order_id/client_order_id fields are not accepted"
         )
-    return require_order_key(item.get("key"), label)  # type: ignore[arg-type]
+    return require_order_key(item.get("key"), label, missing)  # type: ignore[arg-type]
 
 
 _CREATE_ORDER_FIELDS = frozenset(f.name for f in msgspec.structs.fields(CreateOrderRequest))
@@ -386,7 +426,8 @@ def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
     def named_path(path: str) -> str:
         if path_base and path.startswith(path_base):
             path = path[len(path_base) :]
-        return prefix + path
+        # A rule on the item itself ("") names the item.
+        return prefix + path if path else prefix[:-1]
 
     try:
         yield
@@ -395,7 +436,7 @@ def batch_item_refusals(index: int, path_base: str = "") -> Iterator[None]:
         named = message if prefix in message else prefix + message
         violations = [
             v
-            if v.field_path.startswith(prefix)
+            if f"{v.field_path}.".startswith(prefix)
             else msgspec.structs.replace(v, field_path=named_path(v.field_path))
             for v in exc.violations
         ]
@@ -432,22 +473,26 @@ def batch_replace_item_to_proto(
             "clear_attached_risk": item.clear_attached_risk,
         }
     refuse_item_scope(item, "batch_replace")
-    key = _item_order_key(item, label="each batch replace item")
-    _reject_unknown_keys(item, _BATCH_REPLACE_ITEM_KEYS, field_name="batch_replace item")
     new_price = item.get("new_price")
     new_qty = item.get("new_qty")
     new_attached_risk = item.get("new_attached_risk")
     clear_attached_risk = item.get("clear_attached_risk", False)
+    # Request validation's order: the item's rule, its oneof key, then its
+    # fields (new_price, new_qty, new_attached_risk, new_client_order_id).
     if (
         new_price is None
         and new_qty is None
         and new_attached_risk is None
         and clear_attached_risk is False
     ):
-        raise PolyesterValidationError(
+        raise validation_refusal(
             "each batch item requires new_price, new_qty, new_attached_risk, "
-            "and/or clear_attached_risk"
+            "and/or clear_attached_risk",
+            field_prefix.removesuffix("."),
+            "batch_replace_item.patch_required",
         )
+    key = _item_order_key(item, label="each batch replace item", missing=("key", "required"))
+    _reject_unknown_keys(item, _BATCH_REPLACE_ITEM_KEYS, field_name="batch_replace item")
     proto = orders_pb2.BatchReplaceOrderItem()
     set_order_key(proto, key, op="each batch replace item")
     # The new price and quantity follow a modify's rules.
@@ -457,6 +502,14 @@ def batch_replace_item_to_proto(
         proto.new_qty_scaled = call(
             pure._new_qty_scaled, new_qty, quantity_scale, symbol, symbol_id, field_prefix
         )
+    risk = replacement_risk_policy(
+        new_attached_risk,
+        clear_attached_risk,
+        symbol=symbol,
+        risk_field=f"{field_prefix}new_attached_risk",
+    )
+    if risk is not None:
+        proto.new_attached_risk.CopyFrom(risk)
     # A modify's rule: None or "" keeps the ID; any other non-string is refused.
     new_client_order_id = call(
         pure._optional_client_id,
@@ -466,14 +519,6 @@ def batch_replace_item_to_proto(
     )
     if new_client_order_id is not None:
         proto.new_client_order_id = new_client_order_id
-    risk = replacement_risk_policy(
-        new_attached_risk,
-        clear_attached_risk,
-        symbol=symbol,
-        risk_field=f"{field_prefix}new_attached_risk",
-    )
-    if risk is not None:
-        proto.new_attached_risk.CopyFrom(risk)
     return proto
 
 
@@ -485,33 +530,20 @@ def batch_create_orders_to_proto(
     quantity_scale: int | None = None,
     item_scales: Sequence[tuple[int, int]] | None = None,
 ) -> orders_pb2.BatchCreateOrdersRequest:
-    validate_batch_size("batch_create", len(items))
-    proto = orders_pb2.BatchCreateOrdersRequest(
-        request_id=exact_request_id(request_id, "batch-create"),
-    )
-    if sub_account_id is not None:
-        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
+    refuse_batch_too_large("batch_create", len(items))
+    proto = orders_pb2.BatchCreateOrdersRequest()
     if item_scales is not None and len(item_scales) != len(items):
         raise PolyesterValidationError("batch_create requires scales for every item")
+    # The batch create handler checks request_id itself: its rule is format.
+    proto.request_id = refuse_batch_envelope("batch_create", request_id, len(items), rule="format")
+    # The handler's sub-account, after the envelope and before the items.
+    if sub_account_id is not None:
+        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     seen_client_order_ids: set[str] = set()
     for index, item in enumerate(items):
         # An item's refusal names it under its index, as the contract's
         # FieldViolation.field_path does: items[i]. in place of order.
-        with batch_item_refusals(index, "order."):
-            if isinstance(item, CreateOrderRequest):
-                normalized = item
-            else:
-                normalized = normalize_create_order_request(item)
-            if normalized.sub_account_id is not None:
-                raise PolyesterValidationError(
-                    "batch_create item scope is unsupported; use the batch-level sub_account_id"
-                )
-            base_scale, quote_scale = (
-                item_scales[index] if item_scales is not None else (quantity_scale, None)
-            )
-            intent = order_intent_from_request(
-                normalized, quantity_scale=base_scale, quote_quantity_scale=quote_scale
-            )
+        intent = _batch_create_item(item, index, quantity_scale, item_scales)
         client_order_id = intent.client_order_id
         if client_order_id and client_order_id in seen_client_order_ids:
             raise PolyesterValidationError(
@@ -523,9 +555,37 @@ def batch_create_orders_to_proto(
     return proto
 
 
-def batch_cancel_item_to_proto(item: dict[str, Any]) -> orders_pb2.BatchCancelItem:
+def _batch_create_item(
+    item: CreateOrderRequest | Mapping[str, Any],
+    index: int,
+    quantity_scale: int | None,
+    item_scales: Sequence[tuple[int, int]] | None,
+) -> orders_pb2.OrderIntent:
+    with batch_item_refusals(index, "order."):
+        normalized = (
+            item if isinstance(item, CreateOrderRequest) else normalize_create_order_request(item)
+        )
+        if normalized.sub_account_id is not None:
+            raise PolyesterValidationError(
+                "batch_create item scope is unsupported; use the batch-level sub_account_id"
+            )
+        base_scale, quote_scale = (
+            item_scales[index] if item_scales is not None else (quantity_scale, None)
+        )
+        return order_intent_from_request(
+            normalized, quantity_scale=base_scale, quote_quantity_scale=quote_scale
+        )
+
+
+def batch_cancel_item_to_proto(
+    item: dict[str, Any], *, path: str = ""
+) -> orders_pb2.BatchCancelItem:
+    """One batch cancel item; ``path`` names it in the request
+    (``items[i]``), where request validation refuses an item without a key."""
     refuse_item_scope(item, "batch_cancel")
-    key = _item_order_key(item, label="each batch cancel item")
+    key = _item_order_key(
+        item, label="each batch cancel item", missing=(path, "batch_cancel_item.key_required")
+    )
     _reject_unknown_keys(item, _BATCH_CANCEL_ITEM_KEYS, field_name="batch_cancel item")
     symbol_id = item.get("symbol_id")
     proto = orders_pb2.BatchCancelItem()
@@ -541,14 +601,14 @@ def batch_cancel_orders_to_proto(
     sub_account_id: str | int | None = None,
     request_id: str | None = None,
 ) -> orders_pb2.BatchCancelOrdersRequest:
-    validate_batch_size("batch_cancel", len(items))
-    proto = orders_pb2.BatchCancelOrdersRequest(
-        request_id=exact_request_id(request_id, "batch-cancel"),
-    )
+    refuse_batch_too_large("batch_cancel", len(items))
+    proto = orders_pb2.BatchCancelOrdersRequest()
+    proto.request_id = refuse_batch_envelope("batch_cancel", request_id, len(items))
+    for index, item in enumerate(items):
+        proto.items.append(batch_cancel_item_to_proto(item, path=f"items[{index}]"))
+    # The handler's sub-account, after request validation.
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
-    for item in items:
-        proto.items.append(batch_cancel_item_to_proto(item))
     return proto
 
 
@@ -646,17 +706,20 @@ def cancel_all_after_to_proto(
             message, code=CANCEL_ALL_AFTER_TIMEOUT_INVALID, violations=[violation]
         )
     proto = orders_pb2.CancelAllAfterRequest(
-        request_id=exact_request_id(request_id, "cancel-after"),
         timeout_sec=timeout,
         include_triggers=_include_triggers(include_triggers, "cancel_all_after"),
     )
-    if sub_account_id is not None:
-        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     if symbol_id is not None:
         # 0 means every market, as when omitted.
         proto.symbol_id = market_id(symbol_id, "cancel_all_after symbol_id")
     if side is not None:
         proto.side = cancel_side_to_proto(side)
+    # Request validation's order: the request's rule (the timeout), then its
+    # fields, the request_id among the last.
+    proto.request_id = exact_request_id(request_id, "cancel-after")
+    # The handler's sub-account, after request validation.
+    if sub_account_id is not None:
+        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     return proto
 
 
@@ -669,34 +732,88 @@ def batch_replace_orders_to_proto(
     request_id: str | None = None,
     quantity_scale: int | None = None,
 ) -> orders_pb2.BatchReplaceOrdersRequest:
-    validate_batch_size("batch_replace", len(items))
+    # Request validation's order, after a batch too large: the request's rule
+    # (distinct targets), its symbol_id, its request_id, then its items.
+    refuse_batch_replace_head(items)
     if symbol_id <= 0:
-        raise PolyesterValidationError("batch_replace requires a resolved symbol_id")
+        message = "batch_replace requires a resolved symbol_id"
+        if symbol_id == 0:
+            raise validation_refusal(message, "symbol_id", "uint32.gt")
+        raise PolyesterValidationError(message)
     proto = orders_pb2.BatchReplaceOrdersRequest(
         symbol_id=symbol_id,
-        request_id=exact_request_id(request_id, "batch-replace"),
+        request_id=refuse_batch_envelope("batch_replace", request_id, len(items)),
     )
-    if sub_account_id is not None:
-        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     for index, item in enumerate(items):
         # A refusal of the whole request names the item's field under its
         # index, as the contract's FieldViolation.field_path does: the item's
         # own fields by field_prefix, any other refusal of it by the wrapper.
-        with batch_item_refusals(index):
-            new_qty = item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty")
-            item_scale = (
-                _codec_quantity_scale(new_qty, quantity_scale) if new_qty is not None else 0
-            )
-            proto.items.append(
-                batch_replace_item_to_proto(
-                    item,
-                    quantity_scale=item_scale,
-                    symbol=symbol,
-                    symbol_id=symbol_id,
-                    field_prefix=f"items[{index}].",
-                )
-            )
+        proto.items.append(_batch_replace_item(item, index, quantity_scale, symbol, symbol_id))
+    # The handler's sub-account, after request validation.
+    if sub_account_id is not None:
+        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     return proto
+
+
+def refuse_batch_replace_head(items: Sequence[BatchReplaceItem | dict[str, Any]]) -> None:
+    """A batch replace's first refusals, which need no catalog: a batch too
+    large, then one naming an order twice (the request's own rule)."""
+    refuse_batch_too_large("batch_replace", len(items))
+    repeated = repeated_target_refusal([_replace_target(item) for item in items])
+    if repeated is not None:
+        raise repeated
+
+
+def _batch_replace_item(
+    item: BatchReplaceItem | dict[str, Any],
+    index: int,
+    quantity_scale: int | None,
+    symbol: str | None,
+    symbol_id: int,
+) -> orders_pb2.BatchReplaceOrderItem:
+    with batch_item_refusals(index):
+        new_qty = item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty")
+        item_scale = _codec_quantity_scale(new_qty, quantity_scale) if new_qty is not None else 0
+        return batch_replace_item_to_proto(
+            item,
+            quantity_scale=item_scale,
+            symbol=symbol,
+            symbol_id=symbol_id,
+            field_prefix=f"items[{index}].",
+        )
+
+
+def _replace_target(item: BatchReplaceItem | dict[str, Any]) -> tuple[int, str] | None:
+    """The order a batch replace item names as the server compares them, or
+    ``None`` for an item whose key is refused."""
+    key = item.key if isinstance(item, BatchReplaceItem) else item.get("key")
+    target = orders_pb2.BatchReplaceOrderItem()
+    try:
+        set_order_key(target, key, op="each batch replace item")  # type: ignore[arg-type]
+    except PolyesterValidationError:
+        return None
+    return (target.order_id, "") if target.order_id else (0, target.client_order_id)
+
+
+def repeated_target_refusal(
+    targets: Sequence[tuple[int, str] | None],
+) -> PolyesterValidationError | None:
+    """The refusal of a batch replace that names one order twice, as request
+    validation refuses it: by order ID, or by client order ID (an ``OrderId``
+    and a ``ClientOrderId`` are two targets, as they are to the server)."""
+    seen: dict[tuple[int, str], int] = {}
+    for index, target in enumerate(targets):
+        if target is None:
+            continue
+        if target in seen:
+            return validation_refusal(
+                f"items[{index}] repeats the order key of items[{seen[target]}]; "
+                "batch_replace targets must be distinct",
+                "",
+                "batch_replace_orders.unique_targets",
+            )
+        seen[target] = index
+    return None
 
 
 def modify_order_to_proto(
@@ -717,6 +834,9 @@ def modify_order_to_proto(
     """Encode a modify. ``request_id`` is sent exactly as given (see
     :func:`~polyester.codecs.correlation_id.exact_request_id`); left out, a
     ``mod-*`` one is generated."""
+    # Request validation's order: the request's rule and its key, then its
+    # request_id, then the rest.
+    refuse_modify_head(key, new_price, new_qty, new_attached_risk, clear_attached_risk)
     built = call(
         pure._modify_order,
         symbol,
@@ -733,6 +853,18 @@ def modify_order_to_proto(
         clear_attached_risk,
     )
     return message(built, orders_pb2.ModifyOrderRequest())
+
+
+def refuse_modify_head(
+    key: object,
+    new_price: object,
+    new_qty: object,
+    new_attached_risk: object,
+    clear_attached_risk: object,
+) -> None:
+    """A modify's first refusals, which need no catalog: no patch field
+    (request validation's rule), then its key."""
+    call(pure._modify_head, key, new_price, new_qty, new_attached_risk, clear_attached_risk)
 
 
 def modify_result_request_id(request_id: object) -> str:
@@ -762,12 +894,9 @@ def cancel_all_orders_to_proto(
     is generated.
     """
     proto = orders_pb2.CancelAllOrdersRequest(
-        request_id=exact_request_id(request_id, "cancel-all"),
         dry_run=check_dry_run(dry_run),
         include_triggers=_include_triggers(include_triggers, "cancel_all"),
     )
-    if sub_account_id is not None:
-        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     if symbol_id and symbol_ids:
         raise PolyesterValidationError("cancel_all accepts only one of symbol_id or symbol_ids")
     resolved_ids: list[int] = []
@@ -777,21 +906,26 @@ def cancel_all_orders_to_proto(
         # 0 means every market, as when omitted.
         single = market_id(symbol_id, "cancel_all symbol_id")
         resolved_ids = [single] if single else []
-    seen: set[int] = set()
-    unique_ids: list[int] = []
-    for value in resolved_ids:
-        if value <= 0:
-            raise PolyesterValidationError("cancel_all symbol_ids must be positive")
-        if value in seen:
-            continue
-        seen.add(value)
-        unique_ids.append(value)
+    unique_ids = list(dict.fromkeys(resolved_ids))
+    # Request validation's order: symbol_ids (their count, then each), the
+    # side, then the request_id.
     if len(unique_ids) > 100:
         raise cancel_scope_too_large("cancel_all accepts at most 100 symbol_ids")
-    if unique_ids:
-        proto.symbol_ids.extend(unique_ids)
+    if 0 in unique_ids:
+        # Named where the request would carry it, after the IDs before it.
+        raise validation_refusal(
+            "cancel_all symbol_ids must be positive",
+            f"symbol_ids[{unique_ids.index(0)}]",
+            "uint32.gt",
+        )
     if side is not None:
         proto.side = cancel_side_to_proto(side)
+    proto.request_id = exact_request_id(request_id, "cancel-all")
+    if unique_ids:
+        proto.symbol_ids.extend(unique_ids)
+    # The handler's sub-account, after request validation.
+    if sub_account_id is not None:
+        proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
     return proto
 
 

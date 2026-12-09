@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from polyester.catalogs import CatalogManager
+from polyester.codecs.correlation_id import request_id_refusal
 from polyester.codecs.decode.triggers import (
     batch_cancel_triggers_from_proto,
     cancel_all_triggers_from_proto,
@@ -25,6 +26,7 @@ from polyester.codecs.orders import (
 )
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.realtime_decode import decode_trigger_bytes, decode_trigger_event_batch_bytes
+from polyester.codecs.refusal_codes import validation_order
 from polyester.codecs.scalars import format_id, id_to_int
 from polyester.codecs.triggers import (
     batch_cancel_subaccount_id,
@@ -33,6 +35,7 @@ from polyester.codecs.triggers import (
     cancel_all_triggers_to_proto,
     create_trigger_to_proto,
     modify_trigger_to_proto,
+    trigger_id_to_int,
     trigger_type_to_proto,
     validate_client_trigger_id,
 )
@@ -457,37 +460,40 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             symbol_id = resolve_symbol_id(
                 self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
             )
-        request = create_trigger_to_proto(
-            symbol=symbol,
-            symbol_id=symbol_id,
-            trigger_type=trigger_type,
-            trigger_price=trigger_price,
-            side=side,
-            qty=qty,
-            order_type=order_type,
-            limit_price=limit_price,
-            trigger_price_source=trigger_price_source,
-            tif=tif,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            client_trigger_id=client_trigger_id,
-            post_only=post_only,
-            fee_asset=fee_asset,
-            self_trade_prevention_mode=self_trade_prevention_mode,
-            trailing_distance_ticks=trailing_distance_ticks,
-            trailing_distance_bps=trailing_distance_bps,
-            activation_price=activation_price,
-            max_slippage_ticks=max_slippage_ticks,
-            max_slippage_bps=max_slippage_bps,
-            twap_duration_ms=twap_duration_ms,
-            twap_slice_interval_ms=twap_slice_interval_ms,
-            ladder_price_min=ladder_price_min,
-            ladder_price_max=ladder_price_max,
-            ladder_levels=ladder_levels,
-            ladder_distribution=ladder_distribution,
-            pov_participation_rate_bps=pov_participation_rate_bps,
-            pov_duration_ms=pov_duration_ms,
-            quantity_scale=scale,
-        )
+        # The handler authorises the sub-account after request validation.
+        scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with validation_order(held_scope):
+            request = create_trigger_to_proto(
+                symbol=symbol,
+                symbol_id=symbol_id,
+                trigger_type=trigger_type,
+                trigger_price=trigger_price,
+                side=side,
+                qty=qty,
+                order_type=order_type,
+                limit_price=limit_price,
+                trigger_price_source=trigger_price_source,
+                tif=tif,
+                sub_account_id=scope,
+                client_trigger_id=client_trigger_id,
+                post_only=post_only,
+                fee_asset=fee_asset,
+                self_trade_prevention_mode=self_trade_prevention_mode,
+                trailing_distance_ticks=trailing_distance_ticks,
+                trailing_distance_bps=trailing_distance_bps,
+                activation_price=activation_price,
+                max_slippage_ticks=max_slippage_ticks,
+                max_slippage_bps=max_slippage_bps,
+                twap_duration_ms=twap_duration_ms,
+                twap_slice_interval_ms=twap_slice_interval_ms,
+                ladder_price_min=ladder_price_min,
+                ladder_price_max=ladder_price_max,
+                ladder_levels=ladder_levels,
+                ladder_distribution=ladder_distribution,
+                pov_participation_rate_bps=pov_participation_rate_bps,
+                pov_duration_ms=pov_duration_ms,
+                quantity_scale=scale,
+            )
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -607,18 +613,21 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             symbol_id = resolve_symbol_id(
                 self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create_oco"
             )
-        request = create_oco_to_proto(
-            symbol=symbol,
-            symbol_id=symbol_id,
-            side=side,
-            qty=qty,
-            take_profit=take_profit,
-            stop_loss=stop_loss,
-            quantity_scale=scale,
-            client_list_id=client_list_id,
-            self_trade_prevention_mode=self_trade_prevention_mode,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-        )
+        # The handler authorises the sub-account after request validation.
+        scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with validation_order(held_scope):
+            request = create_oco_to_proto(
+                symbol=symbol,
+                symbol_id=symbol_id,
+                side=side,
+                qty=qty,
+                take_profit=take_profit,
+                stop_loss=stop_loss,
+                quantity_scale=scale,
+                client_list_id=client_list_id,
+                self_trade_prevention_mode=self_trade_prevention_mode,
+                sub_account_id=scope,
+            )
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -699,6 +708,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         never trimmed or replaced. Left out (``None``), the SDK generates one;
         set one you keep when you may need to retry.
         """
+        # Request validation's refusals (the request_id, trigger_ids) come before
+        # the handler's refusal of a sub-account of 0.
+        batch_cancel_triggers_to_proto(trigger_ids=trigger_ids, request_id=request_id)
         _refuse_zero_batch_cancel_subaccount(sub_account_id, account)
         scoped = self._resolve_sub_account_id(sub_account_id, account=account)
         request = batch_cancel_triggers_to_proto(
@@ -779,22 +791,29 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             )
         symbol_list = _cancel_all_symbols(symbols)
         id_list = None if symbol_ids is None else cancel_all_trigger_symbol_ids(symbol_ids)
-        if symbol or symbol_list:
+        # A refused request_id is held and the catalogs are read as they stand,
+        # not awaited; the request is then refused in the server's order.
+        held = request_id_refusal(request_id)
+        if (symbol or symbol_list) and held is None:
             await self._ensure_catalogs()
-        request = cancel_all_triggers_to_proto(
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            symbol_ids=resolve_cancel_all_symbol_ids(
-                self._catalogs,
-                symbol=symbol,
-                symbols=symbol_list,
-                symbol_ids=id_list,
-                label="triggers.cancel_all",
-            ),
-            side=side,
-            trigger_types=trigger_types,
-            dry_run=dry_run,
-            request_id=request_id,
-        )
+        with validation_order(held):
+            # The handler authorises the sub-account after request validation.
+            scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+            with validation_order(held_scope):
+                request = cancel_all_triggers_to_proto(
+                    sub_account_id=scope,
+                    symbol_ids=resolve_cancel_all_symbol_ids(
+                        self._catalogs,
+                        symbol=symbol,
+                        symbols=symbol_list,
+                        symbol_ids=id_list,
+                        label="triggers.cancel_all",
+                    ),
+                    side=side,
+                    trigger_types=trigger_types,
+                    dry_run=dry_run,
+                    request_id=request_id,
+                )
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -849,6 +868,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         answers ``ERROR_CODE_TRIGGER_NOT_MODIFIABLE``, since it supports only
         cancel.
         """
+        # Request validation's trigger_id comes first, before the catalogs are
+        # awaited and before the market is checked.
+        trigger_id_to_int(trigger_id)
         resolved_symbol_id = await self._optional_control_symbol_id(
             symbol=symbol, symbol_id=symbol_id, label="triggers.modify"
         )
@@ -866,18 +888,21 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             catalog_lookup(self._catalogs),
             "triggers.modify",
         )
-        request = modify_trigger_to_proto(
-            trigger_id=trigger_id,
-            symbol_id=resolved_symbol_id,
-            symbol=market,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            trigger_price=trigger_price,
-            trailing_distance_ticks=trailing_distance_ticks,
-            trailing_distance_bps=trailing_distance_bps,
-            activation_price=activation_price,
-            max_slippage_ticks=max_slippage_ticks,
-            max_slippage_bps=max_slippage_bps,
-        )
+        # The handler authorises the sub-account after request validation.
+        scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with validation_order(held_scope):
+            request = modify_trigger_to_proto(
+                trigger_id=trigger_id,
+                symbol_id=resolved_symbol_id,
+                symbol=market,
+                sub_account_id=scope,
+                trigger_price=trigger_price,
+                trailing_distance_ticks=trailing_distance_ticks,
+                trailing_distance_bps=trailing_distance_bps,
+                activation_price=activation_price,
+                max_slippage_ticks=max_slippage_ticks,
+                max_slippage_bps=max_slippage_bps,
+            )
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -905,7 +930,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         apart; ``TRIGGER_NOT_FOUND`` also names an ID that is none of the
         account's triggers, so the helper leaves it out.
         """
-        request = PauseTriggerRequest(trigger_id=id_to_int(trigger_id, "trigger_id"))
+        request = PauseTriggerRequest(trigger_id=trigger_id_to_int(trigger_id))
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
@@ -948,7 +973,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``"running"``. A TWAP, ladder or POV cannot be paused or resumed.
         """
         request = ResumeTriggerRequest(
-            trigger_id=id_to_int(trigger_id, "trigger_id"),
+            trigger_id=trigger_id_to_int(trigger_id),
             symbol_id=await self._optional_control_symbol_id(
                 symbol=symbol, symbol_id=symbol_id, label="triggers.resume"
             ),

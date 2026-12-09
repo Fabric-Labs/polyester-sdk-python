@@ -5,6 +5,7 @@ policy actions and the assistant changelog surface."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -70,6 +71,7 @@ from tests.unit.test_auth_error_codes import _rest_error
 BASE_SCALE = 8
 QUOTE_SCALE = 6
 GTD_EXPIRY = "2099-01-01T00:00:00Z"
+GTD_SOON = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _intent(**fields: Any) -> orders_pb2.OrderIntent:
@@ -284,7 +286,9 @@ def test_quote_proceeds_takes_a_typed_quote_quantity() -> None:
     [
         {"side": "buy", "order_type": "market"},
         {"side": "sell", "price": "60000"},
-        {"side": "sell", "price": "60000", "tif": "gtd", "expires_at": GTD_EXPIRY},
+        # An expiry within the GTD window: the create handler checks the
+        # expiry before quote sizing's time in force.
+        {"side": "sell", "price": "60000", "tif": "gtd", "expires_at": GTD_SOON},
         {"side": "sell", "price": "60000", "tif": "fok"},
     ],
 )

@@ -601,9 +601,58 @@ order ID that is too long, `ERROR_CODE_BATCH_TOO_LARGE` for a batch over its
 limit, or `ERROR_CODE_INVALID_SIDE` for a side string that names no side. Where
 the refusal names one field, `violations` holds it, with its path in the
 request and a rule ID (`order.market_ioc.max_slippage_bps` / `range`). A value
-of the wrong type, and a check the contract gives no code for, raise it with
-no `code`; an order given as keywords or a mapping with a field of the wrong
-type is refused as `Invalid orders.create request: <field>`.
+of the wrong type, and a check the server has no counterpart for, raise it
+with no `code`; an order given as keywords or a mapping with a field of the
+wrong type is refused as `Invalid orders.create request: <field>`.
+
+A mistake only the contract's request validation names, with no code of its
+own, carries `ERROR_CODE_VALIDATION_ERROR`, as the server answers it, and one
+violation: the field's path and the server's rule ID. A create, preview or
+batch create item carries the create handler's rule (`order.symbol_id` /
+`required` for a `symbol_id` of 0, `order.sizing` / `required` with no size,
+`order.max_quote_debit_scaled` / `buy_only` on a sell); every other request,
+request validation's: `new_price_ticks` / `int64.gt` for a modify's
+`new_price` of 0, `key` / `required` for a modify with no key, `""` /
+`cancel_order.key_required` for a cancel with no key (`""` is a rule on the
+request itself), `request_id` / `string.pattern`, `trigger_id` / `fixed64.gt`
+for a trigger ID of 0, `""` / `batch_replace_orders.unique_targets` for a
+batch replace naming one order twice. So `code is None` means the SDK alone
+refuses it: a value of the wrong type, two of `qty`, `max_quote_debit` and
+`quote_proceeds`, or a `display_qty` of zero. A refusal on a read
+(`triggers.get`, `triggers.list_events`, `orders.get_modify_result`) stays
+uncoded, as the read service answers it.
+
+A request with several mistakes is refused for the first one in the server's
+order, with that mistake's own code, as the server answers only its first.
+Request validation, which checks every request but a create, comes first: the
+request's own rules, then its key, then its fields in declaration order. So a
+modify with no patch field and a bad key raises `""` /
+`modify_order.patch_required`, one with a `new_price` of 0 and a bad
+`new_client_order_id` raises `new_price_ticks` / `int64.gt`, and one with a bad
+key and a bad `request_id` raises the key's code. The server's own checks
+follow, the sub-account first (a sub-account of 0 is refused after every
+request validation refusal), then checks such as a trigger modify's empty
+patch or a market no catalog lists. A trigger create's shape check runs before
+request validation: a TWAP's duration and interval, a POV's fee asset and
+self-trade prevention, come before its `symbol_id`. A create is refused in its
+handler's order: the sub-account, the market, the side, the sizing
+(`ERROR_CODE_BAD_QTY` for a quote amount of 0 before the side it suits), the
+client order ID, fee asset and self-trade prevention, the execution (a GTD
+expiry, then the display), quote sizing's time in force, then the price and
+attached risk; a `symbol_id` of 0 with a `qty` of 0 raises `order.symbol_id` /
+`required`. A preview is refused in a create's order, though the server checks
+a preview against its own request validation first, so its answer to a
+request with several mistakes can differ. A batch too large is refused first, then its
+envelope (a batch replace's repeated target and `symbol_id`, the
+`request_id`), then an empty batch, then its items in order: a batch with a
+bad `request_id` and a bad item raises the `request_id`'s refusal. A mistake
+the request cannot carry, such as a label that names nothing or a digit past
+the tick, is refused, with its code, where the SDK reads it.
+
+`rule_id` is advisory: the server answers the same mistake with another rule
+on another path (a preview carries create's rule, while the server's preview
+answers request validation's), and a rule may change when the server's check
+does. Branch on `code`, then on `field_path`.
 
 A limit order requires `price`: without one, create, preview and batch create
 raise `ERROR_CODE_BAD_PRICE` (`limit orders require price`, violation
@@ -2070,7 +2119,10 @@ parse, is finer than the price tick or is beyond int64 keeps its own error, on
 every side. `modify` sends a positive maximum as given: it does
 not know the order's side, so the server applies the side rule and answers
 `ERROR_CODE_BAD_PRICE` with no violation. It refuses one that is not positive
-before sending, with no code and no violation.
+before sending: below zero with `ERROR_CODE_VALIDATION_ERROR`
+(`new_attached_risk.trailing_stop.limit_price_ticks` / `int64.gt`), as the
+server's request validation does; zero, which the server reads as no maximum,
+with no code and no violation.
 
 ```python
 await client.orders.create(

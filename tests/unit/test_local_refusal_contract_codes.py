@@ -9,7 +9,10 @@ or ``FractionalDigitsError`` for a digit past a scale.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from pytest_httpserver import HTTPServer
@@ -19,6 +22,7 @@ from polyester import AsyncPolyester, Price
 from polyester.catalogs import CatalogManager
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import (
+    batch_cancel_orders_to_proto,
     batch_create_orders_to_proto,
     batch_replace_orders_to_proto,
     cancel_all_after_to_proto,
@@ -30,7 +34,8 @@ from polyester.codecs.orders import (
     order_intent_from_request,
     validate_batch_size,
 )
-from polyester.codecs.pure_bridge import FractionalDigitsError
+from polyester.codecs.pure_bridge import FractionalDigitsError, call
+from polyester.codecs.pure_bridge import pure as pure_rules
 from polyester.codecs.triggers import (
     batch_cancel_triggers_to_proto,
     cancel_all_triggers_to_proto,
@@ -41,6 +46,7 @@ from polyester.errors import PolyesterValidationError
 from polyester.models import ClientOrderId, CreateOrderRequest, OrderId
 from polyester.pure import polyester as pure
 from polyester.services._symbols import resolve_cancel_all_symbol_ids, resolve_symbol_id
+from polyester.services.orders import AsyncOrdersService
 from tests.hardening_support import make_test_credentials
 from tests.unit.pure_equivalence import MARKET
 
@@ -259,21 +265,58 @@ ROWS: dict[str, Row] = {
         _modify(new_client_order_id="cid 2"),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
         f"new_client_order_id contains invalid characters; {CID_ALLOWED}",
-        [("new_client_order_id", "format")],
+        # Request validation's rule on modify; only the create handler says format.
+        [("new_client_order_id", "string.pattern")],
         False,
     ),
     "batch_replace item new_client_order_id": (
         _replace({"new_client_order_id": "a" * 37}),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
         "items[0].new_client_order_id must be 1 to 36 characters",
-        [("items[0].new_client_order_id", "format")],
+        [("items[0].new_client_order_id", "string.max_len")],
         False,
     ),
     "modify key ClientOrderId": (
         _modify(key=ClientOrderId("cid 1")),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
         f"client_order_id contains invalid characters; {CID_ALLOWED}",
-        [("client_order_id", "format")],
+        [("client_order_id", "string.pattern")],
+        False,
+    ),
+    "modify key ClientOrderId 37 characters": (
+        _modify(key=ClientOrderId("a" * 37)),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "client_order_id must be 1 to 36 characters",
+        [("client_order_id", "string.max_len")],
+        False,
+    ),
+    "modify new_client_order_id 37 characters": (
+        _modify(new_client_order_id="a" * 37),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "new_client_order_id must be 1 to 36 characters",
+        [("new_client_order_id", "string.max_len")],
+        False,
+    ),
+    "modify new_client_order_id blank": (
+        # Sent as given, a blank ID breaks request validation's pattern.
+        _modify(new_client_order_id=" "),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "new_client_order_id must be 1 to 36 characters",
+        [("new_client_order_id", "string.pattern")],
+        False,
+    ),
+    "batch_replace item key ClientOrderId": (
+        _replace({"key": ClientOrderId("cid 1")}),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        f"items[0].client_order_id contains invalid characters; {CID_ALLOWED}",
+        [("items[0].client_order_id", "string.pattern")],
+        False,
+    ),
+    "cancel key ClientOrderId": (
+        lambda: call(pure_rules._cancel_order, ClientOrderId("a" * 37), 1),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "client_order_id must be 1 to 36 characters",
+        [("client_order_id", "string.max_len")],
         False,
     ),
     "modify key blank ClientOrderId": (
@@ -455,7 +498,8 @@ ROWS: dict[str, Row] = {
         _limit(tif="gtd"),
         "ERROR_CODE_INVALID_TIME_IN_FORCE",
         "tif='gtd' requires expires_at",
-        [("order.limit_gtd.expire_at", "required")],
+        # The create handler's rule for an expiry it cannot read.
+        [("order.limit_gtd.expire_at", "timestamp")],
         False,
     ),
     "gtd expires_at outside the window": (
@@ -1335,12 +1379,999 @@ ROWS: dict[str, Row] = {
     ),
 }
 
+# A mistake only the contract's request validation names: the server answers
+# ERROR_CODE_VALIDATION_ERROR with the refused field's path and rule. A create
+# (and a preview, which shares its rules) and a batch create item carry the
+# create handler's rule; every other request, request validation's own.
+VALIDATION_ERROR = "ERROR_CODE_VALIDATION_ERROR"
+GTD_LATER = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+KEYLESS = "requires an OrderKey (OrderId or ClientOrderId)"
+NO_PATCH = "new_price, new_qty, new_attached_risk, and/or clear_attached_risk"
+OCO_LEGS = "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)"
+OCO_RULE = "risk_policy.oco_requires_tp_and_one_stop"
+TP_ONLY_OCO = {"take_profit": {"trigger_price": "110"}, "oco": True}
+TRAILING_MAX = "attached_risk.trailing_stop.limit_price must be positive"
+RID_CHARS = "request_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -"
+RID_LENGTH = "request_id must be 1 to 64 characters"
+NON_ZERO_TRIGGER = "trigger_id must be a non-zero ID, not 0"
+SIX_TYPES = ["stop_loss", "take_profit", "trailing_stop", "twap", "ladder", "pov"]
 
-@pytest.mark.parametrize("name", list(ROWS))
+
+def _create_kwargs(**changes: Any) -> Callable[[], Any]:
+    """orders.create's encoding of LIMIT's keywords with ``changes``, exactly:
+    None removes a field."""
+    data = {name: value for name, value in {**LIMIT, **changes}.items() if value is not None}
+    return lambda: order_intent_from_request(
+        normalize_create_order_request(data), quantity_scale=8, quote_quantity_scale=6
+    )
+
+
+def _batch_create(*items: dict[str, Any], request_id: str | None = None) -> Callable[[], Any]:
+    return lambda: batch_create_orders_to_proto(
+        items=list(items), item_scales=[(8, 6)] * len(items), request_id=request_id
+    )
+
+
+def _replace_items(*items: dict[str, Any], **options: Any) -> Callable[[], Any]:
+    args: dict[str, Any] = {"symbol": "BTC-USDT", "symbol_id": 1, "quantity_scale": 8, **options}
+    return lambda: batch_replace_orders_to_proto(items=list(items), **args)
+
+
+VALIDATION_ROWS: dict[str, Row] = {
+    # orders.create, preview and batch create: the create handler's rules.
+    "create without symbol or symbol_id": (
+        _limit(symbol=None, symbol_id=None),
+        VALIDATION_ERROR,
+        "orders.create requires symbol or symbol_id",
+        [("order.symbol_id", "required")],
+        False,
+    ),
+    "create symbol_id 0": (
+        _limit(symbol=None, symbol_id=0),
+        VALIDATION_ERROR,
+        "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
+        [("order.symbol_id", "required")],
+        False,
+    ),
+    "create symbol not resolved stays uncoded": (
+        _limit(symbol_id=None),
+        None,
+        "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
+        [],
+        False,
+    ),
+    "batch_create item without symbol or symbol_id": (
+        _batch_create({**LIMIT, "symbol": None, "symbol_id": None}),
+        VALIDATION_ERROR,
+        "items[0].orders.create requires symbol or symbol_id",
+        [("items[0].symbol_id", "required")],
+        False,
+    ),
+    "create without a size": (
+        _limit(qty=None),
+        VALIDATION_ERROR,
+        "orders.create requires exactly one of qty, max_quote_debit or quote_proceeds",
+        [("order.sizing", "required")],
+        False,
+    ),
+    "create with two sizes stays uncoded": (
+        _limit(max_quote_debit="5"),
+        None,
+        "orders.create requires exactly one of qty, max_quote_debit or quote_proceeds",
+        [],
+        False,
+    ),
+    "max_quote_debit on a sell": (
+        _market(side="sell", max_quote_debit="5"),
+        VALIDATION_ERROR,
+        "max_quote_debit is only valid for buy market or limit IOC orders",
+        [("order.max_quote_debit_scaled", "buy_only")],
+        False,
+    ),
+    "max_quote_debit on a GTC sell names the side first": (
+        _limit(side="sell", qty=None, max_quote_debit="5"),
+        VALIDATION_ERROR,
+        "max_quote_debit is only valid for buy market or limit IOC orders",
+        [("order.max_quote_debit_scaled", "buy_only")],
+        False,
+    ),
+    "max_quote_debit on a GTC buy": (
+        _limit(qty=None, max_quote_debit="5"),
+        VALIDATION_ERROR,
+        "max_quote_debit is only valid for buy market or limit IOC orders",
+        [("order.max_quote_debit_scaled", "ioc_only")],
+        False,
+    ),
+    "quote_proceeds on a buy": (
+        _market(quote_proceeds="5"),
+        VALIDATION_ERROR,
+        "quote_proceeds is only valid for sell market or limit IOC orders",
+        [("order.quote_proceeds_scaled", "sell_only")],
+        False,
+    ),
+    "quote_proceeds on a GTC sell": (
+        _limit(side="sell", qty=None, quote_proceeds="5"),
+        VALIDATION_ERROR,
+        "quote_proceeds is only valid for sell market or limit IOC orders",
+        [("order.quote_proceeds_scaled", "ioc_only")],
+        False,
+    ),
+    "batch_create item max_quote_debit on a sell": (
+        _batch_create({**MARKET_ORDER, "side": "sell", "max_quote_debit": "5"}),
+        VALIDATION_ERROR,
+        "items[0].max_quote_debit is only valid for buy market or limit IOC orders",
+        [("items[0].max_quote_debit_scaled", "buy_only")],
+        False,
+    ),
+    "display_qty negative": (
+        _limit(display_qty=Decimal("-1")),
+        VALIDATION_ERROR,
+        "display_qty must be non-negative",
+        [("order.limit_gtc.display_qty_scaled", "non_negative")],
+        False,
+    ),
+    "display_qty negative on GTD": (
+        _limit(tif="gtd", expires_at=GTD_LATER, display_qty=Decimal("-0.5")),
+        VALIDATION_ERROR,
+        "display_qty must be non-negative",
+        [("order.limit_gtd.display_qty_scaled", "non_negative")],
+        False,
+    ),
+    "display_qty 0 stays uncoded": (
+        # Zero places a plain order: the server takes it, the SDK refuses it.
+        _limit(display_qty="0"),
+        None,
+        "display_qty must be positive",
+        [],
+        False,
+    ),
+    "oco without a stop leg": (
+        _limit(attached_risk=TP_ONLY_OCO),
+        VALIDATION_ERROR,
+        OCO_LEGS,
+        [("order.attached_risk.oco", "oco_legs")],
+        False,
+    ),
+    "batch_create item oco without a stop leg": (
+        _batch_create({**LIMIT, "attached_risk": TP_ONLY_OCO}),
+        VALIDATION_ERROR,
+        f"items[0].{OCO_LEGS}",
+        [("items[0].attached_risk.oco", "oco_legs")],
+        False,
+    ),
+    "create without order_type": (
+        _create_kwargs(order_type=None),
+        VALIDATION_ERROR,
+        "Invalid orders.create request: order_type",
+        [("order.execution", "required")],
+        False,
+    ),
+    "create order_type not a string stays uncoded": (
+        _create_kwargs(order_type=1),
+        None,
+        "Invalid orders.create request: order_type",
+        [],
+        False,
+    ),
+    "create without side stays uncoded": (
+        # The create handler answers a side it cannot read with INVALID_SIDE.
+        _create_kwargs(side=None),
+        None,
+        "Invalid orders.create request: side",
+        [],
+        False,
+    ),
+    "create fee_asset label stays uncoded": (
+        # The create handler answers an undefined fee asset with FEE_ASSET_INVALID.
+        _limit(fee_asset="eth"),
+        None,
+        "fee_asset must be quote or base",
+        [],
+        False,
+    ),
+    "batch_create without items": (
+        _batch_create(),
+        VALIDATION_ERROR,
+        "batch_create requires at least one item",
+        [("items", "min_items")],
+        False,
+    ),
+    "batch_create request_id character": (
+        _batch_create(LIMIT, request_id="a b"),
+        VALIDATION_ERROR,
+        RID_CHARS,
+        [("request_id", "format")],
+        False,
+    ),
+    "batch_create request_id empty": (
+        _batch_create(LIMIT, request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "format")],
+        False,
+    ),
+    # orders.modify and batch replace: request validation's rules.
+    "modify without a patch": (
+        _modify(new_price=None),
+        VALIDATION_ERROR,
+        f"modify requires {NO_PATCH}",
+        [("", "modify_order.patch_required")],
+        False,
+    ),
+    "modify new_price 0": (
+        _modify(new_price="0"),
+        VALIDATION_ERROR,
+        "new_price must be positive; leave it None to keep the order's price",
+        [("new_price_ticks", "int64.gt")],
+        False,
+    ),
+    "modify new_price negative": (
+        _modify(new_price=Decimal("-1")),
+        VALIDATION_ERROR,
+        "new_price must be positive; leave it None to keep the order's price",
+        [("new_price_ticks", "int64.gt")],
+        False,
+    ),
+    "modify new_qty 0": (
+        _modify(new_price=None, new_qty="0"),
+        VALIDATION_ERROR,
+        "new_qty must be positive; leave it None to keep the order's quantity",
+        [("new_qty_scaled", "int64.gt")],
+        False,
+    ),
+    "modify without a key": (
+        _modify(key=None),
+        VALIDATION_ERROR,
+        f"modify {KEYLESS}",
+        [("key", "required")],
+        False,
+    ),
+    "modify key not an OrderKey stays uncoded": (
+        _modify(key="cid-1"),
+        None,
+        f"modify {KEYLESS}",
+        [],
+        False,
+    ),
+    "modify symbol_id 0": (
+        _modify(symbol_id=0),
+        VALIDATION_ERROR,
+        "modify requires a resolved symbol_id",
+        [("symbol_id", "uint32.gt")],
+        False,
+    ),
+    "modify oco without a stop leg": (
+        _modify(new_attached_risk=TP_ONLY_OCO),
+        VALIDATION_ERROR,
+        OCO_LEGS,
+        [("new_attached_risk", OCO_RULE)],
+        False,
+    ),
+    "modify trailing maximum negative": (
+        _modify(
+            new_attached_risk={
+                "trailing_stop": {"trailing_distance_bps": 100, "limit_price": Decimal("-1")}
+            }
+        ),
+        VALIDATION_ERROR,
+        TRAILING_MAX,
+        [("new_attached_risk.trailing_stop.limit_price_ticks", "int64.gt")],
+        False,
+    ),
+    "modify trailing maximum 0 stays uncoded": (
+        # Zero is no maximum to the server, which then applies the order's side.
+        _modify(
+            new_attached_risk={"trailing_stop": {"trailing_distance_bps": 100, "limit_price": "0"}}
+        ),
+        None,
+        TRAILING_MAX,
+        [],
+        False,
+    ),
+    "modify request_id empty": (
+        _modify(request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    "modify request_id 65 characters": (
+        _modify(request_id="a" * 65),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.max_len")],
+        False,
+    ),
+    "modify request_id character": (
+        _modify(request_id="a b"),
+        VALIDATION_ERROR,
+        RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    "modify request_id not a string stays uncoded": (
+        _modify(request_id=5),
+        None,
+        "request_id must be a string",
+        [],
+        False,
+    ),
+    "batch_replace item without a patch": (
+        _replace({"new_price": None}),
+        VALIDATION_ERROR,
+        f"items[0].each batch item requires {NO_PATCH}",
+        [("items[0]", "batch_replace_item.patch_required")],
+        False,
+    ),
+    "batch_replace item new_price 0": (
+        _replace({"new_price": "0"}),
+        VALIDATION_ERROR,
+        "items[0].new_price must be positive; leave it None to keep the order's price",
+        [("items[0].new_price_ticks", "int64.gt")],
+        False,
+    ),
+    "batch_replace item new_qty 0": (
+        _replace({"new_price": None, "new_qty": "0"}),
+        VALIDATION_ERROR,
+        "items[0].new_qty must be positive; leave it None to keep the order's quantity",
+        [("items[0].new_qty_scaled", "int64.gt")],
+        False,
+    ),
+    "batch_replace item without a key": (
+        _replace({"key": None}),
+        VALIDATION_ERROR,
+        f"items[0].each batch replace item {KEYLESS}",
+        [("items[0].key", "required")],
+        False,
+    ),
+    "batch_replace item oco without a stop leg": (
+        _replace({"new_attached_risk": TP_ONLY_OCO}),
+        VALIDATION_ERROR,
+        f"items[0].{OCO_LEGS}",
+        [("items[0].new_attached_risk", OCO_RULE)],
+        False,
+    ),
+    "batch_replace symbol_id 0": (
+        _replace_items({"key": ClientOrderId("a"), "new_price": "1"}, symbol_id=0),
+        VALIDATION_ERROR,
+        "batch_replace requires a resolved symbol_id",
+        [("symbol_id", "uint32.gt")],
+        False,
+    ),
+    "batch_replace without items": (
+        _replace_items(),
+        VALIDATION_ERROR,
+        "batch_replace requires at least one item",
+        [("items", "repeated.min_items")],
+        False,
+    ),
+    "batch_replace repeated target": (
+        _replace_items(
+            {"key": ClientOrderId("a"), "new_price": "1"},
+            {"key": OrderId(5), "new_price": "1"},
+            {"key": ClientOrderId("a"), "new_price": "2"},
+        ),
+        VALIDATION_ERROR,
+        "items[2] repeats the order key of items[0]; batch_replace targets must be distinct",
+        [("", "batch_replace_orders.unique_targets")],
+        False,
+    ),
+    "batch_replace request_id character": (
+        _replace_items({"key": ClientOrderId("a"), "new_price": "1"}, request_id="a b"),
+        VALIDATION_ERROR,
+        RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    # Cancels.
+    "cancel without a key": (
+        lambda: call(pure_rules._cancel_order, None, 1),
+        VALIDATION_ERROR,
+        f"cancel {KEYLESS}",
+        [("", "cancel_order.key_required")],
+        False,
+    ),
+    "batch_cancel without items": (
+        lambda: batch_cancel_orders_to_proto(items=[]),
+        VALIDATION_ERROR,
+        "batch_cancel requires at least one item",
+        [("items", "repeated.min_items")],
+        False,
+    ),
+    "batch_cancel item without a key": (
+        lambda: batch_cancel_orders_to_proto(items=[{"key": ClientOrderId("a")}, {}]),
+        VALIDATION_ERROR,
+        f"each batch cancel item {KEYLESS}",
+        [("items[1]", "batch_cancel_item.key_required")],
+        False,
+    ),
+    "batch_cancel request_id empty": (
+        lambda: batch_cancel_orders_to_proto(items=[{"key": ClientOrderId("a")}], request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    "cancel_all symbol_ids 0": (
+        lambda: cancel_all_orders_to_proto(symbol_ids=[1, 1, 0]),
+        VALIDATION_ERROR,
+        "cancel_all symbol_ids must be positive",
+        [("symbol_ids[1]", "uint32.gt")],
+        False,
+    ),
+    "orders.cancel_all symbol_ids 0": (
+        lambda: resolve_cancel_all_symbol_ids(
+            _catalogs(), symbol_ids=[1, 0], label="orders.cancel_all"
+        ),
+        VALIDATION_ERROR,
+        "orders.cancel_all symbol_ids must be positive",
+        [("symbol_ids[1]", "uint32.gt")],
+        False,
+    ),
+    "cancel_all request_id character": (
+        lambda: cancel_all_orders_to_proto(request_id="a b"),
+        VALIDATION_ERROR,
+        RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    "cancel_all_after request_id 65 characters": (
+        lambda: cancel_all_after_to_proto(timeout_sec=0, request_id="a" * 65),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.max_len")],
+        False,
+    ),
+    # Triggers: request validation's rules.
+    "trigger symbol_id 0": (
+        _trigger(symbol_id=0),
+        VALIDATION_ERROR,
+        "create trigger requires a resolved symbol_id",
+        [("trigger.symbol_id", "uint32.gt")],
+        False,
+    ),
+    "oco symbol_id 0": (
+        _oco(symbol_id=0),
+        VALIDATION_ERROR,
+        "create OCO requires a resolved symbol_id",
+        [("oco.symbol_id", "uint32.gt")],
+        False,
+    ),
+    "trigger modify trigger_id 0": (
+        lambda: modify_trigger_to_proto(trigger_id=0, trigger_price="5"),
+        VALIDATION_ERROR,
+        NON_ZERO_TRIGGER,
+        [("trigger_id", "fixed64.gt")],
+        False,
+    ),
+    "trigger modify trigger_id '1'": (
+        # "1" is the public form of 0.
+        lambda: modify_trigger_to_proto(trigger_id="1", trigger_price="5"),
+        VALIDATION_ERROR,
+        NON_ZERO_TRIGGER,
+        [("trigger_id", "fixed64.gt")],
+        False,
+    ),
+    "trigger cancel trigger_id 0": (
+        lambda: call(pure_rules._cancel_trigger, 0),
+        VALIDATION_ERROR,
+        NON_ZERO_TRIGGER,
+        [("trigger_id", "fixed64.gt")],
+        False,
+    ),
+    "triggers batch_cancel without IDs": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[]),
+        VALIDATION_ERROR,
+        "batch_cancel requires at least one trigger ID",
+        [("trigger_ids", "repeated.min_items")],
+        False,
+    ),
+    "triggers batch_cancel ID 0": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[1, 0]),
+        VALIDATION_ERROR,
+        "trigger_ids[1] must be a non-zero ID, not 0",
+        [("trigger_ids[1]", "fixed64.gt")],
+        False,
+    ),
+    "triggers batch_cancel repeated ID": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[5, 5]),
+        VALIDATION_ERROR,
+        "trigger_ids[1] repeats trigger ID 5; trigger IDs must be distinct",
+        [("trigger_ids", "repeated.unique")],
+        False,
+    ),
+    "triggers batch_cancel request_id empty": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[5], request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    "triggers.cancel_all symbol_ids 0": (
+        lambda: cancel_all_triggers_to_proto(symbol_ids=[2, 0]),
+        VALIDATION_ERROR,
+        "triggers.cancel_all symbol_ids must be positive",
+        [("symbol_ids[1]", "uint32.gt")],
+        False,
+    ),
+    "triggers.cancel_all six trigger types": (
+        lambda: cancel_all_triggers_to_proto(trigger_types=SIX_TYPES),
+        VALIDATION_ERROR,
+        "trigger_types takes at most 5 distinct types",
+        [("trigger_types", "repeated.max_items")],
+        False,
+    ),
+    "triggers.cancel_all request_id character": (
+        lambda: cancel_all_triggers_to_proto(request_id="a b"),
+        VALIDATION_ERROR,
+        RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+}
+
+
+# Two mistakes in one request: the first in the server's order is refused,
+# with its own code. A request request validation checks (all but a create)
+# is refused for its first violation: the request's own rules, its oneofs,
+# then its fields in declaration order, a field's code applying only when it
+# is first; then the handler's checks. A create is refused in its handler's
+# order. A batch: too large first, then the envelope (symbol_id, request_id),
+# then the items, and an empty batch where the server checks it. A mistake
+# that has no wire form (a label naming nothing, a digit past the tick) is
+# refused, with its code, where the SDK reads it.
+BAD_ID = "bad id!"
+BAD_ID_CHARS = f"client_order_id contains invalid characters; {CID_ALLOWED}"
+BAD_RID_CHARS = RID_CHARS
+FIRST_OF_TWO: dict[str, Row] = {
+    # orders.create: the create handler's order
+    "create: symbol_id 0 before qty 0": (
+        _limit(symbol=None, symbol_id=0, qty="0"),
+        VALIDATION_ERROR,
+        "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
+        [("order.symbol_id", "required")],
+        False,
+    ),
+    "create: max_quote_debit 0 on a sell is BAD_QTY before buy_only": (
+        _market(side="sell", max_quote_debit="0"),
+        "ERROR_CODE_BAD_QTY",
+        "max_quote_debit must be positive",
+        [("order.max_quote_debit_scaled", "positive")],
+        False,
+    ),
+    "create: no size before price 0": (
+        _limit(qty=None, price="0"),
+        VALIDATION_ERROR,
+        "orders.create requires exactly one of qty, max_quote_debit or quote_proceeds",
+        [("order.sizing", "required")],
+        False,
+    ),
+    "create: buy_only before client_order_id": (
+        _market(side="sell", max_quote_debit="5", client_order_id=BAD_ID),
+        VALIDATION_ERROR,
+        "max_quote_debit is only valid for buy market or limit IOC orders",
+        [("order.max_quote_debit_scaled", "buy_only")],
+        False,
+    ),
+    "create: a negative display_qty before price 0": (
+        _limit(price="0", display_qty=Decimal("-1")),
+        VALIDATION_ERROR,
+        "display_qty must be non-negative",
+        [("order.limit_gtc.display_qty_scaled", "non_negative")],
+        False,
+    ),
+    "create: a GTD expiry outside its window before ioc_only": (
+        _limit(qty=None, max_quote_debit="5", tif="gtd", expires_at="2099-01-01T00:00:00Z"),
+        "ERROR_CODE_INVALID_TIME_IN_FORCE",
+        "expires_at must be between 1 second and 30 days after validation",
+        [("order.limit_gtd.expire_at", "range")],
+        False,
+    ),
+    "create: a GTD expiry outside its window before price 0": (
+        _limit(price="0", tif="gtd", expires_at="2099-01-01T00:00:00Z"),
+        "ERROR_CODE_INVALID_TIME_IN_FORCE",
+        "expires_at must be between 1 second and 30 days after validation",
+        [("order.limit_gtd.expire_at", "range")],
+        False,
+    ),
+    "create: ioc_only before price 0": (
+        _limit(qty=None, max_quote_debit="5", price="0"),
+        VALIDATION_ERROR,
+        "max_quote_debit is only valid for buy market or limit IOC orders",
+        [("order.max_quote_debit_scaled", "ioc_only")],
+        False,
+    ),
+    "create: the oco shape before a leg without trigger_price": (
+        _limit(attached_risk={"take_profit": {"order_type": "market"}, "oco": True}),
+        VALIDATION_ERROR,
+        OCO_LEGS,
+        [("order.attached_risk.oco", "oco_legs")],
+        False,
+    ),
+    "create: a side label, with no wire form, where it is read": (
+        _limit(side="hold", qty="0"),
+        "ERROR_CODE_INVALID_SIDE",
+        "side must be 'buy' or 'sell'",
+        [],
+        False,
+    ),
+    # orders.batch_create
+    "batch_create: too large before the request_id": (
+        lambda: batch_create_orders_to_proto(items=[LIMIT] * 21, request_id=BAD_ID),
+        "ERROR_CODE_BATCH_TOO_LARGE",
+        "batch_create accepts at most 20 items; received 21",
+        [],
+        False,
+    ),
+    "batch_create: the request_id before an item's qty 0": (
+        _batch_create({**LIMIT, "qty": "0"}, request_id=BAD_ID),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "format")],
+        False,
+    ),
+    "batch_create: the request_id before an empty batch": (
+        _batch_create(request_id=BAD_ID),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "format")],
+        False,
+    ),
+    "batch_create: the first item's market before the next item's qty 0": (
+        _batch_create({**LIMIT, "symbol": None, "symbol_id": None}, {**LIMIT, "qty": "0"}),
+        VALIDATION_ERROR,
+        "items[0].orders.create requires symbol or symbol_id",
+        [("items[0].symbol_id", "required")],
+        False,
+    ),
+    # orders.batch_cancel
+    "batch_cancel: too large before the request_id": (
+        lambda: batch_cancel_orders_to_proto(
+            items=[{"key": ClientOrderId("a")}] * 51, request_id=BAD_ID
+        ),
+        "ERROR_CODE_BATCH_TOO_LARGE",
+        "batch_cancel accepts at most 50 items; received 51",
+        [],
+        False,
+    ),
+    "batch_cancel: the request_id before an item's key": (
+        lambda: batch_cancel_orders_to_proto(
+            items=[{"key": ClientOrderId(BAD_ID)}], request_id=BAD_ID
+        ),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    "batch_cancel: the request_id before an empty batch": (
+        lambda: batch_cancel_orders_to_proto(items=[], request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    # orders.batch_replace
+    "batch_replace: an item's patch before its key": (
+        _replace({"key": None, "new_price": None}),
+        VALIDATION_ERROR,
+        f"items[0].each batch item requires {NO_PATCH}",
+        [("items[0]", "batch_replace_item.patch_required")],
+        False,
+    ),
+    "batch_replace: the request_id before an item's key": (
+        _replace_items({"key": ClientOrderId(BAD_ID), "new_price": "1"}, request_id=BAD_ID),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    "batch_replace: symbol_id 0 before the request_id": (
+        _replace_items({"key": ClientOrderId("a"), "new_price": "1"}, symbol_id=0, request_id=""),
+        VALIDATION_ERROR,
+        "batch_replace requires a resolved symbol_id",
+        [("symbol_id", "uint32.gt")],
+        False,
+    ),
+    "batch_replace: a repeated target before symbol_id 0": (
+        _replace_items(
+            {"key": ClientOrderId("a"), "new_price": "1"},
+            {"key": ClientOrderId("a"), "new_price": "2"},
+            symbol_id=0,
+        ),
+        VALIDATION_ERROR,
+        "items[1] repeats the order key of items[0]; batch_replace targets must be distinct",
+        [("", "batch_replace_orders.unique_targets")],
+        False,
+    ),
+    "batch_replace: the request_id before an empty batch": (
+        _replace_items(request_id=BAD_ID),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    "batch_replace: an item's new_price 0 before its new_client_order_id": (
+        _replace({"new_price": "0", "new_client_order_id": BAD_ID}),
+        VALIDATION_ERROR,
+        "items[0].new_price must be positive; leave it None to keep the order's price",
+        [("items[0].new_price_ticks", "int64.gt")],
+        False,
+    ),
+    # orders.modify
+    "modify: no patch before the key's format": (
+        _modify(key=ClientOrderId(BAD_ID), new_price=None),
+        VALIDATION_ERROR,
+        f"modify requires {NO_PATCH}",
+        [("", "modify_order.patch_required")],
+        False,
+    ),
+    "modify: no patch before no key": (
+        _modify(key=None, new_price=None),
+        VALIDATION_ERROR,
+        f"modify requires {NO_PATCH}",
+        [("", "modify_order.patch_required")],
+        False,
+    ),
+    "modify: the key's format before the request_id": (
+        _modify(key=ClientOrderId(BAD_ID), request_id=BAD_ID),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        BAD_ID_CHARS,
+        [("client_order_id", "string.pattern")],
+        False,
+    ),
+    "modify: an OrderId of 0 before the request_id": (
+        _modify(key=OrderId(0), request_id=BAD_ID),
+        "ERROR_CODE_INVALID_ORDER_ID",
+        "order_id must be a non-zero ID, not 0",
+        [],
+        False,
+    ),
+    "modify: no key before the request_id": (
+        _modify(key=None, request_id=BAD_ID),
+        VALIDATION_ERROR,
+        f"modify {KEYLESS}",
+        [("key", "required")],
+        False,
+    ),
+    "modify: the request_id before new_price 0": (
+        _modify(request_id="", new_price="0"),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    "modify: new_price 0 before new_client_order_id": (
+        _modify(new_price="0", new_client_order_id=BAD_ID),
+        VALIDATION_ERROR,
+        "new_price must be positive; leave it None to keep the order's price",
+        [("new_price_ticks", "int64.gt")],
+        False,
+    ),
+    "modify: new_price 0 before symbol_id 0": (
+        _modify(symbol_id=0, new_price="0"),
+        VALIDATION_ERROR,
+        "new_price must be positive; leave it None to keep the order's price",
+        [("new_price_ticks", "int64.gt")],
+        False,
+    ),
+    "modify: the oco shape before new_client_order_id": (
+        _modify(new_attached_risk=TP_ONLY_OCO, new_client_order_id=BAD_ID),
+        VALIDATION_ERROR,
+        OCO_LEGS,
+        [("new_attached_risk", OCO_RULE)],
+        False,
+    ),
+    "modify: the request_id before new_price past the tick": (
+        _modify(request_id=BAD_ID, new_price="0.0000000001", key=ClientOrderId("cid-1")),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    # Cancel-all and cancel-all-after
+    "cancel_all: the scope's size before the request_id": (
+        lambda: cancel_all_orders_to_proto(symbol_ids=list(range(1, 102)), request_id=BAD_ID),
+        "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE",
+        "cancel_all accepts at most 100 symbol_ids",
+        [("symbol_ids", "repeated.max_items")],
+        False,
+    ),
+    "cancel_all: a pair ID of 0 before the request_id": (
+        lambda: cancel_all_orders_to_proto(symbol_ids=[0], request_id=BAD_ID),
+        VALIDATION_ERROR,
+        "cancel_all symbol_ids must be positive",
+        [("symbol_ids[0]", "uint32.gt")],
+        False,
+    ),
+    "orders.cancel_all: the scope's size before a pair ID of 0": (
+        lambda: resolve_cancel_all_symbol_ids(
+            _catalogs(), symbol_ids=[0, *range(1, 101)], label="orders.cancel_all"
+        ),
+        "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE",
+        "orders.cancel_all accepts at most 100 symbol_ids",
+        [("symbol_ids", "repeated.max_items")],
+        False,
+    ),
+    "cancel_all_after: the timeout before the request_id": (
+        lambda: cancel_all_after_to_proto(timeout_sec=5, request_id=BAD_ID),
+        "ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID",
+        "cancel_all_after timeout_sec must be 0 or between 10 and 120; received 5",
+        [("timeout_sec", "cancel_all_after.timeout_range")],
+        False,
+    ),
+    "triggers.cancel_all: the scope's size before the request_id": (
+        lambda: cancel_all_triggers_to_proto(symbol_ids=list(range(1, 102)), request_id=BAD_ID),
+        "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE",
+        "triggers.cancel_all accepts at most 100 pairs",
+        [("symbol_ids", "repeated.max_items")],
+        False,
+    ),
+    "triggers.cancel_all: a pair ID of 0 before the request_id": (
+        lambda: cancel_all_triggers_to_proto(symbol_ids=[0], request_id=BAD_ID),
+        VALIDATION_ERROR,
+        "triggers.cancel_all symbol_ids must be positive",
+        [("symbol_ids[0]", "uint32.gt")],
+        False,
+    ),
+    "triggers.cancel_all: the request_id before a trigger type label": (
+        lambda: cancel_all_triggers_to_proto(trigger_types=["stop"], request_id=BAD_ID),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    "triggers.cancel_all: the request_id before the handler's sub-account of 0": (
+        lambda: cancel_all_triggers_to_proto(sub_account_id=0, request_id=BAD_ID),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    "modify: new_price 0 before the handler's sub-account of 0": (
+        _modify(sub_account_id=0, new_price="0"),
+        VALIDATION_ERROR,
+        "new_price must be positive; leave it None to keep the order's price",
+        [("new_price_ticks", "int64.gt")],
+        False,
+    ),
+    "modify: a sub-account of 0 alone keeps its refusal": (
+        _modify(sub_account_id=0),
+        None,
+        "sub_account_id must be a non-zero ID, not 0",
+        [],
+        False,
+    ),
+    "batch_cancel: an item's key before the handler's sub-account of 0": (
+        lambda: batch_cancel_orders_to_proto(items=[{}], sub_account_id=0),
+        VALIDATION_ERROR,
+        f"each batch cancel item {KEYLESS}",
+        [("items[0]", "batch_cancel_item.key_required")],
+        False,
+    ),
+    "batch_create: the request_id before the handler's sub-account of 0": (
+        lambda: batch_create_orders_to_proto(
+            items=[LIMIT], quantity_scale=8, sub_account_id=0, request_id=BAD_ID
+        ),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "format")],
+        False,
+    ),
+    "triggers.cancel_all: the request_id before six trigger types": (
+        lambda: cancel_all_triggers_to_proto(trigger_types=SIX_TYPES, request_id=BAD_ID),
+        VALIDATION_ERROR,
+        BAD_RID_CHARS,
+        [("request_id", "string.pattern")],
+        False,
+    ),
+    # triggers.batch_cancel
+    "triggers batch_cancel: too large before the request_id": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=list(range(2, 53)), request_id=""),
+        "ERROR_CODE_BATCH_TOO_LARGE",
+        "batch_cancel accepts at most 50 trigger IDs; received 51",
+        [],
+        False,
+    ),
+    "triggers batch_cancel: the request_id before the handler's sub-account of 0": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[5], sub_account_id=0, request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    "triggers batch_cancel: the request_id before an ID of 0": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[0], request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    "triggers batch_cancel: the request_id before no IDs": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[], request_id=""),
+        VALIDATION_ERROR,
+        RID_LENGTH,
+        [("request_id", "string.min_len")],
+        False,
+    ),
+    "triggers batch_cancel: a repeat before an ID of 0": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[5, 0, 5]),
+        VALIDATION_ERROR,
+        "trigger_ids[2] repeats trigger ID 5; trigger IDs must be distinct",
+        [("trigger_ids", "repeated.unique")],
+        False,
+    ),
+    # Triggers: create, OCO, modify
+    "trigger: a TWAP's duration, the server's shape check, before symbol_id 0": (
+        _trigger(
+            symbol_id=0,
+            trigger_type="twap",
+            trigger_price=None,
+            twap_duration_ms=999,
+            twap_slice_interval_ms=100,
+        ),
+        "ERROR_CODE_TWAP_DURATION_INVALID",
+        "twap_duration_ms 999 is outside 1000..9223372036854775807",
+        [],
+        False,
+    ),
+    "trigger: a POV's fee asset, the server's shape check, before symbol_id 0": (
+        _trigger(
+            symbol_id=0,
+            trigger_type="pov",
+            trigger_price=None,
+            fee_asset="base",
+            limit_price="90",
+            pov_participation_rate_bps=1000,
+            pov_duration_ms=60000,
+        ),
+        "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
+        "a sell trigger must use fee_asset=quote",
+        [],
+        False,
+    ),
+    "trigger: symbol_id 0 before a stop-loss's fee asset": (
+        _trigger(symbol_id=0, fee_asset="base"),
+        VALIDATION_ERROR,
+        "create trigger requires a resolved symbol_id",
+        [("trigger.symbol_id", "uint32.gt")],
+        False,
+    ),
+    "trigger: symbol_id 0 before qty 0": (
+        _trigger(symbol_id=0, qty="0"),
+        VALIDATION_ERROR,
+        "create trigger requires a resolved symbol_id",
+        [("trigger.symbol_id", "uint32.gt")],
+        False,
+    ),
+    "oco: symbol_id 0 before qty 0": (
+        _oco(symbol_id=0, qty="0"),
+        VALIDATION_ERROR,
+        "create OCO requires a resolved symbol_id",
+        [("oco.symbol_id", "uint32.gt")],
+        False,
+    ),
+    "trigger modify: trigger_id 0 before trigger_price 0": (
+        lambda: modify_trigger_to_proto(trigger_id=0, trigger_price="0"),
+        VALIDATION_ERROR,
+        NON_ZERO_TRIGGER,
+        [("trigger_id", "fixed64.gt")],
+        False,
+    ),
+    "trigger modify: trigger_id 0 before the handler's empty patch": (
+        lambda: modify_trigger_to_proto(trigger_id=0),
+        VALIDATION_ERROR,
+        NON_ZERO_TRIGGER,
+        [("trigger_id", "fixed64.gt")],
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", [*ROWS, *VALIDATION_ROWS, *FIRST_OF_TWO])
 def test_a_local_refusal_carries_the_contract_code(name: str) -> None:
-    call, code, message, violations, fractional = ROWS[name]
+    send, code, message, violations, fractional = {**ROWS, **VALIDATION_ROWS, **FIRST_OF_TWO}[name]
     with pytest.raises(PolyesterValidationError) as caught:
-        call()
+        send()
 
     error = caught.value
     assert type(error) is (FractionalDigitsError if fractional else PolyesterValidationError)
@@ -1575,3 +2606,487 @@ async def test_the_client_refuses_before_sending(
     assert type(caught.value) is PolyesterValidationError
     assert (caught.value.code, str(caught.value)) == (code, message)
     assert seen == []
+
+
+def test_batch_replace_targets_are_distinct_by_key_kind() -> None:
+    """The server compares order IDs with order IDs and client order IDs with
+    client order IDs: an OrderId and a ClientOrderId are two targets."""
+    proto = _replace_items(
+        {"key": OrderId(5), "new_price": "1"},
+        {"key": ClientOrderId("5"), "new_price": "1"},
+        {"key": OrderId(6), "new_price": "1"},
+    )()
+    assert [(item.order_id, item.client_order_id) for item in proto.items] == [
+        (5, ""),
+        (0, "5"),
+        (6, ""),
+    ]
+
+
+_DUPLICATE_TARGETS = [
+    {"key": OrderId(5), "new_price": "1"},
+    {"key": OrderId(5), "new_qty": "0.002"},
+]
+
+
+@pytest.mark.parametrize(
+    ("send", "code", "message", "violations"),
+    [
+        (
+            lambda c: c.orders.create(
+                symbol_id=0, side="buy", order_type="limit", qty="0.01", price="1"
+            ),
+            VALIDATION_ERROR,
+            "orders.create symbol_id must be non-zero when explicitly supplied",
+            [("order.symbol_id", "required")],
+        ),
+        (
+            lambda c: c.orders.modify(key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="0"),
+            VALIDATION_ERROR,
+            "new_price must be positive; leave it None to keep the order's price",
+            [("new_price_ticks", "int64.gt")],
+        ),
+        (
+            lambda c: c.orders.modify(key=None, symbol="BTC-USDT", new_price="1"),
+            VALIDATION_ERROR,
+            f"modify {KEYLESS}",
+            [("key", "required")],
+        ),
+        (
+            lambda c: c.orders.modify(key=ClientOrderId("cid-1"), symbol="BTC-USDT"),
+            VALIDATION_ERROR,
+            f"modify requires {NO_PATCH}",
+            [("", "modify_order.patch_required")],
+        ),
+        (
+            lambda c: c.orders.batch_replace(symbol="BTC-USDT", items=_DUPLICATE_TARGETS),
+            VALIDATION_ERROR,
+            "items[1] repeats the order key of items[0]; batch_replace targets must be distinct",
+            [("", "batch_replace_orders.unique_targets")],
+        ),
+        (
+            lambda c: c.orders.cancel(key=None, symbol="BTC-USDT"),
+            VALIDATION_ERROR,
+            f"cancel {KEYLESS}",
+            [("", "cancel_order.key_required")],
+        ),
+        (
+            lambda c: c.orders.batch_cancel(items=[{}]),
+            VALIDATION_ERROR,
+            f"each batch cancel item {KEYLESS}",
+            [("items[0]", "batch_cancel_item.key_required")],
+        ),
+        (
+            lambda c: c.orders.cancel_all(request_id="a b"),  # not dry_run=True: refused
+            VALIDATION_ERROR,
+            RID_CHARS,
+            [("request_id", "string.pattern")],
+        ),
+        (
+            lambda c: c.triggers.cancel(trigger_id=0),
+            VALIDATION_ERROR,
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+        (
+            lambda c: c.triggers.pause(trigger_id="1"),
+            VALIDATION_ERROR,
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+        (
+            lambda c: c.triggers.resume(trigger_id=0),
+            VALIDATION_ERROR,
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+        (
+            lambda c: c.triggers.modify(trigger_id=0, trigger_price="5"),
+            VALIDATION_ERROR,
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+        (
+            lambda c: c.triggers.batch_cancel(trigger_ids=[5, 5]),
+            VALIDATION_ERROR,
+            "trigger_ids[1] repeats trigger ID 5; trigger IDs must be distinct",
+            [("trigger_ids", "repeated.unique")],
+        ),
+        (
+            lambda c: c.triggers.cancel_all(trigger_types=SIX_TYPES),  # not dry_run=True: refused
+            VALIDATION_ERROR,
+            "trigger_types takes at most 5 distinct types",
+            [("trigger_types", "repeated.max_items")],
+        ),
+        # The trigger and order reads are answered by a service whose request
+        # validation names no ErrorCode: refused there, they stay uncoded.
+        (
+            lambda c: c.triggers.get(trigger_id=0),
+            None,
+            NON_ZERO_TRIGGER,
+            [],
+        ),
+        (
+            lambda c: c.triggers.list_events(trigger_id=0),
+            None,
+            NON_ZERO_TRIGGER,
+            [],
+        ),
+        (
+            lambda c: c.orders.get_modify_result(request_id=""),
+            None,
+            RID_LENGTH,
+            [],
+        ),
+        # Two mistakes: the one with a specific code comes first.
+        (
+            lambda c: c.orders.modify(
+                key=ClientOrderId("a b"), symbol="BTC-USDT", new_price="1", request_id=""
+            ),
+            "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+            f"client_order_id contains invalid characters; {CID_ALLOWED}",
+            [("client_order_id", "string.pattern")],
+        ),
+        (
+            lambda c: c.orders.cancel_all(  # not dry_run=True: refused
+                symbol_ids=list(range(1, 102)), request_id="a b"
+            ),
+            "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE",
+            "orders.cancel_all accepts at most 100 symbol_ids",
+            [("symbol_ids", "repeated.max_items")],
+        ),
+        (
+            lambda c: c.orders.cancel_all_after(timeout_sec=5, request_id="a b"),
+            "ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID",
+            "cancel_all_after timeout_sec must be 0 or between 10 and 120; received 5",
+            [("timeout_sec", "cancel_all_after.timeout_range")],
+        ),
+        (
+            lambda c: c.triggers.cancel_all(  # not dry_run=True: refused
+                symbol_ids=[0], side="both"
+            ),
+            VALIDATION_ERROR,
+            "triggers.cancel_all symbol_ids must be positive",
+            [("symbol_ids[0]", "uint32.gt")],
+        ),
+        (
+            lambda c: c.triggers.cancel_all(  # not dry_run=True: refused
+                symbol_ids=[0], request_id="a b"
+            ),
+            VALIDATION_ERROR,
+            "triggers.cancel_all symbol_ids must be positive",
+            [("symbol_ids[0]", "uint32.gt")],
+        ),
+        (
+            lambda c: c.triggers.resume(trigger_id=0, symbol="NOPE-USDT"),
+            VALIDATION_ERROR,
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+        (
+            lambda c: c.triggers.modify(trigger_id=0, trigger_price="0"),
+            VALIDATION_ERROR,
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+        (
+            lambda c: c.orders.batch_create(
+                items=[
+                    {
+                        "symbol_id": 0,
+                        "side": "buy",
+                        "order_type": "limit",
+                        "qty": "1",
+                        "price": "1",
+                    },
+                    {
+                        "symbol": "BTC-USDT",
+                        "side": "buy",
+                        "order_type": "limit",
+                        "qty": "0",
+                        "price": "1",
+                    },
+                ],
+                request_id="a b",
+            ),
+            VALIDATION_ERROR,
+            RID_CHARS,
+            [("request_id", "format")],
+        ),
+        (
+            lambda c: c.orders.batch_create(
+                items=[
+                    {"symbol_id": 0, "side": "buy", "order_type": "limit", "qty": "1", "price": "1"}
+                ],
+                request_id="a b",
+            ),
+            VALIDATION_ERROR,
+            RID_CHARS,
+            [("request_id", "format")],
+        ),
+        (
+            lambda c: c.orders.batch_create(
+                items=[
+                    {"symbol_id": 0, "side": "buy", "order_type": "limit", "qty": "1", "price": "1"}
+                ],
+            ),
+            VALIDATION_ERROR,
+            "items[0].batch_create symbol_id must be non-zero when explicitly supplied",
+            [("items[0].symbol_id", "required")],
+        ),
+        (
+            lambda c: c.orders.batch_replace(
+                symbol="BTC-USDT", items=_DUPLICATE_TARGETS, request_id="a b"
+            ),
+            VALIDATION_ERROR,
+            "items[1] repeats the order key of items[0]; batch_replace targets must be distinct",
+            [("", "batch_replace_orders.unique_targets")],
+        ),
+        (
+            lambda c: c.orders.cancel(key=None, symbol="NOPE-USDT"),
+            VALIDATION_ERROR,
+            f"cancel {KEYLESS}",
+            [("", "cancel_order.key_required")],
+        ),
+        (
+            lambda c: c.orders.modify(
+                key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="0", sub_account_id=0
+            ),
+            VALIDATION_ERROR,
+            "new_price must be positive; leave it None to keep the order's price",
+            [("new_price_ticks", "int64.gt")],
+        ),
+        (
+            lambda c: c.orders.modify(
+                key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="1", sub_account_id=0
+            ),
+            None,
+            "sub_account_id must be a non-zero ID, not 0",
+            [],
+        ),
+        (
+            lambda c: c.triggers.cancel_all(  # not dry_run=True: refused
+                sub_account_id=0, request_id=BAD_ID
+            ),
+            VALIDATION_ERROR,
+            RID_CHARS,
+            [("request_id", "string.pattern")],
+        ),
+        (
+            lambda c: c.triggers.create(
+                symbol="BTC-USDT",
+                trigger_type="twap",
+                side="sell",
+                qty="0",
+                twap_duration_ms=999,
+                twap_slice_interval_ms=100,
+            ),
+            "ERROR_CODE_TWAP_DURATION_INVALID",
+            "twap_duration_ms 999 is outside 1000..9223372036854775807",
+            [],
+        ),
+    ],
+    ids=[
+        "orders.create symbol_id 0",
+        "orders.modify new_price 0",
+        "orders.modify without a key",
+        "orders.modify without a patch",
+        "orders.batch_replace repeated target",
+        "orders.cancel without a key",
+        "orders.batch_cancel item without a key",
+        "orders.cancel_all request_id character",
+        "triggers.cancel trigger_id 0",
+        "triggers.pause trigger_id '1'",
+        "triggers.resume trigger_id 0",
+        "triggers.modify trigger_id 0",
+        "triggers.batch_cancel repeated ID",
+        "triggers.cancel_all six trigger types",
+        "triggers.get trigger_id 0 stays uncoded",
+        "triggers.list_events trigger_id 0 stays uncoded",
+        "orders.get_modify_result request_id empty stays uncoded",
+        "orders.modify: the key before the request_id",
+        "orders.cancel_all: the scope's size before the request_id",
+        "orders.cancel_all_after: the timeout before the request_id",
+        "triggers.cancel_all: a pair ID of 0 before a side label",
+        "triggers.cancel_all: a pair ID of 0 before the request_id",
+        "triggers.resume: trigger_id 0 before the handler's market",
+        "triggers.modify: trigger_id 0 before trigger_price 0",
+        "orders.batch_create: the request_id before the items",
+        "orders.batch_create: the request_id before an item's market",
+        "orders.batch_create: an item's market",
+        "orders.batch_replace: a repeated target before the request_id",
+        "orders.cancel: the key before the handler's market",
+        "orders.modify: new_price 0 before the handler's sub-account of 0",
+        "orders.modify: a sub-account of 0 alone keeps its refusal",
+        "triggers.cancel_all: the request_id before the handler's sub-account of 0",
+        "triggers.create: a TWAP's duration, the shape check, before qty 0",
+    ],
+)
+async def test_the_client_refuses_a_validation_mistake_before_sending(
+    httpserver: HTTPServer,
+    send: Callable[[Any], Any],
+    code: str | None,
+    message: str,
+    violations: list[tuple[str, str]],
+) -> None:
+    seen: list[Request] = []
+
+    def handler(request: Request) -> Response:
+        seen.append(request)
+        return Response("{}", status=500, content_type="application/json")
+
+    httpserver.expect_request("").respond_with_handler(handler)
+    client = AsyncPolyester(
+        api_url=httpserver.url_for("").rstrip("/"),
+        api_key_id=_CREDS.key_id,
+        api_private_key=_CREDS.private_key,
+        hydrate_catalogs=False,
+    )
+    client.catalogs.hydrate_spot_config(SPOT_CONFIG)
+    async with client:
+        with pytest.raises(PolyesterValidationError) as caught:
+            await send(client)
+
+    error = caught.value
+    assert type(error) is PolyesterValidationError
+    assert (error.code, str(error)) == (code, message)
+    assert [(v.field_path, v.rule_id) for v in error.violations] == violations
+    assert seen == []
+
+
+@pytest.mark.parametrize(
+    ("build", "message", "violations"),
+    [
+        (
+            lambda: pure.orders.create(
+                MARKET, symbol_id=0, side="buy", order_type="limit", qty="0.002", price="1"
+            ),
+            "orders.create symbol_id must be non-zero when explicitly supplied",
+            [("order.symbol_id", "required")],
+        ),
+        (
+            lambda: pure.orders.create(MARKET, side="buy", order_type="limit", price="1"),
+            "orders.create requires exactly one of qty, max_quote_debit or quote_proceeds",
+            [("order.sizing", "required")],
+        ),
+        (
+            lambda: pure.orders.create(MARKET, side="buy", qty="0.002", price="1"),
+            "Invalid orders.create request: order_type",
+            [("order.execution", "required")],
+        ),
+        (
+            lambda: pure.orders.create(
+                MARKET,
+                side="buy",
+                order_type="limit",
+                qty="0.002",
+                price="1",
+                attached_risk=TP_ONLY_OCO,
+            ),
+            OCO_LEGS,
+            [("order.attached_risk.oco", "oco_legs")],
+        ),
+        (
+            lambda: pure.orders.modify(MARKET, key=pure.ClientOrderId("cid-1"), new_qty="0"),
+            "new_qty must be positive; leave it None to keep the order's quantity",
+            [("new_qty_scaled", "int64.gt")],
+        ),
+        (
+            lambda: pure.orders.modify(MARKET, key=None, new_price="1"),
+            f"modify {KEYLESS}",
+            [("key", "required")],
+        ),
+        (
+            lambda: pure.orders.cancel(MARKET, key=None),
+            f"cancel {KEYLESS}",
+            [("", "cancel_order.key_required")],
+        ),
+        (
+            lambda: pure.triggers.cancel(trigger_id="1"),
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+        (
+            lambda: pure.triggers.modify(trigger_id=0, trigger_price="5"),
+            NON_ZERO_TRIGGER,
+            [("trigger_id", "fixed64.gt")],
+        ),
+    ],
+    ids=[
+        "orders.create symbol_id 0",
+        "orders.create without a size",
+        "orders.create without order_type",
+        "orders.create oco without a stop leg",
+        "orders.modify new_qty 0",
+        "orders.modify without a key",
+        "orders.cancel without a key",
+        "triggers.cancel trigger_id '1'",
+        "triggers.modify trigger_id 0",
+    ],
+)
+def test_the_single_file_builders_carry_validation_error(
+    build: Callable[[], Any], message: str, violations: list[tuple[str, str]]
+) -> None:
+    """polyester.pure's own builders refuse these as the SDK does, with the same
+    code and violation on the ValueError."""
+    with pytest.raises(ValueError) as caught:
+        build()
+
+    assert str(caught.value) == message
+    assert caught.value.code == VALIDATION_ERROR  # type: ignore[attr-defined]
+    found = caught.value.violations  # type: ignore[attr-defined]
+    assert [(v["field_path"], v["rule_id"]) for v in found] == violations
+
+
+class _CatalogLoadFailed(Exception):
+    pass
+
+
+async def _failed_catalog_load() -> None:
+    raise _CatalogLoadFailed
+
+
+@pytest.mark.parametrize(
+    ("send", "message"),
+    [
+        (
+            lambda o: o.modify(
+                key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="1", request_id=""
+            ),
+            RID_LENGTH,
+        ),
+        (
+            lambda o: o.batch_replace(
+                symbol="BTC-USDT",
+                items=[{"key": ClientOrderId("a"), "new_price": "1"}],
+                request_id="",
+            ),
+            RID_LENGTH,
+        ),
+        (
+            lambda o: o.cancel_all(symbol="BTC-USDT", request_id=""),  # not dry_run=True: refused
+            RID_LENGTH,
+        ),
+        (lambda o: o.cancel(key=None, symbol="BTC-USDT"), f"cancel {KEYLESS}"),
+    ],
+    ids=["modify", "batch_replace", "cancel_all", "cancel without a key"],
+)
+async def test_a_held_validation_error_does_not_wait_for_the_catalogs(
+    send: Callable[[Any], Any], message: str
+) -> None:
+    """With a VALIDATION_ERROR refusal already held, the catalogs are read as
+    they stand: a catalog load that would fail is never awaited."""
+    orders = AsyncOrdersService(
+        MagicMock(), _catalogs(), None, wait_for_catalogs=_failed_catalog_load
+    )
+    with pytest.raises(PolyesterValidationError) as caught:
+        await send(orders)
+    assert (caught.value.code, str(caught.value)) == (VALIDATION_ERROR, message)
+
+
+async def test_a_request_with_no_held_refusal_still_waits_for_the_catalogs() -> None:
+    orders = AsyncOrdersService(
+        MagicMock(), _catalogs(), None, wait_for_catalogs=_failed_catalog_load
+    )
+    with pytest.raises(_CatalogLoadFailed):
+        await orders.modify(key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="0")

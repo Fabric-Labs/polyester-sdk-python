@@ -151,3 +151,18 @@ class ScopedSubAccountMixin:
             sub_account_id=sub_account_id,
             default=self._default_sub_account_id,
         )
+
+    def _held_sub_account_id(
+        self,
+        sub_account_id: str | int | None = None,
+        *,
+        account: AccountScope | None = None,
+    ) -> tuple[str | None, PolyesterValidationError | None]:
+        """The call's sub-account, or ``None`` and its refusal, held to be
+        raised after the request's own refusals (see
+        :func:`~polyester.codecs.refusal_codes.validation_order`): the server
+        authorises a sub-account in its handler, after request validation."""
+        try:
+            return self._resolve_sub_account_id(sub_account_id, account=account), None
+        except PolyesterValidationError as exc:
+            return None, exc

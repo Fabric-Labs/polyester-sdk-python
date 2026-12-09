@@ -47,14 +47,30 @@ def _create(side: str, trailing_stop: dict[str, Any]) -> Any:
 @pytest.mark.parametrize(
     ("side", "trailing_stop", "code", "rule_id"),
     [
-        ("buy", {"trailing_distance_bps": 100, "limit_price": "105"},
-         "ERROR_CODE_TRAILING_CHILD_NOT_MARKET", "sell_unset"),
-        ("sell", {"trailing_distance_bps": 100},
-         "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT", "buy_required"),
-        ("sell", {"trailing_distance_bps": 100, "limit_price": "0"},
-         "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT", "buy_required"),
-        ("sell", {"trailing_distance_bps": 100, "activation_price": "106", "limit_price": "105"},
-         "ERROR_CODE_BAD_PRICE", "buy_at_least_activation"),
+        (
+            "buy",
+            {"trailing_distance_bps": 100, "limit_price": "105"},
+            "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+            "sell_unset",
+        ),
+        (
+            "sell",
+            {"trailing_distance_bps": 100},
+            "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+            "buy_required",
+        ),
+        (
+            "sell",
+            {"trailing_distance_bps": 100, "limit_price": "0"},
+            "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+            "buy_required",
+        ),
+        (
+            "sell",
+            {"trailing_distance_bps": 100, "activation_price": "106", "limit_price": "105"},
+            "ERROR_CODE_BAD_PRICE",
+            "buy_at_least_activation",
+        ),
     ],
     ids=["set-on-buy", "missing-on-sell", "zero-on-sell", "below-activation"],
 )
@@ -117,6 +133,16 @@ NOT_POSITIVE = [
     {"limit_price": Decimal("-1")},
     {"limit_price_ticks": 0},
     {"limit_price_ticks": "0"},
+    {"limit_price_ticks": -1},
+    {"limit_price_ticks": "-1"},
+    {"limitPriceTicks": -1},
+]
+# The ones below zero: request validation's int64.gt refuses them, while a
+# zero maximum is no maximum to the server.
+NEGATIVE = [
+    {"limit_price": "-1"},
+    {"limit_price": " -0.5 "},
+    {"limit_price": Decimal("-1")},
     {"limit_price_ticks": -1},
     {"limit_price_ticks": "-1"},
     {"limitPriceTicks": -1},
@@ -207,8 +233,9 @@ def test_a_maximum_that_is_not_positive_on_a_buy_is_sell_unset(maximum: dict[str
 
 
 # Without the order's side (modify, batch replace) the server applies the
-# side rule; a maximum that is not positive is refused before sending, with
-# no code and no violation, in either spelling.
+# side rule to a zero maximum; one that is not positive is refused before
+# sending, in either spelling: below zero with request validation's
+# ERROR_CODE_VALIDATION_ERROR and int64.gt, zero with no code.
 @pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
 def test_a_maximum_that_is_not_positive_without_a_side_has_no_code(maximum: dict[str, Any]) -> None:
     def risk(m: dict[str, Any]) -> Any:
@@ -230,8 +257,16 @@ def test_a_maximum_that_is_not_positive_without_a_side_has_no_code(maximum: dict
     for encode in (risk, modify):
         with pytest.raises(PolyesterValidationError, match=rf"\.{name} must be positive$") as err:
             encode(maximum)
-        assert err.value.code is None
-        assert err.value.violations == []
+        _assert_side_rule(err.value, maximum, "new_attached_risk.trailing_stop.limit_price_ticks")
+
+
+def _assert_side_rule(error: PolyesterValidationError, maximum: dict[str, Any], path: str) -> None:
+    if maximum in NEGATIVE:
+        assert error.code == "ERROR_CODE_VALIDATION_ERROR"
+        assert [(v.field_path, v.rule_id) for v in error.violations] == [(path, "int64.gt")]
+    else:
+        assert error.code is None
+        assert error.violations == []
 
 
 def _batch_create(side: str, trailing_stop: dict[str, Any]) -> Any:
@@ -286,14 +321,13 @@ def test_batch_create_codes_a_maximum_that_is_not_positive_by_side(maximum: dict
     _assert_rule(buy, "ERROR_CODE_TRAILING_CHILD_NOT_MARKET", "sell_unset")
 
 
-# Batch replace knows no side, as modify: no code and no violation.
+# Batch replace knows no side, as modify: the same rule as modify.
 @pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
 def test_batch_replace_refuses_a_maximum_that_is_not_positive_without_a_code(
     maximum: dict[str, Any],
 ) -> None:
     error = _refusal(_batch_replace, {"trailing_distance_bps": 100, **maximum}, "must be positive")
-    assert error.code is None
-    assert error.violations == []
+    _assert_side_rule(error, maximum, "items[0].new_attached_risk.trailing_stop.limit_price_ticks")
 
 
 # On a buying order a maximum that parses is refused as set, before it is

@@ -2,8 +2,8 @@
 
 ``polyester.pure`` holds the client-side rules the SDK shares with a restricted
 Python runtime: it refuses with ``ValueError`` and, in CPython, tags the error
-with the server's ``code``, its field ``violations`` and whether a digit fell
-past a scale. :func:`call` raises those refusals as the SDK's own
+with its ``code``, its field ``violations`` and whether a digit fell past a
+scale. :func:`call` raises those refusals as the SDK's own
 :class:`PolyesterValidationError` (or :class:`FractionalDigitsError`), with the
 same message, code and violations.
 """

@@ -258,10 +258,10 @@ class PolyesterAuthError(PolyesterError):
 class PolyesterValidationError(PolyesterError):
     """Raised when public SDK input cannot be converted to wire input.
 
-    For a check the server makes too, ``code`` is the orders error code the
-    server answers (for example ``ERROR_CODE_BAD_PRICE``) and ``violations``
-    the field violations it returns, so client-side and server-side refusals
-    read the same. Both are empty for SDK-only checks.
+    For a mistake the contract gives an ``orders.v1.ErrorCode`` for, ``code``
+    is that code (for example ``ERROR_CODE_BAD_PRICE``), and ``violations``
+    names the refused field when the refusal names one. Both are empty for a
+    value of the wrong type and for a check the contract gives no code for.
     """
 
     def __init__(

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from polyester.catalogs import CatalogManager
+from polyester.codecs.orders import cancel_scope_too_large
 from polyester.codecs.pure_bridge import call, exact_index, pure
 from polyester.codecs.scalars import market_ids
 from polyester.errors import PolyesterValidationError
@@ -205,7 +206,7 @@ def resolve_cancel_all_symbol_ids(
         seen.add(value)
         unique.append(value)
     if len(unique) > MAX_CANCEL_ALL_SYMBOL_IDS:
-        raise PolyesterValidationError(
+        raise cancel_scope_too_large(
             f"{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids"
         )
     return unique

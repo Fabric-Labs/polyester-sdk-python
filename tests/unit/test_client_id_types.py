@@ -7,7 +7,7 @@ sent ``str()`` of it: ``"12345"``, ``"True"``, ``"1.5"``. A falsy one (``0``,
 other type with :class:`PolyesterValidationError` naming it, as
 ``orders.cancel_all`` refuses a ``request_id`` that is not a string. An order
 given as keywords or a mapping keeps its type check of every field, refused
-as ``Invalid orders.create request``.
+as ``Invalid orders.create request: client_order_id``.
 """
 
 from __future__ import annotations
@@ -48,8 +48,8 @@ _KEY = ClientOrderId("cid-1")
 NOT_STRINGS = [12345, True, 1.5, 0, False, b"cid-1", ["cid-1"]]
 
 Call = Callable[[Any, Any], Any]
-# The type check of an order given as keywords or a mapping, every field at once.
-_CREATE_TYPES = "Invalid orders.create request"
+# The type check of an order given as keywords or a mapping, which names the field.
+_CREATE_TYPES = "Invalid orders.create request: client_order_id"
 
 _CALLS: dict[str, tuple[Call, str]] = {
     "modify new_client_order_id": (

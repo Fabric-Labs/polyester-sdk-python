@@ -153,7 +153,10 @@ def test_other_decimals_keep_a_plain_validation_error() -> None:
         )
     assert exc.value.code is None
     with pytest.raises(PolyesterValidationError) as exc:
-        _intent(order_type="market", price=None, market_client_ref_price="70000.0000000001")
+        _intent(
+            order_type="market", tif=None, price=None, market_client_ref_price="70000.0000000001"
+        )
+    assert str(exc.value).startswith("market_client_ref_price supports at most 9 decimal places")
     assert exc.value.code is None
 
 

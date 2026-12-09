@@ -35,6 +35,7 @@ from polyester.codecs.orders import (
     cancel_all_orders_to_proto,
     cancel_side_to_proto,
     catalog_order_scales,
+    check_dry_run,
     check_modify_behavior,
     create_order_to_proto,
     modify_order_to_proto,
@@ -838,6 +839,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # the catalogs are awaited, like the filters above.
         if side is not None:
             cancel_side_to_proto(side)
+        check_dry_run(dry_run)
         if symbol or symbol_list:
             await self._ensure_catalogs()
         proto_request = cancel_all_orders_to_proto(

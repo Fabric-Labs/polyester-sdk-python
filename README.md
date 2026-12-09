@@ -592,6 +592,26 @@ code, or from the name it carries when the detail has none. A status item
 carries only the refusal's name, so a name this SDK does not know stays as
 sent.
 
+A refusal the SDK makes before sending, on the orders and triggers calls, is
+`PolyesterValidationError` with the same message, and its `code` is the
+`orders.v1.ErrorCode` the contract gives for that mistake when it gives one:
+for example `ERROR_CODE_MAX_SLIPPAGE_INVALID` for a market order's
+`max_slippage_bps` of 0, `ERROR_CODE_INVALID_CLIENT_ORDER_ID` for a client
+order ID that is too long, `ERROR_CODE_BATCH_TOO_LARGE` for a batch over its
+limit, or `ERROR_CODE_INVALID_SIDE` for a side string that names no side. Where
+the refusal names one field, `violations` holds it, with its path in the
+request and a rule ID (`order.market_ioc.max_slippage_bps` / `range`). A value
+of the wrong type, and a check the contract gives no code for, raise it with
+no `code`; an order given as keywords or a mapping with a field of the wrong
+type is refused as `Invalid orders.create request: <field>`.
+
+A limit order requires `price`: without one, create, preview and batch create
+raise `ERROR_CODE_BAD_PRICE` (`limit orders require price`, violation
+`order.limit_gtc.price_ticks` / `positive`, or that of its time in force). A
+market order takes none: any `price` on it raises `price is not valid for
+market orders; use market_client_ref_price for a reservation reference`, with
+no `code`, before the price is read.
+
 Attached take-profit / stop-loss use the same friendly keys as the read
 model (`trigger_price`, `trigger_price_source`, `order_type`, `limit_price`). Child execution is
 `market` (default) or `limit`, not `limit_ioc` / `limit_fok`, and not a
@@ -753,9 +773,11 @@ the server answers for that value: `ERROR_CODE_QTY_STEP_SIZE` / `step_size`
 at `order.base_qty_scaled` for the quantity, `ERROR_CODE_PRICE_TICK_SIZE` /
 `tick_size` for the limit price, the attached take-profit and stop-loss
 trigger and limit prices, the attached trailing stop's activation and limit
-prices, and modify's `new_price` (`new_price_ticks`). Other decimals
-(`max_quote_debit`, `quote_proceeds`, `display_qty`, `market_client_ref_price`)
-raise it with no `code`.
+prices, and modify's `new_price` (`new_price_ticks`). A trigger's or OCO's
+quantity raises `ERROR_CODE_QTY_STEP_SIZE`, and a trigger's prices
+`ERROR_CODE_PRICE_TICK_SIZE`, with no violation. `display_qty` raises
+`ERROR_CODE_ICEBERG_DISPLAY_INVALID`. Other decimals (`max_quote_debit`,
+`quote_proceeds`, `market_client_ref_price`) raise it with no `code`.
 
 `self_trade_prevention_mode` (`expire_taker`, `expire_maker`, `expire_both`
 or `decrement`) sets the order's self-trade prevention on create, preview and
@@ -1806,7 +1828,9 @@ after creating the client; there is no need to call `wait_for_catalogs()`
 first. If the load failed, the method raises `PolyesterCatalogHydrationError`,
 whose `__cause__` is the failure; create a new client to load the catalogs
 again. A symbol the loaded catalogs don't know raises
-`PolyesterValidationError` ("Unknown symbol"). A method that takes both
+`PolyesterValidationError` ("Unknown symbol", code
+`ERROR_CODE_UNKNOWN_SYMBOL`); with no catalog loaded the same refusal has no
+`code`. A method that takes both
 `symbol` and `symbol_id` needs the loaded catalogs to show that they name one
 market: a name the catalog maps to another market, or a name it doesn't know
 paired with an ID it does, raises `PolyesterValidationError` (`... symbol
@@ -1911,8 +1935,16 @@ lowest price and fires when the price rises the trailing distance from it.
 It requires `limit_price`, its maximum price: the most its child pays per
 unit (a 9-decimal string or `Decimal`, or `Price.from_ticks` for ticks),
 fixed at create, and at least `activation_price` when that is set. A sell
-trailing stop takes no `limit_price`. Every trailing stop, standalone or
-attached to an order, takes `max_slippage_bps` from 1 to 9999. A standalone
+trailing stop takes no `limit_price`. Before sending, `triggers.create` raises
+`PolyesterValidationError` with `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` for a
+buy trailing stop whose `limit_price` is left out or zero (violation
+`trigger.strategy.trailing_stop.limit_price_ticks` / `buy_required`),
+`ERROR_CODE_BAD_PRICE` for one below `activation_price`, and
+`ERROR_CODE_TRAILING_CHILD_NOT_MARKET` for a sell trailing stop given a
+`limit_price` (`sell_unset`) or `order_type="limit"`. Every trailing stop,
+standalone or attached to an order, takes `max_slippage_bps` from 1 to 9999;
+`triggers.create` and an order's attached trailing stop raise
+`ERROR_CODE_MAX_SLIPPAGE_INVALID` for 10000 or more. A standalone
 trailing stop's `trailing_distance_bps` is 1 to 10000 to buy and 1 to 9999 to
 sell (at 100% a sell's trigger price would be zero): `triggers.create` refuses
 a sell's 10000 before sending with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
@@ -1967,7 +1999,8 @@ before sending, in this order: the side; an option a POV does not take (those
 above, or another strategy's); then, after the quantity and fee asset checks
 every trigger makes, a limit price left out, zero or negative
 (`ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`; one that does not parse keeps
-`ERROR_CODE_BAD_PRICE`), the rate (`ERROR_CODE_POV_RATE_INVALID`) and the
+`ERROR_CODE_BAD_PRICE`, and one finer than the price tick is
+`ERROR_CODE_PRICE_TICK_SIZE`), the rate (`ERROR_CODE_POV_RATE_INVALID`) and the
 duration (`ERROR_CODE_POV_DURATION_INVALID`). A POV is running from its
 creation and supports only cancel: modify, pause and resume answer
 `ERROR_CODE_TRIGGER_NOT_MODIFIABLE`, as for a TWAP.
@@ -2027,9 +2060,9 @@ takes none and exits with a market child. `orders.get`, `orders.list_open` and
 `orders.list_history` with attached risk, and order stream updates, return it
 as `TrailingStop.limit_price`, `None` when there is none.
 Create, preview and batch create check this before sending and raise
-`PolyesterValidationError` with the server's `code` and `violations` (field
+`PolyesterValidationError` with a `code` and `violations` (field
 `order.attached_risk.trailing_stop.limit_price_ticks`): set on a buying order,
-any maximum that parses, `ERROR_CODE_BAD_PRICE` / `sell_unset`; missing or not
+any maximum that parses, `ERROR_CODE_TRAILING_CHILD_NOT_MARKET` / `sell_unset`; missing or not
 positive on a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
 `buy_required`; below the activation price on an order that does not buy
 `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A maximum that does not
@@ -2062,7 +2095,10 @@ current threshold.
 Stop-loss, take-profit and trailing-stop triggers, standalone or attached to
 an order, watch the last trade price unless `trigger_price_source` names
 another: `"last"` or `"index"`. Spot markets have no mark price, so `"mark"`
-raises `PolyesterValidationError`. Reads report the same label
+raises `PolyesterValidationError` with code
+`ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` and no violation; a string that
+names no source raises the same code with a `defined_only` violation on the
+leg's or trigger's `trigger_price_source`. Reads report the same label
 (`Trigger.trigger_price_source`, `RiskLeg.trigger_price_source`,
 `TrailingStop.trigger_price_source`), so a leg read from an order can be
 passed back to create unchanged.
@@ -3214,7 +3250,7 @@ builders do not use, such as the tick, step and minimums the server enforces,
 are ignored) and the SDK method's keyword arguments, and returns
 the request as a canonical proto-JSON dict. A refusal raises `ValueError`
 (`polyester.ValidationError`) with the SDK's message; in CPython it also
-carries the server's `code` and field `violations`. The host fills what
+carries the SDK refusal's `code` and field `violations`. The host fills what
 identifies the caller and the attempt: `subaccountId`, `clientOrderId`,
 `clientTriggerId`, `clientListId` and a modify's `requestId`; passing one of
 them is refused. A GTD order takes `now`, an aware `datetime`, and its

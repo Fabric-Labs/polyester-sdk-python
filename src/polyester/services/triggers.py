@@ -27,6 +27,7 @@ from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.realtime_decode import decode_trigger_bytes, decode_trigger_event_batch_bytes
 from polyester.codecs.scalars import format_id, id_to_int
 from polyester.codecs.triggers import (
+    batch_cancel_subaccount_id,
     batch_cancel_triggers_to_proto,
     cancel_all_trigger_symbol_ids,
     cancel_all_triggers_to_proto,
@@ -104,6 +105,29 @@ def _cancel_all_symbols(symbols: object) -> list[str] | None:
                 "leave symbols out to match every pair"
             )
     return names
+
+
+def _refuse_zero_batch_cancel_subaccount(sub_account_id: object, account: object) -> None:
+    """Refuse a batch cancel's explicit sub-account that decodes to 0 with the
+    batch cancel's own code, ``ERROR_CODE_INVALID_ARGUMENT``, before the call's
+    scope reads it. Any other refusal of the ID, and passing both, is left to
+    the scope."""
+    if sub_account_id is not None and account is not None:
+        return
+    explicit = sub_account_id
+    if isinstance(account, dict):
+        explicit = account.get("subaccountId")
+        if explicit is None:
+            explicit = account.get("sub_account_id")
+    elif isinstance(account, str) and account not in ("main", "active"):
+        explicit = account
+    if isinstance(explicit, bool) or not isinstance(explicit, (str, int)):
+        return
+    try:
+        batch_cancel_subaccount_id(explicit)
+    except PolyesterValidationError as exc:
+        if exc.code is not None:
+            raise
 
 
 class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
@@ -675,10 +699,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         never trimmed or replaced. Left out (``None``), the SDK generates one;
         set one you keep when you may need to retry.
         """
+        _refuse_zero_batch_cancel_subaccount(sub_account_id, account)
+        scoped = self._resolve_sub_account_id(sub_account_id, account=account)
         request = batch_cancel_triggers_to_proto(
-            trigger_ids=trigger_ids,
-            sub_account_id=self._resolve_sub_account_id(sub_account_id, account=account),
-            request_id=request_id,
+            trigger_ids=trigger_ids, sub_account_id=scoped, request_id=request_id
         )
         return await unary_auth_decoded(
             self._transport,

@@ -113,7 +113,8 @@ def _code(call) -> str | None:
                 "order_type": "limit",
                 "limit_price": "0",
             },
-            "ERROR_CODE_BAD_PRICE",
+            # Zero is no maximum on the wire.
+            "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
         ),
         (
             {"trigger_type": "twap", "trigger_price": None, "twap_slice_interval_ms": 100},
@@ -190,8 +191,8 @@ def test_oco_leg_off_the_tick_grid_keeps_its_own_code() -> None:
     )
 
 
-def test_shape_refusals_stay_without_a_code() -> None:
-    # A buy trailing stop without its maximum price refuses the request's shape.
+def test_shape_refusals_carry_the_contracts_code() -> None:
+    # A buy trailing stop without its maximum price, and a side that names none.
     assert (
         _code(
             lambda: _create(
@@ -201,9 +202,9 @@ def test_shape_refusals_stay_without_a_code() -> None:
                 trailing_distance_bps=100,
             )
         )
-        is None
+        == "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"
     )
-    assert _code(lambda: _create(side="hold")) is None
+    assert _code(lambda: _create(side="hold")) == "ERROR_CODE_INVALID_SIDE"
 
 
 @pytest.mark.parametrize(

@@ -37,8 +37,12 @@ def jsonrpc_server():
     )
     thread.start()
     host, port = server.server_address
-    yield f"http://{host}:{port}"
-    server.shutdown()
+    try:
+        yield f"http://{host}:{port}"
+    finally:
+        server.shutdown()
+        thread.join(timeout=5.0)
+        server.server_close()
 
 
 def _ok(result, *, req_id: int = 1) -> bytes:

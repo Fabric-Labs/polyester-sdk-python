@@ -54,6 +54,8 @@ def stall_server():
         yield f"http://127.0.0.1:{port}"
     finally:
         server.shutdown()
+        thread.join(timeout=5.0)
+        server.server_close()
 
 
 @pytest.mark.asyncio
@@ -126,6 +128,8 @@ async def test_l1_token_slow_drip_hits_wall_clock_deadline() -> None:
         assert "timeout" in msg or "timed out" in msg
     finally:
         server.shutdown()
+        thread.join(timeout=5.0)
+        server.server_close()
 
 
 @pytest.mark.asyncio

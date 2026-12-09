@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from polyester._wire import reconnect_delay
 from polyester.codecs.scalars import parse_rest_account_id
 from polyester.errors import (
     PolyesterAuthError,
@@ -46,6 +47,10 @@ _SUBACCOUNT_CHANNEL_PREFIXES = (
     "private:spot:triggers:",
     "private:chain:lifecycle:flows:",
 )
+
+
+# Indirection so tests can record the resume delays.
+_sleep = asyncio.sleep
 
 
 @dataclass(frozen=True)
@@ -193,7 +198,9 @@ class SubaccountAccess:
             if attempt.attempts >= self._timing.max_attempts:
                 raise attempt.unsubscribed.ended(channel, "retries_exhausted", attempt.last_error)
             attempt.attempts += 1
-            await asyncio.sleep(attempt.next_delay())
+            # After a refused attempt or read, never sooner than the
+            # Retry-After its answer asked for.
+            await _sleep(reconnect_delay(attempt.last_error, attempt.next_delay()))
             if account in self._removed:
                 raise attempt.unsubscribed.ended(channel, "access_removed")
             try:

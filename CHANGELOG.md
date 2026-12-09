@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Realtime reconnects and resubscribes wait for a refusal's `Retry-After`, as the private order stream's reconnect already did: the longer of their backoff and the delay asked for, capped at 24 hours. A refusal that asks for none waits the backoff, as before. Each of these waited the backoff alone:
+  - a Centrifugo subscription's reconnect after a refused upgrade (HTTP 429 or 503) or a refused connection or subscription token (`subscribe_proto`, `subscribe_proto_batch` and the services' `subscribe` methods);
+  - a managed order book's or market overview's subscribe after its subscription ended (`orderbook.create_subscription`, `market_overview.create_subscription`);
+  - the resume of a subscription the server ended, after a refused resume or a refused read of the sub-accounts;
+  - the private order stream's subscribe again on its connection after a refused subscription token.
+
+  A disconnect without an answer (a dropped connection, a server unsubscribe, a close code) keeps the backoff, as before. This adds no floor after a close code: the private order stream's reconnect still waits at least one second after a close with 1013 (try again later), as it did, and no other realtime path has one.
 - **Breaking:** A refusal the SDK makes before sending for a mistake that only the contract's request validation names, with no `orders.v1.ErrorCode` of its own, now carries `code` `ERROR_CODE_VALIDATION_ERROR`, which the server answers for it, and one violation: the field's path in the request and the rule ID the server answers. It carried no code. Its class (`PolyesterValidationError`) and message are unchanged, and nothing it refused is sent now. This applies on `AsyncPolyester` and `Polyester`, through `polyester.codecs`, and in `polyester.pure`'s builders (which raise `ValueError` with the same `code` and `violations`). Code that read `code is None` as a refusal the server would not make must read the code: `None` now means a check the server has no counterpart for, or a value of the wrong type. A create, preview or batch create item carries the create handler's rule; every other request, request validation's (protovalidate's) rule. Each refusal and its violation:
   - `orders.create`, `orders.preview` and `orders.batch_create` (a batch item's path is under `items[i].` in place of `order.`):
     - Neither `symbol` nor `symbol_id`, or a `symbol_id` of 0: `order.symbol_id` / `required`.

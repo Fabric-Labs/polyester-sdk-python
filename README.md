@@ -859,6 +859,60 @@ if limits is not None and limits.max_limit_qty_base is not None:
 `orders.preview(...)` remains the authority for balances, reservations,
 liquidity, and other stateful rules.
 
+### Rounding a quantity down to the pair's grid
+
+A pair's quantity has two constraints in the spot config: `base_quantity_scale`
+(how many decimals it may have) and `step_size` (what it must be a multiple of).
+They can differ: with scale 8 and step `0.000001`, `123.45678912` fits the scale
+but is off the step. `orders.create` and the other order calls never round. A
+quantity with more decimals than the scale is refused before sending, and one
+off the step is sent and refused by the server with `ERROR_CODE_QTY_STEP_SIZE`.
+
+`client.catalogs.floor_quantity_for_symbol(symbol, qty)` rounds `qty` (a decimal
+string, a `Decimal`, or a base `Quantity` such as a fill's `cum_qty`) down to
+the largest multiple of the step, in whole units of the scale, that is not
+larger than `qty`. It returns a `Quantity` bound to the pair, which an order's
+`qty` takes as it is. On the sync `Polyester` client it is the same call on
+`client.catalogs`. It reads the loaded spot config only, so await
+`client.wait_for_catalogs()` first.
+
+For example, to sell what a buy filled, less a share the bot keeps back:
+
+<!-- readme-setup
+from polyester.models import OrderId
+
+buy_order_id = "Bht3tfQZv8E"
+-->
+```python
+from decimal import Decimal
+
+order = (await client.orders.get(key=OrderId(buy_order_id))).order
+assert order is not None and order.cum_qty is not None
+target = order.cum_qty.as_decimal() * Decimal("0.995")  # can be off the grid
+# With scale 8 and step 0.000001, 123.45678912 floors to 123.456789.
+qty = client.catalogs.floor_quantity_for_symbol("DOGE-USDT", target)
+await client.orders.create(symbol="DOGE-USDT", side="sell", order_type="market", qty=qty)
+```
+
+The result is never larger than the input, and a value already on the grid
+comes back unchanged. Flooring only fits the quantity to the grid: it does not
+check your balance, the pair's minimum order size or notional
+(`min_qty_base`, `min_notional_quote`), or its maximums
+(`order_limits_for_symbol`). Those stay separate checks, made by the server
+and, before sending, by `orders.preview(...)`.
+
+It raises `PolyesterValidationError`, with no `code` as these are checks of the
+SDK's own, naming the field it refuses:
+
+- the result would be zero (`qty` is smaller than one step);
+- `qty` is negative, not a decimal string, `Decimal` or `Quantity`, above the
+  int64 range, or a `Quantity` of another pair or a quote amount;
+- the spot config is not loaded, or does not list `symbol`;
+- the pair's `base_quantity_scale` or `step_size` is missing, the step is not
+  positive, or it is not a whole number of units of the scale.
+
+A scale of 0 is valid: the step and the result are then whole numbers.
+
 ### For bots (scaled integers)
 
 Stay in integer space; no string round-trip:

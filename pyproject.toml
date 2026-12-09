@@ -43,6 +43,7 @@ dev = [
   "python-dotenv>=1.0",
   "ruff>=0.8",
   "mypy>=1.13",
+  "types-protobuf>=7.35.1",
   "pydantic-monty==1.6.0",
   "build>=1.2",
   "twine>=5",
@@ -122,8 +123,9 @@ markers = [
 [tool.mypy]
 python_version = "3.11"
 exclude = ["^src/polyester/gen/"]
-follow_imports = "skip"
-ignore_missing_imports = true
+# Imports are followed into protobuf (types-protobuf), the generated stubs and
+# every dependency; a module without types fails rather than reads as Any.
+follow_imports = "normal"
 
 [tool.coverage.run]
 source = ["src/polyester"]

@@ -16,10 +16,18 @@ import asyncio
 from collections.abc import Callable
 
 import pytest
+from connectrpc.code import Code
+from connectrpc.errors import ConnectError
 from websockets.datastructures import Headers
 
 from polyester._answer import attach_answer
-from polyester.errors import PolyesterRealtimeError, PolyesterRealtimeOverflowError
+from polyester._wire import map_connect_error
+from polyester.errors import (
+    PolyesterRealtimeError,
+    PolyesterRealtimeOverflowError,
+    is_retryable_error,
+    mutation_outcome_unknown,
+)
 from polyester.realtime import snapshot_then_stream
 from polyester.realtime.client import AsyncRealtimeClient
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
@@ -294,3 +302,37 @@ async def test_an_overflow_after_a_retry_succeeded_has_no_cause(
     error = stream.terminal_error
     assert isinstance(error, PolyesterRealtimeOverflowError)
     assert error.__cause__ is None
+
+
+@pytest.mark.asyncio
+async def test_an_overflow_caused_by_a_retryable_refusal_is_itself_never_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The snapshot read is rate limited, as the SDK maps a 429 with
+    # Retry-After: a refusal worth retrying.
+    answer = ConnectError(Code.RESOURCE_EXHAUSTED, "rate limited")
+    answer.http_status = 429  # type: ignore[attr-defined]
+    answer.retry_after = 20.0  # type: ignore[attr-defined]
+    refusal = map_connect_error(answer)
+    assert is_retryable_error(refusal)
+    reads = Reads(refusal, "snapshot")
+    stream = managed_stream(reads)
+
+    async def overflow_while_waiting(_delay: float) -> None:
+        overflow(stream)
+        await _real_sleep(0)
+
+    monkeypatch.setattr(snapshot_then_stream, "_sleep", overflow_while_waiting)
+    await requested_refresh(stream)
+    error = stream.terminal_error
+    assert isinstance(error, PolyesterRealtimeOverflowError)
+    # The stream is closed and must be created again: the overflow is never
+    # retryable, nor an unknown outcome, whatever its cause.
+    assert not is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)
+    assert error.retry_after is None
+    assert error.status_code is None
+    # The refusal's answer stays readable through the cause.
+    assert error.__cause__ is refusal
+    assert refusal.status_code == 429
+    assert refusal.retry_after == 20.0

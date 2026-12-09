@@ -2558,6 +2558,57 @@ REVIEW_ROWS: dict[str, Row] = {
         [("order.sizing", "required")],
         False,
     ),
+    # The create handler reads the execution after qty, the client order ID,
+    # the fee asset and self-trade prevention.
+    "create: qty 0 before no order_type": (
+        _create_kwargs(order_type=None, qty="0"),
+        "ERROR_CODE_BAD_QTY",
+        "qty must be positive",
+        [("order.base_qty_scaled", "positive")],
+        False,
+    ),
+    "create: a bad client_order_id before no order_type": (
+        _create_kwargs(order_type=None, client_order_id=BAD_ID),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        BAD_ID_CHARS,
+        [("order.client_order_id", "format")],
+        False,
+    ),
+    "create: a sell's base fee before no order_type": (
+        _create_kwargs(order_type=None, side="sell", fee_asset="base"),
+        "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
+        "sell orders must use fee_asset=quote",
+        [],
+        False,
+    ),
+    "create: a fee asset label before no order_type": (
+        _create_kwargs(order_type=None, fee_asset="eth"),
+        None,
+        "fee_asset must be quote or base",
+        [],
+        False,
+    ),
+    "create: an STP label before no order_type": (
+        _create_kwargs(order_type=None, self_trade_prevention_mode="cancel"),
+        "ERROR_CODE_INVALID_STP_MODE",
+        "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        [],
+        False,
+    ),
+    "create: no order_type before a GTD expiry outside its window": (
+        _create_kwargs(order_type=None, tif="gtd", expires_at="2099-01-01T00:00:00Z"),
+        VALIDATION_ERROR,
+        "Invalid orders.create request: order_type",
+        [("order.execution", "required")],
+        False,
+    ),
+    "batch_create item: qty 0 before no order_type": (
+        _batch_create({**LIMIT, "order_type": None, "qty": "0"}),
+        "ERROR_CODE_BAD_QTY",
+        "items[0].qty must be positive",
+        [("items[0].base_qty_scaled", "positive")],
+        False,
+    ),
     "create: an order_type label keeps INVALID_ORDER_TYPE": (
         _create_kwargs(order_type="stop"),
         "ERROR_CODE_INVALID_ORDER_TYPE",
@@ -3516,13 +3567,18 @@ _NO_DOGE_SCALE = (
             "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
             "cancel requires a non-empty ClientOrderId",
         ),
-        # D26: the create handler's missing fields, in its order.
+        # A create missing a field is refused in the create handler's order.
         (
             lambda c: c.orders.create(
                 symbol="BTC-USDT", order_type="limit", qty="0.002", price="1"
             ),
             "ERROR_CODE_INVALID_SIDE",
             "Invalid orders.create request: side",
+        ),
+        (
+            lambda c: c.orders.create(symbol="BTC-USDT", side="buy", qty="0", price="1"),
+            "ERROR_CODE_BAD_QTY",
+            "qty must be positive",
         ),
     ],
     ids=[
@@ -3545,6 +3601,7 @@ _NO_DOGE_SCALE = (
         "orders.modify new_price 0 before a behavior label",
         "orders.cancel blank key before the market",
         "orders.create without side",
+        "orders.create qty 0 before no order_type",
     ],
 )
 async def test_the_client_refuses_in_the_handler_order(

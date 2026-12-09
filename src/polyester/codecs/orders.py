@@ -189,10 +189,19 @@ def normalize_create_order_request(
         # Unknown names, a non-string expires_at, wrong types and floats are
         # refused by name, before the conversion below.
         call(pure._normalize_create, dict(data))
+    # A missing order type is refused where the create handler reads the
+    # execution, after qty, the client order ID, the fee asset and
+    # self-trade prevention: the request is read without one until then.
+    source: object = data
+    missing_type = False
+    if isinstance(data, Mapping) and data.get("order_type") is None:
+        source, missing_type = {**data, "order_type": "limit"}, True
     try:
-        normalized = msgspec.convert(data, type=CreateOrderRequest)
+        normalized = msgspec.convert(source, type=CreateOrderRequest)
     except (msgspec.ValidationError, TypeError) as exc:
         raise PolyesterValidationError("Invalid orders.create request") from exc
+    if missing_type:
+        normalized = msgspec.structs.replace(normalized, order_type=None)  # type: ignore[arg-type]
     gtd_expires_at_text(normalized.expires_at)
     call(pure._refuse_float_amounts, _create_fields(normalized))
     return normalized

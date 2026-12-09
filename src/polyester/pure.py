@@ -964,10 +964,8 @@ def polyester(
     name = _create_type_error(data)
     if name:
       raise _err(f"Invalid orders.create request: {name}")
-    if data.get("side") is None or data.get("order_type") is None:
-      # Refused after the create handler's first checks.
+    if data.get("side") is None:
       _create_head(data)
-      raise _rule_err("Invalid orders.create request: order_type", "order.execution", "required")
     request = {name: data.get(name) for name in _CREATE_ORDER_FIELDS}
     request["post_only"] = bool(data.get("post_only", False))
     return _refuse_float_amounts(request)
@@ -1002,7 +1000,7 @@ def polyester(
     # labels, the execution, then the price. A label naming nothing has no
     # wire form: it is refused where it is read.
     sizes = _create_head(request)
-    if order_type not in _ORDER_TYPES:
+    if order_type is not None and order_type not in _ORDER_TYPES:
       raise _label_err(order_type, "order_type must be 'limit' or 'market'", _INVALID_ORDER_TYPE)
     if tif is not None and tif not in _TIFS:
       raise _label_err(tif, f"tif must be one of '{_TIF_VALUES}'", _INVALID_TIF)
@@ -1054,7 +1052,9 @@ def polyester(
       intent["feeAsset"] = _FEE_ASSETS[fee_asset]
     if request.get("self_trade_prevention_mode") is not None:
       intent["selfTradePreventionMode"] = _stp_mode(request["self_trade_prevention_mode"])
-    # The execution's expiry and display, then quote sizing's time in force, before the price.
+    # The execution, a missing one first, its expiry and display, then quote sizing's time in force, before the price.
+    if order_type is None:
+      raise _rule_err("Invalid orders.create request: order_type", "order.execution", "required")
     value, limit_tif = request.get("display_qty"), order_type == "limit" and (tif or "gtc")
     if limit_tif == "gtd":
       _gtd_expire_at(request.get("expires_at"), now)

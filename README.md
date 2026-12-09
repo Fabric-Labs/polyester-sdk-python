@@ -646,7 +646,7 @@ handler's order: the sub-account, the market, the side (one left out is
 `order.sizing` / `required`; `ERROR_CODE_BAD_QTY` for a quote amount of 0
 before the side it suits), the client order ID, fee asset and self-trade
 prevention, the execution (an `order_type` left out is `order.execution` /
-`required`; a GTD expiry, then the display), quote sizing's time in force,
+`required`, after those; a GTD expiry, then the display), quote sizing's time in force,
 then the price and attached risk; a `symbol_id` of 0 with a `qty` of 0 raises
 `order.symbol_id` / `required`. A preview is refused in a create's order, though the server checks
 a preview against its own request validation first, so its answer to a

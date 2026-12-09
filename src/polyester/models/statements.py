@@ -243,6 +243,11 @@ class BalancesRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``closing_price_time`` are the ends of the priced minutes in UTC, the
     older one's for a price made of two index prices. A price, a value or a
     sum that lacks a price is ``None``, never zero, and so is its price time.
+    A zero balance needs no price, as the server values it: an
+    ``opening_balance`` or ``closing_balance`` of ``"0"`` has an
+    ``opening_value`` or ``closing_value`` of ``"0"`` even when its
+    ``*_price`` and ``*_price_time`` are ``None``. ``revaluation`` is set
+    whenever both values and both sums are.
     """
 
     account: str

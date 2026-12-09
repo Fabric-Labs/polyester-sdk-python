@@ -177,8 +177,9 @@ _NO_RECOGNISED_CODE_STATUS_TO_CODE = {
 }
 
 # The only content types a ConnectRPC error is read from, matched exactly as
-# sent, case included: any other JSON body, an application/problem+json one
-# included, is no ConnectRPC error, as the other SDKs read it.
+# sent, case included, as connect-go and the Go and Rust SDKs read it: any
+# other JSON body, an application/problem+json one included, is no ConnectRPC
+# error.
 _CONNECT_ERROR_CONTENT_TYPES = frozenset({"application/json", "application/json; charset=utf-8"})
 
 # Statuses that refuse a request whatever their code says.
@@ -295,8 +296,8 @@ def _connect_code_for_status(status: int) -> Code:
 
 
 def _read_by_status(status: int) -> _AnswerError:
-    """An answer the Connect client would not decode as its error, read as it
-    reads one: by its HTTP status alone, with nothing of its body."""
+    """An answer that is no ConnectRPC error, read as connect-go reads a body
+    it cannot decode: by its HTTP status alone, with nothing of its body."""
     return _AnswerError(_connect_code_for_status(status), _status_line(status), [])
 
 
@@ -333,7 +334,7 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         return response
     content_type = response.headers.get("content-type", "")
     is_json = "json" in content_type.lower()
-    # Whether the Connect client would decode the body as its error.
+    # Whether the body is read as a ConnectRPC error, as connect-go reads one.
     connect_json = content_type in _CONNECT_ERROR_CONTENT_TYPES
     body = None
     if is_json:
@@ -366,9 +367,9 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         details = decoded
     elif isinstance(body, dict) and (has_connect_code or has_no_code or status == 504):
         # A 504 problem's typed details are read for an outcome-unknown code,
-        # which comes before any code the problem names. Another body the
-        # Connect client would not decode is read by its status where its
-        # ConnectRPC error would decide: its details only choose that step.
+        # which comes before any code the problem names. Another body that is
+        # no ConnectRPC error is read by its status where its ConnectRPC error
+        # would decide: its details only choose that step.
         details = _connect_error_details(body.get("details")) or []
     if status == 504:
         # The HTTP status decides outcome certainty first. A 504 never proves

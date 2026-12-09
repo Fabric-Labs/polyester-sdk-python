@@ -663,14 +663,15 @@ def batch_cancel_item_to_proto(
     try:
         set_order_key(proto, key, op="each batch cancel item")
     except PolyesterValidationError as exc:
-        # The key's field under the item (items[i].client_order_id), with the
-        # item's own rule's text: its client order ID may be empty.
+        # The key's field by the item's own rules (its client order ID may be
+        # empty): under the item in a batch (items[i].client_order_id), or the
+        # item's own field when it is encoded alone.
         exc.violations = [
             schema_violation(
                 orders_pb2.BatchCancelOrdersRequest, f"{path}.{v.field_path}", v.rule_id
             )
             if path
-            else v
+            else schema_violation(orders_pb2.BatchCancelItem, v.field_path, v.rule_id)
             for v in exc.violations
         ]
         raise

@@ -5,7 +5,7 @@ import time
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from polyester.codecs.refusal_codes import (
     INVALID_AMOUNT,
@@ -90,9 +90,9 @@ def _payload_field(
 
 
 def _payload_schema_refusal(
-    refusal: PolyesterValidationError, field: str, rule: str
+    refusal: PolyesterValidationError, field: str, rule: str, request: Any
 ) -> PolyesterValidationError:
-    return service_schema_refusal(str(refusal), f"payload.{field}", rule)
+    return service_schema_refusal(str(refusal), f"payload.{field}", rule, request=request)
 
 
 def trading_withdraw_payload_refusal(
@@ -107,12 +107,15 @@ def trading_withdraw_payload_refusal(
     destination_address: str = "",
     amount_scale: int | None = None,
     deadline_required: bool = False,
+    request: Any = withdraw_pb2.CreateTradingWithdrawRequest,
 ) -> tuple[withdraw_pb2.TradingWithdrawIntentPayload | None, PolyesterValidationError | None]:
     """The payload :func:`trading_withdraw_payload_to_proto` builds, or
     ``None`` and its refusal, held for a service to rank with its own (see
     :func:`~polyester.codecs.refusal_codes.first_refusal`). With
     ``deadline_required`` (a payload signed before the call), a missing
-    ``deadline_ts_sec`` is refused rather than set five minutes from now."""
+    ``deadline_ts_sec`` is refused rather than set five minutes from now.
+    ``request`` is the request that carries the payload, for its rules'
+    text."""
     action_enum = (
         {
             "to_funding": withdraw_pb2.TO_FUNDING,
@@ -134,7 +137,7 @@ def trading_withdraw_payload_refusal(
         "asset_id",
     )
     if asset_zero and asset_refusal is not None:
-        asset_refusal = _payload_schema_refusal(asset_refusal, "asset_id", "uint32.gt")
+        asset_refusal = _payload_schema_refusal(asset_refusal, "asset_id", "uint32.gt", request)
     resolved_chain_id, chain_refusal = attempt(
         exact_integer,
         destination_chain_id,
@@ -166,6 +169,7 @@ def trading_withdraw_payload_refusal(
             "deadline_ts_sec is required when payload_signature is precomputed",
             "payload.deadline_ts_sec",
             "uint64.gt",
+            request=request,
         )
     elif deadline_ts_sec is None:
         resolved_deadline = _default_deadline_ts_sec()
@@ -178,7 +182,7 @@ def trading_withdraw_payload_refusal(
         )
         if deadline_zero and deadline_refusal is not None:
             deadline_refusal = _payload_schema_refusal(
-                deadline_refusal, "deadline_ts_sec", "uint64.gt"
+                deadline_refusal, "deadline_ts_sec", "uint64.gt", request
             )
     resolved_nonce, nonce_refusal, nonce_zero = _payload_field(
         lambda: _nonce_to_u128(nonce), nonce, "nonce", allow_str=True
@@ -193,7 +197,10 @@ def trading_withdraw_payload_refusal(
         key_refusal = PolyesterValidationError("idempotency_key must be a string")
     elif not idempotency_key:
         key_refusal = service_schema_refusal(
-            "idempotency_key is required", "payload.idempotency_key", "string.min_len"
+            "idempotency_key is required",
+            "payload.idempotency_key",
+            "string.min_len",
+            request=request,
         )
     refusals = (
         action_refusal,

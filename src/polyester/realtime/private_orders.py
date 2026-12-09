@@ -25,6 +25,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
+from websockets.typing import Subprotocol
 
 from polyester._answer import refused_upgrade
 from polyester._wire import RETRY_AFTER_MAX_DELAY as RETRY_AFTER_MAX_DELAY
@@ -60,7 +61,7 @@ from polyester.realtime._ws_uri import checked_ws_uri, connect_without_redirects
 from polyester.realtime.client import WS_MAX_MESSAGE_BYTES, AsyncSubscription
 
 PRIVATE_WS_PATH = "/v1/ws/private"
-PRIVATE_WS_SUBPROTOCOL = "polyester.v1.proto"
+PRIVATE_WS_SUBPROTOCOL = Subprotocol("polyester.v1.proto")
 # The server sends a heartbeat every second; a connection silent this long is stale.
 HEARTBEAT_TIMEOUT = 3.0
 RECONNECT_BASE_DELAY = 0.5

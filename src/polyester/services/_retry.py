@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -68,7 +68,7 @@ def _is_real_unavailability(exc: ConnectError) -> bool:
 async def unary_auth_decoded_retry_unavailable(
     transport: TransportFactory,
     client_cls: type,
-    call: Callable[..., Any],
+    call: Callable[[Any, TRequest], Awaitable[TResponse]],
     request: TRequest,
     decoder: Callable[[TResponse], R],
     *,

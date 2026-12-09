@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+from typing import TYPE_CHECKING, cast
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.balances import (
@@ -30,6 +31,10 @@ from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import subscribe_account_proto
 from polyester.services._retry import UnavailableRetry, unary_auth_decoded_retry_unavailable
 from polyester.services._scope import AccountScope, ScopedSubAccountMixin
+
+if TYPE_CHECKING:
+    from polyester.gen.ledger.v1 import catalog_pb2
+
 
 # GetBalances answers UNAVAILABLE while it cannot yet reflect every balance
 # update published before the call; the contract says to retry with a backoff.
@@ -101,7 +106,8 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
         if account_codes:
-            request.account_codes.extend(account_codes)
+            # Sent as given: the contract's AccountCode numbers.
+            request.account_codes.extend(cast("list[catalog_pb2.AccountCode]", account_codes))
         return await unary_auth_decoded(
             self._transport,
             LedgerReadServiceClient,
@@ -129,7 +135,8 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
         if account_codes:
-            request.account_codes.extend(account_codes)
+            # Sent as given: the contract's AccountCode numbers.
+            request.account_codes.extend(cast("list[catalog_pb2.AccountCode]", account_codes))
         return await unary_auth_decoded(
             self._transport,
             LedgerReadServiceClient,

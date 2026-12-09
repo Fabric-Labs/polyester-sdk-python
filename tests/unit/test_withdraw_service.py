@@ -44,6 +44,9 @@ async def test_create_to_funding_rejects_missing_signature() -> None:
             payload_signature=b"",
             idempotency_key="missing-signature",
             nonce=42,
+            # The payload's own refusals, a missing deadline included, come
+            # before the signature's.
+            deadline_ts_sec=1_800_000_000,
         )
 
 

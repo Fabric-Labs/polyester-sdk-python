@@ -667,6 +667,46 @@ on another path (a preview carries create's rule, while the server's preview
 answers request validation's), and a rule may change when the server's check
 does. Branch on `code`, then on `field_path`.
 
+Withdraw and internal transfer calls refuse mistakes before sending under the
+same rules, with their services' codes:
+- A mistake of the request's schema: `ERROR_CODE_INVALID_REQUEST`, with the
+  field and rule the API answers, as a withdraw payload's empty
+  `idempotency_key` (`payload.idempotency_key` / `string.min_len`), a missing
+  `payload_signature` (`payload_signature` / `bytes.min_len`), a transfer
+  without a destination (`destination` / `required`), a destination ID of 0
+  (`destination_account_id` / `fixed64.gt`), an empty smart account address as
+  its only destination (`destination_smart_account_address` /
+  `string.min_len`), an `asset_id` of 0, or an empty batch (`legs` /
+  `repeated.min_items`). A batch leg's field is named under its index
+  (`legs[0].asset_id`), and every refusal of a leg names it in its message
+  (`legs[0]: ...`).
+- A mistake the API's handler refuses, naming no field: an amount of 0
+  (`ERROR_CODE_INVALID_AMOUNT`); a funding withdraw that names a destination
+  chain, or an external withdraw's destination chain of 0
+  (`ERROR_CODE_INVALID_DESTINATION_CHAIN`); an API-key external withdraw's
+  empty address (`ERROR_CODE_INVALID_DESTINATION_ADDRESS`; a wallet withdraw
+  sends it, and the API answers `WALLET_BINDING_INVALID`); a sub-account ID that is no
+  public ID (`ERROR_CODE_INVALID_SUBACCOUNT_ID`); a transfer destination ID
+  that is no public ID, or a blank smart account address as its only
+  destination (`ERROR_CODE_INVALID_DESTINATION`); a blank idempotency key, on
+  a create, batch create, batch read or abandon, or a withdraw nonce of 0
+  (`ERROR_CODE_INVALID_REQUEST`). A blank or empty smart account address
+  beside a destination ID is dropped. A batch leg's handler mistake is refused
+  with the code the API puts on the leg of a `refused` batch.
+- No code: a mistake the API never sees, such as an unknown withdraw action
+  label, a malformed amount or nonce, a value of the wrong type, two transfer
+  destinations, a sub-account ID of 0 (the wire can't tell it from none), or a
+  batch leg passed to `get_batch_by_key` or `abandon_batch_matching`, which
+  only send its fingerprint.
+
+A request with several mistakes is refused for the first the API meets: one
+the request can't carry, then the schema's in field order (a withdraw's
+payload before its signature; a batch's legs before its key), then the
+handler's in its order (a wallet withdraw's sub-account, then a withdraw's
+destination chain, amount and nonce, then its address; a transfer's
+sub-account, blank key, amount and destination; a batch's blank key, then
+every leg's sub-account, then each leg's amount and destination).
+
 A limit order requires `price`: without one, create, preview and batch create
 raise `ERROR_CODE_BAD_PRICE` (`limit orders require price`, violation
 `order.limit_gtc.price_ticks` / `positive`, or that of its time in force). A
@@ -3985,10 +4025,15 @@ time, while the 30-day limit applies, and no value when a change is allowed now.
 
 `PolyesterApiError.violations` names the request fields to fix, each with
 `field_path`, `rule_id` and `message`: from the `orders.v1.ErrorDetail` of a
-ConnectRPC answer, and from the `violations` of a REST problem body. ConnectRPC
+ConnectRPC answer, else from its request validation detail
+(`buf.validate.Violations`), and from the `violations` of a REST problem body.
+A request validation refusal reads with its service's code when the service
+adds one (`ERROR_CODE_INVALID_REQUEST` from withdraw and internal transfers,
+`ERROR_CODE_VALIDATION_ERROR` or a mapped code from orders and triggers) and
+`invalid_argument` without one; either way it keeps the violations. ConnectRPC
 paths are proto field names (`order.base_qty_scaled`,
-`order.limit_gtc.price_ticks`, `items[1].new_attached_risk...`); REST paths
-are the REST request fields (`order.baseQty`). Branch on `code`, then on
+`order.limit_gtc.price_ticks`, `items[1].new_attached_risk...`,
+`legs[0].asset_id`); REST paths are the REST request fields (`order.baseQty`). Branch on `code`, then on
 `rule_id`; messages are for people. A REST problem body at HTTP 400 raises
 `PolyesterApiError` with the `ERROR_CODE_` code (`ERROR_CODE_QTY_STEP_SIZE`, or
 `ERROR_CODE_SAME_SOURCE_DESTINATION` for a transfer), as the typed ConnectRPC

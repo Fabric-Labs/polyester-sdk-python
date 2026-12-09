@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
 from connectrpc.errors import ConnectError
@@ -17,7 +17,7 @@ R = TypeVar("R")
 async def unary_public_message(
     transport: TransportFactory,
     client_cls: type,
-    call: Callable[..., Any],
+    call: Callable[[Any, TRequest], Awaitable[TResponse]],
     request: TRequest,
 ) -> TResponse:
     client = transport.create_public_client(client_cls)
@@ -31,7 +31,7 @@ async def unary_public_message(
 async def unary_auth_message(
     transport: TransportFactory,
     client_cls: type,
-    call: Callable[..., Any],
+    call: Callable[[Any, TRequest], Awaitable[TResponse]],
     request: TRequest,
 ) -> TResponse:
     client = transport.create_auth_client(client_cls)
@@ -67,7 +67,7 @@ async def unary_auth(
 async def unary_public_decoded(
     transport: TransportFactory,
     client_cls: type,
-    call: Callable[..., Any],
+    call: Callable[[Any, TRequest], Awaitable[TResponse]],
     request: TRequest,
     decoder: Callable[[TResponse], R],
 ) -> R:
@@ -78,7 +78,7 @@ async def unary_public_decoded(
 async def unary_auth_decoded(
     transport: TransportFactory,
     client_cls: type,
-    call: Callable[..., Any],
+    call: Callable[[Any, TRequest], Awaitable[TResponse]],
     request: TRequest,
     decoder: Callable[[TResponse], R],
 ) -> R:

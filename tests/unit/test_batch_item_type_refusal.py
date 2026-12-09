@@ -285,17 +285,15 @@ def test_the_sync_client_refuses_an_item_that_is_not_an_item_and_sends_nothing()
     assert capture.calls == 0
 
 
-# The one batch cancel item's codec refuses such an item too, as the batch's
-# codec does: named under the path it is given, and under none alone.
+# The one batch cancel item's codec refuses such an item too, with the batch
+# codec's words but named under no item, as its other refusals are: the batch
+# names an item, and refuses this one before encoding any.
 @pytest.mark.parametrize(("value", "type_name"), NOT_ITEMS)
-def test_one_batch_cancel_item_that_is_not_a_mapping_is_refused_under_its_path(
+def test_one_batch_cancel_item_that_is_not_a_mapping_names_no_item_given_a_path(
     value: object, type_name: str
 ) -> None:
     refused = _refusal(lambda: batch_cancel_item_to_proto(value, path="items[3]"))  # type: ignore[arg-type]
-    assert (
-        _uncoded(refused)
-        == f"items[3]: each batch cancel item must be {CANCEL_TYPES}, not {type_name}"
-    )
+    assert _uncoded(refused) == f"each batch cancel item must be {CANCEL_TYPES}, not {type_name}"
 
 
 @pytest.mark.parametrize(("value", "type_name"), NOT_ITEMS)

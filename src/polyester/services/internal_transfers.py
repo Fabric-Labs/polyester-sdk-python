@@ -18,13 +18,31 @@ from polyester.codecs.decode.internal_transfers import (
     internal_transfer_from_proto,
 )
 from polyester.codecs.internal_transfer_hash import internal_transfer_batch_request_hash
-from polyester.codecs.orders import parse_optional_subaccount_id
-from polyester.codecs.scalars import UINT32_MAX, exact_integer, parse_account_id
-from polyester.codecs.withdraw import str_to_u128_proto
+from polyester.codecs.refusal_codes import (
+    INVALID_AMOUNT,
+    INVALID_DESTINATION,
+    INVALID_REQUEST,
+    INVALID_SUBACCOUNT_ID,
+    at_item,
+    attempt,
+    first_handler,
+    first_refusal,
+    first_schema,
+    first_unsendable,
+    handler_refusal,
+    item_message,
+    item_path,
+    raise_first,
+    service_schema_refusal,
+    uncoded,
+)
+from polyester.codecs.scalars import UINT32_MAX, exact_integer
+from polyester.codecs.withdraw import _zero_integer, str_to_u128_proto
 from polyester.errors import (
     PolyesterError,
     PolyesterResponseContractError,
     PolyesterValidationError,
+    _is_not_positive,
 )
 from polyester.gen.transfer.v1.internal_transfer_connect import InternalTransferServiceClient
 from polyester.gen.transfer.v1.internal_transfer_pb2 import (
@@ -44,7 +62,7 @@ from polyester.services._base import BaseService
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._poll import poll_until_final
 from polyester.services._retry import UnavailableRetry, unary_auth_decoded_retry_unavailable
-from polyester.services._scope import AccountScope, ScopedSubAccountMixin
+from polyester.services._scope import AccountScope, ScopedSubAccountMixin, read_held_id
 from polyester.types.money import AssetAmount
 
 # The fewest legs one BatchCreateInternalTransfers request takes, the length
@@ -58,6 +76,12 @@ BATCH_IDEMPOTENCY_KEY_MIN_LEN, BATCH_IDEMPOTENCY_KEY_MAX_LEN = contract_string_l
 ABANDON_IDEMPOTENCY_KEY_MIN_LEN, ABANDON_IDEMPOTENCY_KEY_MAX_LEN = contract_string_length(
     AbandonInternalTransferBatchRequest, "idempotency_key"
 )
+CREATE_IDEMPOTENCY_KEY_MIN_LEN, CREATE_IDEMPOTENCY_KEY_MAX_LEN = contract_string_length(
+    CreateInternalTransferRequest, "idempotency_key"
+)
+BATCH_READ_IDEMPOTENCY_KEY_MAX_LEN = contract_string_length(
+    GetInternalTransferBatchRequest, "idempotency_key"
+)[1]
 BATCH_REQUEST_ID_MIN_LEN, BATCH_REQUEST_ID_MAX_LEN = contract_string_length(
     GetInternalTransferBatchRequest, "request_id"
 )
@@ -97,7 +121,7 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         quantity_scale: int | None = None,
     ) -> InternalTransferResult:
         request = CreateInternalTransferRequest()
-        self._fill_transfer(
+        leg = self._transfer_leg(
             request,
             asset_id=asset_id,
             quantity=quantity,
@@ -108,13 +132,24 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             destination_subaccount_id=destination_subaccount_id,
             destination_smart_account_address=destination_smart_account_address,
             label="create",
+            item="",
         )
-        if not isinstance(idempotency_key, str):
-            raise PolyesterValidationError("idempotency_key must be a string")
-        if not idempotency_key.strip():
-            raise PolyesterValidationError(
-                "create requires a non-empty idempotency_key reused across retries"
-            )
+        key_refusal, blank_refusal = _key_refusals(
+            idempotency_key,
+            CREATE_IDEMPOTENCY_KEY_MIN_LEN,
+            CREATE_IDEMPOTENCY_KEY_MAX_LEN,
+            empty="create requires a non-empty idempotency_key reused across retries",
+            length=(
+                f"create requires an idempotency_key of {CREATE_IDEMPOTENCY_KEY_MIN_LEN} to "
+                f"{CREATE_IDEMPOTENCY_KEY_MAX_LEN} characters reused across retries"
+            ),
+            blank="create requires a non-empty idempotency_key reused across retries",
+        )
+        raise_first(
+            first_unsendable(*leg.unsendable(), key_refusal),
+            first_schema(*leg.schema(), key_refusal),
+            first_handler(leg.sub_account, blank_refusal, *leg.handler()),
+        )
         request.idempotency_key = idempotency_key
         return await unary_auth_decoded(
             self._transport,
@@ -168,15 +203,32 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         (``ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED``): nothing moved under it, and
         it is not retryable; submit the batch under a new key.
         """
-        if not isinstance(idempotency_key, str) or not (
-            BATCH_IDEMPOTENCY_KEY_MIN_LEN <= len(idempotency_key) <= BATCH_IDEMPOTENCY_KEY_MAX_LEN
-        ):
-            raise PolyesterValidationError(
-                f"batch_create requires an idempotency_key of {BATCH_IDEMPOTENCY_KEY_MIN_LEN} "
-                f"to {BATCH_IDEMPOTENCY_KEY_MAX_LEN} characters reused across retries"
-            )
-        request = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
-        self._fill_batch_legs(request, legs, operation="batch_create")
+        length = (
+            f"batch_create requires an idempotency_key of {BATCH_IDEMPOTENCY_KEY_MIN_LEN} "
+            f"to {BATCH_IDEMPOTENCY_KEY_MAX_LEN} characters reused across retries"
+        )
+        key_refusal, blank_refusal = _key_refusals(
+            idempotency_key,
+            BATCH_IDEMPOTENCY_KEY_MIN_LEN,
+            BATCH_IDEMPOTENCY_KEY_MAX_LEN,
+            empty=length,
+            length=length,
+            blank="batch_create requires an idempotency_key that is not only whitespace",
+        )
+        request = BatchCreateInternalTransfersRequest()
+        refused = self._batch_legs(request, legs, operation="batch_create")
+        # The schema checks the legs (field 1) before the key (field 2); the
+        # handler reads the key's blank spelling, then every leg's
+        # sub-account, then each leg's other checks.
+        raise_first(
+            first_unsendable(refused.unsendable, key_refusal),
+            refused.schema,
+            first_schema(key_refusal),
+            blank_refusal,
+            refused.sub_account,
+            refused.handler,
+        )
+        request.idempotency_key = idempotency_key
         leg_count = len(request.legs)
         try:
             return await unary_auth_decoded(
@@ -196,35 +248,54 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
                 exc._outcome_known = False
             raise
 
-    def _fill_batch_legs(
+    def _batch_legs(
         self,
         request: BatchCreateInternalTransfersRequest,
         legs: Sequence[InternalTransferLeg | Mapping[str, Any]],
         *,
         operation: str,
-    ) -> None:
+    ) -> _BatchLegRefusals:
         """Fill ``request.legs`` with ``legs``, checked as :meth:`batch_create`
-        checks them."""
+        checks them, and return their refusals."""
+        refused = _BatchLegRefusals()
         if isinstance(legs, str | bytes | Mapping) or not isinstance(legs, Sequence):
-            raise PolyesterValidationError("legs must be a sequence of InternalTransferLeg")
+            refused.unsendable = PolyesterValidationError(
+                "legs must be a sequence of InternalTransferLeg"
+            )
+            return refused
         if len(legs) < BATCH_MIN_LEGS:
-            raise PolyesterValidationError(
-                f"{operation} takes at least {BATCH_MIN_LEGS} leg; got {len(legs)}"
+            refused.schema = service_schema_refusal(
+                f"{operation} takes at least {BATCH_MIN_LEGS} leg; got {len(legs)}",
+                "legs",
+                "repeated.min_items",
             )
+            return refused
+        parts: list[_TransferLeg] = []
         for index, raw in enumerate(legs):
-            leg = _leg(raw, index)
-            self._fill_transfer(
-                request.legs.add(),
-                asset_id=leg.asset_id,
-                quantity=leg.quantity,
-                quantity_scale=leg.quantity_scale,
-                account=leg.account,  # type: ignore[arg-type]
-                sub_account_id=leg.sub_account_id,
-                destination_account_id=leg.destination_account_id,
-                destination_subaccount_id=leg.destination_subaccount_id,
-                destination_smart_account_address=leg.destination_smart_account_address,
-                label=f"legs[{index}]",
+            leg, leg_refusal = attempt(_leg, raw, index)
+            if leg is None:
+                parts.append(_TransferLeg(selection=leg_refusal))
+                continue
+            parts.append(
+                self._transfer_leg(
+                    request.legs.add(),
+                    asset_id=leg.asset_id,
+                    quantity=leg.quantity,
+                    quantity_scale=leg.quantity_scale,
+                    account=leg.account,  # type: ignore[arg-type]
+                    sub_account_id=leg.sub_account_id,
+                    destination_account_id=leg.destination_account_id,
+                    destination_subaccount_id=leg.destination_subaccount_id,
+                    destination_smart_account_address=leg.destination_smart_account_address,
+                    label=f"legs[{index}]",
+                    item=f"legs[{index}]",
+                )
             )
+        refused.unsendable = first_unsendable(*(r for p in parts for r in p.unsendable()))
+        refused.schema = first_schema(*(r for p in parts for r in p.schema()))
+        refused.sub_account = first_handler(*(p.sub_account for p in parts))
+        refused.handler = first_handler(*(r for p in parts for r in p.handler()))
+        return refused
 
     async def get_batch(self, *, request_id: str) -> InternalTransferBatchResult:
         """A batch's current outcome and the state of every leg, by the
@@ -312,21 +383,28 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         ``unavailable``, for example while a source sub-account's owner cannot
         be verified, is retried for about 2 seconds, then raises.
         """
-        if not isinstance(idempotency_key, str) or not (
-            ABANDON_IDEMPOTENCY_KEY_MIN_LEN
-            <= len(idempotency_key)
-            <= ABANDON_IDEMPOTENCY_KEY_MAX_LEN
-        ):
-            raise PolyesterValidationError(
-                "get_batch_by_key requires an idempotency_key of "
-                f"{ABANDON_IDEMPOTENCY_KEY_MIN_LEN} to {ABANDON_IDEMPOTENCY_KEY_MAX_LEN} "
-                "characters, as batch_create sent it"
-            )
+        length = (
+            "get_batch_by_key requires an idempotency_key of "
+            f"{ABANDON_IDEMPOTENCY_KEY_MIN_LEN} to {BATCH_READ_IDEMPOTENCY_KEY_MAX_LEN} "
+            "characters, as batch_create sent it"
+        )
+        # The request names a batch by request_id or by key: an empty key
+        # breaks the request's rule that it names one of them.
+        key_refusal, blank_refusal = _key_refusals(
+            idempotency_key,
+            ABANDON_IDEMPOTENCY_KEY_MIN_LEN,
+            BATCH_READ_IDEMPOTENCY_KEY_MAX_LEN,
+            empty=length,
+            length=length,
+            blank="get_batch_by_key requires an idempotency_key that is not only whitespace",
+            empty_path=("", "message.oneof"),
+        )
+        raise_first(key_refusal, blank_refusal)
         request = GetInternalTransferBatchRequest(idempotency_key=idempotency_key)
         expected: bytes | None = None
         if legs is not None:
             create = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
-            self._fill_batch_legs(create, legs, operation="get_batch_by_key")
+            self._legs_for_fingerprint(create, legs, operation="get_batch_by_key")
             expected = internal_transfer_batch_request_hash(create.legs)
             request.expected_request_hash = expected
 
@@ -385,15 +463,7 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         failure or a timeout) is resolved by calling it again with the same
         key. ``idempotency_key`` is 1 to 128 characters, sent exactly as given.
         """
-        if not isinstance(idempotency_key, str) or not (
-            ABANDON_IDEMPOTENCY_KEY_MIN_LEN
-            <= len(idempotency_key)
-            <= ABANDON_IDEMPOTENCY_KEY_MAX_LEN
-        ):
-            raise PolyesterValidationError(
-                f"abandon_batch requires an idempotency_key of {ABANDON_IDEMPOTENCY_KEY_MIN_LEN} "
-                f"to {ABANDON_IDEMPOTENCY_KEY_MAX_LEN} characters, as batch_create sent it"
-            )
+        _check_abandon_key(idempotency_key, "abandon_batch")
         return await unary_auth_decoded(
             self._transport,
             InternalTransferServiceClient,
@@ -425,18 +495,9 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         :meth:`batch_create` refuses them, so convert them with the same
         catalogs and default sub-account the create used.
         """
-        if not isinstance(idempotency_key, str) or not (
-            ABANDON_IDEMPOTENCY_KEY_MIN_LEN
-            <= len(idempotency_key)
-            <= ABANDON_IDEMPOTENCY_KEY_MAX_LEN
-        ):
-            raise PolyesterValidationError(
-                "abandon_batch_matching requires an idempotency_key of "
-                f"{ABANDON_IDEMPOTENCY_KEY_MIN_LEN} to {ABANDON_IDEMPOTENCY_KEY_MAX_LEN} "
-                "characters, as batch_create sent it"
-            )
+        _check_abandon_key(idempotency_key, "abandon_batch_matching")
         create = BatchCreateInternalTransfersRequest(idempotency_key=idempotency_key)
-        self._fill_batch_legs(create, legs, operation="abandon_batch_matching")
+        self._legs_for_fingerprint(create, legs, operation="abandon_batch_matching")
         request = AbandonInternalTransferBatchRequest(
             idempotency_key=idempotency_key,
             expected_request_hash=internal_transfer_batch_request_hash(create.legs),
@@ -476,7 +537,24 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
             ),
         )
 
-    def _fill_transfer(
+    def _legs_for_fingerprint(
+        self,
+        request: BatchCreateInternalTransfersRequest,
+        legs: Sequence[InternalTransferLeg | Mapping[str, Any]],
+        *,
+        operation: str,
+    ) -> None:
+        """Fill ``request.legs`` as :meth:`batch_create` sends them, for the
+        fingerprint a batch read or a matching abandon sends. The server
+        never reads these legs, so their refusals carry no code."""
+        refused = self._batch_legs(request, legs, operation=operation)
+        refusal = first_refusal(
+            refused.unsendable, refused.schema, refused.sub_account, refused.handler
+        )
+        if refusal is not None:
+            raise uncoded(refusal)
+
+    def _transfer_leg(
         self,
         target: CreateInternalTransferRequest | InternalTransferBatchLeg,
         *,
@@ -489,56 +567,216 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         destination_subaccount_id: str | int | None,
         destination_smart_account_address: str | None,
         label: str,
-    ) -> None:
-        """Set one transfer's asset, exact amount, source and destination."""
-        destination_address = (
-            "" if destination_smart_account_address is None else destination_smart_account_address
+        item: str,
+    ) -> _TransferLeg:
+        """Set one transfer's asset, exact amount, source and destination on
+        ``target``, and return the refusal of each of its mistakes, made as
+        the server makes it. ``item`` names the batch leg (``"legs[0]"``) in
+        each refusal, ``""`` for a single transfer."""
+        leg = _TransferLeg()
+        sub_id, selection, sub_refusal = self._handler_sub_account(
+            sub_account_id, account=account, malformed_code=INVALID_SUBACCOUNT_ID
         )
-        has_destination_address = bool(destination_address.strip())
-        destination_count = sum(
-            (
-                destination_account_id is not None,
-                destination_subaccount_id is not None,
-                has_destination_address,
-            )
+        leg.selection = at_item(item, selection)
+        leg.sub_account = at_item(item, sub_refusal)
+        if sub_id:
+            target.subaccount_id = sub_id
+        leg.destination = _destination(
+            target,
+            item=item,
+            label=label,
+            account_id=destination_account_id,
+            subaccount_id=destination_subaccount_id,
+            address=destination_smart_account_address,
         )
-        if destination_count != 1:
-            raise PolyesterValidationError(
-                f"{label} requires exactly one of destination_account_id, "
-                "destination_subaccount_id, or destination_smart_account_address"
-            )
-        asset_id = exact_integer(asset_id, "asset_id", min_value=1, max_value=UINT32_MAX)
-        target.asset_id = asset_id
-        target.amount_e18.CopyFrom(
-            str_to_u128_proto(quantity, scale=quantity_scale, asset_id=asset_id)  # type: ignore[arg-type]
+        resolved_asset_id, asset_refusal = attempt(
+            exact_integer, asset_id, "asset_id", min_value=1, max_value=UINT32_MAX
         )
-        parsed_sub = parse_optional_subaccount_id(
-            self._resolve_sub_account_id(sub_account_id, account=account)
+        if asset_refusal is not None and _zero_integer(asset_id, "asset_id"):
+            asset_refusal = service_schema_refusal(
+                item_message(item, str(asset_refusal)), item_path(item, "asset_id"), "uint32.gt"
+            )
+        leg.asset = at_item(item, asset_refusal)
+        if resolved_asset_id is not None:
+            target.asset_id = resolved_asset_id
+        amount_e18, amount_refusal = attempt(
+            str_to_u128_proto, quantity, scale=quantity_scale, asset_id=resolved_asset_id
         )
-        if parsed_sub is not None:
-            target.subaccount_id = parsed_sub
-        if destination_account_id is not None:
-            target.destination_account_id = parse_account_id(
-                destination_account_id, "destination_account_id"
-            )
-        if destination_subaccount_id is not None:
-            target.destination_subaccount_id = parse_account_id(
-                destination_subaccount_id, "destination_subaccount_id"
-            )
-        if has_destination_address:
-            target.destination_smart_account_address = destination_address
+        if amount_refusal is not None and _is_not_positive(amount_refusal):
+            amount_refusal = handler_refusal(amount_refusal, INVALID_AMOUNT)
+        leg.amount = at_item(item, amount_refusal)
+        if amount_e18 is not None:
+            target.amount_e18.CopyFrom(amount_e18)
+        return leg
+
+
+class _TransferLeg:
+    """The refusals of one transfer, or one batch leg, each made as the
+    server makes it (``None`` for none)."""
+
+    def __init__(self, *, selection: PolyesterValidationError | None = None) -> None:
+        # A source selection that names no sub-account ID: can't be sent.
+        self.selection = selection
+        # The source sub-account ID, which the handler decodes first.
+        self.sub_account: PolyesterValidationError | None = None
+        # None (the schema's oneof), several (can't be sent), an ID of 0 or
+        # an empty address (the schema), an ID that is no public ID or a
+        # blank address (the handler).
+        self.destination: PolyesterValidationError | None = None
+        # An asset_id of 0 (the schema), or of another type (can't be sent).
+        self.asset: PolyesterValidationError | None = None
+        # 0 (the handler), or malformed (can't be sent).
+        self.amount: PolyesterValidationError | None = None
+
+    def unsendable(self) -> tuple[PolyesterValidationError | None, ...]:
+        """Its refusals in field order, for :func:`first_unsendable`."""
+        return (self.selection, self.destination, self.asset, self.amount)
+
+    def schema(self) -> tuple[PolyesterValidationError | None, ...]:
+        """Its schema's refusals in its order: the destination oneof first."""
+        return (self.destination, self.asset)
+
+    def handler(self) -> tuple[PolyesterValidationError | None, ...]:
+        """Its handler's refusals after the sub-account, in its order."""
+        return (self.amount, self.destination)
+
+
+class _BatchLegRefusals:
+    """The refusals of a batch's legs, each the first the server meets at
+    its own stage (``None`` for none)."""
+
+    def __init__(self) -> None:
+        # A mistake no leg can carry.
+        self.unsendable: PolyesterValidationError | None = None
+        # No legs, else a leg's destination or asset, leg by leg.
+        self.schema: PolyesterValidationError | None = None
+        # A leg's sub-account: the handler reads every leg's first.
+        self.sub_account: PolyesterValidationError | None = None
+        # A leg's amount or destination, leg by leg.
+        self.handler: PolyesterValidationError | None = None
+
+
+def _destination(
+    target: CreateInternalTransferRequest | InternalTransferBatchLeg,
+    *,
+    item: str,
+    label: str,
+    account_id: str | int | None,
+    subaccount_id: str | int | None,
+    address: str | None,
+) -> PolyesterValidationError | None:
+    """Set the one destination of a transfer, or of the batch leg ``item``, on
+    ``target``, or return its refusal as the server makes it: none is the
+    schema's oneof rule, an ID of 0 its ``fixed64.gt``, an empty address
+    alone its ``string.min_len``; an ID that is no public ID, or a blank
+    address alone, is ``ERROR_CODE_INVALID_DESTINATION`` from its handler.
+    Several can't be sent. A blank address beside a destination ID is
+    dropped."""
+    has_address = address is not None and bool(address.strip())
+    count = sum((account_id is not None, subaccount_id is not None, has_address))
+    one_destination = (
+        f"{label} requires exactly one of destination_account_id, "
+        "destination_subaccount_id, or destination_smart_account_address"
+    )
+    if count == 0 and address == "":
+        return service_schema_refusal(
+            item_message(item, "destination_smart_account_address is required"),
+            item_path(item, "destination_smart_account_address"),
+            "string.min_len",
+        )
+    if count == 0 and address is not None:
+        # A blank address passes the schema; the handler trims it to none.
+        target.destination_smart_account_address = address
+        return handler_refusal(
+            item_message(
+                item, "destination_smart_account_address is not a valid smart account address"
+            ),
+            INVALID_DESTINATION,
+        )
+    if count == 0:
+        return service_schema_refusal(one_destination, item_path(item, "destination"), "required")
+    if count > 1:
+        return PolyesterValidationError(one_destination)
+    if address is not None and has_address:
+        target.destination_smart_account_address = address
+        return None
+    field = "destination_account_id" if account_id is not None else "destination_subaccount_id"
+    value = account_id if account_id is not None else subaccount_id
+    assert value is not None
+    parsed, refusal, fault = read_held_id(value, field)
+    if refusal is None:
+        setattr(target, field, parsed)
+        return None
+    if fault == "zero":
+        return service_schema_refusal(
+            item_message(item, str(refusal)), item_path(item, field), "fixed64.gt"
+        )
+    if fault == "malformed":
+        return at_item(item, handler_refusal(refusal, INVALID_DESTINATION))
+    return at_item(item, refusal)
+
+
+def _key_refusals(
+    key: object,
+    min_len: int,
+    max_len: int,
+    *,
+    empty: str,
+    length: str,
+    blank: str,
+    empty_path: tuple[str, str] = ("idempotency_key", "string.min_len"),
+) -> tuple[PolyesterValidationError | None, PolyesterValidationError | None]:
+    """The refusals of a write's ``idempotency_key``: one that is no string
+    (can't be sent) or breaks the contract's length rules (the schema;
+    ``empty_path`` names an empty key's rule), and one of spaces only, which
+    the handler refuses with ``ERROR_CODE_INVALID_REQUEST``."""
+    if not isinstance(key, str):
+        return PolyesterValidationError("idempotency_key must be a string"), None
+    if len(key) < min_len:
+        return service_schema_refusal(empty, *empty_path), None
+    if len(key) > max_len:
+        return service_schema_refusal(length, "idempotency_key", "string.max_len"), None
+    if not key.strip():
+        return None, handler_refusal(blank, INVALID_REQUEST)
+    return None, None
+
+
+def _check_abandon_key(key: object, operation: str) -> None:
+    """Refuse an abandon's ``idempotency_key`` as the server does: its length
+    rules, then (in the handler) one of spaces only."""
+    length = (
+        f"{operation} requires an idempotency_key of {ABANDON_IDEMPOTENCY_KEY_MIN_LEN} "
+        f"to {ABANDON_IDEMPOTENCY_KEY_MAX_LEN} characters, as batch_create sent it"
+    )
+    raise_first(
+        *_key_refusals(
+            key,
+            ABANDON_IDEMPOTENCY_KEY_MIN_LEN,
+            ABANDON_IDEMPOTENCY_KEY_MAX_LEN,
+            empty=length,
+            length=length,
+            blank=f"{operation} requires an idempotency_key that is not only whitespace",
+        )
+    )
 
 
 def _batch_request_id(value: object) -> str:
-    if (
-        not isinstance(value, str)
-        or not BATCH_REQUEST_ID_MIN_LEN <= len(value) <= BATCH_REQUEST_ID_MAX_LEN
-        or _BATCH_REQUEST_ID_PATTERN.fullmatch(value) is None
-    ):
-        raise PolyesterValidationError(
-            f"request_id must be {BATCH_REQUEST_ID_MIN_LEN} to {BATCH_REQUEST_ID_MAX_LEN} "
-            "ASCII digits without a leading zero, as batch_create returned it"
-        )
+    """``value``, a batch's request ID, or its refusal as the server's schema
+    makes it: an empty one breaks the request's rule that it names a request
+    ID or a key; a longer one ``string.max_len``; any other
+    ``string.pattern``."""
+    message = (
+        f"request_id must be {max(BATCH_REQUEST_ID_MIN_LEN, 1)} to {BATCH_REQUEST_ID_MAX_LEN} "
+        "ASCII digits without a leading zero, as batch_create returned it"
+    )
+    if not isinstance(value, str):
+        raise PolyesterValidationError(message)
+    if not value:
+        raise service_schema_refusal(message, "", "message.oneof")
+    if len(value) > BATCH_REQUEST_ID_MAX_LEN:
+        raise service_schema_refusal(message, "request_id", "string.max_len")
+    if _BATCH_REQUEST_ID_PATTERN.fullmatch(value) is None:
+        raise service_schema_refusal(message, "request_id", "string.pattern")
     return value
 
 

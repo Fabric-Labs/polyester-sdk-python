@@ -260,8 +260,10 @@ class PolyesterAuthError(PolyesterError):
 class PolyesterValidationError(PolyesterError):
     """Raised when public SDK input cannot be converted to wire input.
 
-    For a mistake the contract gives an ``orders.v1.ErrorCode`` for, ``code``
-    is that code (for example ``ERROR_CODE_BAD_PRICE``), and ``violations``
+    For a mistake the contract gives an error code for, ``code`` is the code
+    the call's service answers (an ``orders.v1.ErrorCode`` such as
+    ``ERROR_CODE_BAD_PRICE``, or a withdraw or internal transfer
+    ``ErrorCode`` such as ``ERROR_CODE_INVALID_AMOUNT``), and ``violations``
     names the refused field when the refusal names one. Both are empty for a
     value of the wrong type and for a check the contract gives no code for.
     """
@@ -293,6 +295,20 @@ def _is_handler_check(refusal: BaseException) -> bool:
     ``decrement`` or a ``mark`` leg, an empty trigger patch), so a refusal of
     the sub-account comes first."""
     return bool(getattr(refusal, "_handler_check", False))
+
+
+def _mark_not_positive(refusal: PolyesterValidationError) -> PolyesterValidationError:
+    """Mark ``refusal`` as the refusal of an amount of 0 or less, which a
+    service answers with its own code; see :func:`_is_not_positive`. Returns
+    ``refusal``."""
+    refusal._not_positive = True  # type: ignore[attr-defined]
+    return refusal
+
+
+def _is_not_positive(refusal: BaseException) -> bool:
+    """Whether ``refusal`` refuses an amount for being 0 or less, rather than
+    for its form or its scale."""
+    return bool(getattr(refusal, "_not_positive", False))
 
 
 def _mark_named_field(refusal: PolyesterValidationError, field: str) -> PolyesterValidationError:

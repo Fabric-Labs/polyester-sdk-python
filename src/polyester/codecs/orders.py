@@ -23,6 +23,7 @@ from polyester.codecs.refusal_codes import (
     CANCEL_SCOPE_TOO_LARGE,
     INVALID_MODIFY_BEHAVIOR,
     INVALID_SIDE,
+    validation_order,
     validation_refusal,
 )
 from polyester.codecs.scalars import (
@@ -93,6 +94,20 @@ def validate_batch_size(operation: str, length: int) -> None:
     refuse_batch_too_large(operation, length)
     if length == 0:
         raise empty_batch_refusal(operation)
+
+
+def held_sub_account(sub_account_id: object) -> PolyesterValidationError | None:
+    """The refusal of a request's sub-account, held to be raised in its place
+    (see :func:`~polyester.codecs.refusal_codes.validation_order`): the
+    server's handler authorises the sub-account after request validation and
+    before its own checks. ``None`` when there is none to refuse."""
+    if sub_account_id is None:
+        return None
+    try:
+        parse_account_id(sub_account_id, "sub_account_id")  # type: ignore[arg-type]
+    except PolyesterValidationError as exc:
+        return exc
+    return None
 
 
 def refuse_batch_too_large(operation: str, length: int) -> None:
@@ -589,7 +604,15 @@ def batch_cancel_item_to_proto(
     _reject_unknown_keys(item, _BATCH_CANCEL_ITEM_KEYS, field_name="batch_cancel item")
     symbol_id = item.get("symbol_id")
     proto = orders_pb2.BatchCancelItem()
-    set_order_key(proto, key, op="each batch cancel item")
+    try:
+        set_order_key(proto, key, op="each batch cancel item")
+    except PolyesterValidationError as exc:
+        # The key's field under the item: items[i].client_order_id.
+        exc.violations = [
+            msgspec.structs.replace(v, field_path=f"{path}.{v.field_path}") if path else v
+            for v in exc.violations
+        ]
+        raise
     if symbol_id is not None:
         proto.symbol_id = market_id(symbol_id, "each batch cancel item symbol_id")
     return proto
@@ -744,11 +767,13 @@ def batch_replace_orders_to_proto(
         symbol_id=symbol_id,
         request_id=refuse_batch_envelope("batch_replace", request_id, len(items)),
     )
-    for index, item in enumerate(items):
-        # A refusal of the whole request names the item's field under its
-        # index, as the contract's FieldViolation.field_path does: the item's
-        # own fields by field_prefix, any other refusal of it by the wrapper.
-        proto.items.append(_batch_replace_item(item, index, quantity_scale, symbol, symbol_id))
+    held = held_sub_account(sub_account_id)
+    with validation_order(held):
+        for index, item in enumerate(items):
+            # A refusal of the whole request names the item's field under its
+            # index, as the contract's FieldViolation.field_path does: the item's
+            # own fields by field_prefix, any other refusal of it by the wrapper.
+            proto.items.append(_batch_replace_item(item, index, quantity_scale, symbol, symbol_id))
     # The handler's sub-account, after request validation.
     if sub_account_id is not None:
         proto.subaccount_id = parse_account_id(sub_account_id, "sub_account_id")
@@ -784,15 +809,26 @@ def _batch_replace_item(
 
 
 def _replace_target(item: BatchReplaceItem | dict[str, Any]) -> tuple[int, str] | None:
-    """The order a batch replace item names as the server compares them, or
-    ``None`` for an item whose key is refused."""
+    """The order a batch replace item names, as the server's
+    ``batch_replace_orders.unique_targets`` rule compares the raw keys, before
+    any key is checked: an order ID above 0, or else the client order ID.
+    ``None`` for a key the request cannot carry."""
     key = item.key if isinstance(item, BatchReplaceItem) else item.get("key")
-    target = orders_pb2.BatchReplaceOrderItem()
-    try:
-        set_order_key(target, key, op="each batch replace item")  # type: ignore[arg-type]
-    except PolyesterValidationError:
+    value = getattr(key, "value", None)
+    kind = getattr(key, "_polyester_kind", None)
+    if kind == "client_order_id" and isinstance(value, str):
+        # Sent trimmed, as a key's client order ID is.
+        return (0, value.strip())
+    if kind != "order_id" or isinstance(value, bool):
         return None
-    return (target.order_id, "") if target.order_id else (0, target.client_order_id)
+    if isinstance(value, int):
+        order_id = value
+    else:
+        try:
+            order_id = call(pure._parse_id, value, "order_id")
+        except PolyesterValidationError:
+            return None
+    return (order_id, "") if order_id > 0 else (0, "")
 
 
 def repeated_target_refusal(
@@ -837,22 +873,33 @@ def modify_order_to_proto(
     # Request validation's order: the request's rule and its key, then its
     # request_id, then the rest.
     refuse_modify_head(key, new_price, new_qty, new_attached_risk, clear_attached_risk)
-    built = call(
-        pure._modify_order,
-        symbol,
-        symbol_id,
-        key,
-        sub_account_id,
-        exact_request_id(request_id, "mod"),
-        new_price,
-        new_qty,
-        _risk_input(new_attached_risk),
-        behavior,
-        new_client_order_id,
-        quantity_scale,
-        clear_attached_risk,
-    )
+    held = held_sub_account(sub_account_id)
+    with validation_order(held):
+        built = call(
+            pure._modify_order,
+            symbol,
+            symbol_id,
+            key,
+            None if held else sub_account_id,
+            exact_request_id(request_id, "mod"),
+            new_price,
+            new_qty,
+            _risk_input(new_attached_risk),
+            behavior,
+            new_client_order_id,
+            quantity_scale,
+            clear_attached_risk,
+        )
     return message(built, orders_pb2.ModifyOrderRequest())
+
+
+def refuse_modify_prices(new_price: object, new_qty: object, symbol: str | None) -> None:
+    """A modify's ``new_price`` and ``new_qty`` sign, which need no catalog,
+    refused in request validation's order, before its ``behavior``."""
+    if new_price is not None:
+        call(pure._new_price_ticks, new_price, symbol)
+    if new_qty is not None:
+        call(pure._refuse_non_positive, new_qty, "new_qty")
 
 
 def refuse_modify_head(

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterValidationError, _is_handler_check
 from polyester.models.trading import OrderFieldViolation
 
 BAD_PRICE = "ERROR_CODE_BAD_PRICE"
@@ -53,10 +53,14 @@ def validation_refusal(message: str, path: str, rule: str) -> PolyesterValidatio
 @contextmanager
 def validation_order(held: PolyesterValidationError | None) -> Iterator[None]:
     """Run the block, which checks the request in the server's order, with
-    ``held``: the request's VALIDATION_ERROR refusal found before the catalogs
-    were awaited (they are then read as they stand). A refusal from the block
-    is raised as it is, except one with no code, such as a market a catalog not
-    yet loaded cannot check, which gives way to ``held``. With no ``held``, the
+    ``held``: a refusal found first that the server makes before the block's
+    handler checks (a refused ``request_id`` found before the catalogs were
+    awaited, or the sub-account, which the handler authorises after request
+    validation and before its own checks). A refusal of the block's request
+    validation is raised as it is; a handler check (see
+    :func:`~polyester.errors._is_handler_check`) or a refusal with no code,
+    such as a market a catalog not yet loaded cannot check, gives way to
+    ``held``. A block with no refusal raises ``held``. With no ``held``, the
     block runs as it is.
     """
     if held is None:
@@ -65,10 +69,24 @@ def validation_order(held: PolyesterValidationError | None) -> Iterator[None]:
     try:
         yield
     except PolyesterValidationError as exc:
-        if exc.code is None:
+        if exc.code is None or _is_handler_check(exc):
             raise held from None
         raise
     raise held
+
+
+@contextmanager
+def held_before(held: PolyesterValidationError | None) -> Iterator[None]:
+    """With ``held``, any refusal of the block gives way to it: the block
+    looks the market up, which the server's handler does after it authorises
+    the sub-account. The block's result stands when it refuses nothing."""
+    if held is None:
+        yield
+        return
+    try:
+        yield
+    except PolyesterValidationError:
+        raise held from None
 
 
 @contextmanager

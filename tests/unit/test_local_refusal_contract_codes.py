@@ -36,6 +36,7 @@ from polyester.codecs.orders import (
 )
 from polyester.codecs.pure_bridge import FractionalDigitsError, call
 from polyester.codecs.pure_bridge import pure as pure_rules
+from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import (
     batch_cancel_triggers_to_proto,
     cancel_all_triggers_to_proto,
@@ -1553,12 +1554,12 @@ VALIDATION_ROWS: dict[str, Row] = {
         [],
         False,
     ),
-    "create without side stays uncoded": (
+    "create without side": (
         # The create handler answers a side it cannot read with INVALID_SIDE.
         _create_kwargs(side=None),
-        None,
+        "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [],
+        [("order.side", "defined")],
         False,
     ),
     "create fee_asset label stays uncoded": (
@@ -2367,9 +2368,300 @@ FIRST_OF_TWO: dict[str, Row] = {
 }
 
 
-@pytest.mark.parametrize("name", [*ROWS, *VALIDATION_ROWS, *FIRST_OF_TWO])
+SUB_ZERO = "sub_account_id must be a non-zero ID, not 0"
+
+# Review follow-ups: a sub-account of 0 is the handler's first check, so it
+# comes after request validation and before every other handler check; the
+# create handler's missing fields, in its order; a batch's raw keys.
+REVIEW_ROWS: dict[str, Row] = {
+    # A handler check comes after the handler's sub-account of 0.
+    "trigger modify: a sub-account of 0 before the empty patch": (
+        lambda: modify_trigger_to_proto(trigger_id=5, sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger modify: trigger_price 0 before a sub-account of 0": (
+        lambda: modify_trigger_to_proto(trigger_id=5, trigger_price="0", sub_account_id=0),
+        "ERROR_CODE_TRIGGER_PRICE_INVALID",
+        "trigger_price must be positive",
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a sell stop's base fee": (
+        _trigger(fee_asset="base", sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a POV's base fee, the shape check, before a sub-account of 0": (
+        _trigger(
+            trigger_type="pov",
+            trigger_price=None,
+            fee_asset="base",
+            limit_price="90",
+            pov_participation_rate_bps=1000,
+            pov_duration_ms=60000,
+            sub_account_id=0,
+        ),
+        "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
+        "a sell trigger must use fee_asset=quote",
+        [],
+        False,
+    ),
+    "trigger: qty 0 before a sub-account of 0": (
+        _trigger(qty="0", sub_account_id=0),
+        "ERROR_CODE_TRIGGER_QTY_INVALID",
+        "qty must be positive",
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a sell trailing stop's limit": (
+        _trailing("sell", limit_price="90", sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a sell trailing stop's limit child": (
+        _trailing("sell", order_type="limit", sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a buy trailing stop without a limit": (
+        _trailing("buy", sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a limit below activation": (
+        _trailing("buy", limit_price="90", activation_price="100", sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a trailing cap of 10000": (
+        _trailing("buy", limit_price="110", max_slippage_bps=10000, sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a sell trailing distance of 10000": (
+        _trigger(
+            trigger_type="trailing_stop",
+            trigger_price=None,
+            trailing_distance_bps=10000,
+            sub_account_id=0,
+        ),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a sell market child's cap of 10000": (
+        _trigger(max_slippage_bps=10000, sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "trigger: a sub-account of 0 before a mark source": (
+        _trigger(trigger_price_source="mark", sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "oco: a sub-account of 0 before STP decrement": (
+        _oco(self_trade_prevention_mode="decrement", sub_account_id=0),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "oco: a sub-account of 0 before a mark leg": (
+        _oco(
+            stop_loss={"trigger_price": "90", "trigger_price_source": "mark"},
+            sub_account_id=0,
+        ),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "oco: qty 0 before a sub-account of 0": (
+        _oco(qty="0", sub_account_id=0),
+        "ERROR_CODE_TRIGGER_QTY_INVALID",
+        "qty must be positive",
+        [],
+        False,
+    ),
+    "modify: a sub-account of 0 before an attached mark leg": (
+        _modify(
+            new_attached_risk={
+                "take_profit": {"trigger_price": "110", "trigger_price_source": "mark"}
+            },
+            sub_account_id=0,
+        ),
+        None,
+        SUB_ZERO,
+        [],
+        False,
+    ),
+    "modify: new_price 0 before a behavior label": (
+        _modify(new_price="0", behavior="later"),
+        VALIDATION_ERROR,
+        "new_price must be positive; leave it None to keep the order's price",
+        [("new_price_ticks", "int64.gt")],
+        False,
+    ),
+    # The create handler's order for missing fields: symbol, side, sizing, execution.
+    "create: no symbol before no side": (
+        _create_kwargs(symbol=None, symbol_id=None, side=None),
+        VALIDATION_ERROR,
+        "orders.create requires symbol or symbol_id",
+        [("order.symbol_id", "required")],
+        False,
+    ),
+    "create: symbol_id 0 before no order_type": (
+        _create_kwargs(symbol=None, symbol_id=0, order_type=None),
+        VALIDATION_ERROR,
+        "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
+        [("order.symbol_id", "required")],
+        False,
+    ),
+    "create: no side before no size": (
+        _create_kwargs(side=None, qty=None),
+        "ERROR_CODE_INVALID_SIDE",
+        "Invalid orders.create request: side",
+        [("order.side", "defined")],
+        False,
+    ),
+    "create: no side before no order_type": (
+        _create_kwargs(side=None, order_type=None),
+        "ERROR_CODE_INVALID_SIDE",
+        "Invalid orders.create request: side",
+        [("order.side", "defined")],
+        False,
+    ),
+    "create: no size before no order_type": (
+        _create_kwargs(qty=None, order_type=None),
+        VALIDATION_ERROR,
+        "orders.create requires exactly one of qty, max_quote_debit or quote_proceeds",
+        [("order.sizing", "required")],
+        False,
+    ),
+    "create: an order_type label keeps INVALID_ORDER_TYPE": (
+        _create_kwargs(order_type="stop"),
+        "ERROR_CODE_INVALID_ORDER_TYPE",
+        "order_type must be 'limit' or 'market'",
+        [],
+        False,
+    ),
+    "batch_create item without side": (
+        _batch_create({**LIMIT, "side": None}),
+        "ERROR_CODE_INVALID_SIDE",
+        "items[0].Invalid orders.create request: side",
+        [("items[0].side", "defined")],
+        False,
+    ),
+    # A mistake the request cannot carry keeps its code, at its field's place.
+    "create: symbol_id 0 before a market order's tif gtc": (
+        _market(symbol=None, symbol_id=0, tif="gtc"),
+        VALIDATION_ERROR,
+        "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
+        [("order.symbol_id", "required")],
+        False,
+    ),
+    "batch_create: item 0's symbol_id 0 before item 1's market FOK": (
+        _batch_create(
+            {**LIMIT, "symbol": None, "symbol_id": 0},
+            {**MARKET_ORDER, "qty": "0.002", "tif": "fok"},
+        ),
+        VALIDATION_ERROR,
+        "items[0].orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
+        [("items[0].symbol_id", "required")],
+        False,
+    ),
+    "batch_create: item 0's market FOK before item 1's symbol_id 0": (
+        _batch_create(
+            {**MARKET_ORDER, "qty": "0.002", "tif": "fok"},
+            {**LIMIT, "symbol": None, "symbol_id": 0},
+        ),
+        "ERROR_CODE_INVALID_TIME_IN_FORCE",
+        "items[0].tif='fok' is only valid for limit orders",
+        [],
+        False,
+    ),
+    # A blank cancel key breaks the cancel's own rule: exactly one key.
+    "cancel: a blank ClientOrderId": (
+        lambda: call(pure_rules._cancel_order, ClientOrderId(" "), 1),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "cancel requires a non-empty ClientOrderId",
+        [("", "cancel_order.key_required")],
+        False,
+    ),
+    "batch_cancel: an item's blank ClientOrderId": (
+        lambda: batch_cancel_orders_to_proto(items=[{"key": ClientOrderId("")}]),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "each batch cancel item requires a non-empty ClientOrderId",
+        [("items[0]", "batch_cancel_item.key_required")],
+        False,
+    ),
+    "modify: a blank ClientOrderId keeps no violation": (
+        _modify(key=ClientOrderId(" ")),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        "modify requires a non-empty ClientOrderId",
+        [],
+        False,
+    ),
+    # Batches: an item's key under its index; the request's rule on raw keys.
+    "batch_cancel: an item's key named under its index": (
+        lambda: batch_cancel_orders_to_proto(
+            items=[{"key": ClientOrderId("a")}, {"key": ClientOrderId(BAD_ID)}]
+        ),
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        BAD_ID_CHARS,
+        [("items[1].client_order_id", "string.pattern")],
+        False,
+    ),
+    "batch_replace: a repeated bad key is a repeated target first": (
+        _replace_items(
+            {"key": ClientOrderId(BAD_ID), "new_price": "1"},
+            {"key": ClientOrderId(BAD_ID), "new_price": "2"},
+        ),
+        VALIDATION_ERROR,
+        "items[1] repeats the order key of items[0]; batch_replace targets must be distinct",
+        [("", "batch_replace_orders.unique_targets")],
+        False,
+    ),
+    "batch_replace: two OrderIds of 0 are one target": (
+        _replace_items(
+            {"key": OrderId(0), "new_price": "1"}, {"key": OrderId(0), "new_price": "2"}
+        ),
+        VALIDATION_ERROR,
+        "items[1] repeats the order key of items[0]; batch_replace targets must be distinct",
+        [("", "batch_replace_orders.unique_targets")],
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", [*ROWS, *VALIDATION_ROWS, *FIRST_OF_TWO, *REVIEW_ROWS])
 def test_a_local_refusal_carries_the_contract_code(name: str) -> None:
-    send, code, message, violations, fractional = {**ROWS, **VALIDATION_ROWS, **FIRST_OF_TWO}[name]
+    send, code, message, violations, fractional = {
+        **ROWS,
+        **VALIDATION_ROWS,
+        **FIRST_OF_TWO,
+        **REVIEW_ROWS,
+    }[name]
     with pytest.raises(PolyesterValidationError) as caught:
         send()
 
@@ -3089,4 +3381,195 @@ async def test_a_request_with_no_held_refusal_still_waits_for_the_catalogs() -> 
         MagicMock(), _catalogs(), None, wait_for_catalogs=_failed_catalog_load
     )
     with pytest.raises(_CatalogLoadFailed):
-        await orders.modify(key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="0")
+        await orders.modify(key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="1")
+
+
+_SUB = format_id(44)
+_STOP = {
+    "symbol": "BTC-USDT",
+    "trigger_type": "stop_loss",
+    "side": "sell",
+    "qty": "0.002",
+    "trigger_price": "90",
+}
+_DOGE_STOP = {**_STOP, "symbol": "DOGE-USDT"}
+_DOGE_OCO = {
+    "symbol": "DOGE-USDT",
+    "side": "sell",
+    "qty": "0.002",
+    "take_profit": {"trigger_price": "110"},
+    "stop_loss": {"trigger_price": "90"},
+}
+_UNKNOWN_DOGE = "Unknown symbol 'DOGE-USDT'; call get_spot_config first or pass symbol_id"
+# Without catalog hydration, a call that sizes an order reads the pair's scale first.
+_NO_DOGE_SCALE = (
+    "quantity scale for 'DOGE-USDT' is unavailable; await client.wait_for_catalogs() "
+    "before placing orders"
+)
+
+
+@pytest.mark.parametrize(
+    ("send", "code", "message"),
+    [
+        # The handler authorises the sub-account before its own checks.
+        (lambda c: c.triggers.modify(trigger_id=5, sub_account_id=0), None, SUB_ZERO),
+        (lambda c: c.triggers.create(**_STOP, fee_asset="base", sub_account_id=0), None, SUB_ZERO),
+        (
+            lambda c: c.triggers.create(
+                symbol="BTC-USDT",
+                trigger_type="trailing_stop",
+                side="sell",
+                qty="0.002",
+                trailing_distance_bps=100,
+                limit_price="90",
+                sub_account_id=0,
+            ),
+            None,
+            SUB_ZERO,
+        ),
+        (
+            lambda c: c.triggers.create(**{**_STOP, "qty": "0"}, sub_account_id=0),
+            "ERROR_CODE_TRIGGER_QTY_INVALID",
+            "qty must be positive",
+        ),
+        # ... and before it looks the market up.
+        (
+            lambda c: c.orders.modify(
+                key=ClientOrderId("cid-1"), symbol="DOGE-USDT", new_price="1", sub_account_id=0
+            ),
+            None,
+            SUB_ZERO,
+        ),
+        (lambda c: c.triggers.create(**_DOGE_STOP, sub_account_id=0), None, SUB_ZERO),
+        (lambda c: c.triggers.create_oco(**_DOGE_OCO, sub_account_id=0), None, SUB_ZERO),
+        (
+            lambda c: c.orders.batch_replace(
+                symbol="DOGE-USDT",
+                items=[{"key": ClientOrderId("a"), "new_price": "1"}],
+                sub_account_id=0,
+            ),
+            None,
+            SUB_ZERO,
+        ),
+        (
+            lambda c: c.triggers.modify(
+                trigger_id=5, symbol="DOGE-USDT", trigger_price="90", sub_account_id=0
+            ),
+            None,
+            SUB_ZERO,
+        ),
+        (
+            lambda c: c.triggers.resume(trigger_id=5, symbol="DOGE-USDT", sub_account_id=0),
+            None,
+            SUB_ZERO,
+        ),
+        # A real sub-account lets the market's refusal through unchanged.
+        (
+            lambda c: c.orders.modify(
+                key=ClientOrderId("cid-1"), symbol="DOGE-USDT", new_price="1", sub_account_id=_SUB
+            ),
+            None,
+            _NO_DOGE_SCALE,
+        ),
+        (
+            lambda c: c.triggers.create(**_DOGE_STOP, sub_account_id=_SUB),
+            None,
+            _NO_DOGE_SCALE,
+        ),
+        (
+            lambda c: c.triggers.create_oco(**_DOGE_OCO, sub_account_id=_SUB),
+            None,
+            _NO_DOGE_SCALE,
+        ),
+        (
+            lambda c: c.orders.batch_replace(
+                symbol="DOGE-USDT",
+                items=[{"key": ClientOrderId("a"), "new_price": "1"}],
+                sub_account_id=_SUB,
+            ),
+            "ERROR_CODE_UNKNOWN_SYMBOL",
+            _UNKNOWN_DOGE,
+        ),
+        (
+            lambda c: c.triggers.modify(
+                trigger_id=5, symbol="DOGE-USDT", trigger_price="90", sub_account_id=_SUB
+            ),
+            "ERROR_CODE_UNKNOWN_SYMBOL",
+            _UNKNOWN_DOGE,
+        ),
+        (
+            lambda c: c.triggers.resume(trigger_id=5, symbol="DOGE-USDT", sub_account_id=_SUB),
+            "ERROR_CODE_UNKNOWN_SYMBOL",
+            _UNKNOWN_DOGE,
+        ),
+        # A behavior label is checked at its field, after new_price.
+        (
+            lambda c: c.orders.modify(
+                key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="0", behavior="later"
+            ),
+            VALIDATION_ERROR,
+            "new_price must be positive; leave it None to keep the order's price",
+        ),
+        # A blank cancel key, refused for the cancel's own rule.
+        (
+            lambda c: c.orders.cancel(key=ClientOrderId(" "), symbol="DOGE-USDT"),
+            "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+            "cancel requires a non-empty ClientOrderId",
+        ),
+        # D26: the create handler's missing fields, in its order.
+        (
+            lambda c: c.orders.create(
+                symbol="BTC-USDT", order_type="limit", qty="0.002", price="1"
+            ),
+            "ERROR_CODE_INVALID_SIDE",
+            "Invalid orders.create request: side",
+        ),
+    ],
+    ids=[
+        "triggers.modify empty patch",
+        "triggers.create sell stop base fee",
+        "triggers.create sell trailing stop with a limit",
+        "triggers.create qty 0 still first",
+        "orders.modify DOGE-USDT",
+        "triggers.create DOGE-USDT",
+        "triggers.create_oco DOGE-USDT",
+        "orders.batch_replace DOGE-USDT",
+        "triggers.modify DOGE-USDT",
+        "triggers.resume DOGE-USDT",
+        "orders.modify DOGE-USDT, real sub-account",
+        "triggers.create DOGE-USDT, real sub-account",
+        "triggers.create_oco DOGE-USDT, real sub-account",
+        "orders.batch_replace DOGE-USDT, real sub-account",
+        "triggers.modify DOGE-USDT, real sub-account",
+        "triggers.resume DOGE-USDT, real sub-account",
+        "orders.modify new_price 0 before a behavior label",
+        "orders.cancel blank key before the market",
+        "orders.create without side",
+    ],
+)
+async def test_the_client_refuses_in_the_handler_order(
+    httpserver: HTTPServer, send: Callable[[Any], Any], code: str | None, message: str
+) -> None:
+    """A sub-account of 0, which the handler authorises after request validation,
+    comes before the handler's own checks and its market lookup; nothing is sent."""
+    seen: list[Request] = []
+
+    def handler(request: Request) -> Response:
+        seen.append(request)
+        return Response("{}", status=500, content_type="application/json")
+
+    httpserver.expect_request("").respond_with_handler(handler)
+    client = AsyncPolyester(
+        api_url=httpserver.url_for("").rstrip("/"),
+        api_key_id=_CREDS.key_id,
+        api_private_key=_CREDS.private_key,
+        hydrate_catalogs=False,
+    )
+    client.catalogs.hydrate_spot_config(SPOT_CONFIG)
+    async with client:
+        with pytest.raises(PolyesterValidationError) as caught:
+            await send(client)
+
+    assert type(caught.value) is PolyesterValidationError
+    assert (caught.value.code, str(caught.value)) == (code, message)
+    assert seen == []

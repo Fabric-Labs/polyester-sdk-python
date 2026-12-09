@@ -20,7 +20,7 @@ from google.protobuf import json_format
 from google.protobuf.message import Message
 
 from polyester import pure as _module
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterValidationError, _mark_handler_check
 
 # The rules: every name defined inside polyester.pure, which keeps them out
 # of the namespace a restricted runtime shares with other code.
@@ -44,7 +44,10 @@ def translate(exc: ValueError) -> PolyesterValidationError:
 
     cls = FractionalDigitsError if getattr(exc, "fractional", False) else PolyesterValidationError
     violations = [OrderFieldViolation(**item) for item in getattr(exc, "violations", None) or []]
-    return cls(str(exc), code=getattr(exc, "code", None), violations=violations)
+    refusal = cls(str(exc), code=getattr(exc, "code", None), violations=violations)
+    if getattr(exc, "handler", False):
+        _mark_handler_check(refusal)
+    return refusal
 
 
 def exact_index(value: object) -> object:

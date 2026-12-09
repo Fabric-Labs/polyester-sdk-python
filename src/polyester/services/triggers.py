@@ -26,7 +26,7 @@ from polyester.codecs.orders import (
 )
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.realtime_decode import decode_trigger_bytes, decode_trigger_event_batch_bytes
-from polyester.codecs.refusal_codes import validation_order
+from polyester.codecs.refusal_codes import held_before, validation_order
 from polyester.codecs.scalars import format_id, id_to_int
 from polyester.codecs.triggers import (
     batch_cancel_subaccount_id,
@@ -171,12 +171,14 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         return decode_trigger_bytes(payload, scales=self._order_scales, symbols=self._symbol)
 
     async def _optional_control_symbol_id(
-        self, *, symbol: str | None, symbol_id: int | None, label: str
+        self, *, symbol: str | None, symbol_id: int | None, label: str, wait: bool = True
     ) -> int:
         """Symbol ID for modify/resume; ``0`` targets the trigger's own market.
 
-        A blank ``symbol`` is refused before the catalogs are awaited."""
-        if check_optional_symbol(symbol, label=f"{label} symbol") is not None:
+        A blank ``symbol`` is refused before the catalogs are awaited. With
+        ``wait=False`` (a refusal of the sub-account is held) the catalogs are
+        read as they stand."""
+        if check_optional_symbol(symbol, label=f"{label} symbol") is not None and wait:
             await self._ensure_catalogs()
         return (
             resolve_optional_symbol_id(
@@ -447,21 +449,25 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``PolyesterValidationError`` with code
         ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`` before sending.
         """
-        await self._ensure_catalogs()
-        symbol_id: int | None = None
-        if self._wait_for_catalogs is not None:
-            # The catalogs are loaded: an unknown symbol is refused as unknown,
-            # not for its scale. Without hydration the scale is checked first.
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
-            )
-        scale = resolve_quantity_scale(self._catalogs, symbol, qty)
-        if symbol_id is None:
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
-            )
-        # The handler authorises the sub-account after request validation.
+        # The handler authorises the sub-account first, then looks the market
+        # up: a refusal of the sub-account comes before the market's, and with
+        # one held the catalogs are read as they stand, not awaited.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        if held_scope is None:
+            await self._ensure_catalogs()
+        with held_before(held_scope):
+            symbol_id: int | None = None
+            if self._wait_for_catalogs is not None:
+                # The catalogs are loaded: an unknown symbol is refused as unknown,
+                # not for its scale. Without hydration the scale is checked first.
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
+                )
+            scale = resolve_quantity_scale(self._catalogs, symbol, qty)
+            if symbol_id is None:
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
+                )
         with validation_order(held_scope):
             request = create_trigger_to_proto(
                 symbol=symbol,
@@ -600,21 +606,25 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         to. One outside that rule (empty, over 36 characters, with spaces or
         other characters) raises ``PolyesterValidationError`` before sending.
         """
-        await self._ensure_catalogs()
-        symbol_id: int | None = None
-        if self._wait_for_catalogs is not None:
-            # The catalogs are loaded: an unknown symbol is refused as unknown,
-            # not for its scale. Without hydration the scale is checked first.
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create_oco"
-            )
-        scale = resolve_quantity_scale(self._catalogs, symbol, qty)
-        if symbol_id is None:
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create_oco"
-            )
-        # The handler authorises the sub-account after request validation.
+        # The handler authorises the sub-account first, then looks the market
+        # up: a refusal of the sub-account comes before the market's, and with
+        # one held the catalogs are read as they stand, not awaited.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        if held_scope is None:
+            await self._ensure_catalogs()
+        with held_before(held_scope):
+            symbol_id: int | None = None
+            if self._wait_for_catalogs is not None:
+                # The catalogs are loaded: an unknown symbol is refused as unknown,
+                # not for its scale. Without hydration the scale is checked first.
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create_oco"
+                )
+            scale = resolve_quantity_scale(self._catalogs, symbol, qty)
+            if symbol_id is None:
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create_oco"
+                )
         with validation_order(held_scope):
             request = create_oco_to_proto(
                 symbol=symbol,
@@ -871,25 +881,30 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         # Request validation's trigger_id comes first, before the catalogs are
         # awaited and before the market is checked.
         trigger_id_to_int(trigger_id)
-        resolved_symbol_id = await self._optional_control_symbol_id(
-            symbol=symbol, symbol_id=symbol_id, label="triggers.modify"
-        )
-        prices = (trigger_price, activation_price)
-        if resolved_symbol_id and any(
-            isinstance(price, Price) and price.symbol is not None for price in prices
-        ):
-            await self._ensure_catalogs()
-        # A bound price is checked against the named market; one that can't
-        # be named can't be checked, so the price is refused.
-        market = call(
-            pure._bound_market,
-            resolved_symbol_id,
-            prices,
-            catalog_lookup(self._catalogs),
-            "triggers.modify",
-        )
-        # The handler authorises the sub-account after request validation.
+        # The handler authorises the sub-account first, then looks the market
+        # up: a refusal of the sub-account comes before the market's, and with
+        # one held the catalogs are read as they stand, not awaited.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with held_before(held_scope):
+            resolved_symbol_id = await self._optional_control_symbol_id(
+                symbol=symbol, symbol_id=symbol_id, label="triggers.modify", wait=held_scope is None
+            )
+            prices = (trigger_price, activation_price)
+            if (
+                resolved_symbol_id
+                and held_scope is None
+                and any(isinstance(price, Price) and price.symbol is not None for price in prices)
+            ):
+                await self._ensure_catalogs()
+            # A bound price is checked against the named market; one that can't
+            # be named can't be checked, so the price is refused.
+            market = call(
+                pure._bound_market,
+                resolved_symbol_id,
+                prices,
+                catalog_lookup(self._catalogs),
+                "triggers.modify",
+            )
         with validation_order(held_scope):
             request = modify_trigger_to_proto(
                 trigger_id=trigger_id,
@@ -972,15 +987,16 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         parent order has a settled fill, else ``"created"``; an OCO leg
         ``"running"``. A TWAP, ladder or POV cannot be paused or resumed.
         """
-        request = ResumeTriggerRequest(
-            trigger_id=trigger_id_to_int(trigger_id),
-            symbol_id=await self._optional_control_symbol_id(
-                symbol=symbol, symbol_id=symbol_id, label="triggers.resume"
-            ),
-        )
-        parsed_sub = parse_optional_subaccount_id(
-            self._resolve_sub_account_id(sub_account_id, account=account)
-        )
+        request = ResumeTriggerRequest(trigger_id=trigger_id_to_int(trigger_id))
+        # The handler authorises the sub-account before it looks the market up.
+        scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        with held_before(held_scope):
+            request.symbol_id = await self._optional_control_symbol_id(
+                symbol=symbol, symbol_id=symbol_id, label="triggers.resume", wait=held_scope is None
+            )
+        if held_scope is not None:
+            raise held_scope
+        parsed_sub = parse_optional_subaccount_id(scope)
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
         return await unary_auth_decoded(

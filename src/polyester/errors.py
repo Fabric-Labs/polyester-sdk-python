@@ -276,6 +276,23 @@ class PolyesterValidationError(PolyesterError):
         self.violations = list(violations or [])
 
 
+def _mark_handler_check(refusal: PolyesterValidationError) -> PolyesterValidationError:
+    """Mark ``refusal`` as one the server's handler makes, after its request
+    validation and its authorisation of the sub-account; see
+    :func:`_is_handler_check`. Returns ``refusal``."""
+    refusal._handler_check = True  # type: ignore[attr-defined]
+    return refusal
+
+
+def _is_handler_check(refusal: BaseException) -> bool:
+    """Whether ``refusal``, made before sending, is one the server's handler
+    makes after request validation and the sub-account (a trailing stop's side
+    rules, a cap of exactly 10000, a sell trigger's base fee, an OCO's
+    ``decrement`` or a ``mark`` leg, an empty trigger patch), so a refusal of
+    the sub-account comes first."""
+    return bool(getattr(refusal, "_handler_check", False))
+
+
 class PolyesterTransportError(PolyesterError):
     """Raised for network, timeout, or transport/runtime failures."""
 

@@ -47,12 +47,13 @@ from polyester.codecs.orders import (
     refuse_batch_replace_head,
     refuse_batch_too_large,
     refuse_modify_head,
+    refuse_modify_prices,
     resolve_quantity_scale,
     resolve_quote_quantity_scale,
     set_order_key,
 )
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
-from polyester.codecs.refusal_codes import validation_order
+from polyester.codecs.refusal_codes import held_before, validation_order
 from polyester.codecs.scalars import format_id, id_to_int, market_ids
 from polyester.errors import (
     PolyesterApiError,
@@ -687,27 +688,32 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         follow.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
-        # load never hides a refused behavior, patch, key or request_id. They
-        # come in request validation's order: no patch field, the key, then
-        # the request_id.
-        check_modify_behavior(behavior)
+        # load never hides them. They come in request validation's order: no
+        # patch field, the key, the request_id, new_price and new_qty's sign,
+        # then behavior.
         refuse_modify_head(key, new_price, new_qty, new_attached_risk, clear_attached_risk)
         exact_request_id(request_id, "mod")
-        await self._ensure_catalogs()
-        symbol_id: int | None = None
-        if self._wait_for_catalogs is not None:
-            # The catalogs are loaded: an unknown symbol is refused as unknown,
-            # not for its scale. Without hydration the scale is checked first.
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
-            )
-        scale = resolve_quantity_scale(self._catalogs, symbol, new_qty)
-        if symbol_id is None:
-            symbol_id = resolve_symbol_id(
-                self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
-            )
-        # The handler authorises the sub-account after request validation.
+        refuse_modify_prices(new_price, new_qty, symbol)
+        check_modify_behavior(behavior)
+        # The handler authorises the sub-account first, then looks the market
+        # up: a refusal of the sub-account comes before the market's, and with
+        # one held the catalogs are read as they stand, not awaited.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        if held_scope is None:
+            await self._ensure_catalogs()
+        with held_before(held_scope):
+            symbol_id: int | None = None
+            if self._wait_for_catalogs is not None:
+                # The catalogs are loaded: an unknown symbol is refused as unknown,
+                # not for its scale. Without hydration the scale is checked first.
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
+                )
+            scale = resolve_quantity_scale(self._catalogs, symbol, new_qty)
+            if symbol_id is None:
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="orders.modify"
+                )
         with validation_order(held_scope):
             proto_request = modify_order_to_proto(
                 symbol=symbol,
@@ -970,21 +976,25 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # request_id.
         refuse_batch_replace_head(items)
         exact_request_id(request_id, "batch-replace")
-        await self._ensure_catalogs()
-        symbol_id = resolve_symbol_id(
-            self._catalogs, symbol=symbol, symbol_id=None, label="batch_replace"
-        )
-        scale = resolve_quantity_scale(self._catalogs, symbol)
-        for index, item in enumerate(items):
-            # Each item's quantity is checked on its own, so a refusal names it.
-            with batch_item_refusals(index):
-                resolve_quantity_scale(
-                    self._catalogs,
-                    symbol,
-                    item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty"),
-                )
-        # The handler authorises the sub-account after request validation.
+        # The handler authorises the sub-account first, then looks the market
+        # up: a refusal of the sub-account comes before the market's, and with
+        # one held the catalogs are read as they stand, not awaited.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
+        if held_scope is None:
+            await self._ensure_catalogs()
+        with held_before(held_scope):
+            symbol_id = resolve_symbol_id(
+                self._catalogs, symbol=symbol, symbol_id=None, label="batch_replace"
+            )
+            scale = resolve_quantity_scale(self._catalogs, symbol)
+            for index, item in enumerate(items):
+                # Each item's quantity is checked on its own, so a refusal names it.
+                with batch_item_refusals(index):
+                    resolve_quantity_scale(
+                        self._catalogs,
+                        symbol,
+                        item.new_qty if isinstance(item, BatchReplaceItem) else item.get("new_qty"),
+                    )
         with validation_order(held_scope):
             proto_request = batch_replace_orders_to_proto(
                 items=items,

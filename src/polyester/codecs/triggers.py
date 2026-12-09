@@ -7,12 +7,13 @@ from typing import Any
 from polyester.catalogs import CatalogManager
 from polyester.codecs.contract_limits import contract_string_max_bytes
 from polyester.codecs.correlation_id import exact_request_id
-from polyester.codecs.orders import cancel_scope_too_large, check_dry_run
+from polyester.codecs.orders import cancel_scope_too_large, check_dry_run, held_sub_account
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
 from polyester.codecs.refusal_codes import (
     BATCH_TOO_LARGE,
     INVALID_SIDE,
     VALIDATION_ERROR,
+    validation_order,
     validation_refusal,
 )
 from polyester.codecs.scalars import (
@@ -161,38 +162,42 @@ def create_trigger_to_proto(
     ``client_trigger_id`` left out (``None``) is generated; an explicit one,
     even empty, is checked and sent unchanged.
     """
-    built = call(
-        pure._trigger_request,
-        symbol,
-        symbol_id,
-        trigger_type,
-        side,
-        qty,
-        quantity_scale,
-        trigger_price=trigger_price,
-        order_type=order_type,
-        limit_price=limit_price,
-        trigger_price_source=trigger_price_source,
-        tif=tif,
-        sub_account_id=sub_account_id,
-        client_trigger_id=client_trigger_id,
-        post_only=post_only,
-        fee_asset=fee_asset,
-        self_trade_prevention_mode=self_trade_prevention_mode,
-        trailing_distance_ticks=trailing_distance_ticks,
-        trailing_distance_bps=trailing_distance_bps,
-        activation_price=activation_price,
-        max_slippage_ticks=max_slippage_ticks,
-        max_slippage_bps=max_slippage_bps,
-        twap_duration_ms=exact_index(twap_duration_ms),
-        twap_slice_interval_ms=exact_index(twap_slice_interval_ms),
-        ladder_price_min=ladder_price_min,
-        ladder_price_max=ladder_price_max,
-        ladder_levels=exact_index(ladder_levels),
-        ladder_distribution=ladder_distribution,
-        pov_participation_rate_bps=exact_index(pov_participation_rate_bps),
-        pov_duration_ms=exact_index(pov_duration_ms),
-    )
+    # The handler authorises the sub-account after request validation and
+    # before its own checks.
+    held = held_sub_account(sub_account_id)
+    with validation_order(held):
+        built = call(
+            pure._trigger_request,
+            symbol,
+            symbol_id,
+            trigger_type,
+            side,
+            qty,
+            quantity_scale,
+            trigger_price=trigger_price,
+            order_type=order_type,
+            limit_price=limit_price,
+            trigger_price_source=trigger_price_source,
+            tif=tif,
+            sub_account_id=None if held else sub_account_id,
+            client_trigger_id=client_trigger_id,
+            post_only=post_only,
+            fee_asset=fee_asset,
+            self_trade_prevention_mode=self_trade_prevention_mode,
+            trailing_distance_ticks=trailing_distance_ticks,
+            trailing_distance_bps=trailing_distance_bps,
+            activation_price=activation_price,
+            max_slippage_ticks=max_slippage_ticks,
+            max_slippage_bps=max_slippage_bps,
+            twap_duration_ms=exact_index(twap_duration_ms),
+            twap_slice_interval_ms=exact_index(twap_slice_interval_ms),
+            ladder_price_min=ladder_price_min,
+            ladder_price_max=ladder_price_max,
+            ladder_levels=exact_index(ladder_levels),
+            ladder_distribution=ladder_distribution,
+            pov_participation_rate_bps=exact_index(pov_participation_rate_bps),
+            pov_duration_ms=exact_index(pov_duration_ms),
+        )
     if client_trigger_id is None:
         built["trigger"]["clientTriggerId"] = f"trg-{uuid.uuid4().hex[:12]}"
     return message(built, triggers_pb2.CreateTriggerRequest())
@@ -241,19 +246,23 @@ def modify_trigger_to_proto(
     1 to 10000 for the same reason: a SELL trailing stop takes at most 9999,
     and the server answers ``TRAILING_DISTANCE_INVALID`` for its 10000.
     """
-    built = call(
-        pure._modify_trigger,
-        trigger_id,
-        symbol_id,
-        symbol,
-        sub_account_id,
-        trigger_price,
-        trailing_distance_ticks,
-        trailing_distance_bps,
-        activation_price,
-        max_slippage_ticks,
-        max_slippage_bps,
-    )
+    # The handler authorises the sub-account after request validation and
+    # before its own checks (an empty patch among them).
+    held = held_sub_account(sub_account_id)
+    with validation_order(held):
+        built = call(
+            pure._modify_trigger,
+            trigger_id,
+            symbol_id,
+            symbol,
+            None if held else sub_account_id,
+            trigger_price,
+            trailing_distance_ticks,
+            trailing_distance_bps,
+            activation_price,
+            max_slippage_ticks,
+            max_slippage_bps,
+        )
     return message(built, triggers_pb2.ModifyTriggerRequest())
 
 

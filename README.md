@@ -629,23 +629,34 @@ request's own rules, then its key, then its fields in declaration order. So a
 modify with no patch field and a bad key raises `""` /
 `modify_order.patch_required`, one with a `new_price` of 0 and a bad
 `new_client_order_id` raises `new_price_ticks` / `int64.gt`, and one with a bad
-key and a bad `request_id` raises the key's code. The server's own checks
-follow, the sub-account first (a sub-account of 0 is refused after every
-request validation refusal), then checks such as a trigger modify's empty
-patch or a market no catalog lists. A trigger create's shape check runs before
-request validation: a TWAP's duration and interval, a POV's fee asset and
-self-trade prevention, come before its `symbol_id`. A create is refused in its
-handler's order: the sub-account, the market, the side, the sizing
-(`ERROR_CODE_BAD_QTY` for a quote amount of 0 before the side it suits), the
-client order ID, fee asset and self-trade prevention, the execution (a GTD
-expiry, then the display), quote sizing's time in force, then the price and
-attached risk; a `symbol_id` of 0 with a `qty` of 0 raises `order.symbol_id` /
-`required`. A preview is refused in a create's order, though the server checks
+key and a bad `request_id` raises the key's code. The server's handler checks
+follow. It authorises the sub-account first, so a refused sub-account (one of
+0, say) comes after every request validation refusal and before the handler's
+own checks and its market lookup: a trigger modify with no patch field, a sell
+stop-loss or take-profit with a base fee asset, a trailing stop's side rules or
+a maximum below its activation price, a cap or trailing distance of exactly
+10000 where only 9999 is taken, an OCO's `decrement` or a `mark` leg, and a
+market that a loaded catalog does not list, or whose scale no catalog gives.
+With a refused sub-account the catalogs are read as they stand, not awaited. A
+trigger create's shape check runs before request validation: a TWAP's
+duration and interval, a POV's fee asset and self-trade prevention, come
+before its `symbol_id` and its sub-account. A create is refused in its
+handler's order: the sub-account, the market, the side (one left out is
+`ERROR_CODE_INVALID_SIDE`, `order.side` / `defined`), the sizing (none is
+`order.sizing` / `required`; `ERROR_CODE_BAD_QTY` for a quote amount of 0
+before the side it suits), the client order ID, fee asset and self-trade
+prevention, the execution (an `order_type` left out is `order.execution` /
+`required`; a GTD expiry, then the display), quote sizing's time in force,
+then the price and attached risk; a `symbol_id` of 0 with a `qty` of 0 raises
+`order.symbol_id` / `required`. A preview is refused in a create's order, though the server checks
 a preview against its own request validation first, so its answer to a
 request with several mistakes can differ. A batch too large is refused first, then its
 envelope (a batch replace's repeated target and `symbol_id`, the
 `request_id`), then an empty batch, then its items in order: a batch with a
-bad `request_id` and a bad item raises the `request_id`'s refusal. A mistake
+bad `request_id` and a bad item raises the `request_id`'s refusal. A batch
+replace's repeated target compares the keys as given, so two items with the
+same refused key raise it before the key's own refusal; a batch cancel item's
+refused key is named under it (`items[i].client_order_id`). A mistake
 the request cannot carry, such as a label that names nothing or a digit past
 the tick, is refused, with its code, where the SDK reads it.
 

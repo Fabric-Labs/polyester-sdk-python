@@ -856,7 +856,6 @@ class PrivateOrderStream:
         s.seq = 0
         s.staged = None
         s.ready = False
-        s.unavailable_seen = False
         if s.retries > 0:
             self._retry_subscribe(ws, s)
         else:

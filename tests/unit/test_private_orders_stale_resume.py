@@ -5,7 +5,9 @@ The cached view still holds the rows the last ``Unavailable`` named, so its
 ``Subscribed`` clears nothing. The new server subscription re-sends a
 still-current ``Unavailable`` before its ``Ready``; ``Available`` clears the
 stale state, and ``Ready`` clears it only when no ``Unavailable`` came first on
-that subscription. Driven through the public ``orders.subscribe`` against a
+that subscription. The same holds for a resubscribe on the same connection, a
+consumer that joins while disconnected, and a resume the server answers with a
+fresh snapshot. Driven through the public ``orders.subscribe`` against a
 local ``/v1/ws/private`` server.
 """
 
@@ -15,9 +17,11 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
+import pytest
 import pytest_asyncio
 
 from polyester import AsyncPolyester
+from polyester.codecs.decode.private_orders import stale_order_ids_from_proto
 from polyester.codecs.scalars import format_id
 from polyester.gen.privatews.v1 import private_ws_pb2 as pb
 from polyester.models import (
@@ -86,18 +90,26 @@ async def subscribe(
     return sub, conn
 
 
-async def stale_then_resume(
+async def stale_and_ready(
     client: AsyncPolyester, server: FakePrivateWsServer, unavailable: pb.Unavailable
 ) -> tuple[AsyncSubscription[Any], FakeConnection]:
-    """One working order reported stale, then a 1001 close and a confirmed resume."""
-    sub, first = await subscribe(client, server)
-    await first.snapshot("s1", "c1", [order(1)])
-    await first.send("s1", 4, unavailable=unavailable)
-    await first.send("s1", 5, ready=pb.Ready())
+    """One working order on subscription ``s1``, reported stale before ready."""
+    sub, conn = await subscribe(client, server)
+    await conn.snapshot("s1", "c1", [order(1)])
+    await conn.send("s1", 4, unavailable=unavailable)
+    await conn.send("s1", 5, ready=pb.Ready())
     assert isinstance(await next_event(sub), PrivateOrdersSnapshot)
     stale = await next_event(sub)
     assert isinstance(stale, PrivateOrdersStale) and stale.stale is True
     assert isinstance(await next_event(sub), PrivateOrdersReady)
+    return sub, conn
+
+
+async def stale_then_resume(
+    client: AsyncPolyester, server: FakePrivateWsServer, unavailable: pb.Unavailable
+) -> tuple[AsyncSubscription[Any], FakeConnection]:
+    """One working order reported stale, then a 1001 close and a confirmed resume."""
+    sub, first = await stale_and_ready(client, server, unavailable)
 
     await first.close(1001)
     assert isinstance(await next_event(sub), PrivateOrdersDisconnected)
@@ -260,5 +272,132 @@ async def test_an_outage_that_ends_before_ready_leaves_the_view_current(
         PrivateOrdersReady,
     ]
     assert stale_reports(events) == [(True, []), (False, [])]
+    await settle()
+    assert pending(sub) == []
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        pb.UNAVAILABLE_REASON_UNSPECIFIED,
+        pb.VIEW_BEHIND,
+        pb.NOT_READY,
+        pb.FAILOVER,
+        pb.BOUNDARY_UNAVAILABLE,
+    ],
+    ids=pb.UnavailableReason.Name,
+)
+def test_only_an_order_unavailable_report_names_orders(reason: int) -> None:
+    # The contract lists orders for ORDER_UNAVAILABLE only: any other reason
+    # covers the whole view, whatever order IDs the frame carries.
+    assert stale_order_ids_from_proto(pb.Unavailable(reason=reason, order_ids=[1, 2])) == []
+    assert stale_order_ids_from_proto(unavailable_orders(1, 2)) == [format_id(1), format_id(2)]
+
+
+async def test_a_whole_view_report_names_no_orders(
+    client: AsyncPolyester, server: FakePrivateWsServer
+) -> None:
+    sub, conn = await subscribe(client, server)
+    await conn.snapshot("s1", "c1", [order(1)])
+    assert isinstance(await next_event(sub), PrivateOrdersSnapshot)
+    await conn.send("s1", 4, unavailable=pb.Unavailable(reason=pb.VIEW_BEHIND, order_ids=[1]))
+    whole = await next_event(sub)
+    assert isinstance(whole, PrivateOrdersStale)
+    assert (whole.stale, whole.order_ids) == (True, [])
+    assert stale_reports(await join(client)) == [(True, [])]
+
+
+async def test_a_resubscribe_on_the_same_connection_keeps_the_stale_order(
+    client: AsyncPolyester, server: FakePrivateWsServer
+) -> None:
+    sub, conn = await stale_and_ready(client, server, unavailable_orders(1))
+
+    # The server ends the subscription; the SDK subscribes again on the same socket.
+    await conn.send("s1", unsubscribed=pb.Unsubscribed(reason=pb.Unsubscribed.TOKEN_EXPIRED))
+    assert isinstance(await next_event(sub), PrivateOrdersDisconnected)
+    assert (await conn.confirm("s2")).cursor == "c1"
+    assert isinstance(await next_event(sub), PrivateOrdersConnected)
+    await settle()
+    assert pending(sub) == []
+    assert stale_reports(await join(client)) == [(True, [format_id(1)])]
+
+    # The Unavailable s1 saw does not carry over: with none on s2, its Ready
+    # ends the stale state.
+    await conn.send("s2", 1, ready=pb.Ready())
+    assert isinstance(await next_event(sub), PrivateOrdersReady)
+    cleared = await next_event(sub)
+    assert isinstance(cleared, PrivateOrdersStale)
+    assert (cleared.stale, cleared.order_ids) == (False, [])
+    await settle()
+    assert pending(sub) == []
+    assert len(server.all) == 1
+
+
+async def test_a_consumer_joining_during_a_disconnect_gets_the_stale_order(
+    client: AsyncPolyester, server: FakePrivateWsServer
+) -> None:
+    sub, first = await stale_and_ready(client, server, unavailable_orders(1))
+    await first.close(1001)
+    assert isinstance(await next_event(sub), PrivateOrdersDisconnected)
+
+    joining = asyncio.create_task(client.orders.subscribe(account_id=ACCOUNT_B58))
+    second = await server.next_connection()
+    await second.expect("auth")
+    await settle()
+    assert not joining.done()
+    assert (await second.confirm("s2")).cursor == "c1"
+    joiner = await asyncio.wait_for(joining, EVENT_TIMEOUT)
+    assert isinstance(await next_event(sub), PrivateOrdersConnected)
+    await settle()
+    caught_up = pending(joiner)
+    assert [type(e) for e in caught_up] == [
+        PrivateOrdersConnected,
+        PrivateOrdersSnapshot,
+        PrivateOrdersStale,
+    ]
+    assert stale_reports(caught_up) == [(True, [format_id(1)])]
+    assert pending(sub) == []
+
+    # The resumed subscription re-sends the report, then the view catches up:
+    # each consumer hears the change once.
+    await second.send("s2", 1, unavailable=unavailable_orders(1))
+    await second.send("s2", 2, ready=pb.Ready())
+    await second.send("s2", 3, available=pb.Available())
+    for consumer in (sub, joiner):
+        assert isinstance(await next_event(consumer), PrivateOrdersReady)
+        cleared = await next_event(consumer)
+        assert isinstance(cleared, PrivateOrdersStale)
+        assert (cleared.stale, cleared.order_ids) == (False, [])
+    await settle()
+    assert pending(sub) == [] and pending(joiner) == []
+    await joiner.aclose()
+
+
+async def test_a_resync_during_a_resume_keeps_the_stale_order_until_ready(
+    client: AsyncPolyester, server: FakePrivateWsServer
+) -> None:
+    sub, second = await stale_then_resume(client, server, unavailable_orders(1))
+
+    # The resume cursor is too old: a fresh snapshot replaces the rows, which
+    # says nothing about whether they are current.
+    await second.send(
+        "s2", 1, resync_required=pb.ResyncRequired(reason=pb.ResyncRequired.CURSOR_EXPIRED)
+    )
+    await second.send("s2", 2, snapshot_begin=pb.SnapshotBegin(epoch=2))
+    await second.send("s2", 3, snapshot_page=pb.SnapshotPage(orders=[order(1, 2), order(3)]))
+    await second.send("s2", 4, snapshot_end=pb.SnapshotEnd(cursor="r1", count=2))
+    snapshot = await next_event(sub)
+    assert isinstance(snapshot, PrivateOrdersSnapshot)
+    assert [o.order_id for o in snapshot.orders] == [format_id(1), format_id(3)]
+    await settle()
+    assert pending(sub) == []
+    assert stale_reports(await join(client)) == [(True, [format_id(1)])]
+
+    # No Unavailable on the resumed subscription before its Ready: the view is current.
+    await second.send("s2", 5, ready=pb.Ready())
+    assert isinstance(await next_event(sub), PrivateOrdersReady)
+    cleared = await next_event(sub)
+    assert isinstance(cleared, PrivateOrdersStale)
+    assert (cleared.stale, cleared.order_ids) == (False, [])
     await settle()
     assert pending(sub) == []

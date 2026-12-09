@@ -33,6 +33,7 @@ The mappings decide the exception class; these functions decide how
 from __future__ import annotations
 
 import re
+from typing import cast
 
 from google.protobuf.message import Message
 
@@ -46,6 +47,8 @@ from polyester._contract_codes import (
     answer_code,
     bare_code,
     classify_code,
+    code_enum,
+    detail_code,
     future_code_label,
     has_future_code,
     is_auth_code,
@@ -58,6 +61,8 @@ from polyester._contract_codes import (
     procedure_package,
 )
 from polyester.gen.auth.v1 import auth_pb2
+from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.polyester.api.v1 import request_error_pb2
 
 # A refusal: the server decided, and the same request is refused again.
 DEFINITE = "definite"
@@ -88,8 +93,7 @@ _ORDER_CODES = frozenset(
 
 def _code_of(detail: Message) -> tuple[str, str]:
     """A decoded service or auth detail's proto package and code name."""
-    field = detail.DESCRIPTOR.fields_by_name["code"]
-    value = field.enum_type.values_by_number.get(detail.code)
+    value = code_enum(detail).values_by_number.get(detail_code(detail))
     name = value.name if value is not None else future_code_label(detail)
     return detail.DESCRIPTOR.file.package, name
 
@@ -134,20 +138,23 @@ def connect_verdict(status: str, message: str, details: list[Message | None]) ->
         if is_final_order_code(package, code):
             return DEFINITE
     # The details, in the order sent.
-    for detail in details:
-        if detail is None or is_placeholder_detail(detail):
+    for sent in details:
+        if sent is None or is_placeholder_detail(sent):
             continue
+        detail = sent
         name = detail.DESCRIPTOR.full_name
         if status in _SERVER_FAILURES and has_future_code(detail):
             continue
         if name == "polyester.api.v1.RequestErrorDetail":
-            if detail.code == 1:  # REQUEST_TOO_LARGE
-                return DEFINITE if detail.limit_bytes else UNKNOWN
+            request_error = cast(request_error_pb2.RequestErrorDetail, detail)
+            if request_error.code == 1:  # REQUEST_TOO_LARGE
+                return DEFINITE if request_error.limit_bytes else UNKNOWN
             continue
         if name == "auth.v1.AuthErrorDetail":
+            auth_code = cast(auth_pb2.AuthErrorDetail, detail).code
             code = (
-                auth_pb2.AuthErrorCode.Name(detail.code)
-                if detail.code in (auth_pb2.AuthErrorCode.DESCRIPTOR.values_by_number)
+                auth_pb2.AuthErrorCode.Name(auth_code)
+                if auth_code in (auth_pb2.AuthErrorCode.DESCRIPTOR.values_by_number)
                 else future_code_label(detail)
             )
             if code in ("AUTH_TIMESTAMP_SKEW", "AUTH_REPLAY_CAPACITY_EXHAUSTED"):
@@ -159,7 +166,8 @@ def connect_verdict(status: str, message: str, details: list[Message | None]) ->
             return RETRY
         if name == "orders.v1.ErrorDetail":
             _, code = _code_of(detail)
-            if detail.HasField("rate_limit") and detail.rate_limit.ByteSize() > 0:
+            order_detail = cast(orders_pb2.ErrorDetail, detail)
+            if order_detail.HasField("rate_limit") and order_detail.rate_limit.ByteSize() > 0:
                 return RETRY
             if bare_code(code) in RETRYABLE_ADMISSION_CODES:
                 return RETRY
@@ -167,7 +175,7 @@ def connect_verdict(status: str, message: str, details: list[Message | None]) ->
                 return RETRY
             if status == "unavailable" and code != "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
                 return UNKNOWN
-            if len(detail.violations) > 0:
+            if len(order_detail.violations) > 0:
                 return _retry_or_definite("orders.v1", code, status)
             if _auth_like(code, status):
                 return DEFINITE

@@ -182,10 +182,10 @@ def internal_transfer_batch_from_proto(
             )
     legs = [_batch_leg_from_proto(leg, operation=operation) for leg in msg.legs]
     expected = _LEG_STATUS_OF_BATCH[status]
-    for leg in legs:
-        if leg.status != expected:
+    for result in legs:
+        if result.status != expected:
             raise PolyesterResponseContractError(
-                operation, f"{status} batch has a {leg.status} leg {leg.leg_index}"
+                operation, f"{status} batch has a {result.status} leg {result.leg_index}"
             )
     return InternalTransferBatchResult(request_id=msg.request_id, status=status, legs=legs)
 

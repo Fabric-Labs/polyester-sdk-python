@@ -9,7 +9,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from polyester.errors import PolyesterValidationError, _is_handler_check
+from polyester.errors import (
+    PolyesterCatalogHydrationError,
+    PolyesterValidationError,
+    _is_handler_check,
+)
 from polyester.models.trading import OrderFieldViolation
 
 BAD_PRICE = "ERROR_CODE_BAD_PRICE"
@@ -77,15 +81,17 @@ def validation_order(held: PolyesterValidationError | None) -> Iterator[None]:
 
 @contextmanager
 def held_before(held: PolyesterValidationError | None) -> Iterator[None]:
-    """With ``held``, any refusal of the block gives way to it: the block
-    looks the market up, which the server's handler does after it authorises
-    the sub-account. The block's result stands when it refuses nothing."""
+    """With ``held``, a refused sub-account, the block's market lookup gives
+    way to it when it fails: the catalogs did not load, or do not list the
+    market, or give no scale for it. The server's handler looks the market up
+    after it authorises the sub-account. The block's result stands when it
+    refuses nothing."""
     if held is None:
         yield
         return
     try:
         yield
-    except PolyesterValidationError:
+    except (PolyesterValidationError, PolyesterCatalogHydrationError):
         raise held from None
 
 

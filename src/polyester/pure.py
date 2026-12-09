@@ -150,15 +150,17 @@ def polyester(
     "pov": "POV",
   }
 
-  def _err(message, code=None, violations=None, fractional=False):
+  # bound: a value outside the range its field takes, which a field rule may code.
+  def _err(message, code=None, violations=None, fractional=False, bound=False):
     exc = ValueError(message)
-    _tag(exc, code, violations, fractional)
+    _tag(exc, code, violations, fractional, bound=bound)
     return exc
 
-  def _tag(exc, code=None, violations=None, fractional=False, handler=False):
+  def _tag(exc, code=None, violations=None, fractional=False, handler=False, bound=False):
     # CPython keeps the server's code, the field violations, whether a digit
-    # fell past the scale and whether the server's handler refuses it; a
-    # runtime whose exceptions take no attributes keeps the message only.
+    # fell past the scale, whether the server's handler refuses it and whether
+    # the value is out of bounds; a runtime whose exceptions take no
+    # attributes keeps the message only.
     try:
       if code is not None:
         setattr(exc, "code", code)  # noqa: B010
@@ -168,6 +170,8 @@ def polyester(
         setattr(exc, "fractional", True)  # noqa: B010
       if handler:
         setattr(exc, "handler", True)  # noqa: B010
+      if bound:
+        setattr(exc, "bound", True)  # noqa: B010
     except AttributeError:
       pass
 
@@ -183,20 +187,20 @@ def polyester(
         _tag(exc, code)
       raise
 
-  # fn(*args), with code and path's rule on the one refusal whose message is
-  # exactly message, the field's rule; any other refusal is raised as it is.
-  def _when(message, code, path, rule, fn, *args):
+  # fn(*args), with code and path's rule on a refusal of a value out of its
+  # field's bounds (marked bound) that has no code; any other is raised as it is.
+  def _when(code, path, rule, fn, *args):
     try:
       return fn(*args)
     except ValueError as exc:
-      if str(exc) != message or getattr(exc, "code", None) is not None:
+      if not getattr(exc, "bound", False) or getattr(exc, "code", None) is not None:
         raise
-      raise _verr(message, code, path, rule) from None
+      raise _verr(str(exc), code, path, rule) from None
 
   # An order's price or quantity, field, at path: off the pair's grid is grid,
   # not positive is code.
   def _order_amount(grid, code, path, field, fn, *args):
-    return _when(f"{field} must be positive", code, path, "positive", _grid, grid, path, fn, *args)
+    return _when(code, path, "positive", _grid, grid, path, fn, *args)
 
   # A refusal of a label: one that is a string naming nothing carries code; a
   # value of another type carries none.
@@ -329,7 +333,7 @@ def polyester(
   def _parse_qty_scaled(raw, scale, field="qty"):
     scaled = _to_scaled(raw, scale, field)
     if scaled <= 0:
-      raise _err(f"{field} must be positive")
+      raise _err(f"{field} must be positive", bound=True)
     # Scale 18 is a ledger amount, which may exceed int64 (U128 on the wire).
     if scale != 18 and scaled > _INT64_MAX:
       raise _err(f"{field} exceeds int64 range")
@@ -384,7 +388,7 @@ def polyester(
   def _tick_count(value, field, allow_zero=False):
     parsed = _small_int(value, field)
     if parsed < 0 or (parsed == 0 and not allow_zero):
-      raise _err(f"{field} must be {'non-negative' if allow_zero else 'positive'}")
+      raise _err(f"{field} must be {'non-negative' if allow_zero else 'positive'}", bound=True)
     if parsed > _INT64_MAX:
       raise _err(f"{field} exceeds int64 range")
     return parsed
@@ -394,7 +398,7 @@ def polyester(
     if allow_clear and parsed == 0:
       return parsed
     if parsed < 1 or parsed > max_value:
-      exc = _err(f"{field} must be between 1 and {max_value}")
+      exc = _err(f"{field} must be between 1 and {max_value}", bound=True)
       raise _handler(exc) if parsed == _MAX_BPS else exc
     return parsed
 
@@ -685,7 +689,7 @@ def polyester(
     else:
       ticks = _parse_price_ticks(value, field)
     if positive and ticks <= 0:
-      raise _err(f"{field} must be positive")
+      raise _err(f"{field} must be positive", bound=True)
     return ticks
 
   def _resolve_qty(value, scale, field, symbol, symbol_id, quote):
@@ -696,7 +700,7 @@ def polyester(
       _quantity_compatible(value, domain, scale, symbol, symbol_id)
       scaled = _typed_int(value.scaled, f"{field}.scaled")
       if scaled <= 0:
-        raise _err(f"{field} must be positive")
+        raise _err(f"{field} must be positive", bound=True)
       return scaled
     if _is(value, "asset_amount"):
       target = "order quote" if quote else "order/trigger"
@@ -1020,7 +1024,6 @@ def polyester(
           f"quote quantity scale is required for {field}; await client.wait_for_catalogs() or pass quote_quantity_scale"
         )
       scaled = _when(
-        f"{field} must be positive",
         _BAD_QTY,
         f"order.{field}_scaled",
         "positive",
@@ -1111,15 +1114,12 @@ def polyester(
       path = "order.market_ioc.max_slippage_"
       if slip_ticks is not None:
         slip = "max_slippage_ticks"
-        ticks = _when(
-          f"{slip} must be positive", _MAX_SLIPPAGE_INVALID, path + "ticks", "positive", _tick_count, slip_ticks, slip
-        )
+        ticks = _when(_MAX_SLIPPAGE_INVALID, path + "ticks", "positive", _tick_count, slip_ticks, slip)
         market["maxSlippageTicks"] = str(ticks)
       elif slip_bps is not None:
         most = _max_slippage_bps_for_side(side)
-        message = f"max_slippage_bps must be between 1 and {most}"
         market["maxSlippageBps"] = _when(
-          message, _MAX_SLIPPAGE_INVALID, path + "bps", "range", _bps, slip_bps, "max_slippage_bps", False, most
+          _MAX_SLIPPAGE_INVALID, path + "bps", "range", _bps, slip_bps, "max_slippage_bps", False, most
         )
       intent["marketIoc"] = market
     else:
@@ -1454,8 +1454,8 @@ def polyester(
       return key
     if _is(key, "client_order_id"):
       if not _str(key.value, "client_order_id").strip():
-        # A cancel's own rule (one key), not a oneof's required, refuses a blank one too.
-        path, rule = missing if missing[1] not in (None, "required") else (None, None)
+        # A cancel's own rule (one key) refuses a blank one; under a oneof, its min_len.
+        path, rule = missing if missing[1] != "required" else ("client_order_id", "string.min_len")
         message = f"{op} requires a non-empty ClientOrderId"
         raise _err(message, _INVALID_CLIENT_ORDER_ID, path is not None and [_violation(path, rule, message)] or None)
       return key

@@ -43,11 +43,12 @@ from polyester.codecs.triggers import (
     create_trigger_to_proto,
     modify_trigger_to_proto,
 )
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterCatalogHydrationError, PolyesterValidationError
 from polyester.models import ClientOrderId, CreateOrderRequest, OrderId
 from polyester.pure import polyester as pure
 from polyester.services._symbols import resolve_cancel_all_symbol_ids, resolve_symbol_id
 from polyester.services.orders import AsyncOrdersService
+from polyester.services.triggers import AsyncTriggersService
 from tests.hardening_support import make_test_credentials
 from tests.unit.pure_equivalence import MARKET
 
@@ -324,7 +325,7 @@ ROWS: dict[str, Row] = {
         _modify(key=ClientOrderId(" ")),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
         "modify requires a non-empty ClientOrderId",
-        [],
+        [("client_order_id", "string.min_len")],
         False,
     ),
     "modify key OrderId 0": (
@@ -2666,13 +2667,6 @@ REVIEW_ROWS: dict[str, Row] = {
         [("items[0]", "batch_cancel_item.key_required")],
         False,
     ),
-    "modify: a blank ClientOrderId keeps no violation": (
-        _modify(key=ClientOrderId(" ")),
-        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
-        "modify requires a non-empty ClientOrderId",
-        [],
-        False,
-    ),
     # Batches: an item's key under its index; the request's rule on raw keys.
     "batch_cancel: an item's key named under its index": (
         lambda: batch_cancel_orders_to_proto(
@@ -2754,20 +2748,23 @@ def test_the_single_file_builders_carry_the_same_code(
 _CREDS = make_test_credentials()
 
 
-def test_a_rule_codes_only_its_own_field_and_rule() -> None:
-    """A refusal is coded only when its message is exactly the field's rule."""
+def test_a_rule_codes_only_a_refusal_marked_out_of_bounds() -> None:
+    """A field's range refusal is marked as such; the code goes by the mark,
+    never by the message."""
     when = pure._sdk["_when"]
+    err = pure._sdk["_err"]
 
-    def refuse(message: str) -> None:
-        raise ValueError(message)
+    def refuse(message: str, bound: bool) -> None:
+        raise err(message, bound=bound)
 
-    rule = ("qty must be positive", "ERROR_CODE_BAD_QTY", "order.base_qty_scaled", "positive")
+    rule = ("ERROR_CODE_BAD_QTY", "order.base_qty_scaled", "positive")
     with pytest.raises(ValueError) as caught:
-        when(*rule, refuse, "display_qty must be positive")
+        when(*rule, refuse, "qty must be positive", False)
     assert getattr(caught.value, "code", None) is None
     with pytest.raises(ValueError) as caught:
-        when(*rule, refuse, "qty must be positive")
+        when(*rule, refuse, "qty is out of its bounds", True)
     assert getattr(caught.value, "code", None) == "ERROR_CODE_BAD_QTY"
+    assert str(caught.value) == "qty is out of its bounds"
 
 
 def test_a_zero_batch_cancel_sub_account_is_refused_by_one_helper() -> None:
@@ -3630,3 +3627,150 @@ async def test_the_client_refuses_in_the_handler_order(
     assert type(caught.value) is PolyesterValidationError
     assert (caught.value.code, str(caught.value)) == (code, message)
     assert seen == []
+
+
+def _services_with_catalogs_loading() -> tuple[AsyncOrdersService, AsyncTriggersService]:
+    """Order and trigger services whose catalogs are empty until awaited, as
+    right after a client starts: awaiting them loads BTC-USDT."""
+    catalogs = CatalogManager()
+
+    async def load() -> None:
+        catalogs.hydrate_spot_config(SPOT_CONFIG)
+
+    orders = AsyncOrdersService(MagicMock(), catalogs, None, wait_for_catalogs=load)
+    triggers = AsyncTriggersService(MagicMock(), catalogs, None, wait_for_catalogs=load)
+    return orders, triggers
+
+
+@pytest.mark.parametrize(
+    ("send", "code", "message", "violations"),
+    [
+        (
+            lambda o, t: o.modify(
+                key=ClientOrderId("cid-1"),
+                symbol="BTC-USDT",
+                new_price="1",
+                new_client_order_id=BAD_ID,
+                sub_account_id=0,
+            ),
+            "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+            f"new_client_order_id contains invalid characters; {CID_ALLOWED}",
+            [("new_client_order_id", "string.pattern")],
+        ),
+        (
+            lambda o, t: o.modify(
+                key=ClientOrderId("cid-1"),
+                symbol="BTC-USDT",
+                new_attached_risk=TP_ONLY_OCO,
+                sub_account_id=0,
+            ),
+            VALIDATION_ERROR,
+            OCO_LEGS,
+            [("new_attached_risk", OCO_RULE)],
+        ),
+        (
+            lambda o, t: t.create(**{**_STOP, "qty": "0"}, sub_account_id=0),
+            "ERROR_CODE_TRIGGER_QTY_INVALID",
+            "qty must be positive",
+            [],
+        ),
+        (
+            lambda o, t: o.batch_replace(
+                symbol="BTC-USDT", items=[{"new_price": "1"}], sub_account_id=0
+            ),
+            VALIDATION_ERROR,
+            f"items[0].each batch replace item {KEYLESS}",
+            [("items[0].key", "required")],
+        ),
+        (
+            lambda o, t: t.create_oco(
+                **{**_DOGE_OCO, "symbol": "BTC-USDT", "qty": "0"}, sub_account_id=0
+            ),
+            "ERROR_CODE_TRIGGER_QTY_INVALID",
+            "qty must be positive",
+            [],
+        ),
+        (
+            lambda o, t: t.modify(
+                trigger_id=5, symbol="BTC-USDT", trigger_price="0", sub_account_id=0
+            ),
+            "ERROR_CODE_TRIGGER_PRICE_INVALID",
+            "trigger_price must be positive",
+            [],
+        ),
+        # An unknown market, once the catalogs are loaded, still gives way.
+        (
+            lambda o, t: o.modify(
+                key=ClientOrderId("cid-1"), symbol="DOGE-USDT", new_price="1", sub_account_id=0
+            ),
+            None,
+            SUB_ZERO,
+            [],
+        ),
+    ],
+    ids=[
+        "orders.modify bad new_client_order_id",
+        "orders.modify one-leg oco",
+        "triggers.create qty 0",
+        "orders.batch_replace item without a key",
+        "triggers.create_oco qty 0",
+        "triggers.modify trigger_price 0",
+        "orders.modify unknown market",
+    ],
+)
+async def test_a_held_sub_account_awaits_the_catalogs_for_request_validation(
+    send: Callable[[Any, Any], Any],
+    code: str | None,
+    message: str,
+    violations: list[tuple[str, str]],
+) -> None:
+    """A refused sub-account comes after request validation, so the catalogs
+    are still awaited: a known market's schema refusal comes first."""
+    orders, triggers = _services_with_catalogs_loading()
+    with pytest.raises(PolyesterValidationError) as caught:
+        await send(orders, triggers)
+    assert (caught.value.code, str(caught.value)) == (code, message)
+    assert [(v.field_path, v.rule_id) for v in caught.value.violations] == violations
+
+
+async def _hydration_failed() -> None:
+    raise PolyesterCatalogHydrationError("catalog hydration failed", catalog="spot_config")
+
+
+async def test_a_failed_catalog_load_gives_way_to_a_held_sub_account() -> None:
+    """A catalog load that fails, which the handler would not reach, gives way
+    to the refused sub-account it authorises first."""
+    orders = AsyncOrdersService(
+        MagicMock(), CatalogManager(), None, wait_for_catalogs=_hydration_failed
+    )
+    with pytest.raises(PolyesterValidationError) as caught:
+        await orders.modify(
+            key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="1", sub_account_id=0
+        )
+    assert (caught.value.code, str(caught.value)) == (None, SUB_ZERO)
+
+
+@pytest.mark.parametrize(
+    ("send", "message", "violations"),
+    [
+        (
+            _modify(key=ClientOrderId(" ")),
+            "modify requires a non-empty ClientOrderId",
+            [("client_order_id", "string.min_len")],
+        ),
+        (
+            _replace({"key": ClientOrderId("")}),
+            "items[0].each batch replace item requires a non-empty ClientOrderId",
+            [("items[0].client_order_id", "string.min_len")],
+        ),
+    ],
+    ids=["modify", "batch_replace item"],
+)
+def test_a_blank_client_order_id_key_breaks_its_min_len(
+    send: Callable[[], Any], message: str, violations: list[tuple[str, str]]
+) -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        send()
+    assert caught.value.code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID"
+    assert str(caught.value) == message
+    assert [(v.field_path, v.rule_id) for v in caught.value.violations] == violations

@@ -696,12 +696,12 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         refuse_modify_prices(new_price, new_qty, symbol)
         check_modify_behavior(behavior)
         # The handler authorises the sub-account first, then looks the market
-        # up: a refusal of the sub-account comes before the market's, and with
-        # one held the catalogs are read as they stand, not awaited.
+        # up. The catalogs are awaited either way: a failed load, like a market
+        # they do not list, gives way to a refused sub-account, and request
+        # validation's refusals of a known market still come before it.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
-        if held_scope is None:
-            await self._ensure_catalogs()
         with held_before(held_scope):
+            await self._ensure_catalogs()
             symbol_id: int | None = None
             if self._wait_for_catalogs is not None:
                 # The catalogs are loaded: an unknown symbol is refused as unknown,
@@ -977,12 +977,12 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         refuse_batch_replace_head(items)
         exact_request_id(request_id, "batch-replace")
         # The handler authorises the sub-account first, then looks the market
-        # up: a refusal of the sub-account comes before the market's, and with
-        # one held the catalogs are read as they stand, not awaited.
+        # up. The catalogs are awaited either way: a failed load, like a market
+        # they do not list, gives way to a refused sub-account, and request
+        # validation's refusals of a known market still come before it.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
-        if held_scope is None:
-            await self._ensure_catalogs()
         with held_before(held_scope):
+            await self._ensure_catalogs()
             symbol_id = resolve_symbol_id(
                 self._catalogs, symbol=symbol, symbol_id=None, label="batch_replace"
             )

@@ -171,14 +171,12 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         return decode_trigger_bytes(payload, scales=self._order_scales, symbols=self._symbol)
 
     async def _optional_control_symbol_id(
-        self, *, symbol: str | None, symbol_id: int | None, label: str, wait: bool = True
+        self, *, symbol: str | None, symbol_id: int | None, label: str
     ) -> int:
         """Symbol ID for modify/resume; ``0`` targets the trigger's own market.
 
-        A blank ``symbol`` is refused before the catalogs are awaited. With
-        ``wait=False`` (a refusal of the sub-account is held) the catalogs are
-        read as they stand."""
-        if check_optional_symbol(symbol, label=f"{label} symbol") is not None and wait:
+        A blank ``symbol`` is refused before the catalogs are awaited."""
+        if check_optional_symbol(symbol, label=f"{label} symbol") is not None:
             await self._ensure_catalogs()
         return (
             resolve_optional_symbol_id(
@@ -450,12 +448,12 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`` before sending.
         """
         # The handler authorises the sub-account first, then looks the market
-        # up: a refusal of the sub-account comes before the market's, and with
-        # one held the catalogs are read as they stand, not awaited.
+        # up. The catalogs are awaited either way: a failed load, like a market
+        # they do not list, gives way to a refused sub-account, and request
+        # validation's refusals of a known market still come before it.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
-        if held_scope is None:
-            await self._ensure_catalogs()
         with held_before(held_scope):
+            await self._ensure_catalogs()
             symbol_id: int | None = None
             if self._wait_for_catalogs is not None:
                 # The catalogs are loaded: an unknown symbol is refused as unknown,
@@ -607,12 +605,12 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         other characters) raises ``PolyesterValidationError`` before sending.
         """
         # The handler authorises the sub-account first, then looks the market
-        # up: a refusal of the sub-account comes before the market's, and with
-        # one held the catalogs are read as they stand, not awaited.
+        # up. The catalogs are awaited either way: a failed load, like a market
+        # they do not list, gives way to a refused sub-account, and request
+        # validation's refusals of a known market still come before it.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
-        if held_scope is None:
-            await self._ensure_catalogs()
         with held_before(held_scope):
+            await self._ensure_catalogs()
             symbol_id: int | None = None
             if self._wait_for_catalogs is not None:
                 # The catalogs are loaded: an unknown symbol is refused as unknown,
@@ -882,18 +880,17 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         # awaited and before the market is checked.
         trigger_id_to_int(trigger_id)
         # The handler authorises the sub-account first, then looks the market
-        # up: a refusal of the sub-account comes before the market's, and with
-        # one held the catalogs are read as they stand, not awaited.
+        # up. The catalogs are awaited either way: a failed load, like a market
+        # they do not list, gives way to a refused sub-account, and request
+        # validation's refusals of a known market still come before it.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with held_before(held_scope):
             resolved_symbol_id = await self._optional_control_symbol_id(
-                symbol=symbol, symbol_id=symbol_id, label="triggers.modify", wait=held_scope is None
+                symbol=symbol, symbol_id=symbol_id, label="triggers.modify"
             )
             prices = (trigger_price, activation_price)
-            if (
-                resolved_symbol_id
-                and held_scope is None
-                and any(isinstance(price, Price) and price.symbol is not None for price in prices)
+            if resolved_symbol_id and any(
+                isinstance(price, Price) and price.symbol is not None for price in prices
             ):
                 await self._ensure_catalogs()
             # A bound price is checked against the named market; one that can't
@@ -992,7 +989,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with held_before(held_scope):
             request.symbol_id = await self._optional_control_symbol_id(
-                symbol=symbol, symbol_id=symbol_id, label="triggers.resume", wait=held_scope is None
+                symbol=symbol, symbol_id=symbol_id, label="triggers.resume"
             )
         if held_scope is not None:
             raise held_scope

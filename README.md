@@ -637,7 +637,9 @@ stop-loss or take-profit with a base fee asset, a trailing stop's side rules or
 a maximum below its activation price, a cap or trailing distance of exactly
 10000 where only 9999 is taken, an OCO's `decrement` or a `mark` leg, and a
 market that a loaded catalog does not list, or whose scale no catalog gives.
-With a refused sub-account the catalogs are read as they stand, not awaited. A
+The catalogs are still awaited with a refused sub-account, so request
+validation's refusals of a listed market come first; only a failed catalog
+load or an unlisted market gives way to the sub-account's refusal. A
 trigger create's shape check runs before request validation: a TWAP's
 duration and interval, a POV's fee asset and self-trade prevention, come
 before its `symbol_id` and its sub-account. A create is refused in its

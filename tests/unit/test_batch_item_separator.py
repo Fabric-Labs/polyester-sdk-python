@@ -437,3 +437,43 @@ def test_the_sync_client_names_the_item_and_sends_nothing() -> None:
             [],
         )
     assert capture.calls == 0
+
+
+DUPLICATE = "batch_create has duplicate client_order_id 'c1'"
+
+
+def _with_id(client_order_id: str) -> dict[str, Any]:
+    return {**CREATE, "client_order_id": client_order_id}
+
+
+@pytest.mark.parametrize(
+    ("ids", "index"),
+    [(["c1", "c1"], 1), (["c1", "c2", "c1"], 2), (["c0", "c1", "c2", "c1"], 3)],
+)
+def test_a_repeated_client_order_id_names_its_second_item(ids: list[str], index: int) -> None:
+    refused = _refusal(
+        lambda: batch_create_orders_to_proto(items=[_with_id(i) for i in ids], quantity_scale=8)
+    )
+    assert type(refused) is PolyesterValidationError
+    assert _seen(refused) == (f"items[{index}]: {DUPLICATE}", None, [])
+
+
+@pytest.mark.asyncio
+async def test_the_async_client_names_a_repeated_client_order_id_s_item() -> None:
+    items = [_with_id("c1"), _with_id("c2"), _with_id("c1")]
+    refused = await _service_refusal("batch_create", items=items)
+    assert _seen(refused) == (f"items[2]: {DUPLICATE}", None, [])
+
+
+def test_the_sync_client_names_a_repeated_client_order_id_s_item() -> None:
+    capture = CaptureUnary(None)
+    with (
+        patch("polyester.services.orders.unary_auth_decoded", capture),
+        Polyester(api_url="http://127.0.0.1:9", hydrate_catalogs=False) as client,
+    ):
+        client.catalogs.hydrate_spot_config(SPOT)
+        refused = _refusal(
+            lambda: client.orders.batch_create(items=[_with_id("c1"), _with_id("c1")])
+        )
+    assert capture.calls == 0
+    assert _seen(refused) == (f"items[1]: {DUPLICATE}", None, [])

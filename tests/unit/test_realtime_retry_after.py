@@ -189,6 +189,38 @@ async def test_resume_after_a_server_unsubscribe_waits_a_refusals_retry_after(
     assert delays == [max(BACKOFF, want), max(2 * BACKOFF, want)]
 
 
+@pytest.mark.asyncio
+async def test_resume_after_a_resubscribe_that_came_up_waits_the_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A refused attempt's Retry-After paces only the wait after it: once the
+    # resumed subscription is up (note_ready), the server ending it again
+    # waits the backoff, not that earlier delay.
+    delays = recorder(monkeypatch, resubscribe)
+    monkeypatch.setattr(resubscribe, "secrets", SimpleNamespace(randbelow=lambda _n: 0))
+    account = 7
+    client = SimpleNamespace(_credentials=object(), _api_url="https://api.test", _closed=False)
+    access = SubaccountAccess(
+        client,  # type: ignore[arg-type]
+        ResubscribeTiming(max_attempts=6, initial_backoff=2 * BACKOFF, read_interval=0),
+    )
+
+    async def fetch_listed() -> set[int]:
+        return {account}
+
+    monkeypatch.setattr(access, "_fetch_listed", fetch_listed)
+    monkeypatch.setattr(resubscribe, "subaccount_channel_id", lambda _channel: account)
+    attempt = ResubscribeAttempt(
+        unsubscribed=ServerUnsubscribedError(3500, "access changed"), backoff_cap=2 * BACKOFF
+    )
+    attempt.last_error = refused_answer("172800")
+    attempt.note_ready()
+    assert attempt.last_error is None
+    async with asyncio.timeout(5):
+        await access.await_resume("private:ledger:balances:acc_x:proto", attempt)
+    assert delays == [BACKOFF]
+
+
 class _FakeRealtime:
     """Subscriptions whose outcomes are queued: a subscription that ends at
     once, or an exception its subscribe raises."""

@@ -3169,15 +3169,15 @@ the list; a root key cannot subscribe to a sub-account's channels.
 - Subscription queues are bounded. If the consumer falls behind, the SDK raises
   `PolyesterRealtimeOverflowError` and faults the subscription; it does **not**
   silently drop updates.
-- Reconnects use capped exponential backoff with per-subscription jitter. A
-  server at capacity refuses the upgrade (HTTP 429 or 503) or a token request
-  with `Retry-After`: the reconnect then waits at least that long, read as for
-  REST errors and capped at 24 hours. So do a managed order book's or market
+- Reconnects use capped exponential backoff with per-subscription jitter.
+  After an upgrade (such as HTTP 429 or 503) or a token request refused with
+  `Retry-After`, the reconnect waits at least that long, read as for REST
+  errors and capped at 24 hours. So do a managed order book's or market
   overview's subscribe after its subscription ended, and the resume after the
-  server ended a subscription. `set_on_error(...)` observes background feed interruptions; async iteration
-  still raises terminal failures. A lost connection is no failure: the
-  subscription yields `Disconnected` and resumes (see Reconnects and stream
-  recovery below).
+  server ended a subscription. `set_on_error(...)` observes background feed
+  interruptions; async iteration still raises terminal failures. A lost
+  connection is no failure: the subscription yields `Disconnected` and resumes
+  (see Reconnects and stream recovery below).
 - A managed order book follows the depth stream's rule: each update is the
   difference between two published views of the tier, and applies only to a
   book at exactly its `book_seq_start` (the previous update's `book_seq_end`).
@@ -3330,8 +3330,9 @@ async with subscription:
   at 24 hours, or one second after it closes a connection with code 1013
   (try again later). A subscription token refused with `Retry-After` while
   the stream subscribes again on its connection is waited the same way. A
-  token refused for good (401 or 403) still ends the stream. A refusal arrives as a `PrivateOrdersError` with `kind ==
-  "connection"` (the upgrade) or `"connection_token"`; its error carries
+  token refused for good (401 or 403) still ends the stream. A refusal
+  arrives as a `PrivateOrdersError` with `kind == "connection"` (the upgrade)
+  or `"connection_token"`; its error carries
   `status_code` and `retry_after`, the delay as the server sent it.
 - `PrivateOrdersStale(stale=True)` means the account's live view is
   temporarily behind; it recovers by itself. When only some orders are

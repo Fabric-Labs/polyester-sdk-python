@@ -277,6 +277,19 @@ SENT: dict[str, tuple[dict[str, Any], Check]] = {
         {**MARKET, "qty": None, "quote_proceeds": "5"},
         lambda i: i.side == orders_pb2.BUY and i.quote_proceeds_scaled == 5_000_000,
     ),
+    "quote_proceeds with attached risk": (
+        {
+            **MARKET,
+            "side": "sell",
+            "qty": None,
+            "quote_proceeds": "5",
+            "attached_risk": {"stop_loss": SL},
+        },
+        lambda i: (
+            i.quote_proceeds_scaled == 5_000_000
+            and i.attached_risk.stop_loss.trigger_price_ticks > 0
+        ),
+    ),
     "quote sizing on a limit GTC": (
         {**GOOD, "qty": None, "max_quote_debit": "5"},
         lambda i: (

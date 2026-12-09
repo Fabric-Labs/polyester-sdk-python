@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from polyester.catalogs import CatalogManager
-from polyester.codecs.contract_limits import contract_string_max_bytes
+from polyester.codecs.contract_limits import contract_repeated_items, contract_string_max_bytes
 from polyester.codecs.correlation_id import exact_request_id
 from polyester.codecs.orders import cancel_scope_too_large, check_dry_run, held_sub_account
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
@@ -268,8 +268,7 @@ def modify_trigger_to_proto(
 
 def _contract_max_trigger_ids() -> int:
     """The ``trigger_ids`` limit the public contract sets on a batch cancel."""
-    field = triggers_pb2.BatchCancelTriggersRequest.DESCRIPTOR.fields_by_name["trigger_ids"]
-    return int(field.GetOptions().Extensions[validate_pb2.field].repeated.max_items)
+    return contract_repeated_items(triggers_pb2.BatchCancelTriggersRequest, "trigger_ids")[1]
 
 
 # Trigger IDs one BatchCancelTriggers request accepts, from the contract.
@@ -301,11 +300,16 @@ def batch_cancel_triggers_to_proto(
             code=BATCH_TOO_LARGE,
         )
     proto = triggers_pb2.BatchCancelTriggersRequest(
-        request_id=exact_request_id(request_id, "trg-cancel")
+        request_id=exact_request_id(
+            request_id, "trg-cancel", request=triggers_pb2.BatchCancelTriggersRequest
+        )
     )
     if count == 0:
         raise validation_refusal(
-            "batch_cancel requires at least one trigger ID", "trigger_ids", "repeated.min_items"
+            "batch_cancel requires at least one trigger ID",
+            "trigger_ids",
+            "repeated.min_items",
+            request=triggers_pb2.BatchCancelTriggersRequest,
         )
     ids: list[int] = []
     zero: PolyesterValidationError | None = None
@@ -323,6 +327,7 @@ def batch_cancel_triggers_to_proto(
                 f"trigger_ids[{index}] repeats trigger ID {value!r}; trigger IDs must be distinct",
                 "trigger_ids",
                 "repeated.unique",
+                request=triggers_pb2.BatchCancelTriggersRequest,
             )
         ids.append(parsed)
     if zero is not None:
@@ -391,13 +396,15 @@ def cancel_all_triggers_to_proto(
     unique_ids = list(dict.fromkeys(cancel_all_trigger_symbol_ids(symbol_ids)))
     if len(unique_ids) > CANCEL_ALL_TRIGGERS_MAX_SYMBOLS:
         raise cancel_scope_too_large(
-            f"triggers.cancel_all accepts at most {CANCEL_ALL_TRIGGERS_MAX_SYMBOLS} pairs"
+            f"triggers.cancel_all accepts at most {CANCEL_ALL_TRIGGERS_MAX_SYMBOLS} pairs",
+            request=triggers_pb2.CancelAllTriggersRequest,
         )
     if 0 in unique_ids:
         raise validation_refusal(
             "triggers.cancel_all symbol_ids must be positive",
             f"symbol_ids[{unique_ids.index(0)}]",
             "uint32.gt",
+            request=triggers_pb2.CancelAllTriggersRequest,
         )
     proto.symbol_ids.extend(unique_ids)
     if side is not None:
@@ -408,7 +415,9 @@ def cancel_all_triggers_to_proto(
         proto.side = orders_pb2.BUY if key == "buy" else orders_pb2.SELL
     # Request validation's order: the request_id (field 5) before the trigger
     # types (field 6), a label that names none included.
-    proto.request_id = exact_request_id(request_id, "trg-cancel-all")
+    proto.request_id = exact_request_id(
+        request_id, "trg-cancel-all", request=triggers_pb2.CancelAllTriggersRequest
+    )
     if trigger_types is not None:
         if isinstance(
             trigger_types, str | bytes | bytearray | memoryview | Mapping
@@ -421,6 +430,7 @@ def cancel_all_triggers_to_proto(
             f"trigger_types takes at most {CANCEL_ALL_TRIGGERS_MAX_TYPES} distinct types",
             "trigger_types",
             "repeated.max_items",
+            request=triggers_pb2.CancelAllTriggersRequest,
         )
     # The handler's sub-account, after request validation.
     if sub_account_id is not None:

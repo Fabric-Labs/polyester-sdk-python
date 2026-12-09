@@ -8,6 +8,7 @@ or ``FractionalDigitsError`` for a digit past a scale.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -37,6 +38,7 @@ from polyester.codecs.orders import (
 from polyester.codecs.pure_bridge import FractionalDigitsError, call
 from polyester.codecs.pure_bridge import pure as pure_rules
 from polyester.codecs.scalars import format_id
+from polyester.codecs.schema_text import schema_message
 from polyester.codecs.triggers import (
     batch_cancel_triggers_to_proto,
     cancel_all_triggers_to_proto,
@@ -44,6 +46,8 @@ from polyester.codecs.triggers import (
     modify_trigger_to_proto,
 )
 from polyester.errors import PolyesterCatalogHydrationError, PolyesterValidationError
+from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models import ClientOrderId, CreateOrderRequest, OrderId
 from polyester.pure import polyester as pure
 from polyester.services._symbols import resolve_cancel_all_symbol_ids, resolve_symbol_id
@@ -63,7 +67,7 @@ LIMIT = {
     "price": "100",
 }
 MARKET_ORDER = {"symbol": "BTC-USDT", "symbol_id": 1, "side": "buy", "order_type": "market"}
-TRAILING_LIMIT = "trigger.strategy.trailing_stop.limit_price_ticks"
+TRAILING_LIMIT = "trigger.trailing_stop.limit_price_ticks"
 MARKET_PRICE = (
     "price is not valid for market orders; use market_client_ref_price for a reservation reference"
 )
@@ -610,7 +614,7 @@ ROWS: dict[str, Row] = {
     ),
     "attached trailing with a maximum on a buy": (
         _risk("buy", {"trailing_stop": {"trailing_distance_bps": 100, "limit_price": "105"}}),
-        "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+        "ERROR_CODE_BAD_PRICE",
         "attached_risk.trailing_stop.limit_price must be unset when the order buys",
         [(ATTACHED_TRAILING_LIMIT, "sell_unset")],
         False,
@@ -1114,7 +1118,7 @@ ROWS: dict[str, Row] = {
         _trailing("sell", trigger_price_source="bid"),
         "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
         "trigger_price_source must be last or index",
-        [("trigger.strategy.trailing_stop.trigger_price_source", "defined_only")],
+        [("trigger.trailing_stop.trigger_price_source", "defined_only")],
         False,
     ),
     "buy trailing without limit_price": (
@@ -1142,12 +1146,12 @@ ROWS: dict[str, Row] = {
         _trailing("buy", limit_price="100", activation_price="101"),
         "ERROR_CODE_BAD_PRICE",
         "trailing_stop with side=buy requires limit_price at least activation_price",
-        [],
+        [(TRAILING_LIMIT, "buy_at_least_activation")],
         False,
     ),
     "sell trailing with limit_price": (
         _trailing("sell", limit_price="100"),
-        "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+        "ERROR_CODE_BAD_PRICE",
         "trailing_stop with side=sell does not take limit_price; the maximum price applies to "
         "buys only",
         [(TRAILING_LIMIT, "sell_unset")],
@@ -1512,7 +1516,7 @@ VALIDATION_ROWS: dict[str, Row] = {
         _create_kwargs(side=None),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("order.side", "defined")],
+        [("order.side", "required")],
         False,
     ),
     "create fee_asset label stays uncoded": (
@@ -1907,11 +1911,12 @@ FIRST_OF_TWO: dict[str, Row] = {
         [("order.max_quote_debit_scaled", "buy_only")],
         False,
     ),
-    "create: a negative display_qty before price 0": (
+    "create: price 0 before a negative display_qty": (
+        # The API only falls back to the display: the price's precise code answers.
         _limit(price="0", display_qty=Decimal("-1")),
-        VALIDATION_ERROR,
-        "display_qty must be non-negative",
-        [("order.limit_gtc.display_qty_scaled", "non_negative")],
+        "ERROR_CODE_BAD_PRICE",
+        "price must be positive",
+        [("order.limit_gtc.price_ticks", "positive")],
         False,
     ),
     "create: a GTD expiry outside its window before ioc_only": (
@@ -2487,14 +2492,14 @@ REVIEW_ROWS: dict[str, Row] = {
         _create_kwargs(side=None, qty=None),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("order.side", "defined")],
+        [("order.side", "required")],
         False,
     ),
     "create: no side before no order_type": (
         _create_kwargs(side=None, order_type=None),
         "ERROR_CODE_INVALID_SIDE",
         "Invalid orders.create request: side",
-        [("order.side", "defined")],
+        [("order.side", "required")],
         False,
     ),
     "create: no size before no order_type": (
@@ -2654,8 +2659,49 @@ def test_a_local_refusal_carries_the_contract_code(name: str) -> None:
     assert str(error) == message
     assert error.code == code
     assert [(v.field_path, v.rule_id) for v in error.violations] == violations
-    # A batch item's message names the item; its violation's keeps the field's own.
-    assert all(message.endswith(v.message) for v in error.violations)
+    for v in error.violations:
+        if _contract_rule(v.field_path, v.rule_id):
+            # The server's text for the contract's rule.
+            assert v.message in _server_texts(v.field_path, v.rule_id)
+        else:
+            # A handler's rule keeps the SDK's sentence; a batch item's message
+            # names the item, its violation's the field alone.
+            assert message.endswith(v.message)
+
+
+# The requests whose rules a local refusal of these calls names.
+_REQUESTS = (
+    orders_pb2.ModifyOrderRequest,
+    orders_pb2.CancelOrderRequest,
+    orders_pb2.BatchCancelOrdersRequest,
+    orders_pb2.BatchReplaceOrdersRequest,
+    orders_pb2.CancelAllOrdersRequest,
+    orders_pb2.CancelAllAfterRequest,
+    triggers_pb2.CreateTriggerRequest,
+    triggers_pb2.CreateOcoRequest,
+    triggers_pb2.ModifyTriggerRequest,
+    triggers_pb2.CancelTriggerRequest,
+    triggers_pb2.BatchCancelTriggersRequest,
+    triggers_pb2.CancelAllTriggersRequest,
+)
+
+
+def _contract_rule(path: str, rule: str) -> bool:
+    """A rule of the contract's request validation: a standard or custom rule
+    ID (``string.max_len``, ``modify_order.patch_required``), or an order
+    key's oneof. A handler's own rules (``required``, ``format``) name none."""
+    return "." in rule or (rule == "required" and path.split(".")[-1] == "key")
+
+
+def _server_texts(path: str, rule: str) -> set[str]:
+    texts = set()
+    for request in _REQUESTS:
+        # A message rule may be reported on a field (cancel_all_after's).
+        for at in (path, ""):
+            with contextlib.suppress(LookupError):
+                texts.add(schema_message(request, at, rule))
+    assert texts, (path, rule)
+    return texts
 
 
 @pytest.mark.parametrize(

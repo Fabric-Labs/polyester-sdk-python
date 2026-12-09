@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 from polyester.codecs.orderbook import exact_int
 from polyester.errors import PolyesterValidationError
 from polyester.gen.marketdata.v1 import heatmap_pb2
@@ -36,7 +38,8 @@ def resolve_heatmap_interval(interval: str) -> heatmap_pb2.HeatmapInterval:
         raise PolyesterValidationError(
             f"Unknown heatmap interval {interval!r}; use '1s', '1m', '5m', or '1h'"
         )
-    return heatmap_pb2.HeatmapInterval.Value(name)
+    # protoc's stubs type an enum's values as its class; EnumTypeWrapper.Value() as int.
+    return cast(heatmap_pb2.HeatmapInterval, heatmap_pb2.HeatmapInterval.Value(name))
 
 
 def heatmap_interval_channel_label(interval: str) -> str:
@@ -50,7 +53,8 @@ def resolve_heatmap_quantity_mode(quantity_mode: str) -> heatmap_pb2.HeatmapQuan
     name = QTY_MODE_ALIASES.get(quantity_mode.lower(), "") if isinstance(quantity_mode, str) else ""
     if not name:
         raise PolyesterValidationError("quantity_mode must be 'close' or 'peak'")
-    return heatmap_pb2.HeatmapQuantityMode.Value(name)
+    # protoc's stubs type an enum's values as its class; EnumTypeWrapper.Value() as int.
+    return cast(heatmap_pb2.HeatmapQuantityMode, heatmap_pb2.HeatmapQuantityMode.Value(name))
 
 
 def heatmap_depth(depth: int) -> int:

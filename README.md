@@ -654,7 +654,7 @@ trigger create's shape check runs before request validation: a TWAP's
 duration and interval, a POV's fee asset and self-trade prevention, come
 before its `symbol_id` and its sub-account. A create is refused in its
 handler's order: the sub-account, the market, the side (one left out is
-`ERROR_CODE_INVALID_SIDE`, `order.side` / `defined`), the sizing (none is
+`ERROR_CODE_INVALID_SIDE`, `order.side` / `required`), the sizing (none is
 `order.sizing` / `required`; `ERROR_CODE_BAD_QTY` for a quote amount of 0
 before the side it suits), the client order ID, fee asset and self-trade
 prevention, the execution (an `order_type` left out is `order.execution` /
@@ -791,8 +791,10 @@ when the target sells less than the pair's minimums. The create result and
 each accepted batch item echo `submitted_quote_proceeds_scaled` (and
 `submitted_max_quote_debit_scaled` for a buy), and `Order` reads it back;
 `cum_quote()` is then the proceeds received before fees. Attached risk on
-such a sell is refused by the API (`VALIDATION_ERROR`, rule
-`no_attached_risk`).
+such a sell, an `attached_risk` naming no leg included, raises
+`PolyesterValidationError` before sending, as the API refuses it:
+`ERROR_CODE_VALIDATION_ERROR` with the violation `order.quote_proceeds_scaled`
+(rule `no_attached_risk`, `items[i].quote_proceeds_scaled` on a batch item).
 
 ```python
 result = await client.orders.create(
@@ -806,7 +808,12 @@ An iceberg order shows only part of its quantity on the book:
 GTD order. Once the shown part executes, the next part is shown at the same
 price, behind the orders already resting there. A display on a market, IOC or
 FOK order, or one that is not positive, raises `PolyesterValidationError`
-before sending; the API checks the rest (`ICEBERG_DISPLAY_INVALID` at or above
+before sending. A negative one, as a decimal string or `Decimal`, carries the
+API's `ERROR_CODE_VALIDATION_ERROR` and the violation
+`order.limit_gtc.display_qty_scaled` (`limit_gtd` for GTD; rule
+`non_negative`), unless the order also has a mistake the API names with its
+own code, such as a limit price of 0 (`ERROR_CODE_BAD_PRICE`), which then
+answers, as the API answers it. The API checks the rest (`ICEBERG_DISPLAY_INVALID` at or above
 `qty` or off the quantity step, `ICEBERG_DISPLAY_TOO_SMALL` below the minimum
 quantity or more than 100 parts, `ICEBERG_NOT_ALLOWED` with attached risk).
 `Order.display_qty` reads the display back and `Order.hidden_qty` the part of
@@ -2109,13 +2116,19 @@ fixed at create, and at least `activation_price` when that is set. A sell
 trailing stop takes no `limit_price`. Before sending, `triggers.create` raises
 `PolyesterValidationError` with `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` for a
 buy trailing stop whose `limit_price` is left out or zero (violation
-`trigger.strategy.trailing_stop.limit_price_ticks` / `buy_required`),
-`ERROR_CODE_BAD_PRICE` for one below `activation_price`, and
-`ERROR_CODE_TRAILING_CHILD_NOT_MARKET` for a sell trailing stop given a
-`limit_price` (`sell_unset`) or `order_type="limit"`. Every trailing stop,
-standalone or attached to an order, takes `max_slippage_bps` from 1 to 9999;
+`trigger.trailing_stop.limit_price_ticks` / `buy_required`),
+`ERROR_CODE_BAD_PRICE` for one below `activation_price` (violation
+`buy_at_least_activation` on the same path), and, as the exchange answers it,
+`ERROR_CODE_BAD_PRICE` for a sell trailing stop given a `limit_price`
+(`sell_unset`). A sell trailing stop given `order_type="limit"` raises
+`ERROR_CODE_TRAILING_CHILD_NOT_MARKET`. Every trailing stop, standalone or
+attached to an order, takes `max_slippage_bps` from 1 to 9999;
 `triggers.create` and an order's attached trailing stop raise
-`ERROR_CODE_MAX_SLIPPAGE_INVALID` for 10000 or more. A standalone
+`ERROR_CODE_MAX_SLIPPAGE_INVALID` for 10000 or more. For a standalone
+trailing stop's 10000, as the exchange answers it, the message is
+`max_slippage_bps must be below 10000 for a SELL trailing stop` (or `BUY`)
+with the violation `trigger.trailing_stop.max_slippage_bps` /
+`sell_below_10000` (or `buy_below_10000`). A standalone
 trailing stop's `trailing_distance_bps` is 1 to 10000 to buy and 1 to 9999 to
 sell (at 100% a sell's trigger price would be zero): `triggers.create` refuses
 a sell's 10000 before sending with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
@@ -2232,10 +2245,10 @@ takes none and exits with a market child. `orders.get`, `orders.list_open` and
 as `TrailingStop.limit_price`, `None` when there is none.
 Create, preview and batch create check this before sending and raise
 `PolyesterValidationError` with a `code` and `violations` (field
-`order.attached_risk.trailing_stop.limit_price_ticks`): set on a buying order,
-any maximum that parses, `ERROR_CODE_TRAILING_CHILD_NOT_MARKET` / `sell_unset`; missing or not
-positive on a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
-`buy_required`; below the activation price on an order that does not buy
+`order.attached_risk.trailing_stop.limit_price_ticks`): below zero, on either
+side, `ERROR_CODE_BAD_PRICE` / `positive`; set on a buying order, any other
+maximum that parses, `ERROR_CODE_BAD_PRICE` / `sell_unset`; missing or zero on
+a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`; below the activation price on an order that does not buy
 `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A maximum that does not
 parse, is finer than the price tick or is beyond int64 keeps its own error, on
 every side. `modify` refuses a positive maximum below an `activation_price`
@@ -3365,7 +3378,12 @@ async with subscription:
 - `subscribe()` returns once the server confirmed the subscription; the first
   event is `PrivateOrdersConnected`. A failure before that raises (for
   example `PolyesterAuthError` for a refused token, or
-  `PolyesterRealtimeError` with `code == "FORBIDDEN"`).
+  `PolyesterRealtimeError` with `code == "FORBIDDEN"`). It never waits out a
+  reconnect delay: joining an account the server already confirmed, or
+  subscribing while the stream waits to reconnect, returns at once. Its first
+  event is still `PrivateOrdersConnected`, followed by the account's view for
+  a consumer that joins, when the stream resumes; a failure that ends the
+  subscription before then is raised from iteration.
 - Live events are shared: every subscription of the same account receives the
   same event objects, their lists and the `Order` models in them, nested
   `lineage` and risk models included. Treat them as read-only, and copy what
@@ -3404,7 +3422,10 @@ async with subscription:
   at 24 hours, or one second after it closes a connection with code 1013
   (try again later). A subscription token refused with `Retry-After` while
   the stream subscribes again on its connection is waited the same way. A
-  token refused for good (401 or 403) still ends the stream. A refusal
+  token refused for good (401 or 403) still ends the stream. The pacing is
+  the stream's, not its consumers': if every consumer leaves during a wait
+  and another subscribes, the next connect still waits out what is left of
+  it, and the backoff goes on from where it was. A refusal
   arrives as a `PrivateOrdersError` with `kind == "connection"` (the upgrade)
   or `"connection_token"`; its error carries
   `status_code` and `retry_after`, the delay as the server sent it.

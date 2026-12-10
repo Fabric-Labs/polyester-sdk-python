@@ -404,7 +404,11 @@ class AsyncRealtimeClient:
         """Stream an account's orders over the private WebSocket (``/v1/ws/private``).
 
         Every subscription shares one connection, and each account one server
-        subscription. Returns once the server confirmed the subscription.
+        subscription. Returns once the server confirmed the subscription, or at
+        once when joining an account it already confirmed or while the stream
+        waits to reconnect: ``PrivateOrdersConnected`` then follows when the
+        stream resumes, and a failure that ends the subscription is raised
+        from iteration.
         ``order_scales`` maps a pair's ``symbol_id`` to its ``(base, quote)``
         quantity scales, which the stream's orders and fills are decoded with
         (``orders.subscribe`` passes the catalogs'). ``order_symbols`` maps a

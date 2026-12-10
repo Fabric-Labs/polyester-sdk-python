@@ -9,7 +9,9 @@ Reconnects back off from 0.5 s, doubling to 10 s, jittered. A server at
 capacity asks for more: the ``Retry-After`` of a refused upgrade or connect
 token sets the least the next reconnect waits (at most 24 hours), and a
 connection it closes with 1013 (try again later) reconnects no sooner than
-one second.
+one second. The pacing belongs to the stream, not to its consumers: when every
+consumer has left and another subscribes, the next connect still waits out
+what is left of the delay, and the backoff goes on from where it was.
 """
 
 from __future__ import annotations
@@ -90,6 +92,8 @@ DECODE_ERRORS = (PolyesterValidationError, PolyesterResponseContractError)
 
 # Indirection so tests can record the reconnect delays.
 _sleep = asyncio.sleep
+# The clock reconnect deadlines are kept on; indirection so tests can control it.
+_monotonic = time.monotonic
 
 
 def _call_later(delay: float, callback: Callable[[], None]) -> asyncio.TimerHandle:
@@ -259,6 +263,13 @@ class PrivateOrderStream:
         # Unexpected failures not attributed to one subscription, until every
         # subscription they hit has moved its cursor.
         self._failures = 0
+        # The reconnect pacing, kept across a shutdown when every consumer
+        # leaves: the backoff attempt, and the earliest time (on _monotonic)
+        # the next connect may start.
+        self._attempt = 0
+        self._reconnect_at = 0.0
+        # When the connection being served came up; None between connections.
+        self._served_at: float | None = None
         self._request_seq = 0
         self._closed = False
 
@@ -274,6 +285,14 @@ class PrivateOrderStream:
         ``PrivateOrdersConnected``. A failure before that raises. Later
         failures the stream recovers from arrive as ``PrivateOrdersError``
         events; one that ends the stream is raised from iteration.
+
+        It never waits out a reconnect delay, which can be as long as a
+        server's ``Retry-After``: joining an account the server already
+        confirmed, or subscribing while the stream waits to reconnect, returns
+        at once. The first event is still ``PrivateOrdersConnected`` (and the
+        account's view, for a consumer that joins), when the stream resumes;
+        a failure that ends the subscription before that is raised from
+        iteration.
         """
         if self._closed:
             raise PolyesterRealtimeError("private order stream is closed")
@@ -300,6 +319,9 @@ class PrivateOrderStream:
                 self._run_task.add_done_callback(self._tasks.discard)
         sub = s
         consumer.subscription._on_closed = lambda _closed: self._remove(sub, consumer)
+        if not consumer.ready.done() and (s.confirmed or self._waiting_to_reconnect()):
+            # Joins now; its Connected (and the view) follow on the resume.
+            consumer.ready.set_result(None)
         try:
             await consumer.ready
         except BaseException:
@@ -422,9 +444,15 @@ class PrivateOrderStream:
         for s in list(self._subs.values()):
             self._report(s, kind, error)
 
+    def _fails_fast(self, s: _Subscription) -> bool:
+        """Whether a failure ends ``s`` at once: the server never confirmed it
+        and a consumer still waits in ``subscribe``, which then raises, as
+        every SDK subscribe does. One whose consumers already joined (during
+        a reconnect wait) stays, and is subscribed again on the reconnect."""
+        return not s.confirmed and any(not consumer.ready.done() for consumer in s.consumers)
+
     def _fail(self, s: _Subscription, kind: str, error: Exception, *, terminal: bool) -> None:
-        """A subscription the server never confirmed fails fast, like every SDK subscribe."""
-        if terminal or not s.confirmed:
+        if terminal or self._fails_fast(s):
             self._terminate(s, error)
         else:
             self._report(s, kind, error)
@@ -458,9 +486,13 @@ class PrivateOrderStream:
         return bool(self._subs) and self._run_task is asyncio.current_task()
 
     async def _run(self) -> None:
-        attempt = 0
         self._failures = 0
         try:
+            # What is left of the last delay: every consumer may have left
+            # during it, and another subscribed since.
+            wait = self._reconnect_at - _monotonic()
+            if wait > 0:
+                await _sleep(wait)
             while self._owns_connection():
                 try:
                     token = await self._fetch_connect_token()
@@ -471,8 +503,7 @@ class PrivateOrderStream:
                     if not self._owns_connection():
                         return
                     # Never sooner than the Retry-After the token answer asked for.
-                    await _sleep(_refused_delay(exc, attempt))
-                    attempt += 1
+                    await self._pace(_refused_delay(exc, self._attempt))
                     continue
                 if not self._owns_connection():
                     return
@@ -500,10 +531,9 @@ class PrivateOrderStream:
                     if not self._owns_connection():
                         return
                     # Never sooner than the Retry-After the refusal asked for.
-                    await _sleep(_refused_delay(error, attempt))
-                    attempt += 1
+                    await self._pace(_refused_delay(error, self._attempt))
                     continue
-                served_at = time.monotonic()
+                served_at = self._served_at = _monotonic()
                 # Nothing of a frame that failed was applied: recovery resumes it
                 # from the last applied cursor.
                 try:
@@ -519,8 +549,9 @@ class PrivateOrderStream:
                     closed = _Closed(INTERNAL_ERROR_CLOSE_CODE)
                     failed = (None, exc)
                     self._take_failure(ws)
-                if time.monotonic() - served_at >= STABLE_CONNECTION:
-                    attempt = 0
+                self._served_at = None
+                if _monotonic() - served_at >= STABLE_CONNECTION:
+                    self._attempt = 0
                 if not self._owns_connection():
                     return
                 failure: PolyesterRealtimeError | None = None
@@ -540,7 +571,7 @@ class PrivateOrderStream:
                 # A close that reconnects is not an error; a failure of this
                 # stream's own handling is, though it reconnects too.
                 for s in list(self._subs.values()):
-                    if not s.confirmed:
+                    if self._fails_fast(s):
                         self._terminate(
                             s,
                             failure
@@ -557,11 +588,10 @@ class PrivateOrderStream:
                     self._report_all("internal", failure)
                 if not self._owns_connection():
                     return
-                delay = _backoff_delay(attempt)
+                delay = _backoff_delay(self._attempt)
                 if closed.code == TRY_AGAIN_LATER_CLOSE_CODE:
                     delay = max(delay, TRY_AGAIN_LATER_DELAY)
-                await _sleep(delay)
-                attempt += 1
+                await self._pace(delay)
         except Exception as exc:
             # A failure outside a connection's handling leaves nothing to recover with.
             if self._owns_connection():
@@ -569,6 +599,18 @@ class PrivateOrderStream:
         finally:
             if self._run_task is asyncio.current_task():
                 self._run_task = None
+
+    async def _pace(self, delay: float) -> None:
+        """Wait ``delay`` seconds before the next connect, and step the backoff.
+        The deadline is the stream's: a loop that starts after this one was
+        stopped (every consumer left) waits out what is left of it."""
+        self._reconnect_at = _monotonic() + delay
+        self._attempt += 1
+        await _sleep(delay)
+
+    def _waiting_to_reconnect(self) -> bool:
+        """Whether no connection is up and the next one waits out a delay."""
+        return self._ws is None and self._reconnect_at > _monotonic()
 
     def _charge(self, s: _Subscription | None, error: PolyesterRealtimeError) -> None:
         """Count an unexpected failure; past the limit, end what keeps failing."""
@@ -668,6 +710,11 @@ class PrivateOrderStream:
 
     def _shutdown(self) -> None:
         ws = self._ws
+        # A connection that stayed up long enough resets the backoff, as when
+        # it closes; a shorter one leaves it where it was.
+        if self._served_at is not None and _monotonic() - self._served_at >= STABLE_CONNECTION:
+            self._attempt = 0
+        self._served_at = None
         self._detach()
         # A failure no loop will recover from now belongs to no later connection.
         self._failure = None

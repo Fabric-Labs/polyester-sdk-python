@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import time
 
+import msgspec
+
 from polyester.models.zipper import (
+    DepositWithdrawConfig,
     ZippedAssetSupplyUpdate,
+    ZipperAssetChainVariant,
     ZipperCatalogData,
     ZipperEnrichedAssetChain,
     ZipperEnrichedAssetConfig,
@@ -93,3 +97,43 @@ def patch_zipper_catalog_supply(
         contracts=list(catalog.contracts),
         ts_ms=ts_ms,
     )
+
+
+def patch_deposit_withdraw_config_supply(
+    config: DepositWithdrawConfig,
+    updates: list[ZippedAssetSupplyUpdate],
+) -> DepositWithdrawConfig:
+    """``config`` with each updated route's ``supply``, ``supply_status`` and
+    ``supply_observed_at``, as :func:`patch_zipper_catalog_supply` patches the
+    typed catalog built from it; ``config`` itself when nothing changes. The
+    config's ``ts_ms`` stays the server's: only the supply fields move."""
+    if not updates:
+        return config
+    update_by_id = {item.zipped_asset_id: item for item in updates}
+
+    def patched(variant: ZipperAssetChainVariant) -> ZipperAssetChainVariant:
+        update = update_by_id.get(variant.zipped_asset_id)
+        if update is None or (
+            update.supply == variant.supply
+            and update.status == variant.supply_status
+            and update.observed_at == variant.supply_observed_at
+        ):
+            return variant
+        return msgspec.structs.replace(
+            variant,
+            supply=update.supply,
+            supply_status=update.status,
+            supply_observed_at=update.observed_at,
+        )
+
+    changed = False
+    assets = []
+    for asset in config.assets:
+        variants = [patched(variant) for variant in asset.variants]
+        if any(new is not old for new, old in zip(variants, asset.variants, strict=True)):
+            changed = True
+            asset = msgspec.structs.replace(asset, variants=variants)
+        assets.append(asset)
+    if not changed:
+        return config
+    return msgspec.structs.replace(config, assets=assets)

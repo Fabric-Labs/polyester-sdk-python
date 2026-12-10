@@ -2912,7 +2912,11 @@ decimal) and `supply_observed_at` are set only while the status is
 never 0. `variant.known_supply()` returns the supply only while it is known.
 `zipper.subscribe_zipped_asset_supply` updates carry the same `status` and
 `observed_at`; a route whose supply stops refreshing gets one `"stale"` update
-repeating its last value. A withdrawal to a network whose destination supply is
+repeating its last value. With `patch_catalog=True`, the default, each update
+is applied to the client's catalogs: `catalogs.zipper`,
+`catalogs.deposit_withdraw_config` and the `catalogs.zipper_config` dict all
+report the route's latest `supply`, `supply_status` and `supply_observed_at`.
+A withdrawal to a network whose destination supply is
 missing or stale is refused with `ERROR_CODE_SUPPLY_UNAVAILABLE`, retryable;
 nothing was reserved.
 

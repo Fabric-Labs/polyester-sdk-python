@@ -84,7 +84,7 @@ def validate_time_range(
     more than 31 days apart, the range is refused with
     ``ERROR_CODE_TIME_RANGE_TOO_LONG`` naming ``start_ts_ns``, as the order
     read answers it; a bound alone is the server's to resolve against its
-    own clock.
+    own clock, and a bound past ``2**63 - 1`` its to refuse first.
     """
     start = (
         None
@@ -100,7 +100,9 @@ def validate_time_range(
         raise PolyesterValidationError(
             f"{label} start_ts_ns ({start}) must be <= end_ts_ns ({end}) when both are set"
         )
-    if start and end and end - start > HISTORY_MAX_RANGE_S * 10**9:
+    # A bound past 2**63 - 1 nanoseconds the server refuses first, with its
+    # own code, before it resolves the range.
+    if start and end and max(start, end) < 2**63 and end - start > HISTORY_MAX_RANGE_S * 10**9:
         detail = "start_ts_ns is more than 31 days before end_ts_ns"
         raise PolyesterValidationError(
             f"{label} {detail}; ask for at most 31 days per call",

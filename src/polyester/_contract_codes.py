@@ -373,8 +373,12 @@ def procedure_package(procedure: str) -> str:
     """The proto package whose error details the service of ``procedure``
     (a path ending ``/package.Service/Method``) answers with, or ``""`` for a
     service with no typed error code. The triggers service answers with the
-    orders codes."""
+    orders codes. The price band read's REST route,
+    ``/v1/spot/markets/{symbol}/price-band``, answers market data's REST-only
+    codes."""
     parts = procedure.rstrip("/").split("/")
+    if len(parts) >= 5 and parts[-5:-2] == ["v1", "spot", "markets"] and parts[-1] == "price-band":
+        return "marketdata.v1" if parts[-2] else ""
     if len(parts) < 2 or "." not in parts[-2]:
         return ""
     package = parts[-2].rsplit(".", 1)[0]

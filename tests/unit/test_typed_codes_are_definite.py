@@ -1759,3 +1759,25 @@ async def test_rest_create_without_an_order_or_items_is_a_validation_error(
     assert [(v.field_path, v.rule_id) for v in error.violations] == [(field, rule)]
     assert not is_retryable_error(error)
     assert not mutation_outcome_unknown(error)
+
+
+@pytest.mark.parametrize("code", ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"])
+async def test_the_price_band_rest_route_at_503_is_a_refusal_to_retry(httpserver, code):
+    # The price band read's REST route, GET /v1/spot/markets/{symbol}/price-band,
+    # through the SDK's HTTP transport: its 503 reads as its ConnectRPC
+    # procedure's does, a refusal that changed nothing, to retry.
+    path = "/v1/spot/markets/BTC-USDT/price-band"
+    httpserver.expect_request(path, method="GET").respond_with_data(
+        json.dumps({"code": code, "status": 503, "detail": "retry after a second"}),
+        status=503,
+        content_type="application/problem+json",
+    )
+    transport = TransportFactory(TransportConfig(api_url=httpserver.url_for("").rstrip("/")))
+    try:
+        with pytest.raises(ConnectError) as caught:
+            await transport._connect_http.get(httpserver.url_for(path))
+    finally:
+        await transport.aclose()
+    error = map_connect_error(caught.value)
+    assert is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)

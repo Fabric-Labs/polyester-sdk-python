@@ -142,3 +142,15 @@ async def test_a_range_over_31_days_is_refused_before_sending(read, start: int) 
         ("start_ts_ns", "TIME_RANGE_TOO_LONG")
     ]
     assert label in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", READS)
+async def test_a_bound_past_the_largest_is_left_to_the_server(read) -> None:
+    # The server refuses a bound past 2**63 - 1 nanoseconds first, with
+    # ERROR_CODE_INVALID_START_TIME or ERROR_CODE_INVALID_END_TIME, before it
+    # resolves the range: the range guard leaves it to the server.
+    capture, call, module, _ = read()
+    with patch(f"{module}.unary_auth_decoded", capture):
+        await call(start_ts_ns=9_220_693_636_854_775_807, end_ts_ns=9_223_372_036_854_775_808)
+    assert capture.calls == 1

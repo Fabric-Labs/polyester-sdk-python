@@ -20,6 +20,7 @@ from polyester.errors import PolyesterValidationError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.services.balances import AsyncBalancesService
+from polyester.services.transfers import AsyncTransfersService
 from polyester.services.triggers import AsyncTriggersService
 from tests.unit.support import CaptureUnary
 
@@ -118,6 +119,42 @@ async def test_a_batch_cancel_conflict_is_the_conflict_whichever_alias_names_zer
         await service.batch_cancel(
             trigger_ids=[1],
             account=_both(camel, snake, camel_first=camel_first),  # type: ignore[arg-type]
+        )
+    assert str(raised.value) == CONFLICT
+    assert raised.value.code is None
+    assert capture.calls == 0
+
+
+# A transfer listing ranks a sub-account of 0 after request validation and the
+# bounds, as its server's handler does. A dict whose aliases conflict is the
+# SDK's own refusal, never that sub-account of 0: it comes before a bound above
+# the server's maximum and before a page token over 512 characters, whichever
+# key names 0.
+@pytest.mark.asyncio
+@ORDERS
+@pytest.mark.parametrize(
+    ("camel", "snake"),
+    [pytest.param(0, format_id(42), id="camel 0"), pytest.param(format_id(42), "1", id="snake 0")],
+)
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param({"since": 9_223_372_036_854_776}, id="since above the maximum"),
+        pytest.param({"page_token": "t" * 513}, id="513-character page token"),
+    ],
+)
+async def test_a_transfer_listing_conflict_comes_before_its_bounds_and_page_token(
+    camel: object, snake: object, camel_first: bool, extra: dict[str, object]
+) -> None:
+    capture = CaptureUnary(ledger_read_pb2.ListTransfersResponse())
+    service = AsyncTransfersService(MagicMock(), None)
+    with (
+        patch("polyester.services.transfers.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError) as raised,
+    ):
+        await service.list(
+            account=_both(camel, snake, camel_first=camel_first),  # type: ignore[arg-type]
+            **extra,  # type: ignore[arg-type]
         )
     assert str(raised.value) == CONFLICT
     assert raised.value.code is None

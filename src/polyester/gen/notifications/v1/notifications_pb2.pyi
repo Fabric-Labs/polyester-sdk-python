@@ -1,11 +1,13 @@
 import datetime
 
 from polyester.gen.alerts.v1 import price_alerts_pb2 as _price_alerts_pb2
+from polyester.gen.auth.v1 import subaccounts_pb2 as _subaccounts_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
+from polyester.gen.swap.quickswap.v1 import quickswap_broker_pb2 as _quickswap_broker_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -66,6 +68,21 @@ class TelegramApprovalAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     RETURN_BOT_FUNDS: _ClassVar[TelegramApprovalAction]
     CLAIM_DAILY_REWARD: _ClassVar[TelegramApprovalAction]
 
+class TelegramApprovalResult(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    RESULT_UNSPECIFIED: _ClassVar[TelegramApprovalResult]
+    ACCEPTED: _ClassVar[TelegramApprovalResult]
+    PARTLY_ACCEPTED: _ClassVar[TelegramApprovalResult]
+    REFUSED: _ClassVar[TelegramApprovalResult]
+    NOT_SENT: _ClassVar[TelegramApprovalResult]
+    UNCONFIRMED: _ClassVar[TelegramApprovalResult]
+
+class TelegramApprovalNotSentReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    REASON_UNSPECIFIED: _ClassVar[TelegramApprovalNotSentReason]
+    EXPIRED_BEFORE_SEND: _ClassVar[TelegramApprovalNotSentReason]
+    SEND_NOT_STARTED: _ClassVar[TelegramApprovalNotSentReason]
+
 class BrokerAllowlistEvent(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     BROKER_ALLOWLIST_EVENT_UNSPECIFIED: _ClassVar[BrokerAllowlistEvent]
@@ -95,6 +112,7 @@ class AutoWithdrawFundsLocation(int, metaclass=_enum_type_wrapper.EnumTypeWrappe
     FUNDS_ON_ACCOUNT: _ClassVar[AutoWithdrawFundsLocation]
     FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET: _ClassVar[AutoWithdrawFundsLocation]
     FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN: _ClassVar[AutoWithdrawFundsLocation]
+    FUNDS_LOCATION_UNCONFIRMED: _ClassVar[AutoWithdrawFundsLocation]
 ERROR_UNSPECIFIED: ErrorCode
 NOTIFICATION_NOT_FOUND: ErrorCode
 SERVICE_UNAVAILABLE: ErrorCode
@@ -131,6 +149,15 @@ STOP_BOT: TelegramApprovalAction
 RESUME_BOT: TelegramApprovalAction
 RETURN_BOT_FUNDS: TelegramApprovalAction
 CLAIM_DAILY_REWARD: TelegramApprovalAction
+RESULT_UNSPECIFIED: TelegramApprovalResult
+ACCEPTED: TelegramApprovalResult
+PARTLY_ACCEPTED: TelegramApprovalResult
+REFUSED: TelegramApprovalResult
+NOT_SENT: TelegramApprovalResult
+UNCONFIRMED: TelegramApprovalResult
+REASON_UNSPECIFIED: TelegramApprovalNotSentReason
+EXPIRED_BEFORE_SEND: TelegramApprovalNotSentReason
+SEND_NOT_STARTED: TelegramApprovalNotSentReason
 BROKER_ALLOWLIST_EVENT_UNSPECIFIED: BrokerAllowlistEvent
 CHANGE_REQUESTED: BrokerAllowlistEvent
 CHANGE_APPLIED: BrokerAllowlistEvent
@@ -149,6 +176,7 @@ FUNDS_LOCATION_UNSPECIFIED: AutoWithdrawFundsLocation
 FUNDS_ON_ACCOUNT: AutoWithdrawFundsLocation
 FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET: AutoWithdrawFundsLocation
 FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN: AutoWithdrawFundsLocation
+FUNDS_LOCATION_UNCONFIRMED: AutoWithdrawFundsLocation
 
 class ErrorDetail(_message.Message):
     __slots__ = ("code",)
@@ -205,31 +233,71 @@ class PriceAlertNotice(_message.Message):
     def __init__(self, alert_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., direction: _Optional[_Union[_price_alerts_pb2.AlertDirection, str]] = ..., price_source: _Optional[_Union[_price_alerts_pb2.AlertPriceSource, str]] = ..., price_ticks: _Optional[int] = ..., triggered_price_ticks: _Optional[int] = ..., triggered_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class NoticeField(_message.Message):
-    __slots__ = ("label", "value")
+    __slots__ = ("label", "value", "amount")
     LABEL_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
+    AMOUNT_FIELD_NUMBER: _ClassVar[int]
     label: str
     value: str
-    def __init__(self, label: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    amount: AssetAmount
+    def __init__(self, label: _Optional[str] = ..., value: _Optional[str] = ..., amount: _Optional[_Union[AssetAmount, _Mapping]] = ...) -> None: ...
+
+class AssetAmount(_message.Message):
+    __slots__ = ("value", "asset")
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    ASSET_FIELD_NUMBER: _ClassVar[int]
+    value: str
+    asset: str
+    def __init__(self, value: _Optional[str] = ..., asset: _Optional[str] = ...) -> None: ...
 
 class TelegramApprovalNotice(_message.Message):
-    __slots__ = ("approval_id", "action", "account_id", "summary", "parameters", "approved_at")
+    __slots__ = ("approval_id", "action", "account_id", "summary", "parameters", "approved_at", "account_label", "symbol_id", "symbol", "outcome")
     APPROVAL_ID_FIELD_NUMBER: _ClassVar[int]
     ACTION_FIELD_NUMBER: _ClassVar[int]
     ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SUMMARY_FIELD_NUMBER: _ClassVar[int]
     PARAMETERS_FIELD_NUMBER: _ClassVar[int]
     APPROVED_AT_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_LABEL_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_FIELD_NUMBER: _ClassVar[int]
+    OUTCOME_FIELD_NUMBER: _ClassVar[int]
     approval_id: int
     action: TelegramApprovalAction
     account_id: int
     summary: str
     parameters: _containers.RepeatedCompositeFieldContainer[NoticeField]
     approved_at: _timestamp_pb2.Timestamp
-    def __init__(self, approval_id: _Optional[int] = ..., action: _Optional[_Union[TelegramApprovalAction, str]] = ..., account_id: _Optional[int] = ..., summary: _Optional[str] = ..., parameters: _Optional[_Iterable[_Union[NoticeField, _Mapping]]] = ..., approved_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    account_label: str
+    symbol_id: int
+    symbol: str
+    outcome: TelegramApprovalOutcome
+    def __init__(self, approval_id: _Optional[int] = ..., action: _Optional[_Union[TelegramApprovalAction, str]] = ..., account_id: _Optional[int] = ..., summary: _Optional[str] = ..., parameters: _Optional[_Iterable[_Union[NoticeField, _Mapping]]] = ..., approved_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., account_label: _Optional[str] = ..., symbol_id: _Optional[int] = ..., symbol: _Optional[str] = ..., outcome: _Optional[_Union[TelegramApprovalOutcome, _Mapping]] = ...) -> None: ...
+
+class TelegramApprovalOutcomeItem(_message.Message):
+    __slots__ = ("client_order_id", "order_id", "reject_reason")
+    CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    REJECT_REASON_FIELD_NUMBER: _ClassVar[int]
+    client_order_id: str
+    order_id: int
+    reject_reason: str
+    def __init__(self, client_order_id: _Optional[str] = ..., order_id: _Optional[int] = ..., reject_reason: _Optional[str] = ...) -> None: ...
+
+class TelegramApprovalOutcome(_message.Message):
+    __slots__ = ("result", "not_sent_reason", "items", "recorded_at")
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    NOT_SENT_REASON_FIELD_NUMBER: _ClassVar[int]
+    ITEMS_FIELD_NUMBER: _ClassVar[int]
+    RECORDED_AT_FIELD_NUMBER: _ClassVar[int]
+    result: TelegramApprovalResult
+    not_sent_reason: TelegramApprovalNotSentReason
+    items: _containers.RepeatedCompositeFieldContainer[TelegramApprovalOutcomeItem]
+    recorded_at: _timestamp_pb2.Timestamp
+    def __init__(self, result: _Optional[_Union[TelegramApprovalResult, str]] = ..., not_sent_reason: _Optional[_Union[TelegramApprovalNotSentReason, str]] = ..., items: _Optional[_Iterable[_Union[TelegramApprovalOutcomeItem, _Mapping]]] = ..., recorded_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class BrokerAllowlistNotice(_message.Message):
-    __slots__ = ("broker", "vault_account_id", "change_id", "event", "action", "destination_chain_id", "destination_address", "label", "requested_by_account_id")
+    __slots__ = ("broker", "vault_account_id", "change_id", "event", "action", "destination_chain_id", "destination_address", "label", "requested_by_account_id", "vault_label", "requested_by_username", "current_state")
     BROKER_FIELD_NUMBER: _ClassVar[int]
     VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     CHANGE_ID_FIELD_NUMBER: _ClassVar[int]
@@ -239,6 +307,9 @@ class BrokerAllowlistNotice(_message.Message):
     DESTINATION_ADDRESS_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
     REQUESTED_BY_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    VAULT_LABEL_FIELD_NUMBER: _ClassVar[int]
+    REQUESTED_BY_USERNAME_FIELD_NUMBER: _ClassVar[int]
+    CURRENT_STATE_FIELD_NUMBER: _ClassVar[int]
     broker: str
     vault_account_id: int
     change_id: int
@@ -248,10 +319,25 @@ class BrokerAllowlistNotice(_message.Message):
     destination_address: str
     label: str
     requested_by_account_id: int
-    def __init__(self, broker: _Optional[str] = ..., vault_account_id: _Optional[int] = ..., change_id: _Optional[int] = ..., event: _Optional[_Union[BrokerAllowlistEvent, str]] = ..., action: _Optional[_Union[BrokerAllowlistAction, str]] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., label: _Optional[str] = ..., requested_by_account_id: _Optional[int] = ...) -> None: ...
+    vault_label: str
+    requested_by_username: str
+    current_state: BrokerAllowlistChangeState
+    def __init__(self, broker: _Optional[str] = ..., vault_account_id: _Optional[int] = ..., change_id: _Optional[int] = ..., event: _Optional[_Union[BrokerAllowlistEvent, str]] = ..., action: _Optional[_Union[BrokerAllowlistAction, str]] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., label: _Optional[str] = ..., requested_by_account_id: _Optional[int] = ..., vault_label: _Optional[str] = ..., requested_by_username: _Optional[str] = ..., current_state: _Optional[_Union[BrokerAllowlistChangeState, _Mapping]] = ...) -> None: ...
+
+class BrokerAllowlistChangeState(_message.Message):
+    __slots__ = ("status", "failure", "closed_at", "payable_from")
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_FIELD_NUMBER: _ClassVar[int]
+    CLOSED_AT_FIELD_NUMBER: _ClassVar[int]
+    PAYABLE_FROM_FIELD_NUMBER: _ClassVar[int]
+    status: _quickswap_broker_pb2.AllowlistChangeStatus
+    failure: _quickswap_broker_pb2.AllowlistChangeFailure
+    closed_at: _timestamp_pb2.Timestamp
+    payable_from: _timestamp_pb2.Timestamp
+    def __init__(self, status: _Optional[_Union[_quickswap_broker_pb2.AllowlistChangeStatus, str]] = ..., failure: _Optional[_Union[_quickswap_broker_pb2.AllowlistChangeFailure, str]] = ..., closed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., payable_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class AdminKeyActionNotice(_message.Message):
-    __slots__ = ("admin_key_id", "action", "key_id", "subaccount_id", "policy_id", "source_ip", "changed_at")
+    __slots__ = ("admin_key_id", "action", "key_id", "subaccount_id", "policy_id", "source_ip", "changed_at", "admin_key_label", "key_label", "subaccount_label", "policy_name", "previous_policy_name", "api_key_changes", "policy_changes", "ip_allowlist_added_not_shown", "ip_allowlist_removed_not_shown")
     ADMIN_KEY_ID_FIELD_NUMBER: _ClassVar[int]
     ACTION_FIELD_NUMBER: _ClassVar[int]
     KEY_ID_FIELD_NUMBER: _ClassVar[int]
@@ -259,6 +345,15 @@ class AdminKeyActionNotice(_message.Message):
     POLICY_ID_FIELD_NUMBER: _ClassVar[int]
     SOURCE_IP_FIELD_NUMBER: _ClassVar[int]
     CHANGED_AT_FIELD_NUMBER: _ClassVar[int]
+    ADMIN_KEY_LABEL_FIELD_NUMBER: _ClassVar[int]
+    KEY_LABEL_FIELD_NUMBER: _ClassVar[int]
+    SUBACCOUNT_LABEL_FIELD_NUMBER: _ClassVar[int]
+    POLICY_NAME_FIELD_NUMBER: _ClassVar[int]
+    PREVIOUS_POLICY_NAME_FIELD_NUMBER: _ClassVar[int]
+    API_KEY_CHANGES_FIELD_NUMBER: _ClassVar[int]
+    POLICY_CHANGES_FIELD_NUMBER: _ClassVar[int]
+    IP_ALLOWLIST_ADDED_NOT_SHOWN_FIELD_NUMBER: _ClassVar[int]
+    IP_ALLOWLIST_REMOVED_NOT_SHOWN_FIELD_NUMBER: _ClassVar[int]
     admin_key_id: str
     action: AdminKeyAction
     key_id: str
@@ -266,7 +361,16 @@ class AdminKeyActionNotice(_message.Message):
     policy_id: int
     source_ip: str
     changed_at: _timestamp_pb2.Timestamp
-    def __init__(self, admin_key_id: _Optional[str] = ..., action: _Optional[_Union[AdminKeyAction, str]] = ..., key_id: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., policy_id: _Optional[int] = ..., source_ip: _Optional[str] = ..., changed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    admin_key_label: str
+    key_label: str
+    subaccount_label: str
+    policy_name: str
+    previous_policy_name: str
+    api_key_changes: _subaccounts_pb2.ActivityApiKeyDetails
+    policy_changes: _subaccounts_pb2.ActivityPolicyDetails
+    ip_allowlist_added_not_shown: int
+    ip_allowlist_removed_not_shown: int
+    def __init__(self, admin_key_id: _Optional[str] = ..., action: _Optional[_Union[AdminKeyAction, str]] = ..., key_id: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., policy_id: _Optional[int] = ..., source_ip: _Optional[str] = ..., changed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., admin_key_label: _Optional[str] = ..., key_label: _Optional[str] = ..., subaccount_label: _Optional[str] = ..., policy_name: _Optional[str] = ..., previous_policy_name: _Optional[str] = ..., api_key_changes: _Optional[_Union[_subaccounts_pb2.ActivityApiKeyDetails, _Mapping]] = ..., policy_changes: _Optional[_Union[_subaccounts_pb2.ActivityPolicyDetails, _Mapping]] = ..., ip_allowlist_added_not_shown: _Optional[int] = ..., ip_allowlist_removed_not_shown: _Optional[int] = ...) -> None: ...
 
 class ListNotificationsRequest(_message.Message):
     __slots__ = ("categories", "read_state", "start_time", "end_time", "limit", "page_token")
@@ -401,7 +505,17 @@ class AutoWithdrawNotice(_message.Message):
     def __init__(self, account_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., broker: _Optional[str] = ..., rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., run_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., tx_hash: _Optional[str] = ..., funds_location: _Optional[_Union[AutoWithdrawFundsLocation, str]] = ..., reason: _Optional[str] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class TelegramLinkNotice(_message.Message):
-    __slots__ = ("linked_at",)
+    __slots__ = ("linked_at", "telegram_user_id", "telegram_username", "telegram_display_name", "source_ip", "user_agent")
     LINKED_AT_FIELD_NUMBER: _ClassVar[int]
+    TELEGRAM_USER_ID_FIELD_NUMBER: _ClassVar[int]
+    TELEGRAM_USERNAME_FIELD_NUMBER: _ClassVar[int]
+    TELEGRAM_DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_IP_FIELD_NUMBER: _ClassVar[int]
+    USER_AGENT_FIELD_NUMBER: _ClassVar[int]
     linked_at: _timestamp_pb2.Timestamp
-    def __init__(self, linked_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    telegram_user_id: str
+    telegram_username: str
+    telegram_display_name: str
+    source_ip: str
+    user_agent: str
+    def __init__(self, linked_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., telegram_user_id: _Optional[str] = ..., telegram_username: _Optional[str] = ..., telegram_display_name: _Optional[str] = ..., source_ip: _Optional[str] = ..., user_agent: _Optional[str] = ...) -> None: ...

@@ -134,6 +134,7 @@ class ActivityEventAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ACTIVITY_ACTION_APPLIED: _ClassVar[ActivityEventAction]
     ACTIVITY_ACTION_EXPORTED: _ClassVar[ActivityEventAction]
     ACTIVITY_ACTION_ADDED: _ClassVar[ActivityEventAction]
+    ACTIVITY_ACTION_COPIED: _ClassVar[ActivityEventAction]
 
 class ActivityEventSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -298,6 +299,7 @@ ACTIVITY_ACTION_REQUESTED: ActivityEventAction
 ACTIVITY_ACTION_APPLIED: ActivityEventAction
 ACTIVITY_ACTION_EXPORTED: ActivityEventAction
 ACTIVITY_ACTION_ADDED: ActivityEventAction
+ACTIVITY_ACTION_COPIED: ActivityEventAction
 ACTIVITY_SOURCE_UNSPECIFIED: ActivityEventSource
 ACTIVITY_SOURCE_WEB: ActivityEventSource
 ACTIVITY_SOURCE_MOBILE: ActivityEventSource
@@ -908,8 +910,16 @@ class ActivityApiKeyDetails(_message.Message):
     strategy_bot_id: int
     def __init__(self, label: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., status: _Optional[_Union[ActivityApiKeyStatusChange, _Mapping]] = ..., purpose: _Optional[_Union[ActivityApiKeyPurposeChange, _Mapping]] = ..., icon: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., color: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., ip_allowlist: _Optional[_Union[ActivityListChange, _Mapping]] = ..., expires_at: _Optional[_Union[ActivityTimeChange, _Mapping]] = ..., api_policy_id: _Optional[_Union[ActivityIdChange, _Mapping]] = ..., strategy_bot_id: _Optional[int] = ...) -> None: ...
 
+class ActivitySpotMarketsChange(_message.Message):
+    __slots__ = ("added", "removed")
+    ADDED_FIELD_NUMBER: _ClassVar[int]
+    REMOVED_FIELD_NUMBER: _ClassVar[int]
+    added: _containers.RepeatedCompositeFieldContainer[_policies_pb2.SpotMarketRule]
+    removed: _containers.RepeatedCompositeFieldContainer[_policies_pb2.SpotMarketRule]
+    def __init__(self, added: _Optional[_Iterable[_Union[_policies_pb2.SpotMarketRule, _Mapping]]] = ..., removed: _Optional[_Iterable[_Union[_policies_pb2.SpotMarketRule, _Mapping]]] = ...) -> None: ...
+
 class ActivityPolicyDetails(_message.Message):
-    __slots__ = ("name", "description", "actions", "all_spot_markets", "max_order_notional", "max_open_orders", "trading_halted", "locked", "review_at", "expires_at", "assistant_preset", "source_template_id", "source_template_revision", "subaccount_policy_id", "strategy_bot_id")
+    __slots__ = ("name", "description", "actions", "all_spot_markets", "max_order_notional", "max_open_orders", "trading_halted", "locked", "review_at", "expires_at", "assistant_preset", "source_template_id", "source_template_revision", "subaccount_policy_id", "strategy_bot_id", "spot_markets", "api_key_id", "api_key_label")
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     ACTIONS_FIELD_NUMBER: _ClassVar[int]
@@ -925,6 +935,9 @@ class ActivityPolicyDetails(_message.Message):
     SOURCE_TEMPLATE_REVISION_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_POLICY_ID_FIELD_NUMBER: _ClassVar[int]
     STRATEGY_BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    SPOT_MARKETS_FIELD_NUMBER: _ClassVar[int]
+    API_KEY_ID_FIELD_NUMBER: _ClassVar[int]
+    API_KEY_LABEL_FIELD_NUMBER: _ClassVar[int]
     name: ActivityTextChange
     description: ActivityTextChange
     actions: ActivityActionsChange
@@ -940,7 +953,10 @@ class ActivityPolicyDetails(_message.Message):
     source_template_revision: int
     subaccount_policy_id: ActivityIdChange
     strategy_bot_id: int
-    def __init__(self, name: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., description: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., actions: _Optional[_Union[ActivityActionsChange, _Mapping]] = ..., all_spot_markets: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., max_order_notional: _Optional[_Union[ActivityUintChange, _Mapping]] = ..., max_open_orders: _Optional[_Union[ActivityUintChange, _Mapping]] = ..., trading_halted: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., locked: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., review_at: _Optional[_Union[ActivityTimeChange, _Mapping]] = ..., expires_at: _Optional[_Union[ActivityTimeChange, _Mapping]] = ..., assistant_preset: _Optional[_Union[_api_keys_pb2.AssistantKeyPreset, str]] = ..., source_template_id: _Optional[int] = ..., source_template_revision: _Optional[int] = ..., subaccount_policy_id: _Optional[_Union[ActivityIdChange, _Mapping]] = ..., strategy_bot_id: _Optional[int] = ...) -> None: ...
+    spot_markets: ActivitySpotMarketsChange
+    api_key_id: str
+    api_key_label: str
+    def __init__(self, name: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., description: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., actions: _Optional[_Union[ActivityActionsChange, _Mapping]] = ..., all_spot_markets: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., max_order_notional: _Optional[_Union[ActivityUintChange, _Mapping]] = ..., max_open_orders: _Optional[_Union[ActivityUintChange, _Mapping]] = ..., trading_halted: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., locked: _Optional[_Union[ActivityBoolChange, _Mapping]] = ..., review_at: _Optional[_Union[ActivityTimeChange, _Mapping]] = ..., expires_at: _Optional[_Union[ActivityTimeChange, _Mapping]] = ..., assistant_preset: _Optional[_Union[_api_keys_pb2.AssistantKeyPreset, str]] = ..., source_template_id: _Optional[int] = ..., source_template_revision: _Optional[int] = ..., subaccount_policy_id: _Optional[_Union[ActivityIdChange, _Mapping]] = ..., strategy_bot_id: _Optional[int] = ..., spot_markets: _Optional[_Union[ActivitySpotMarketsChange, _Mapping]] = ..., api_key_id: _Optional[str] = ..., api_key_label: _Optional[str] = ...) -> None: ...
 
 class ActivitySubaccountDetails(_message.Message):
     __slots__ = ("label", "status", "icon", "color", "require_member_mfa")
@@ -979,14 +995,20 @@ class ActivityInviteDetails(_message.Message):
     def __init__(self, grantee_account_id: _Optional[int] = ..., role: _Optional[_Union[SubaccountRole, str]] = ..., broker_role: _Optional[_Union[ActivityBrokerRole, str]] = ..., status: _Optional[_Union[ActivityInviteStatusChange, _Mapping]] = ...) -> None: ...
 
 class ActivityDestinationDetails(_message.Message):
-    __slots__ = ("label", "note_changed", "tag_ids")
+    __slots__ = ("label", "note_changed", "tag_ids", "source_account_id", "source_address_book_entry_id", "target_account_id")
     LABEL_FIELD_NUMBER: _ClassVar[int]
     NOTE_CHANGED_FIELD_NUMBER: _ClassVar[int]
     TAG_IDS_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_ADDRESS_BOOK_ENTRY_ID_FIELD_NUMBER: _ClassVar[int]
+    TARGET_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     label: ActivityTextChange
     note_changed: bool
     tag_ids: ActivityIdListChange
-    def __init__(self, label: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., note_changed: _Optional[bool] = ..., tag_ids: _Optional[_Union[ActivityIdListChange, _Mapping]] = ...) -> None: ...
+    source_account_id: int
+    source_address_book_entry_id: int
+    target_account_id: int
+    def __init__(self, label: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., note_changed: _Optional[bool] = ..., tag_ids: _Optional[_Union[ActivityIdListChange, _Mapping]] = ..., source_account_id: _Optional[int] = ..., source_address_book_entry_id: _Optional[int] = ..., target_account_id: _Optional[int] = ...) -> None: ...
 
 class ActivityBrokerAllowlistDetails(_message.Message):
     __slots__ = ("action", "destination", "destination_chain_id", "label")

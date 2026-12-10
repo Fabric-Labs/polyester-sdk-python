@@ -555,3 +555,23 @@ class StatementExportDownloadUrl(msgspec.Struct, kw_only=True):
     url: Secret[str]
     expires_at: datetime
     filename: str
+
+
+class StatementHistory(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """Where the balance history behind balances and PDF statements starts
+    (``statements.get_history``), the same for every account and sub-account.
+
+    ``history_available_from`` is the earliest ``start_time`` a
+    ``"balances"`` export, or a ``"pdf"`` one, may have, rounded up to the
+    next microsecond when the server's instant has sub-microsecond digits;
+    ``None`` while no balance history is available yet (such an export is
+    then accepted and waits for it, and also when no ``datetime`` represents
+    the instant). ``"account_statement"`` and ``"ledger"`` CSV exports may
+    start earlier. It is the value at the time of the read: the create
+    checks the period again, so an export may still be refused with
+    :class:`~polyester.errors.PolyesterStatementHistoryUnavailableError`, or
+    end ``"failed"`` with ``failure_reason`` ``"history_unavailable"``, if
+    the start moved later since.
+    """
+
+    history_available_from: datetime | None = None

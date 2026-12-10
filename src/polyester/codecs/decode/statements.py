@@ -14,6 +14,7 @@ from polyester.models.statements import (
     StatementExport,
     StatementExportDownloadUrl,
     StatementExportsPage,
+    StatementHistory,
 )
 
 
@@ -109,4 +110,10 @@ def statement_export_download_url_from_proto(
         raise PolyesterResponseContractError(operation, "missing filename")
     return StatementExportDownloadUrl(
         url=Secret(msg.url), expires_at=expires_at, filename=msg.filename
+    )
+
+
+def statement_history_from_proto(msg: export_pb2.GetStatementHistoryResponse) -> StatementHistory:
+    return StatementHistory(
+        history_available_from=optional_timestamp_ceil(msg, "history_available_from")
     )

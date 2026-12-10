@@ -182,6 +182,7 @@ ledger.read.v1.GetStatementExportDownloadUrlResponse.filename	covered	StatementE
 ledger.read.v1.GetStatementExportDownloadUrlResponse.url	covered	StatementExportDownloadUrl.url
 ledger.read.v1.GetStatementExportRequest.export_id	covered	statements.get_export export_id
 ledger.read.v1.GetStatementExportResponse.export	covered	StatementExport
+ledger.read.v1.GetStatementHistoryResponse.history_available_from	covered	StatementHistory.history_available_from
 ledger.read.v1.ListStatementExportsRequest.limit	covered	statements.list_exports limit
 ledger.read.v1.ListStatementExportsRequest.page_token	covered	statements.list_exports page_token
 ledger.read.v1.ListStatementExportsRequest.subaccount_id	covered	statements.list_exports account, sub_account_id

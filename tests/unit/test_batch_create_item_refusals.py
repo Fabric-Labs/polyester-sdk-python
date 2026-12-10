@@ -7,8 +7,7 @@ same way, as ``orders.batch_replace`` names an item: one that names a field
 keeps its message and has ``items[i].`` in place of ``order.`` in each
 violation's ``field_path``; one that names no field reads
 ``items[i]: <message>``, with the Go SDK's separator. The item's own class and
-code are kept. A refusal of the whole request names no item; a repeated
-``client_order_id`` names its second item.
+code are kept. A refusal of the whole request names no item.
 """
 
 from __future__ import annotations

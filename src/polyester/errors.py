@@ -264,8 +264,11 @@ class PolyesterValidationError(PolyesterError):
     the call's service answers (an ``orders.v1.ErrorCode`` such as
     ``ERROR_CODE_BAD_PRICE``, or a withdraw or internal transfer
     ``ErrorCode`` such as ``ERROR_CODE_INVALID_AMOUNT``), and ``violations``
-    names the refused field when the refusal names one. Both are empty for a
-    value of the wrong type and for a check the contract gives no code for.
+    names the refused field when the refusal names one. For a service whose
+    contract has no error codes, such as the guard signer's, ``code`` is the
+    ConnectRPC code its request validation answers, ``invalid_argument``, as
+    the decoded answer reads, with its violations. Both are empty for a value
+    of the wrong type and for a check the contract gives no code for.
     """
 
     def __init__(
@@ -337,8 +340,8 @@ class PolyesterRedirectError(PolyesterError):
 
     ``origin`` is also empty for a realtime token request, or the sub-account
     list a resubscribe reads, answered with a redirect that names nothing to
-    follow: no ``Location``, or a 304 or 305, whose ``Location`` is never
-    read.
+    follow: no ``Location``, or a 300, 304 or 305, whose ``Location`` is
+    never read.
 
     ``malformed`` is true when the redirect's ``Location`` does not parse as a
     URL; ``origin`` is then empty. Such a redirect cannot be followed, and the

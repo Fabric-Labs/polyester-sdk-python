@@ -1400,7 +1400,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[PrivateOrdersEvent]:
         """Stream an account's live orders over the private WebSocket.
 
-        Returns once the server confirmed the subscription. Iterate the
+        Returns once the server confirmed the subscription, or at once when
+        joining an account it already confirmed or while the stream waits to
+        reconnect (its ``PrivateOrdersConnected`` then follows on the resume,
+        and a failure that ends it is raised from iteration). Iterate the
         events: ``PrivateOrdersSnapshot`` (the full live view; replace local
         state), ``PrivateOrdersUnit`` (changed orders, removed order IDs and
         order events), ``PrivateOrdersReady`` (the stream reflects every order

@@ -175,3 +175,33 @@ async def test_the_range_violation_carries_the_contracts_message() -> None:
 async def test_a_bound_past_the_servers_maximum_is_sent_as_given(bound: int) -> None:
     request = await _sent(since=bound, until=bound)
     assert (request.ts_min_us, request.ts_max_us) == (bound, bound)
+
+
+DAYS_31_US = 31 * 24 * 60 * 60 * 1_000_000
+
+
+@pytest.mark.parametrize("since", [NOW_US - DAYS_31_US - 1, 1])
+async def test_a_range_over_31_days_is_refused_before_sending(since: int) -> None:
+    # One microsecond over 31 days, or far more: the ledger's
+    # ERROR_CODE_TIME_RANGE_TOO_LONG, as the server answers it.
+    refused = await _refused(since=since, until=NOW_US)
+    assert refused.code == "ERROR_CODE_TIME_RANGE_TOO_LONG"
+    assert not refused.violations
+
+
+@pytest.mark.parametrize(
+    ("since", "until"),
+    [
+        # Exactly 31 days, both bounds inclusive.
+        (NOW_US - DAYS_31_US, NOW_US),
+        # A since alone: the server ends its window at its own clock.
+        (1, None),
+        # The empty page.
+        (1, 0),
+        # A bound past the largest the server reads: its to refuse first.
+        (1, 2**63),
+    ],
+)
+async def test_a_range_the_server_resolves_is_sent(since: int, until: int | None) -> None:
+    request = await _sent(since=since, until=until)
+    assert request.ts_min_us == since

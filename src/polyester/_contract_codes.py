@@ -166,6 +166,9 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
             *profile_pb2.ProfileErrorCode.DESCRIPTOR.values_by_name,
         }
     ),
+    # The price band read answers these over REST only; no ErrorDetail
+    # carries them.
+    "marketdata.v1": frozenset({"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}),
 }
 
 # The generic set: generic codes with which a service can answer a write it
@@ -197,6 +200,8 @@ UNAVAILABLE_STATUS_CODES = frozenset(
         "ORDER_PLACEMENT_PENDING",
         "PAIR_BACKLOGGED",
         "POLICY_UNAVAILABLE",
+        "PRICE_BAND_STALE",
+        "PRICE_BAND_UNKNOWN",
         "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
         "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
         "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
@@ -216,9 +221,9 @@ UNAVAILABLE_STATUS_CODES = frozenset(
 # The services whose code, answered with its own unavailable status, is a
 # refusal that changed nothing: those whose codes the contract's code table
 # gives a status (orders and triggers, withdraw, internal transfers,
-# ledger), and alerts.
+# ledger, and market data's REST-only price band codes), and alerts.
 UNAVAILABLE_REFUSAL_SERVICES = frozenset(
-    {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "alerts.v1"}
+    {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "alerts.v1", "marketdata.v1"}
 )
 
 # Refusals that changed nothing and may be retried, read so only from the
@@ -368,8 +373,12 @@ def procedure_package(procedure: str) -> str:
     """The proto package whose error details the service of ``procedure``
     (a path ending ``/package.Service/Method``) answers with, or ``""`` for a
     service with no typed error code. The triggers service answers with the
-    orders codes."""
+    orders codes. The price band read's REST route,
+    ``/v1/spot/markets/{symbol}/price-band``, answers market data's REST-only
+    codes."""
     parts = procedure.rstrip("/").split("/")
+    if len(parts) >= 5 and parts[-5:-2] == ["v1", "spot", "markets"] and parts[-1] == "price-band":
+        return "marketdata.v1" if parts[-2] else ""
     if len(parts) < 2 or "." not in parts[-2]:
         return ""
     package = parts[-2].rsplit(".", 1)[0]

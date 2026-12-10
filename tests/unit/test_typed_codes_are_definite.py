@@ -437,17 +437,15 @@ async def test_typed_unavailable_codes_that_retrying_cannot_help_are_final(
     "service,name",
     [("marketdata", "PRICE_BAND_STALE"), ("marketdata", "PRICE_BAND_UNKNOWN")],
 )
-async def test_a_code_of_a_service_without_typed_codes_at_503_is_outcome_unknown(
-    httpserver, service, name
-):
-    # Market data names its codes only in REST problems: no typed code of its
-    # own, so the code is unrecognised there.
+async def test_the_price_band_codes_at_503_are_a_refusal_to_retry(httpserver, service, name):
+    # Market data names these only in REST problems, with the contract status
+    # 503 ("Retry after a second."): a refusal that changed nothing.
     error = await _answer(
         httpserver, _paths(service)[0], 503, {"code": name, "status": 503, "detail": "d"}
     )
     assert error.code == name
-    assert mutation_outcome_unknown(error)
-    assert not is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)
+    assert is_retryable_error(error)
 
 
 @pytest.mark.parametrize("service,name,path", _cases(UNKNOWN_UNAVAILABLE_ELSEWHERE))
@@ -870,7 +868,6 @@ def test_unavailable_status_table_matches_the_contract_code_table():
         (Path(__file__).parents[1] / "fixtures" / "rest_error_codes.json").read_text()
     )["codes"]
     contract = {r["code"] for r in rows if r["connect"] == "unavailable"}
-    contract -= {"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}  # REST only, no typed code
     listed = {r["code"] for r in rows}
     assert contract <= UNAVAILABLE_STATUS_CODES
     assert {name for name in UNAVAILABLE_STATUS_CODES if name in listed} <= contract | {
@@ -1731,3 +1728,56 @@ async def test_an_outcome_unknown_message_is_read_only_at_504(httpserver, status
         httpserver, MONEY_WRITES["orders"], status, body, content_type="application/problem+json"
     )
     _assert_definite(error, retryable=False)
+
+
+@pytest.mark.parametrize(
+    "procedure,field,rule",
+    [
+        ("orders.v1.OrdersService/CreateOrder", "order", "required"),
+        ("orders.v1.OrdersService/BatchCreateOrders", "items", "min_items"),
+    ],
+)
+async def test_rest_create_without_an_order_or_items_is_a_validation_error(
+    httpserver, procedure, field, rule
+):
+    # A REST create without an order, and a REST batch create without items,
+    # answer 400 VALIDATION_ERROR naming the field and rule: they read as the
+    # ConnectRPC answer, and as the SDK's own refusal of an empty batch.
+    error = await _answer(
+        httpserver,
+        procedure,
+        400,
+        {
+            "code": "VALIDATION_ERROR",
+            "status": 400,
+            "detail": "d",
+            "violations": [{"fieldPath": field, "ruleId": rule, "message": "m"}],
+        },
+        content_type="application/problem+json",
+    )
+    assert error.code == "ERROR_CODE_VALIDATION_ERROR"
+    assert [(v.field_path, v.rule_id) for v in error.violations] == [(field, rule)]
+    assert not is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)
+
+
+@pytest.mark.parametrize("code", ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"])
+async def test_the_price_band_rest_route_at_503_is_a_refusal_to_retry(httpserver, code):
+    # The price band read's REST route, GET /v1/spot/markets/{symbol}/price-band,
+    # through the SDK's HTTP transport: its 503 reads as its ConnectRPC
+    # procedure's does, a refusal that changed nothing, to retry.
+    path = "/v1/spot/markets/BTC-USDT/price-band"
+    httpserver.expect_request(path, method="GET").respond_with_data(
+        json.dumps({"code": code, "status": 503, "detail": "retry after a second"}),
+        status=503,
+        content_type="application/problem+json",
+    )
+    transport = TransportFactory(TransportConfig(api_url=httpserver.url_for("").rstrip("/")))
+    try:
+        with pytest.raises(ConnectError) as caught:
+            await transport._connect_http.get(httpserver.url_for(path))
+    finally:
+        await transport.aclose()
+    error = map_connect_error(caught.value)
+    assert is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)

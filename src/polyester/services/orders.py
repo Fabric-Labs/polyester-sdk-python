@@ -428,9 +428,16 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         are returned (for example TWAP/ladder slice children).
 
         ``start_ts_ns`` and ``end_ts_ns`` bound the inclusive time range in
-        Unix nanoseconds; each is sent only when not ``None``. An explicit
-        ``end_ts_ns=0`` returns an empty page, and a start after any other end
-        raises :class:`PolyesterValidationError` before sending.
+        Unix nanoseconds; each is sent only when not ``None``. One call reads
+        at most 31 days: without a start (or with 0) the server reads the 7
+        days before the end, and without an end the window ends at its clock.
+        Bounds more than 31 days apart raise :class:`PolyesterValidationError`
+        before sending with ``ERROR_CODE_TIME_RANGE_TOO_LONG`` naming
+        ``start_ts_ns``, as the server refuses a start alone more than 31 days
+        back; step 31-day windows back to read older history, and send the same
+        bounds with every page token. An explicit ``end_ts_ns=0`` returns an
+        empty page, and a start after any other end raises
+        :class:`PolyesterValidationError` before sending.
 
         ``lineage_id`` lists the ended generations of one logical order,
         newest (highest lineage generation) first, by its ``Order.lineage``

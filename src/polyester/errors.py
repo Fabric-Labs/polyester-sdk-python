@@ -592,6 +592,13 @@ class PolyesterApiError(PolyesterError):
     # transport or HTTP status carried it. Not a refusal: the claim exists and
     # is never paid twice. ``None`` for every other error.
     claim_id: str | None = None
+    # Why a market data request the caller can correct was refused (a bad
+    # page token, an unknown symbol, a timeframe a series lacks), from its
+    # ``marketdata.v1.ErrorDetail``: for display, never to branch on, since
+    # its wording can change. Branch on the message, the stable code (for
+    # example ``PAGE_TOKEN_INVALID``). ``None`` for every other error, and for
+    # a REST refusal, whose problem ``detail`` carries the same text.
+    reason: str | None = None
 
     def __init__(
         self,

@@ -16,7 +16,7 @@ from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import subscribe_account_proto_batch
-from polyester.services._scope import AccountScope, ScopedSubAccountMixin
+from polyester.services._scope import AccountScope, ScopedSubAccountMixin, account_dict_selector
 from polyester.services._validation import validate_limit
 
 # ListTransfersRequest's own rule: an upper bound before the lower one.
@@ -82,9 +82,10 @@ def _names_sub_account_zero(sub_account_id: object, account: object) -> bool:
     if sub_account_id is not None:
         selector = None if account is not None else sub_account_id
     elif isinstance(account, dict):
-        selector = account.get("subaccountId")
-        if selector is None:
-            selector = account.get("sub_account_id")
+        # A dict whose two keys disagree is the SDK's own refusal, too.
+        selector, conflict = account_dict_selector(account)
+        if conflict:
+            return False
     else:
         selector = None if account in (None, "main", "active") else account
     if isinstance(selector, bool) or not isinstance(selector, (str, int)):

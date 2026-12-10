@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from polyester.codecs.refusal_codes import handler_refusal
-from polyester.codecs.scalars import format_id, parse_account_id
+from polyester.codecs.scalars import _parse_id, format_id, parse_account_id
 from polyester.errors import PolyesterValidationError
 
 # The account a call acts on:
@@ -14,7 +14,9 @@ from polyester.errors import PolyesterValidationError
 # - ``"main"``: always the main account, whatever the default is;
 # - any other string: that sub-account's base58 public ID;
 # - a dict naming the sub-account under ``"subaccountId"`` or
-#   ``"sub_account_id"``, as a base58 public ID string or the numeric ID.
+#   ``"sub_account_id"``, as a base58 public ID string or the numeric ID. A
+#   dict with both must name one sub-account under them (compared as decoded
+#   IDs); a key set to ``None`` is no key.
 #
 # Only ``None`` means no sub-account. A supplied ID that is not one, ``""`` or
 # whitespace included, raises ``PolyesterValidationError``: it is never read as
@@ -118,6 +120,38 @@ def scoped_sub_account_id(
     )
 
 
+# The refusal of an account dict whose two keys name different sub-accounts.
+DICT_ALIAS_CONFLICT = (
+    "account subaccountId and sub_account_id name different sub-accounts; pass one"
+)
+
+
+def _alias_key(value: object) -> object:
+    """What a dict key names, for comparing its two aliases: the decoded ID,
+    so a base58 string and its numeric ID agree, or the value itself when it
+    is no ID."""
+    if isinstance(value, (str, int)) and not isinstance(value, bool):
+        try:
+            return ("id", _parse_id(value, "sub_account_id"))
+        except PolyesterValidationError:
+            pass
+    return ("value", type(value).__name__, value)
+
+
+def account_dict_selector(account: dict[str, Any]) -> tuple[object, bool]:
+    """The sub-account an account dict names, and whether its two keys,
+    ``"subaccountId"`` and ``"sub_account_id"``, name different ones. A key
+    set to ``None`` is no key; with both set to the same sub-account, the
+    ``"subaccountId"`` value is the one read."""
+    camel = account.get("subaccountId")
+    snake = account.get("sub_account_id")
+    if camel is None:
+        return snake, False
+    if snake is None:
+        return camel, False
+    return camel, _alias_key(camel) != _alias_key(snake)
+
+
 def resolve_sub_account_from_scope(
     *,
     account: AccountScope | None = None,
@@ -134,9 +168,9 @@ def resolve_sub_account_from_scope(
     if account == "main":
         return None
     if isinstance(account, dict):
-        scoped = account.get("subaccountId")
-        if scoped is None:
-            scoped = account.get("sub_account_id")
+        scoped, conflict = account_dict_selector(account)
+        if conflict:
+            raise PolyesterValidationError(DICT_ALIAS_CONFLICT)
         if scoped is None:
             raise PolyesterValidationError("account dict requires subaccountId or sub_account_id")
         if not isinstance(scoped, (str, int)):

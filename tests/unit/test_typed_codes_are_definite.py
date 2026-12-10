@@ -436,17 +436,15 @@ async def test_typed_unavailable_codes_that_retrying_cannot_help_are_final(
     "service,name",
     [("marketdata", "PRICE_BAND_STALE"), ("marketdata", "PRICE_BAND_UNKNOWN")],
 )
-async def test_a_code_of_a_service_without_typed_codes_at_503_is_outcome_unknown(
-    httpserver, service, name
-):
-    # Market data names its codes only in REST problems: no typed code of its
-    # own, so the code is unrecognised there.
+async def test_the_price_band_codes_at_503_are_a_refusal_to_retry(httpserver, service, name):
+    # Market data names these only in REST problems, with the contract status
+    # 503 ("Retry after a second."): a refusal that changed nothing.
     error = await _answer(
         httpserver, _paths(service)[0], 503, {"code": name, "status": 503, "detail": "d"}
     )
     assert error.code == name
-    assert mutation_outcome_unknown(error)
-    assert not is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)
+    assert is_retryable_error(error)
 
 
 @pytest.mark.parametrize("service,name,path", _cases(UNKNOWN_UNAVAILABLE_ELSEWHERE))
@@ -869,7 +867,6 @@ def test_unavailable_status_table_matches_the_contract_code_table():
         (Path(__file__).parents[1] / "fixtures" / "rest_error_codes.json").read_text()
     )["codes"]
     contract = {r["code"] for r in rows if r["connect"] == "unavailable"}
-    contract -= {"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}  # REST only, no typed code
     listed = {r["code"] for r in rows}
     assert contract <= UNAVAILABLE_STATUS_CODES
     assert {name for name in UNAVAILABLE_STATUS_CODES if name in listed} <= contract | {

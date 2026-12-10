@@ -1409,10 +1409,15 @@ fee model and exact integer budgeting guidance.
 `symbol` or `symbol_id`.
 
 `orders.list_history` and `trades.list` take an inclusive time window,
-`start_ts_ns=` and `end_ts_ns=` (Unix nanoseconds), sent only when not `None`,
-so a restart can read the last hour rather than the whole history; an explicit
-`end_ts_ns=0` returns an empty page, and a start after any other end raises
-`PolyesterValidationError` before sending.
+`start_ts_ns=` and `end_ts_ns=` (Unix nanoseconds), sent only when not `None`.
+One call reads at most 31 days: without a start it reads only the 7 days before
+the end (the server's clock without an end), so a catch-up after more than 7
+days must pass a start, and older history is read by stepping 31-day windows
+back. Bounds further apart than 31 days raise `PolyesterValidationError` before
+sending with `ERROR_CODE_TIME_RANGE_TOO_LONG`, an explicit `end_ts_ns=0`
+returns an empty page, and a start after any other end raises
+`PolyesterValidationError` before sending. `transfers.list` reads its `since=`
+/ `until=` the same way.
 
 They also filter by side and market: `side=` (`"buy"` or `"sell"`) on
 `orders.list_open`, `orders.list_history` and `trades.list`, `symbols=` or

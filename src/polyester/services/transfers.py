@@ -17,7 +17,11 @@ from polyester.services._base import BaseService
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import subscribe_account_proto_batch
 from polyester.services._scope import AccountScope, ScopedSubAccountMixin, account_dict_selector
-from polyester.services._validation import validate_limit
+from polyester.services._validation import (
+    HISTORY_MAX_RANGE_S,
+    TIME_RANGE_TOO_LONG,
+    validate_limit,
+)
 
 # ListTransfersRequest's own rule: an upper bound before the lower one.
 _RANGE_RULE = "list_transfers.timestamp_range_valid"
@@ -126,8 +130,14 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
 
         ``reversed=True`` lists newest first; the default lists oldest first.
         ``since`` and ``until`` are inclusive lower and upper bounds on a
-        transfer's time, in UTC epoch microseconds; ``None`` leaves that side
-        open. ``until=0`` lists nothing (an empty page, which the server
+        transfer's time, in UTC epoch microseconds. One call reads at most 31
+        days: without ``since`` (or with 0) the server reads the 7 days before
+        ``until``, and without ``until`` the window ends at its clock, which
+        refuses a ``since`` alone more than 31 days back with
+        ``ERROR_CODE_TIME_RANGE_TOO_LONG``. Bounds more than 31 days apart
+        raise :class:`PolyesterValidationError` with that code before sending;
+        step the range back to read older transfers, and send the same bounds
+        with every page token. ``until=0`` lists nothing (an empty page, which the server
         answers with no page token and refuses to continue from one), and an
         ``until`` before ``since`` raises :class:`PolyesterValidationError` before
         sending, with the request's rule
@@ -202,6 +212,19 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         if until_us is not None:
             # Sent as given: an explicit 0 is a bound, so it keeps its presence.
             request.ts_max_us = until_us
+        # Last, as the handler checks it: one call reads at most 31 days. A
+        # bound alone is the server's to resolve against its own clock, and a
+        # bound above its maximum is sent for the server to refuse first.
+        if (
+            since_us
+            and until_us
+            and _bound_refusal(since_us, until_us) is None
+            and until_us - since_us > HISTORY_MAX_RANGE_S * 10**6
+        ):
+            raise PolyesterValidationError(
+                "since is more than 31 days before until; ask for at most 31 days per call",
+                code=TIME_RANGE_TOO_LONG,
+            )
         return await unary_auth_decoded(
             self._transport,
             LedgerReadServiceClient,

@@ -71,6 +71,7 @@ class QuickSwapReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SOURCE_WALLET_SCREENING_FAILED: _ClassVar[QuickSwapReason]
     INSUFFICIENT_LIQUIDITY: _ClassVar[QuickSwapReason]
     ORDER_REJECTED: _ClassVar[QuickSwapReason]
+    DESTINATION_BELOW_MINIMUM: _ClassVar[QuickSwapReason]
 
 class DepositReturnState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -220,6 +221,7 @@ MARKET_CLOSED: QuickSwapReason
 SOURCE_WALLET_SCREENING_FAILED: QuickSwapReason
 INSUFFICIENT_LIQUIDITY: QuickSwapReason
 ORDER_REJECTED: QuickSwapReason
+DESTINATION_BELOW_MINIMUM: QuickSwapReason
 RETURN_UNSPECIFIED: DepositReturnState
 RETURN_PENDING: DepositReturnState
 RETURN_COMPLETED: DepositReturnState

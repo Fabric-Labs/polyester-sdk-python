@@ -67,7 +67,6 @@ class AutoWithdrawPreviewStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrappe
     ROLLS_OVER: _ClassVar[AutoWithdrawPreviewStatus]
     NO_DESTINATION: _ClassVar[AutoWithdrawPreviewStatus]
     PAUSED: _ClassVar[AutoWithdrawPreviewStatus]
-    NO_RULE: _ClassVar[AutoWithdrawPreviewStatus]
 CADENCE_UNSPECIFIED: AutoWithdrawCadence
 DAILY: AutoWithdrawCadence
 WEEKLY: AutoWithdrawCadence
@@ -104,7 +103,6 @@ WILL_PAY: AutoWithdrawPreviewStatus
 ROLLS_OVER: AutoWithdrawPreviewStatus
 NO_DESTINATION: AutoWithdrawPreviewStatus
 PAUSED: AutoWithdrawPreviewStatus
-NO_RULE: AutoWithdrawPreviewStatus
 
 class AutoWithdrawSchedule(_message.Message):
     __slots__ = ("cadence", "weekday", "minute_of_day", "minute_of_hour", "day_of_month", "anchor_date")
@@ -122,21 +120,57 @@ class AutoWithdrawSchedule(_message.Message):
     anchor_date: str
     def __init__(self, cadence: _Optional[_Union[AutoWithdrawCadence, str]] = ..., weekday: _Optional[_Union[AutoWithdrawWeekday, str]] = ..., minute_of_day: _Optional[int] = ..., minute_of_hour: _Optional[int] = ..., day_of_month: _Optional[int] = ..., anchor_date: _Optional[str] = ...) -> None: ...
 
-class AutoWithdrawDestination(_message.Message):
-    __slots__ = ("asset_id", "destination_chain_id", "destination_address", "min_amount_e18", "max_amount_e18", "min_floor_e18")
+class AutoWithdrawTarget(_message.Message):
+    __slots__ = ("asset_id", "destination_chain_id", "destination_address")
     ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     DESTINATION_CHAIN_ID_FIELD_NUMBER: _ClassVar[int]
     DESTINATION_ADDRESS_FIELD_NUMBER: _ClassVar[int]
-    MIN_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
-    MAX_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
-    MIN_FLOOR_E18_FIELD_NUMBER: _ClassVar[int]
     asset_id: int
     destination_chain_id: int
     destination_address: str
+    def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ...) -> None: ...
+
+class AutoWithdrawSweepDestination(_message.Message):
+    __slots__ = ("target", "min_amount_e18", "max_amount_e18", "keep_at_least_e18", "min_floor_e18")
+    TARGET_FIELD_NUMBER: _ClassVar[int]
+    MIN_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
+    MAX_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
+    KEEP_AT_LEAST_E18_FIELD_NUMBER: _ClassVar[int]
+    MIN_FLOOR_E18_FIELD_NUMBER: _ClassVar[int]
+    target: AutoWithdrawTarget
     min_amount_e18: _u128_pb2.U128
     max_amount_e18: _u128_pb2.U128
+    keep_at_least_e18: _u128_pb2.U128
     min_floor_e18: _u128_pb2.U128
-    def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., min_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_floor_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+    def __init__(self, target: _Optional[_Union[AutoWithdrawTarget, _Mapping]] = ..., min_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., keep_at_least_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_floor_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+
+class AutoWithdrawSweepPayout(_message.Message):
+    __slots__ = ("destinations", "min_usd_value_e18")
+    DESTINATIONS_FIELD_NUMBER: _ClassVar[int]
+    MIN_USD_VALUE_E18_FIELD_NUMBER: _ClassVar[int]
+    destinations: _containers.RepeatedCompositeFieldContainer[AutoWithdrawSweepDestination]
+    min_usd_value_e18: _u128_pb2.U128
+    def __init__(self, destinations: _Optional[_Iterable[_Union[AutoWithdrawSweepDestination, _Mapping]]] = ..., min_usd_value_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+
+class AutoWithdrawConversionSource(_message.Message):
+    __slots__ = ("asset_id", "keep_at_least_e18", "max_per_run_e18")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    KEEP_AT_LEAST_E18_FIELD_NUMBER: _ClassVar[int]
+    MAX_PER_RUN_E18_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    keep_at_least_e18: _u128_pb2.U128
+    max_per_run_e18: _u128_pb2.U128
+    def __init__(self, asset_id: _Optional[int] = ..., keep_at_least_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_per_run_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+
+class AutoWithdrawRuleConversion(_message.Message):
+    __slots__ = ("payout_asset_id", "sources", "twap_duration_ms")
+    PAYOUT_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    SOURCES_FIELD_NUMBER: _ClassVar[int]
+    TWAP_DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    payout_asset_id: int
+    sources: _containers.RepeatedCompositeFieldContainer[AutoWithdrawConversionSource]
+    twap_duration_ms: int
+    def __init__(self, payout_asset_id: _Optional[int] = ..., sources: _Optional[_Iterable[_Union[AutoWithdrawConversionSource, _Mapping]]] = ..., twap_duration_ms: _Optional[int] = ...) -> None: ...
 
 class AutoWithdrawPause(_message.Message):
     __slots__ = ("asset_id", "reason", "paused_at")
@@ -149,48 +183,72 @@ class AutoWithdrawPause(_message.Message):
     def __init__(self, asset_id: _Optional[int] = ..., reason: _Optional[str] = ..., paused_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class AutoWithdrawRule(_message.Message):
-    __slots__ = ("subaccount_id", "version", "enabled", "schedule", "destinations", "created_at", "pause", "min_usd_value_e18", "created_by_account_id", "payout_asset_id", "conversion_twap_duration_ms")
+    __slots__ = ("rule_id", "subaccount_id", "version", "name", "enabled", "schedule", "sweep", "conversion", "pause", "created_at", "created_by_account_id")
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     VERSION_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
     ENABLED_FIELD_NUMBER: _ClassVar[int]
     SCHEDULE_FIELD_NUMBER: _ClassVar[int]
-    DESTINATIONS_FIELD_NUMBER: _ClassVar[int]
-    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
+    SWEEP_FIELD_NUMBER: _ClassVar[int]
+    CONVERSION_FIELD_NUMBER: _ClassVar[int]
     PAUSE_FIELD_NUMBER: _ClassVar[int]
-    MIN_USD_VALUE_E18_FIELD_NUMBER: _ClassVar[int]
+    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     CREATED_BY_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
-    PAYOUT_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
-    CONVERSION_TWAP_DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    rule_id: int
     subaccount_id: int
     version: int
+    name: str
     enabled: bool
     schedule: AutoWithdrawSchedule
-    destinations: _containers.RepeatedCompositeFieldContainer[AutoWithdrawDestination]
-    created_at: _timestamp_pb2.Timestamp
+    sweep: AutoWithdrawSweepPayout
+    conversion: AutoWithdrawRuleConversion
     pause: AutoWithdrawPause
-    min_usd_value_e18: _u128_pb2.U128
+    created_at: _timestamp_pb2.Timestamp
     created_by_account_id: int
-    payout_asset_id: int
-    conversion_twap_duration_ms: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., version: _Optional[int] = ..., enabled: _Optional[bool] = ..., schedule: _Optional[_Union[AutoWithdrawSchedule, _Mapping]] = ..., destinations: _Optional[_Iterable[_Union[AutoWithdrawDestination, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause: _Optional[_Union[AutoWithdrawPause, _Mapping]] = ..., min_usd_value_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., created_by_account_id: _Optional[int] = ..., payout_asset_id: _Optional[int] = ..., conversion_twap_duration_ms: _Optional[int] = ...) -> None: ...
+    def __init__(self, rule_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., version: _Optional[int] = ..., name: _Optional[str] = ..., enabled: _Optional[bool] = ..., schedule: _Optional[_Union[AutoWithdrawSchedule, _Mapping]] = ..., sweep: _Optional[_Union[AutoWithdrawSweepPayout, _Mapping]] = ..., conversion: _Optional[_Union[AutoWithdrawRuleConversion, _Mapping]] = ..., pause: _Optional[_Union[AutoWithdrawPause, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., created_by_account_id: _Optional[int] = ...) -> None: ...
+
+class ListAutoWithdrawRulesRequest(_message.Message):
+    __slots__ = ("subaccount_id",)
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    subaccount_id: int
+    def __init__(self, subaccount_id: _Optional[int] = ...) -> None: ...
+
+class ListAutoWithdrawRulesResponse(_message.Message):
+    __slots__ = ("rules",)
+    RULES_FIELD_NUMBER: _ClassVar[int]
+    rules: _containers.RepeatedCompositeFieldContainer[AutoWithdrawRule]
+    def __init__(self, rules: _Optional[_Iterable[_Union[AutoWithdrawRule, _Mapping]]] = ...) -> None: ...
+
+class GetAutoWithdrawRuleRequest(_message.Message):
+    __slots__ = ("rule_id",)
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
+    rule_id: int
+    def __init__(self, rule_id: _Optional[int] = ...) -> None: ...
+
+class GetAutoWithdrawRuleResponse(_message.Message):
+    __slots__ = ("rule",)
+    RULE_FIELD_NUMBER: _ClassVar[int]
+    rule: AutoWithdrawRule
+    def __init__(self, rule: _Optional[_Union[AutoWithdrawRule, _Mapping]] = ...) -> None: ...
 
 class SetAutoWithdrawRuleRequest(_message.Message):
-    __slots__ = ("subaccount_id", "expected_version", "schedule", "destinations", "min_usd_value_e18", "payout_asset_id", "conversion_twap_duration_ms")
+    __slots__ = ("subaccount_id", "rule_id", "expected_version", "name", "schedule", "sweep", "conversion")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_VERSION_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
     SCHEDULE_FIELD_NUMBER: _ClassVar[int]
-    DESTINATIONS_FIELD_NUMBER: _ClassVar[int]
-    MIN_USD_VALUE_E18_FIELD_NUMBER: _ClassVar[int]
-    PAYOUT_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
-    CONVERSION_TWAP_DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    SWEEP_FIELD_NUMBER: _ClassVar[int]
+    CONVERSION_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
+    rule_id: int
     expected_version: int
+    name: str
     schedule: AutoWithdrawSchedule
-    destinations: _containers.RepeatedCompositeFieldContainer[AutoWithdrawDestination]
-    min_usd_value_e18: _u128_pb2.U128
-    payout_asset_id: int
-    conversion_twap_duration_ms: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., expected_version: _Optional[int] = ..., schedule: _Optional[_Union[AutoWithdrawSchedule, _Mapping]] = ..., destinations: _Optional[_Iterable[_Union[AutoWithdrawDestination, _Mapping]]] = ..., min_usd_value_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., payout_asset_id: _Optional[int] = ..., conversion_twap_duration_ms: _Optional[int] = ...) -> None: ...
+    sweep: AutoWithdrawSweepPayout
+    conversion: AutoWithdrawRuleConversion
+    def __init__(self, subaccount_id: _Optional[int] = ..., rule_id: _Optional[int] = ..., expected_version: _Optional[int] = ..., name: _Optional[str] = ..., schedule: _Optional[_Union[AutoWithdrawSchedule, _Mapping]] = ..., sweep: _Optional[_Union[AutoWithdrawSweepPayout, _Mapping]] = ..., conversion: _Optional[_Union[AutoWithdrawRuleConversion, _Mapping]] = ...) -> None: ...
 
 class SetAutoWithdrawRuleResponse(_message.Message):
     __slots__ = ("rule",)
@@ -199,14 +257,14 @@ class SetAutoWithdrawRuleResponse(_message.Message):
     def __init__(self, rule: _Optional[_Union[AutoWithdrawRule, _Mapping]] = ...) -> None: ...
 
 class SetAutoWithdrawRuleEnabledRequest(_message.Message):
-    __slots__ = ("subaccount_id", "expected_version", "enabled")
-    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("rule_id", "expected_version", "enabled")
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_VERSION_FIELD_NUMBER: _ClassVar[int]
     ENABLED_FIELD_NUMBER: _ClassVar[int]
-    subaccount_id: int
+    rule_id: int
     expected_version: int
     enabled: bool
-    def __init__(self, subaccount_id: _Optional[int] = ..., expected_version: _Optional[int] = ..., enabled: _Optional[bool] = ...) -> None: ...
+    def __init__(self, rule_id: _Optional[int] = ..., expected_version: _Optional[int] = ..., enabled: _Optional[bool] = ...) -> None: ...
 
 class SetAutoWithdrawRuleEnabledResponse(_message.Message):
     __slots__ = ("rule",)
@@ -214,17 +272,17 @@ class SetAutoWithdrawRuleEnabledResponse(_message.Message):
     rule: AutoWithdrawRule
     def __init__(self, rule: _Optional[_Union[AutoWithdrawRule, _Mapping]] = ...) -> None: ...
 
-class GetAutoWithdrawRuleRequest(_message.Message):
-    __slots__ = ("subaccount_id",)
-    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
-    subaccount_id: int
-    def __init__(self, subaccount_id: _Optional[int] = ...) -> None: ...
+class DeleteAutoWithdrawRuleRequest(_message.Message):
+    __slots__ = ("rule_id", "expected_version")
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_VERSION_FIELD_NUMBER: _ClassVar[int]
+    rule_id: int
+    expected_version: int
+    def __init__(self, rule_id: _Optional[int] = ..., expected_version: _Optional[int] = ...) -> None: ...
 
-class GetAutoWithdrawRuleResponse(_message.Message):
-    __slots__ = ("rule",)
-    RULE_FIELD_NUMBER: _ClassVar[int]
-    rule: AutoWithdrawRule
-    def __init__(self, rule: _Optional[_Union[AutoWithdrawRule, _Mapping]] = ...) -> None: ...
+class DeleteAutoWithdrawRuleResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class AutoWithdrawStep(_message.Message):
     __slots__ = ("asset_id", "destination_chain_id", "destination_address", "available_e18", "amount_e18", "state", "reason", "intent_id", "tx_hash", "value_usd_e18", "network_fee_e18")
@@ -253,7 +311,7 @@ class AutoWithdrawStep(_message.Message):
     def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., available_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., state: _Optional[_Union[AutoWithdrawStepState, str]] = ..., reason: _Optional[str] = ..., intent_id: _Optional[str] = ..., tx_hash: _Optional[str] = ..., value_usd_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., network_fee_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
 
 class AutoWithdrawRun(_message.Message):
-    __slots__ = ("run_seq", "rule_version", "scheduled_for", "state", "reason", "steps", "created_at", "finished_at", "conversions")
+    __slots__ = ("run_seq", "rule_version", "scheduled_for", "state", "reason", "steps", "created_at", "finished_at", "conversions", "run_id", "rule_id")
     RUN_SEQ_FIELD_NUMBER: _ClassVar[int]
     RULE_VERSION_FIELD_NUMBER: _ClassVar[int]
     SCHEDULED_FOR_FIELD_NUMBER: _ClassVar[int]
@@ -263,6 +321,8 @@ class AutoWithdrawRun(_message.Message):
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     FINISHED_AT_FIELD_NUMBER: _ClassVar[int]
     CONVERSIONS_FIELD_NUMBER: _ClassVar[int]
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     run_seq: int
     rule_version: int
     scheduled_for: _timestamp_pb2.Timestamp
@@ -272,7 +332,9 @@ class AutoWithdrawRun(_message.Message):
     created_at: _timestamp_pb2.Timestamp
     finished_at: _timestamp_pb2.Timestamp
     conversions: _containers.RepeatedCompositeFieldContainer[AutoWithdrawConversion]
-    def __init__(self, run_seq: _Optional[int] = ..., rule_version: _Optional[int] = ..., scheduled_for: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., state: _Optional[_Union[AutoWithdrawRunState, str]] = ..., reason: _Optional[str] = ..., steps: _Optional[_Iterable[_Union[AutoWithdrawStep, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., conversions: _Optional[_Iterable[_Union[AutoWithdrawConversion, _Mapping]]] = ...) -> None: ...
+    run_id: int
+    rule_id: int
+    def __init__(self, run_seq: _Optional[int] = ..., rule_version: _Optional[int] = ..., scheduled_for: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., state: _Optional[_Union[AutoWithdrawRunState, str]] = ..., reason: _Optional[str] = ..., steps: _Optional[_Iterable[_Union[AutoWithdrawStep, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., conversions: _Optional[_Iterable[_Union[AutoWithdrawConversion, _Mapping]]] = ..., run_id: _Optional[int] = ..., rule_id: _Optional[int] = ...) -> None: ...
 
 class AutoWithdrawConversion(_message.Message):
     __slots__ = ("source_asset_id", "amount_e18", "swap_id", "execution", "status", "reason", "is_terminal", "executed_amount_e18", "unspent_amount_e18", "received_amount_e18", "legs", "skip_reason", "wait_reason")
@@ -305,14 +367,16 @@ class AutoWithdrawConversion(_message.Message):
     def __init__(self, source_asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., swap_id: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., status: _Optional[_Union[_swap_pb2.SwapStatus, str]] = ..., reason: _Optional[_Union[_swap_pb2.SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., unspent_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., received_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., legs: _Optional[_Iterable[_Union[_swap_pb2.SwapLeg, _Mapping]]] = ..., skip_reason: _Optional[str] = ..., wait_reason: _Optional[_Union[AutoWithdrawConversionWaitReason, str]] = ...) -> None: ...
 
 class ListAutoWithdrawRunsRequest(_message.Message):
-    __slots__ = ("subaccount_id", "limit", "page_token")
+    __slots__ = ("subaccount_id", "limit", "page_token", "rule_id")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     limit: int
     page_token: str
-    def __init__(self, subaccount_id: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
+    rule_id: int
+    def __init__(self, subaccount_id: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., rule_id: _Optional[int] = ...) -> None: ...
 
 class ListAutoWithdrawRunsResponse(_message.Message):
     __slots__ = ("runs", "next_page_token")
@@ -322,7 +386,7 @@ class ListAutoWithdrawRunsResponse(_message.Message):
     next_page_token: str
     def __init__(self, runs: _Optional[_Iterable[_Union[AutoWithdrawRun, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
-class PreviewAutoWithdrawRunRequest(_message.Message):
+class PreviewAutoWithdrawRunsRequest(_message.Message):
     __slots__ = ("subaccount_id",)
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
@@ -361,35 +425,45 @@ class AutoWithdrawPreviewAsset(_message.Message):
     def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., available_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., payable_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., held_back_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., hold_reason: _Optional[str] = ..., minimum_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., value_usd_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., priced_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., network_fee_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., network_fee_sampled_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., payable_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., conversion: _Optional[_Union[AutoWithdrawPreviewConversion, _Mapping]] = ...) -> None: ...
 
 class AutoWithdrawPreviewConversion(_message.Message):
-    __slots__ = ("payout_asset_id", "expected_amount_out_e18", "min_amount_out_e18", "price_impact_bps", "execution", "skip_reason")
+    __slots__ = ("payout_asset_id", "expected_amount_out_e18", "min_amount_out_e18", "price_impact_bps", "execution", "skip_reason", "sell_amount_e18")
     PAYOUT_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_AMOUNT_OUT_E18_FIELD_NUMBER: _ClassVar[int]
     MIN_AMOUNT_OUT_E18_FIELD_NUMBER: _ClassVar[int]
     PRICE_IMPACT_BPS_FIELD_NUMBER: _ClassVar[int]
     EXECUTION_FIELD_NUMBER: _ClassVar[int]
     SKIP_REASON_FIELD_NUMBER: _ClassVar[int]
+    SELL_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
     payout_asset_id: int
     expected_amount_out_e18: _u128_pb2.U128
     min_amount_out_e18: _u128_pb2.U128
     price_impact_bps: int
     execution: _swap_pb2.Execution
     skip_reason: str
-    def __init__(self, payout_asset_id: _Optional[int] = ..., expected_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., price_impact_bps: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., skip_reason: _Optional[str] = ...) -> None: ...
+    sell_amount_e18: _u128_pb2.U128
+    def __init__(self, payout_asset_id: _Optional[int] = ..., expected_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., min_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., price_impact_bps: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., skip_reason: _Optional[str] = ..., sell_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
 
-class PreviewAutoWithdrawRunResponse(_message.Message):
-    __slots__ = ("status", "next_run_at", "rule_version", "pause", "min_usd_value_e18", "assets", "computed_at")
+class AutoWithdrawRulePreview(_message.Message):
+    __slots__ = ("rule_id", "rule_version", "status", "next_run_at", "pause", "min_usd_value_e18", "assets")
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
+    RULE_VERSION_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     NEXT_RUN_AT_FIELD_NUMBER: _ClassVar[int]
-    RULE_VERSION_FIELD_NUMBER: _ClassVar[int]
     PAUSE_FIELD_NUMBER: _ClassVar[int]
     MIN_USD_VALUE_E18_FIELD_NUMBER: _ClassVar[int]
     ASSETS_FIELD_NUMBER: _ClassVar[int]
-    COMPUTED_AT_FIELD_NUMBER: _ClassVar[int]
+    rule_id: int
+    rule_version: int
     status: AutoWithdrawPreviewStatus
     next_run_at: _timestamp_pb2.Timestamp
-    rule_version: int
     pause: AutoWithdrawPause
     min_usd_value_e18: _u128_pb2.U128
     assets: _containers.RepeatedCompositeFieldContainer[AutoWithdrawPreviewAsset]
+    def __init__(self, rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., status: _Optional[_Union[AutoWithdrawPreviewStatus, str]] = ..., next_run_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause: _Optional[_Union[AutoWithdrawPause, _Mapping]] = ..., min_usd_value_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., assets: _Optional[_Iterable[_Union[AutoWithdrawPreviewAsset, _Mapping]]] = ...) -> None: ...
+
+class PreviewAutoWithdrawRunsResponse(_message.Message):
+    __slots__ = ("previews", "computed_at")
+    PREVIEWS_FIELD_NUMBER: _ClassVar[int]
+    COMPUTED_AT_FIELD_NUMBER: _ClassVar[int]
+    previews: _containers.RepeatedCompositeFieldContainer[AutoWithdrawRulePreview]
     computed_at: _timestamp_pb2.Timestamp
-    def __init__(self, status: _Optional[_Union[AutoWithdrawPreviewStatus, str]] = ..., next_run_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., rule_version: _Optional[int] = ..., pause: _Optional[_Union[AutoWithdrawPause, _Mapping]] = ..., min_usd_value_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., assets: _Optional[_Iterable[_Union[AutoWithdrawPreviewAsset, _Mapping]]] = ..., computed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, previews: _Optional[_Iterable[_Union[AutoWithdrawRulePreview, _Mapping]]] = ..., computed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...

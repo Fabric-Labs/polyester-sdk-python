@@ -81,6 +81,7 @@ _TRIGGER_EVENT_TYPE_LABELS: dict[int, str] = {
     triggers_pb2.EVENT_ACTIVATED: "activated",
     triggers_pb2.EVENT_ARMED: "armed",
     triggers_pb2.EVENT_FIRE_REFUSED: "fire_refused",
+    triggers_pb2.EVENT_EXIT_MODIFIED: "exit_modified",
 }
 _TRIGGER_EVENT_TYPE_FROM_LABEL: dict[str, int] = {
     "fired": triggers_pb2.EVENT_FIRED,
@@ -90,9 +91,11 @@ _TRIGGER_EVENT_TYPE_FROM_LABEL: dict[str, int] = {
     "activated": triggers_pb2.EVENT_ACTIVATED,
     "armed": triggers_pb2.EVENT_ARMED,
     "fire_refused": triggers_pb2.EVENT_FIRE_REFUSED,
+    "exit_modified": triggers_pb2.EVENT_EXIT_MODIFIED,
 }
 # Event types after which the trigger has ended. ``fire_refused`` is not one:
-# the trigger stays armed or running and fires again.
+# the trigger stays armed or running and fires again. Nor is ``exit_modified``:
+# the leg keeps its status.
 _TERMINAL_TRIGGER_EVENT_TYPES = frozenset({"canceled", "failed"})
 
 
@@ -126,7 +129,8 @@ def trigger_event_type_from_label(label: str) -> int:
     if key not in _TRIGGER_EVENT_TYPE_FROM_LABEL:
         raise PolyesterValidationError(
             f"invalid trigger event type {label!r}; "
-            "expected one of: fired, canceled, updated, failed, activated, armed, fire_refused"
+            "expected one of: fired, canceled, updated, failed, activated, armed, fire_refused, "
+            "exit_modified"
         )
     return _TRIGGER_EVENT_TYPE_FROM_LABEL[key]
 
@@ -134,8 +138,9 @@ def trigger_event_type_from_label(label: str) -> int:
 def is_terminal_trigger_event(event_type: str) -> bool:
     """Whether a trigger event type ends its trigger (``canceled``, ``failed``).
 
-    ``fire_refused`` and event types this SDK does not know return false: read
-    the trigger's ``status`` rather than inferring it from its last event.
+    ``fire_refused``, ``exit_modified`` and event types this SDK does not know
+    return false: read the trigger's ``status`` rather than inferring it from
+    its last event.
     """
     return event_type.strip().lower() in _TERMINAL_TRIGGER_EVENT_TYPES
 

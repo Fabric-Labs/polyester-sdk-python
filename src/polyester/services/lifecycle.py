@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from polyester.codecs.contract_limits import (
@@ -19,7 +20,8 @@ from polyester.codecs.decode.lifecycle import (
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.realtime_decode import decode_flow_detail_bytes, decode_flow_summary_bytes
-from polyester.codecs.scalars import exact_integer
+from polyester.codecs.scalars import aware_datetime, exact_integer
+from polyester.codecs.schema_text import schema_violation
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2, types_pb2
 from polyester.gen.chain.lifecycle.v1.lifecycle_read_connect import LifecycleReadServiceClient
@@ -51,6 +53,14 @@ ACCOUNT_FLOWS_MAX_FILTER_IDS = contract_repeated_items(
 FLOW_FILTER_MAX_VALUES = contract_repeated_items(
     lifecycle_read_pb2.ListAccountFlowsRequest, "flow_kinds"
 )[1]
+
+# The longest time range one flow list reads, from the contract: a longer one
+# is refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Without a start, the server
+# reads the 7 days before the end.
+FLOWS_MAX_RANGE = timedelta(days=31)
+_TIME_RANGE_TOO_LONG = "ERROR_CODE_TIME_RANGE_TOO_LONG"
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_ONE_MS = timedelta(milliseconds=1)
 
 # A lifecycle flow ID, as the contract's rule on GetFlowByIdRequest.flow_id
 # takes it (``flow_`` and base58, 6 to 64 characters).
@@ -193,6 +203,60 @@ def _flow_list_filters(
         request.scope = scope_enum
 
 
+# Each flow list's own rule refusing a start after its end.
+_ORDERED_RANGE_RULES: dict[type, str] = {
+    ListFlowsRequest: "chain_lifecycle.list_flows_ordered_time_range",
+    ListAccountFlowsRequest: "chain_lifecycle.list_account_flows_ordered_time_range",
+}
+
+
+def _epoch_ms(value: object, name: str, *, round_up: bool) -> int:
+    """``value``, an aware datetime, in whole milliseconds since the epoch,
+    rounded up or down. 0 would read as no bound, so the epoch and earlier
+    are refused."""
+    elapsed = aware_datetime(value, name) - _EPOCH
+    ms = elapsed // _ONE_MS + (1 if round_up and elapsed % _ONE_MS else 0)
+    if ms < 1:
+        raise PolyesterValidationError(f"{name} must be after 1970-01-01T00:00:00Z")
+    return ms
+
+
+def _flow_time_range(
+    request: lifecycle_read_pb2.ListFlowsRequest | lifecycle_read_pb2.ListAccountFlowsRequest,
+    start: datetime | None,
+    end: datetime | None,
+) -> int | None:
+    """Set ``start`` and ``end`` on a flow list, both inclusive: ``start``
+    rounded up and ``end`` down to the whole milliseconds the contract
+    counts, so the list reads nothing outside them. A start after its end is
+    refused with the request's own rule. Returns the range's length in
+    milliseconds when both are set, for :func:`_refuse_too_long_range`."""
+    start_ms = None if start is None else _epoch_ms(start, "start", round_up=True)
+    end_ms = None if end is None else _epoch_ms(end, "end", round_up=False)
+    if start_ms is not None and end_ms is not None and start_ms > end_ms:
+        violation = schema_violation(type(request), "", _ORDERED_RANGE_RULES[type(request)])
+        raise PolyesterValidationError(
+            "start must not be after end (in whole milliseconds, start rounded up and end down)",
+            violations=[violation],
+        )
+    if start_ms is not None:
+        request.start_ms = start_ms
+    if end_ms is not None:
+        request.end_ms = end_ms
+    return None if start_ms is None or end_ms is None else end_ms - start_ms
+
+
+def _refuse_too_long_range(length_ms: int | None) -> None:
+    """The server's refusal of a range longer than ``FLOWS_MAX_RANGE``, which
+    it checks after request validation."""
+    if length_ms is not None and length_ms > FLOWS_MAX_RANGE // _ONE_MS:
+        raise PolyesterValidationError(
+            "the range from start to end is longer than 31 days: ask for at most 31 days "
+            "per call, and step the range back to read older flows",
+            code=_TIME_RANGE_TOO_LONG,
+        )
+
+
 class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
     def __init__(
         self,
@@ -216,6 +280,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         participation: str | None = None,
         flow_kinds: Sequence[str] | None = None,
         flow_states: Sequence[str] | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> LifecycleFlowsList:
         """List the flows a chain transaction started, newest first unless
         ``reversed``. Public and unsigned.
@@ -232,8 +298,11 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         and states as for :meth:`list_account_flows`. A ``page_token`` is
         bound to the request it was returned for: keep the same account,
         participation, filters, scope and order; only ``limit`` may change.
+        ``start`` and ``end`` bound the time range as for
+        :meth:`list_account_flows`.
         """
         request = ListFlowsRequest(limit=validate_limit(limit, ListFlowsRequest))
+        range_ms = _flow_time_range(request, start, end)
         _flow_list_filters(
             request,
             page_token=page_token,
@@ -253,6 +322,7 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
                     "smart_account_address must be a 0x-prefixed 20-byte hex address"
                 )
             request.smart_account_address = smart_account_address
+        _refuse_too_long_range(range_ms)
 
         return await unary_public_decoded(
             self._transport,
@@ -279,6 +349,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         order_by: str | None = None,
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> LifecycleFlowsList:
         """List the signed-in account's own flows, newest first unless
         ``reversed``: the flows it owns and the transfers it receives,
@@ -309,10 +381,25 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         ``ACCOUNT_FLOWS_MAX_FILTER_IDS``, 100, unique positive IDs) and
         ``order_by`` (``"last_activity"``, the default, or
         ``"started_at"``). ``None`` or empty leaves a filter out.
+
+        ``start`` and ``end``, timezone-aware datetimes, bound the time range
+        the list reads, both inclusive, on the ``order_by`` time; every other
+        filter reads within it. Without ``start`` the server reads the 7 days
+        before the end, so an older flow is listed only by naming a range
+        that holds it. Without ``end`` the range ends now. A range is at most
+        ``FLOWS_MAX_RANGE`` (31 days): a longer one raises
+        :class:`PolyesterValidationError` with code
+        ``ERROR_CODE_TIME_RANGE_TOO_LONG`` before sending, and ``start``
+        alone more than 31 days ago is refused by the server with the same
+        code; step the range back to read older history. Both are sent in
+        whole milliseconds, ``start`` rounded up and ``end`` down; a
+        ``start`` after ``end``, a naive datetime, any other type, or a time
+        not after 1970 is refused before sending.
         """
         request = ListAccountFlowsRequest(
             limit=exact_integer(limit, "limit", min_value=0, max_value=ACCOUNT_FLOWS_MAX_LIMIT)
         )
+        range_ms = _flow_time_range(request, start, end)
         _flow_list_filters(
             request,
             page_token=page_token,
@@ -337,6 +424,7 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
+        _refuse_too_long_range(range_ms)
         return await unary_auth_decoded(
             self._transport,
             LifecycleReadServiceClient,
@@ -362,6 +450,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         order_by: str | None = None,
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> AsyncIterator[LifecycleFlowSummary]:
         """Every flow :meth:`list_account_flows` lists, fetching pages as
         needed with the same arguments."""
@@ -385,6 +475,8 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
                 order_by=order_by,
                 account=account,
                 sub_account_id=sub_account_id,
+                start=start,
+                end=end,
             )
             for flow in page.flows:
                 yield flow

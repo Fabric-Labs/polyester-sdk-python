@@ -9,6 +9,7 @@ from google.protobuf.message import DecodeError, Message
 from polyester.gen.ai.v1 import assistant_pb2
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts_pb2
 from polyester.gen.auth.v1 import auth_pb2, profile_pb2
+from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
@@ -66,6 +67,7 @@ SERVICE_ERROR_DETAILS: tuple[type[Message], ...] = (
     swap_pb2.ErrorDetail,
     quickswap_pb2.ErrorDetail,
     profile_pb2.ProfileErrorDetail,
+    lifecycle_read_pb2.ErrorDetail,
 )
 
 _ENUM_CODES = frozenset(

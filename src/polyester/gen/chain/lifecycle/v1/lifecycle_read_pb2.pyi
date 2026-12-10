@@ -46,6 +46,12 @@ class FlowParticipation(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PARTICIPATION_OWNER: _ClassVar[FlowParticipation]
     PARTICIPATION_RECIPIENT: _ClassVar[FlowParticipation]
 
+class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    ERROR_CODE_UNSPECIFIED: _ClassVar[ErrorCode]
+    ERROR_CODE_TIME_RANGE_TOO_LONG: _ClassVar[ErrorCode]
+    ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
+
 class FlowStep(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     FLOW_STEP_UNSPECIFIED: _ClassVar[FlowStep]
@@ -90,6 +96,9 @@ ORDER_BY_STARTED_AT: ListOrderBy
 PARTICIPATION_UNSPECIFIED: FlowParticipation
 PARTICIPATION_OWNER: FlowParticipation
 PARTICIPATION_RECIPIENT: FlowParticipation
+ERROR_CODE_UNSPECIFIED: ErrorCode
+ERROR_CODE_TIME_RANGE_TOO_LONG: ErrorCode
+ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
 FLOW_STEP_UNSPECIFIED: FlowStep
 FLOW_STEP_SOURCE: FlowStep
 FLOW_STEP_TRANSFER: FlowStep
@@ -136,7 +145,7 @@ class ListFlowsByTxRequest(_message.Message):
     def __init__(self, tx_hash: _Optional[str] = ..., lookup_kind: _Optional[_Union[TxLookupKind, str]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
 
 class ListFlowsRequest(_message.Message):
-    __slots__ = ("limit", "sort", "flow_kinds", "flow_states", "tx_ref", "scope", "smart_account_address", "polyester_chain_ids", "zipped_asset_ids", "unified_asset_ids", "page_token", "order_by", "participation")
+    __slots__ = ("limit", "sort", "flow_kinds", "flow_states", "tx_ref", "scope", "smart_account_address", "polyester_chain_ids", "zipped_asset_ids", "unified_asset_ids", "page_token", "order_by", "participation", "start_ms", "end_ms")
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     SORT_FIELD_NUMBER: _ClassVar[int]
     FLOW_KINDS_FIELD_NUMBER: _ClassVar[int]
@@ -150,6 +159,8 @@ class ListFlowsRequest(_message.Message):
     PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
     ORDER_BY_FIELD_NUMBER: _ClassVar[int]
     PARTICIPATION_FIELD_NUMBER: _ClassVar[int]
+    START_MS_FIELD_NUMBER: _ClassVar[int]
+    END_MS_FIELD_NUMBER: _ClassVar[int]
     limit: int
     sort: Sort
     flow_kinds: _containers.RepeatedScalarFieldContainer[_types_pb2.FlowKind]
@@ -163,7 +174,9 @@ class ListFlowsRequest(_message.Message):
     page_token: str
     order_by: ListOrderBy
     participation: FlowParticipation
-    def __init__(self, limit: _Optional[int] = ..., sort: _Optional[_Union[Sort, str]] = ..., flow_kinds: _Optional[_Iterable[_Union[_types_pb2.FlowKind, str]]] = ..., flow_states: _Optional[_Iterable[_Union[_types_pb2.FlowState, str]]] = ..., tx_ref: _Optional[str] = ..., scope: _Optional[_Union[ListScope, str]] = ..., smart_account_address: _Optional[str] = ..., polyester_chain_ids: _Optional[_Iterable[int]] = ..., zipped_asset_ids: _Optional[_Iterable[int]] = ..., unified_asset_ids: _Optional[_Iterable[int]] = ..., page_token: _Optional[str] = ..., order_by: _Optional[_Union[ListOrderBy, str]] = ..., participation: _Optional[_Union[FlowParticipation, str]] = ...) -> None: ...
+    start_ms: int
+    end_ms: int
+    def __init__(self, limit: _Optional[int] = ..., sort: _Optional[_Union[Sort, str]] = ..., flow_kinds: _Optional[_Iterable[_Union[_types_pb2.FlowKind, str]]] = ..., flow_states: _Optional[_Iterable[_Union[_types_pb2.FlowState, str]]] = ..., tx_ref: _Optional[str] = ..., scope: _Optional[_Union[ListScope, str]] = ..., smart_account_address: _Optional[str] = ..., polyester_chain_ids: _Optional[_Iterable[int]] = ..., zipped_asset_ids: _Optional[_Iterable[int]] = ..., unified_asset_ids: _Optional[_Iterable[int]] = ..., page_token: _Optional[str] = ..., order_by: _Optional[_Union[ListOrderBy, str]] = ..., participation: _Optional[_Union[FlowParticipation, str]] = ..., start_ms: _Optional[int] = ..., end_ms: _Optional[int] = ...) -> None: ...
 
 class ListFlowsResponse(_message.Message):
     __slots__ = ("flows", "next_page_token")
@@ -174,7 +187,7 @@ class ListFlowsResponse(_message.Message):
     def __init__(self, flows: _Optional[_Iterable[_Union[FlowSummaryView, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class ListAccountFlowsRequest(_message.Message):
-    __slots__ = ("subaccount_id", "limit", "sort", "flow_kinds", "flow_states", "tx_ref", "scope", "polyester_chain_ids", "zipped_asset_ids", "unified_asset_ids", "page_token", "order_by", "participation")
+    __slots__ = ("subaccount_id", "limit", "sort", "flow_kinds", "flow_states", "tx_ref", "scope", "polyester_chain_ids", "zipped_asset_ids", "unified_asset_ids", "page_token", "order_by", "participation", "start_ms", "end_ms")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     SORT_FIELD_NUMBER: _ClassVar[int]
@@ -188,6 +201,8 @@ class ListAccountFlowsRequest(_message.Message):
     PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
     ORDER_BY_FIELD_NUMBER: _ClassVar[int]
     PARTICIPATION_FIELD_NUMBER: _ClassVar[int]
+    START_MS_FIELD_NUMBER: _ClassVar[int]
+    END_MS_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     limit: int
     sort: Sort
@@ -201,7 +216,9 @@ class ListAccountFlowsRequest(_message.Message):
     page_token: str
     order_by: ListOrderBy
     participation: FlowParticipation
-    def __init__(self, subaccount_id: _Optional[int] = ..., limit: _Optional[int] = ..., sort: _Optional[_Union[Sort, str]] = ..., flow_kinds: _Optional[_Iterable[_Union[_types_pb2.FlowKind, str]]] = ..., flow_states: _Optional[_Iterable[_Union[_types_pb2.FlowState, str]]] = ..., tx_ref: _Optional[str] = ..., scope: _Optional[_Union[ListScope, str]] = ..., polyester_chain_ids: _Optional[_Iterable[int]] = ..., zipped_asset_ids: _Optional[_Iterable[int]] = ..., unified_asset_ids: _Optional[_Iterable[int]] = ..., page_token: _Optional[str] = ..., order_by: _Optional[_Union[ListOrderBy, str]] = ..., participation: _Optional[_Union[FlowParticipation, str]] = ...) -> None: ...
+    start_ms: int
+    end_ms: int
+    def __init__(self, subaccount_id: _Optional[int] = ..., limit: _Optional[int] = ..., sort: _Optional[_Union[Sort, str]] = ..., flow_kinds: _Optional[_Iterable[_Union[_types_pb2.FlowKind, str]]] = ..., flow_states: _Optional[_Iterable[_Union[_types_pb2.FlowState, str]]] = ..., tx_ref: _Optional[str] = ..., scope: _Optional[_Union[ListScope, str]] = ..., polyester_chain_ids: _Optional[_Iterable[int]] = ..., zipped_asset_ids: _Optional[_Iterable[int]] = ..., unified_asset_ids: _Optional[_Iterable[int]] = ..., page_token: _Optional[str] = ..., order_by: _Optional[_Union[ListOrderBy, str]] = ..., participation: _Optional[_Union[FlowParticipation, str]] = ..., start_ms: _Optional[int] = ..., end_ms: _Optional[int] = ...) -> None: ...
 
 class ListAccountFlowsResponse(_message.Message):
     __slots__ = ("flows", "next_page_token")
@@ -210,6 +227,12 @@ class ListAccountFlowsResponse(_message.Message):
     flows: _containers.RepeatedCompositeFieldContainer[FlowSummaryView]
     next_page_token: str
     def __init__(self, flows: _Optional[_Iterable[_Union[FlowSummaryView, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
+
+class ErrorDetail(_message.Message):
+    __slots__ = ("code",)
+    CODE_FIELD_NUMBER: _ClassVar[int]
+    code: ErrorCode
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...
 
 class GetAccountFlowRequest(_message.Message):
     __slots__ = ("subaccount_id", "flow_id")

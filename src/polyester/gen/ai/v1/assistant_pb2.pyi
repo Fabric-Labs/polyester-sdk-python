@@ -50,6 +50,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     UI_TOOL_ALREADY_RESOLVED: _ClassVar[ErrorCode]
     UI_TOOL_SESSION_MISMATCH: _ClassVar[ErrorCode]
     UI_TOOL_RESULT_TOO_LARGE: _ClassVar[ErrorCode]
+    PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
 
 class MessageRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -231,6 +232,7 @@ UI_TOOL_CALL_NOT_FOUND: ErrorCode
 UI_TOOL_ALREADY_RESOLVED: ErrorCode
 UI_TOOL_SESSION_MISMATCH: ErrorCode
 UI_TOOL_RESULT_TOO_LARGE: ErrorCode
+PAGE_TOKEN_INVALID: ErrorCode
 ROLE_UNSPECIFIED: MessageRole
 USER: MessageRole
 ASSISTANT: MessageRole

@@ -1727,3 +1727,34 @@ async def test_an_outcome_unknown_message_is_read_only_at_504(httpserver, status
         httpserver, MONEY_WRITES["orders"], status, body, content_type="application/problem+json"
     )
     _assert_definite(error, retryable=False)
+
+
+@pytest.mark.parametrize(
+    "procedure,field,rule",
+    [
+        ("orders.v1.OrdersService/CreateOrder", "order", "required"),
+        ("orders.v1.OrdersService/BatchCreateOrders", "items", "min_items"),
+    ],
+)
+async def test_rest_create_without_an_order_or_items_is_a_validation_error(
+    httpserver, procedure, field, rule
+):
+    # A REST create without an order, and a REST batch create without items,
+    # answer 400 VALIDATION_ERROR naming the field and rule: they read as the
+    # ConnectRPC answer, and as the SDK's own refusal of an empty batch.
+    error = await _answer(
+        httpserver,
+        procedure,
+        400,
+        {
+            "code": "VALIDATION_ERROR",
+            "status": 400,
+            "detail": "d",
+            "violations": [{"fieldPath": field, "ruleId": rule, "message": "m"}],
+        },
+        content_type="application/problem+json",
+    )
+    assert error.code == "ERROR_CODE_VALIDATION_ERROR"
+    assert [(v.field_path, v.rule_id) for v in error.violations] == [(field, rule)]
+    assert not is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)

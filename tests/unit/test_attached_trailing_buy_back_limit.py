@@ -134,10 +134,12 @@ def test_batch_create_applies_the_side_rule_per_item() -> None:
         quantity_scale=8,
     )
     assert proto.items[0].attached_risk.trailing_stop.limit_price_ticks == 105_000_000_000
-    with pytest.raises(PolyesterValidationError, match="required when the order sells"):
-        batch_create_orders_to_proto(
-            items=[item("sell", {"trailing_distance_bps": 100})], quantity_scale=8
-        )
+    # A sell's trailing stop without its limit is sent: the API rejects the
+    # item alone, and the other items go on.
+    proto = batch_create_orders_to_proto(
+        items=[item("sell", {"trailing_distance_bps": 100})], quantity_scale=8
+    )
+    assert proto.items[0].attached_risk.trailing_stop.limit_price_ticks == 0
 
 
 def test_modify_passes_the_limit_through() -> None:

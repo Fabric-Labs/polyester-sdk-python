@@ -70,11 +70,13 @@ ROWS: dict[str, tuple[Callable[[], Any], str, str, str]] = {
         "order.limit_gtc.price_ticks",
         "positive",
     ),
+    # A batch create item's price of 0 is sent, for the API to reject that item
+    # alone; its negative display, a signed decimal, is refused on every path.
     "batch_create precise_price_beside_negative_display": (
         _batch_item(price="0", display_qty="-0.00000001"),
-        "ERROR_CODE_BAD_PRICE",
-        "items[1].limit_gtc.price_ticks",
-        "positive",
+        "ERROR_CODE_VALIDATION_ERROR",
+        "items[1].limit_gtc.display_qty_scaled",
+        "non_negative",
     ),
     "negative display beside an unknown peg reference": (
         _order(display_qty="-1", peg={"reference": "nowhere"}),
@@ -99,12 +101,6 @@ ROWS: dict[str, tuple[Callable[[], Any], str, str, str]] = {
         _order(side=None),
         "ERROR_CODE_INVALID_SIDE",
         "order.side",
-        "required",
-    ),
-    "batch_create side_missing": (
-        _batch_item(side=None),
-        "ERROR_CODE_INVALID_SIDE",
-        "items[1].side",
         "required",
     ),
     "trailing_limit_negative": (

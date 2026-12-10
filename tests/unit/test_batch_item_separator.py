@@ -31,7 +31,7 @@ from polyester.codecs.orders import (
 from polyester.errors import PolyesterValidationError
 from polyester.models import ClientOrderId, OrderId
 from polyester.services.orders import AsyncOrdersService
-from tests.unit.support import CaptureUnary
+from tests.unit.support import CaptureUnary, batch_create_answer
 
 CREATE: dict[str, Any] = {
     "symbol": "BTC-USDT",
@@ -107,10 +107,10 @@ NO_FIELD: dict[str, tuple[Any, str, str | None]] = {
         "items[1]: unsupported create order argument(s): items[1].x",
         None,
     ),
-    "create attached leg without trigger price": (
-        _create({**CREATE, "attached_risk": {"take_profit": {}}}),
-        "items[1]: take_profit requires trigger_price",
-        "ERROR_CODE_TRIGGER_PRICE_INVALID",
+    "create post_only on a market order": (
+        _create({**CREATE, "order_type": "market", "price": None, "post_only": True}),
+        "items[1]: post_only is only valid for limit GTC or GTD orders",
+        "ERROR_CODE_POST_ONLY_LIMIT_ONLY",
     ),
     "replace new_client_order_id of another type": (
         _replace({**TARGET, "new_price": "1", "new_client_order_id": 5}),
@@ -187,11 +187,11 @@ WITH_FIELD: dict[str, tuple[Any, str, str | None, Paths]] = {
         "ERROR_CODE_QTY_STEP_SIZE",
         [("items[1].base_qty_scaled", "step_size")],
     ),
-    "create price of zero": (
-        _create({**CREATE, "price": "0"}),
-        "price must be positive",
-        "ERROR_CODE_BAD_PRICE",
-        [("items[1].limit_gtc.price_ticks", "positive")],
+    "create price past the tick": (
+        _create({**CREATE, "price": "100.0000000001"}),
+        "price supports at most 9 decimal places: 100.0000000001",
+        "ERROR_CODE_PRICE_TICK_SIZE",
+        [("items[1].limit_gtc.price_ticks", "tick_size")],
     ),
     "replace new_price of zero": (
         _replace({**TARGET, "new_price": "0"}),
@@ -270,11 +270,11 @@ def test_the_item_is_named_at_its_own_index(index: int) -> None:
     assert str(_refusal(_cancel({"key": OrderId(0)}, index))) == (
         f"items[{index}]: order_id must be a non-zero ID, not 0"
     )
-    refused = _refusal(_create({**CREATE, "price": "0"}, index))
+    refused = _refusal(_create({**CREATE, "price": "100.0000000001"}, index))
     assert _seen(refused) == (
-        "price must be positive",
-        "ERROR_CODE_BAD_PRICE",
-        [(f"items[{index}].limit_gtc.price_ticks", "positive")],
+        "price supports at most 9 decimal places: 100.0000000001",
+        "ERROR_CODE_PRICE_TICK_SIZE",
+        [(f"items[{index}].limit_gtc.price_ticks", "tick_size")],
     )
 
 
@@ -362,11 +362,12 @@ async def test_the_async_client_names_the_item_and_sends_nothing() -> None:
         "ERROR_CODE_UNKNOWN_SYMBOL",
         [],
     )
-    refused = await _service_refusal("batch_create", items=[CREATE, {**CREATE, "price": "0"}])
+    past = {**CREATE, "price": "100.0000000001"}
+    refused = await _service_refusal("batch_create", items=[CREATE, past])
     assert _seen(refused) == (
-        "price must be positive",
-        "ERROR_CODE_BAD_PRICE",
-        [("items[1].limit_gtc.price_ticks", "positive")],
+        "price supports at most 9 decimal places: 100.0000000001",
+        "ERROR_CODE_PRICE_TICK_SIZE",
+        [("items[1].limit_gtc.price_ticks", "tick_size")],
     )
     refused = await _service_refusal(
         "batch_replace", items=[REPLACE, {**TARGET, "new_price": "0"}], symbol="BTC-USDT"
@@ -442,41 +443,46 @@ def test_the_sync_client_names_the_item_and_sends_nothing() -> None:
     assert capture.calls == 0
 
 
-DUPLICATE = "batch_create has duplicate client_order_id 'c1'"
-
-
 def _with_id(client_order_id: str) -> dict[str, Any]:
     return {**CREATE, "client_order_id": client_order_id}
 
 
-@pytest.mark.parametrize(
-    ("ids", "index"),
-    [(["c1", "c1"], 1), (["c1", "c2", "c1"], 2), (["c0", "c1", "c2", "c1"], 3)],
-)
-def test_a_repeated_client_order_id_names_its_second_item(ids: list[str], index: int) -> None:
-    refused = _refusal(
-        lambda: batch_create_orders_to_proto(items=[_with_id(i) for i in ids], quantity_scale=8)
-    )
-    assert type(refused) is PolyesterValidationError
-    assert _seen(refused) == (f"items[{index}]: {DUPLICATE}", None, [])
+class _Sent:
+    """Answers each batch with one accepted result per item."""
+
+    def __init__(self) -> None:
+        self.requests: list[Any] = []
+
+    async def __call__(self, _t: Any, _c: Any, _call: Any, request: Any, decoder: Any) -> Any:
+        self.requests.append(request)
+        return decoder(batch_create_answer(request))
+
+
+# A repeated client_order_id is sent: the API rejects the later item alone,
+# with CONFLICT_DUPLICATE_CLIENT_ORDER_ID, and places the others.
+@pytest.mark.parametrize("ids", [["c1", "c1"], ["c1", "c2", "c1"], ["c0", "c1", "c2", "c1"]])
+def test_a_repeated_client_order_id_is_sent(ids: list[str]) -> None:
+    proto = batch_create_orders_to_proto(items=[_with_id(i) for i in ids], quantity_scale=8)
+    assert [item.client_order_id for item in proto.items] == ids
 
 
 @pytest.mark.asyncio
-async def test_the_async_client_names_a_repeated_client_order_id_s_item() -> None:
-    items = [_with_id("c1"), _with_id("c2"), _with_id("c1")]
-    refused = await _service_refusal("batch_create", items=items)
-    assert _seen(refused) == (f"items[2]: {DUPLICATE}", None, [])
+async def test_the_async_client_sends_a_repeated_client_order_id() -> None:
+    sent = _Sent()
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None)
+    with patch("polyester.services.orders.unary_auth_decoded", sent):
+        await service.batch_create(items=[_with_id("c1"), _with_id("c2"), _with_id("c1")])
+    [request] = sent.requests
+    assert [item.client_order_id for item in request.items] == ["c1", "c2", "c1"]
 
 
-def test_the_sync_client_names_a_repeated_client_order_id_s_item() -> None:
-    capture = CaptureUnary(None)
+def test_the_sync_client_sends_a_repeated_client_order_id() -> None:
+    sent = _Sent()
     with (
-        patch("polyester.services.orders.unary_auth_decoded", capture),
+        patch("polyester.services.orders.unary_auth_decoded", sent),
         Polyester(api_url="http://127.0.0.1:9", hydrate_catalogs=False) as client,
     ):
         client.catalogs.hydrate_spot_config(SPOT)
-        refused = _refusal(
-            lambda: client.orders.batch_create(items=[_with_id("c1"), _with_id("c1")])
-        )
-    assert capture.calls == 0
-    assert _seen(refused) == (f"items[1]: {DUPLICATE}", None, [])
+        client.orders.batch_create(items=[_with_id("c1"), _with_id("c1")])
+    [request] = sent.requests
+    assert [item.client_order_id for item in request.items] == ["c1", "c1"]

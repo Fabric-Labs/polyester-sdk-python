@@ -102,12 +102,6 @@ async def _refused(items: list[Any], **kwargs: Any) -> PolyesterValidationError:
             ["items[1].attached_risk.take_profit.trigger_price_ticks"],
         ),
         (
-            {"price": "0"},
-            "price must be positive",
-            "ERROR_CODE_BAD_PRICE",
-            ["items[1].limit_gtc.price_ticks"],
-        ),
-        (
             {"order_type": "market", "price": None, "market_client_ref_price": "-1"},
             "items[1]: market_client_ref_price must be positive",
             "ERROR_CODE_BAD_PRICE",
@@ -156,7 +150,7 @@ class _Refusal(PolyesterValidationError):
 @pytest.mark.asyncio
 async def test_the_item_refusal_keeps_its_class_and_code() -> None:
     own = _Refusal("qty is refused", code="ERROR_CODE_BAD_QTY")
-    with patch("polyester.services.orders.normalize_create_order_request", side_effect=own):
+    with patch("polyester.services.orders.normalize_batch_create_item", side_effect=own):
         refused = await _refused([{**GOOD}])
     assert type(refused) is _Refusal
     assert (str(refused), refused.code, refused.__cause__) == (

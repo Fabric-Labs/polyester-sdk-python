@@ -139,6 +139,8 @@ class BotRefusalCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AUTH_REFUSED: _ClassVar[BotRefusalCode]
     GATEWAY_RATE_LIMITED: _ClassVar[BotRefusalCode]
     NOT_SENT_NOT_ENABLED: _ClassVar[BotRefusalCode]
+    SHARE_BASIS_UNKNOWN: _ClassVar[BotRefusalCode]
+    SHARE_TOO_SMALL: _ClassVar[BotRefusalCode]
 
 class StopMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -290,6 +292,8 @@ AUTH_REPLAY_CAPACITY_EXHAUSTED: BotRefusalCode
 AUTH_REFUSED: BotRefusalCode
 GATEWAY_RATE_LIMITED: BotRefusalCode
 NOT_SENT_NOT_ENABLED: BotRefusalCode
+SHARE_BASIS_UNKNOWN: BotRefusalCode
+SHARE_TOO_SMALL: BotRefusalCode
 STOP_UNSPECIFIED: StopMode
 KEEP_ORDERS: StopMode
 CANCEL_ORDERS: StopMode

@@ -71,6 +71,16 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS: _ClassVar[ErrorCode]
     ERROR_CODE_WITHDRAWALS_PAUSED: _ClassVar[ErrorCode]
     ERROR_CODE_SPOT_TRADING_NOT_PERMITTED: _ClassVar[ErrorCode]
+    ERROR_CODE_AUTO_WITHDRAW_RULE_ID_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_AUTO_WITHDRAW_RULE_NOT_FOUND: _ClassVar[ErrorCode]
+    ERROR_CODE_AUTO_WITHDRAW_RULE_DELETED: _ClassVar[ErrorCode]
+    ERROR_CODE_AUTO_WITHDRAW_RULE_LIMIT_REACHED: _ClassVar[ErrorCode]
+    ERROR_CODE_AUTO_WITHDRAW_RULE_NAME_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_DUPLICATE_DESTINATION_ASSET: _ClassVar[ErrorCode]
+    ERROR_CODE_PAYOUT_MODE_REQUIRED: _ClassVar[ErrorCode]
+    ERROR_CODE_SWEEP_MAX_BELOW_MIN: _ClassVar[ErrorCode]
+    ERROR_CODE_CONVERSION_SOURCES_REQUIRED: _ClassVar[ErrorCode]
+    ERROR_CODE_CONVERSION_SOURCE_INVALID: _ClassVar[ErrorCode]
 
 class TradingWithdrawAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -149,6 +159,16 @@ ERROR_CODE_ROUTE_SUSPENDED: ErrorCode
 ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS: ErrorCode
 ERROR_CODE_WITHDRAWALS_PAUSED: ErrorCode
 ERROR_CODE_SPOT_TRADING_NOT_PERMITTED: ErrorCode
+ERROR_CODE_AUTO_WITHDRAW_RULE_ID_INVALID: ErrorCode
+ERROR_CODE_AUTO_WITHDRAW_RULE_NOT_FOUND: ErrorCode
+ERROR_CODE_AUTO_WITHDRAW_RULE_DELETED: ErrorCode
+ERROR_CODE_AUTO_WITHDRAW_RULE_LIMIT_REACHED: ErrorCode
+ERROR_CODE_AUTO_WITHDRAW_RULE_NAME_INVALID: ErrorCode
+ERROR_CODE_DUPLICATE_DESTINATION_ASSET: ErrorCode
+ERROR_CODE_PAYOUT_MODE_REQUIRED: ErrorCode
+ERROR_CODE_SWEEP_MAX_BELOW_MIN: ErrorCode
+ERROR_CODE_CONVERSION_SOURCES_REQUIRED: ErrorCode
+ERROR_CODE_CONVERSION_SOURCE_INVALID: ErrorCode
 ACTION_UNSPECIFIED: TradingWithdrawAction
 TO_FUNDING: TradingWithdrawAction
 TO_EXTERNAL_CHAIN: TradingWithdrawAction
@@ -178,16 +198,18 @@ class CreateWalletTradingWithdrawResponse(_message.Message):
     def __init__(self, intent_id: _Optional[str] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "field_path", "min_floor_e18", "payable_from")
+    __slots__ = ("code", "field_path", "min_floor_e18", "payable_from", "max_rules")
     CODE_FIELD_NUMBER: _ClassVar[int]
     FIELD_PATH_FIELD_NUMBER: _ClassVar[int]
     MIN_FLOOR_E18_FIELD_NUMBER: _ClassVar[int]
     PAYABLE_FROM_FIELD_NUMBER: _ClassVar[int]
+    MAX_RULES_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     field_path: str
     min_floor_e18: _u128_pb2.U128
     payable_from: _timestamp_pb2.Timestamp
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., field_path: _Optional[str] = ..., min_floor_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., payable_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    max_rules: int
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., field_path: _Optional[str] = ..., min_floor_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., payable_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., max_rules: _Optional[int] = ...) -> None: ...
 
 class TradingWithdrawIntentPayload(_message.Message):
     __slots__ = ("action", "asset_id", "destination_chain_id", "amount_e18", "deadline_ts_sec", "nonce", "destination_address", "idempotency_key")

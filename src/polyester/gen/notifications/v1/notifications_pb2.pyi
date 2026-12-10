@@ -5,8 +5,10 @@ from polyester.gen.auth.v1 import subaccounts_pb2 as _subaccounts_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
+from polyester.gen.orders.v1 import orders_pb2 as _orders_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
+from polyester.gen.strategies.v1 import strategies_pb2 as _strategies_pb2
 from polyester.gen.swap.quickswap.v1 import quickswap_broker_pb2 as _quickswap_broker_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
@@ -35,6 +37,9 @@ class NotificationType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AUTO_WITHDRAW_PAYOUT_FAILED: _ClassVar[NotificationType]
     AUTO_WITHDRAW_RULE_PAUSED: _ClassVar[NotificationType]
     AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE: _ClassVar[NotificationType]
+    BOT_ORDERS_REFUSED: _ClassVar[NotificationType]
+    BOT_ORDERS_RESUMED: _ClassVar[NotificationType]
+    BOT_PAUSED: _ClassVar[NotificationType]
 
 class NotificationCategory(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -42,6 +47,7 @@ class NotificationCategory(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ALERTS: _ClassVar[NotificationCategory]
     SECURITY: _ClassVar[NotificationCategory]
     AUTO_WITHDRAW: _ClassVar[NotificationCategory]
+    BOTS: _ClassVar[NotificationCategory]
 
 class ReadState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -126,10 +132,14 @@ AUTO_WITHDRAW_PAYOUT_SENT: NotificationType
 AUTO_WITHDRAW_PAYOUT_FAILED: NotificationType
 AUTO_WITHDRAW_RULE_PAUSED: NotificationType
 AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE: NotificationType
+BOT_ORDERS_REFUSED: NotificationType
+BOT_ORDERS_RESUMED: NotificationType
+BOT_PAUSED: NotificationType
 CATEGORY_UNSPECIFIED: NotificationCategory
 ALERTS: NotificationCategory
 SECURITY: NotificationCategory
 AUTO_WITHDRAW: NotificationCategory
+BOTS: NotificationCategory
 READ_STATE_UNSPECIFIED: ReadState
 UNREAD: ReadState
 READ: ReadState
@@ -185,7 +195,7 @@ class ErrorDetail(_message.Message):
     def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...
 
 class Notification(_message.Message):
-    __slots__ = ("notification_id", "type", "category", "title", "text", "created_at", "read_at", "price_alert", "telegram_approval", "broker_allowlist", "telegram_link", "admin_key_action", "auto_withdraw")
+    __slots__ = ("notification_id", "type", "category", "title", "text", "created_at", "read_at", "price_alert", "telegram_approval", "broker_allowlist", "telegram_link", "admin_key_action", "auto_withdraw", "bot")
     NOTIFICATION_ID_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
     CATEGORY_FIELD_NUMBER: _ClassVar[int]
@@ -199,6 +209,7 @@ class Notification(_message.Message):
     TELEGRAM_LINK_FIELD_NUMBER: _ClassVar[int]
     ADMIN_KEY_ACTION_FIELD_NUMBER: _ClassVar[int]
     AUTO_WITHDRAW_FIELD_NUMBER: _ClassVar[int]
+    BOT_FIELD_NUMBER: _ClassVar[int]
     notification_id: int
     type: NotificationType
     category: NotificationCategory
@@ -212,7 +223,8 @@ class Notification(_message.Message):
     telegram_link: TelegramLinkNotice
     admin_key_action: AdminKeyActionNotice
     auto_withdraw: AutoWithdrawNotice
-    def __init__(self, notification_id: _Optional[int] = ..., type: _Optional[_Union[NotificationType, str]] = ..., category: _Optional[_Union[NotificationCategory, str]] = ..., title: _Optional[str] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., read_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., price_alert: _Optional[_Union[PriceAlertNotice, _Mapping]] = ..., telegram_approval: _Optional[_Union[TelegramApprovalNotice, _Mapping]] = ..., broker_allowlist: _Optional[_Union[BrokerAllowlistNotice, _Mapping]] = ..., telegram_link: _Optional[_Union[TelegramLinkNotice, _Mapping]] = ..., admin_key_action: _Optional[_Union[AdminKeyActionNotice, _Mapping]] = ..., auto_withdraw: _Optional[_Union[AutoWithdrawNotice, _Mapping]] = ...) -> None: ...
+    bot: BotNotice
+    def __init__(self, notification_id: _Optional[int] = ..., type: _Optional[_Union[NotificationType, str]] = ..., category: _Optional[_Union[NotificationCategory, str]] = ..., title: _Optional[str] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., read_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., price_alert: _Optional[_Union[PriceAlertNotice, _Mapping]] = ..., telegram_approval: _Optional[_Union[TelegramApprovalNotice, _Mapping]] = ..., broker_allowlist: _Optional[_Union[BrokerAllowlistNotice, _Mapping]] = ..., telegram_link: _Optional[_Union[TelegramLinkNotice, _Mapping]] = ..., admin_key_action: _Optional[_Union[AdminKeyActionNotice, _Mapping]] = ..., auto_withdraw: _Optional[_Union[AutoWithdrawNotice, _Mapping]] = ..., bot: _Optional[_Union[BotNotice, _Mapping]] = ...) -> None: ...
 
 class PriceAlertNotice(_message.Message):
     __slots__ = ("alert_id", "symbol_id", "direction", "price_source", "price_ticks", "triggered_price_ticks", "triggered_at")
@@ -371,6 +383,44 @@ class AdminKeyActionNotice(_message.Message):
     ip_allowlist_added_not_shown: int
     ip_allowlist_removed_not_shown: int
     def __init__(self, admin_key_id: _Optional[str] = ..., action: _Optional[_Union[AdminKeyAction, str]] = ..., key_id: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., policy_id: _Optional[int] = ..., source_ip: _Optional[str] = ..., changed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., admin_key_label: _Optional[str] = ..., key_label: _Optional[str] = ..., subaccount_label: _Optional[str] = ..., policy_name: _Optional[str] = ..., previous_policy_name: _Optional[str] = ..., api_key_changes: _Optional[_Union[_subaccounts_pb2.ActivityApiKeyDetails, _Mapping]] = ..., policy_changes: _Optional[_Union[_subaccounts_pb2.ActivityPolicyDetails, _Mapping]] = ..., ip_allowlist_added_not_shown: _Optional[int] = ..., ip_allowlist_removed_not_shown: _Optional[int] = ...) -> None: ...
+
+class BotNotice(_message.Message):
+    __slots__ = ("bot_id", "bot_name", "subaccount_id", "refusals", "continuing", "resumed_at", "pause_reason", "paused_at")
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    BOT_NAME_FIELD_NUMBER: _ClassVar[int]
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    REFUSALS_FIELD_NUMBER: _ClassVar[int]
+    CONTINUING_FIELD_NUMBER: _ClassVar[int]
+    RESUMED_AT_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_REASON_FIELD_NUMBER: _ClassVar[int]
+    PAUSED_AT_FIELD_NUMBER: _ClassVar[int]
+    bot_id: int
+    bot_name: str
+    subaccount_id: int
+    refusals: BotNoticeRefusals
+    continuing: bool
+    resumed_at: _timestamp_pb2.Timestamp
+    pause_reason: _strategies_pb2.Bot.PauseReason
+    paused_at: _timestamp_pb2.Timestamp
+    def __init__(self, bot_id: _Optional[int] = ..., bot_name: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., refusals: _Optional[_Union[BotNoticeRefusals, _Mapping]] = ..., continuing: _Optional[bool] = ..., resumed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause_reason: _Optional[_Union[_strategies_pb2.Bot.PauseReason, str]] = ..., paused_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class BotNoticeRefusals(_message.Message):
+    __slots__ = ("refused_orders", "since", "latest_code", "latest_exchange_code", "latest_symbol_id", "latest_symbol", "latest_at")
+    REFUSED_ORDERS_FIELD_NUMBER: _ClassVar[int]
+    SINCE_FIELD_NUMBER: _ClassVar[int]
+    LATEST_CODE_FIELD_NUMBER: _ClassVar[int]
+    LATEST_EXCHANGE_CODE_FIELD_NUMBER: _ClassVar[int]
+    LATEST_SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    LATEST_SYMBOL_FIELD_NUMBER: _ClassVar[int]
+    LATEST_AT_FIELD_NUMBER: _ClassVar[int]
+    refused_orders: int
+    since: _timestamp_pb2.Timestamp
+    latest_code: _strategies_pb2.BotRefusalCode
+    latest_exchange_code: _orders_pb2.ErrorCode
+    latest_symbol_id: int
+    latest_symbol: str
+    latest_at: _timestamp_pb2.Timestamp
+    def __init__(self, refused_orders: _Optional[int] = ..., since: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., latest_code: _Optional[_Union[_strategies_pb2.BotRefusalCode, str]] = ..., latest_exchange_code: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., latest_symbol_id: _Optional[int] = ..., latest_symbol: _Optional[str] = ..., latest_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class ListNotificationsRequest(_message.Message):
     __slots__ = ("categories", "read_state", "start_time", "end_time", "limit", "page_token")

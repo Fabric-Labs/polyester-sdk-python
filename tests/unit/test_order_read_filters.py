@@ -16,7 +16,7 @@ import pytest
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.refusal_codes import INVALID_SIDE
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterCatalogHydrationError, PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.services.orders import AsyncOrdersService
 from polyester.services.trades import AsyncTradesService
@@ -166,3 +166,47 @@ async def test_markets_are_read_once_and_stop_at_the_101st_distinct() -> None:
     assert "at most 100 markets" in str(error.value)
     assert read == 101
     assert capture.calls == 0
+
+
+class _NoBool:
+    """An iterable without a plain truth value, as a numpy array has."""
+
+    def __init__(self, *items: object) -> None:
+        self._items = items
+
+    def __iter__(self):
+        return iter(self._items)
+
+    def __bool__(self) -> bool:
+        raise ValueError("the truth value of an array is ambiguous")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", [_open, _history])
+async def test_a_market_list_is_read_by_iteration_never_by_truth_value(read) -> None:
+    capture, call, module = read()
+    with patch(f"{module}.unary_auth_decoded", capture):
+        await call(symbol_ids=_NoBool(1, 7))
+        assert list(capture.request.symbol_id) == [1, 7]
+        await call(symbols=_NoBool("BTC-USDT"))
+        assert list(capture.request.symbol_id) == [1]
+        with pytest.raises(PolyesterValidationError):
+            await call(symbol_ids=_NoBool(0))
+    assert capture.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_an_empty_name_list_sends_no_filter_without_waiting_for_the_catalogs() -> None:
+    async def failed_load() -> None:
+        raise PolyesterCatalogHydrationError("spot config unavailable")
+
+    capture = CaptureUnary(orders_read_pb2.GetOpenOrdersResponse())
+    service = AsyncOrdersService(MagicMock(), _catalogs(), None, wait_for_catalogs=failed_load)
+    with patch("polyester.services.orders.unary_auth_decoded", capture):
+        await service.list_open(symbols=[])
+        assert capture.calls == 1
+        assert list(capture.request.symbol_id) == []
+        # A name still needs the catalogs.
+        with pytest.raises(PolyesterCatalogHydrationError):
+            await service.list_open(symbols=["BTC-USDT"])
+    assert capture.calls == 1

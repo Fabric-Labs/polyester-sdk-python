@@ -347,26 +347,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                 )
         if symbols is not None and symbol_ids is not None:
             raise PolyesterValidationError(f"{label} accepts symbols or symbol_ids, not both")
-        if symbols is not None:
-            await self._ensure_catalogs()
-
-            def by_name(index: int, value: object) -> int:
-                if not isinstance(value, str) or not value.strip():
-                    raise PolyesterValidationError(
-                        f"{label} symbols[{index}] must not be blank; "
-                        "leave symbols out to match every market"
-                    )
-                return resolve_symbol_id(
-                    self._catalogs, symbol=value.strip(), symbol_id=None, label=f"{label} symbols"
-                )
-
-            names = cast(Iterable[object], symbols)
-            markets: Iterable[int] = (by_name(index, value) for index, value in enumerate(names))
-        else:
-            ids = cast(Iterable[object], symbol_ids or ())
-            markets = (market_id(value, f"{label} symbol_ids") for value in ids)
         unique: dict[int, None] = {}
-        for value in markets:
+
+        def add(value: int) -> None:
             if value == 0:
                 raise validation_refusal(
                     f"{label} symbol_ids must be positive",
@@ -375,7 +358,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     request=request,
                 )
             if value in unique:
-                continue
+                return
             if len(unique) == MAX_READ_MARKETS:
                 raise validation_refusal(
                     f"{label} accepts at most {MAX_READ_MARKETS} markets",
@@ -384,6 +367,33 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     request=request,
                 )
             unique[value] = None
+
+        # Lists are only iterated, never tested for truth: an array-like with
+        # no plain truth value reads as its items.
+        if symbols is not None:
+            loaded = False
+            for index, value in enumerate(cast(Iterable[object], symbols)):
+                if not isinstance(value, str) or not value.strip():
+                    raise PolyesterValidationError(
+                        f"{label} symbols[{index}] must not be blank; "
+                        "leave symbols out to match every market"
+                    )
+                # The catalogs are awaited for the first name only: an empty
+                # list resolves nothing and sends no filter.
+                if not loaded:
+                    await self._ensure_catalogs()
+                    loaded = True
+                add(
+                    resolve_symbol_id(
+                        self._catalogs,
+                        symbol=value.strip(),
+                        symbol_id=None,
+                        label=f"{label} symbols",
+                    )
+                )
+        elif symbol_ids is not None:
+            for value in cast(Iterable[object], symbol_ids):
+                add(market_id(value, f"{label} symbol_ids"))
         return list(unique)
 
     async def list_history(

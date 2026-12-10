@@ -28,7 +28,7 @@ Requires **Python 3.11+**.
 | API keys (list/get/subscribe/local keypair generation) | Yes |
 | Subaccounts (list/get/members/invites/activity/subscribe) | Yes |
 | Address book (list/view/subscribe/create/update) | Yes |
-| Policies (realtime subscribe) | Yes |
+| Policies (list/get/subscribe) | Yes |
 | Guard signer | Yes |
 | VIP tiers + status | Yes |
 | Spot fee rates | Yes |
@@ -436,9 +436,12 @@ read `os.environ`.
 permission on its API-key policy, granted from an interactive session. Each
 grants exactly its reads: `READ_API_KEYS` (`api_keys.list`, `api_keys.get`),
 `READ_VIP_STATUS` (`vip.get_vip_status`), `READ_SOCIAL_VERIFICATION`
-(`social_verification.get`, link status only) and `READ_WITHDRAW_VALIDATION`
-(`trading_withdraws.validate_destination`). `READ_API_POLICIES`,
-`READ_SUBACCOUNT_POLICIES`, `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
+(`social_verification.get`, link status only), `READ_WITHDRAW_VALIDATION`
+(`trading_withdraws.validate_destination`), `READ_API_POLICIES`
+(`policies.list_api_policies`, `policies.get_api_policy`,
+`policies.subscribe_api_policies`) and `READ_SUBACCOUNT_POLICIES`
+(`policies.list_subaccount_policies`, `policies.get_subaccount_policy`,
+`policies.subscribe_subaccount_policies`). `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
 `READ_ACCOUNT_DIRECTORY`, `READ_CHECKPOINTS`, `READ_REWARDS` and
 `READ_NOTIFICATIONS` (notification reads, on a key scoped to the main account)
 open calls this SDK does not wrap yet. `READ_DAILY_CLAIMS`
@@ -3573,7 +3576,15 @@ with Polyester(
 Realtime subscriptions are available via `subscribe_sync` helpers on the sync
 client. Private API-key policy snapshots use
 `client.policies.subscribe_api_policies_sync(...)` (async:
-`await client.policies.subscribe_api_policies(...)`).
+`await client.policies.subscribe_api_policies(...)`). To load the current
+policies at start-up, or again after a gap in either stream, read them:
+`client.policies.list_api_policies()` and `get_api_policy(policy_id=...)`
+(optionally for a `key_id`), `list_subaccount_policies()` and
+`get_subaccount_policy(policy_id=...)` (for the call's sub-account, as other
+reads take it: `account` or `sub_account_id`, else the client's default). Each
+returns the same `ApiPolicy` / `SubaccountPolicy` models the subscriptions
+deliver; the lists come as `ApiPoliciesList` / `SubaccountPoliciesList`
+(`.policies`), unpaged.
 
 A sync call ends when its async call ends. The sync client adds no deadline of
 its own: the configured `timeout` and a method's own `timeout` bound each call,

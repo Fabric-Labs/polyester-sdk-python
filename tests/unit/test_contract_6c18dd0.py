@@ -365,6 +365,13 @@ _BATCH_FAILURES = [
     ),
     ("problem-service-unavailable", 503, lambda: _problem(503, "SERVICE_UNAVAILABLE")),
     ("problem-account-shard", 503, lambda: _problem(503, "ACCOUNT_SHARD_UNAVAILABLE")),
+    # A retry under a key whose batch's outcome cannot be returned yet: a
+    # read of the batch retries it, but a create proves nothing.
+    (
+        "typed-batch-outcome-unavailable",
+        503,
+        lambda: _connect(503, [_service("ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE")]),
+    ),
     ("typed-504", 504, lambda: _connect(504, [_service()])),
     ("typed-502", 502, lambda: _connect(502, [_service()])),
     ("problem-504", 504, lambda: _problem(504, "SERVICE_UNAVAILABLE")),

@@ -409,6 +409,11 @@ def order_from_proto(
         leaves_qty=qty(msg.leaves_qty_scaled, "Order.leaves_qty_scaled"),
         display_qty=qty(msg.display_qty_scaled, "Order.display_qty_scaled"),
         hidden_qty=qty(msg.hidden_qty_scaled, "Order.hidden_qty_scaled"),
+        stp_reduced_quantity=(
+            qty(msg.stp_reduced_quantity, "Order.stp_reduced_quantity")
+            if msg.HasField("stp_reduced_quantity")
+            else None
+        ),
         price=_price(msg.price_ticks, symbol=symbol) if msg.price_ticks else None,
         avg_px=_price(msg.avg_price_ticks, symbol=symbol) if msg.avg_price_ticks else None,
         created_ts_ns=ts_ns_string_from_response(
@@ -548,6 +553,14 @@ def user_trade_from_proto(
             order_lineage_from_proto(msg.lineage)
             if "lineage" in msg.DESCRIPTOR.fields_by_name and msg.HasField("lineage")
             else None
+        ),
+        integrator_id=(
+            format_uint64_id(msg.integrator_id) if msg.HasField("integrator_id") else ""
+        ),
+        integrator_fee_amount_e18=(
+            u128_from_proto(msg.integrator_fee_amount_e18)
+            if msg.HasField("integrator_fee_amount_e18")
+            else "0"
         ),
     )
 

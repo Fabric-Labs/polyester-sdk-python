@@ -28,7 +28,7 @@ Requires **Python 3.11+**.
 | API keys (list/get/subscribe/local keypair generation) | Yes |
 | Subaccounts (list/get/members/invites/activity/subscribe) | Yes |
 | Address book (list/view/subscribe/create/update) | Yes |
-| Policies (realtime subscribe) | Yes |
+| Policies (list/get/subscribe) | Yes |
 | Guard signer | Yes |
 | VIP tiers + status | Yes |
 | Spot fee rates | Yes |
@@ -436,9 +436,12 @@ read `os.environ`.
 permission on its API-key policy, granted from an interactive session. Each
 grants exactly its reads: `READ_API_KEYS` (`api_keys.list`, `api_keys.get`),
 `READ_VIP_STATUS` (`vip.get_vip_status`), `READ_SOCIAL_VERIFICATION`
-(`social_verification.get`, link status only) and `READ_WITHDRAW_VALIDATION`
-(`trading_withdraws.validate_destination`). `READ_API_POLICIES`,
-`READ_SUBACCOUNT_POLICIES`, `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
+(`social_verification.get`, link status only), `READ_WITHDRAW_VALIDATION`
+(`trading_withdraws.validate_destination`), `READ_API_POLICIES`
+(`policies.list_api_policies`, `policies.get_api_policy`,
+`policies.subscribe_api_policies`) and `READ_SUBACCOUNT_POLICIES`
+(`policies.list_subaccount_policies`, `policies.get_subaccount_policy`,
+`policies.subscribe_subaccount_policies`). `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
 `READ_ACCOUNT_DIRECTORY`, `READ_CHECKPOINTS`, `READ_REWARDS` and
 `READ_NOTIFICATIONS` (notification reads, on a key scoped to the main account)
 open calls this SDK does not wrap yet. `READ_DAILY_CLAIMS`
@@ -560,10 +563,11 @@ item and `BatchReplaceAdmissionItem.existing_order_id` on a batch replace item
 whose new client order ID is held (empty otherwise).
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
 `-`. The prefix `trg:` (lower case, exactly) is reserved for the orders a
-trigger places (`trg:<n>:<child_seq>`, an opaque name): `create`, `preview`
-and `batch_create` refuse a client order ID that starts with it with
+trigger places (`trg:<n>:<child_seq>`, an opaque name): `create` and
+`preview` refuse a client order ID that starts with it with
 `PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, the code
 the API answers) before sending; `TRG:1` or `xtrg:1` are not refused. A
+`batch_create` item's is sent, and the API rejects that item alone. A
 modify's or batch replace's `new_client_order_id` is sent as given and left to
 the API, since an order a trigger placed may keep its own `trg:` name when it
 is modified. Get, cancel or modify a trigger's child by its `trg:` name as by
@@ -573,7 +577,36 @@ most 50, and refuse an item field they don't support. `batch_create`
 admits or rejects each item on its own: a batch is never all-or-nothing, so
 one rejected item does not stop the others from being placed. Read each item's
 outcome in `results` (`status` `"accepted"` with `order_id`, or `"rejected"`
-with `code`). `batch_create`
+with `code`).
+
+A `batch_create` item's own mistake that the API answers on the item is sent
+as given, not refused before sending: the item's result is `"rejected"` with
+the API's `code` and, when the API names a field, its violation at
+`order.<field>`, and the valid items are placed. A refusal that names no field
+(a duplicate or `trg:` client order ID, a sell's 10000 bps market slippage cap,
+a `mark` trigger price source, a trailing stop's 10000 bps slippage cap) leaves
+`violations` empty. That covers a `symbol_id` of 0 with its base quantity given
+scaled (`Quantity.from_scaled`); a missing side, sizing or `order_type`; a
+quantity or price that is not positive; quote sizing on the wrong side or on a
+resting limit order; a base fee on a sell; a client order ID's format, length
+or `trg:` prefix, or one an earlier item uses (the API rejects the later item);
+a GTD expiry that is missing or out of range; a peg the order can't take; a
+slippage cap out of range; and the attached-risk mistakes the API refuses. What
+can't reach the API as an item is still refused before sending, naming the
+item: an unknown label or a wrong type, two values of one oneof, a decimal that
+does not parse (a signed one included) or is finer than its scale, a value past
+its wire type, a field the item's execution has no place for (any execution
+field without an `order_type` included), a peg without a reference, a leg
+without its trigger price or a limit child without its price, an attached risk
+with no leg, an activation price of 0, a trailing stop maximum of 0 on a sell
+parent or without a side (the wire reads 0 as none; a buy parent's 0 is sent as
+no maximum, which the API accepts), a `display_qty` that is not positive, an unknown symbol or a symbol
+name with `symbol_id` 0, an item with no market, and a decimal or quote amount
+on an item whose `symbol_id` is 0. A `market_client_ref_price` that is not
+positive keeps its `ERROR_CODE_BAD_PRICE` refusal, as on a single create.
+`batch_replace` sends a trailing stop with no distance or with a
+`max_slippage_bps` of 10000, and a `mark` trigger price source, the same way.
+`batch_create`
 always sends `request_id` (the caller's value, exactly as given, or a
 generated `batch-create-*` key);
 that batch-level id is the idempotency boundary, so per-item `client_order_id`
@@ -794,7 +827,8 @@ each accepted batch item echo `submitted_quote_proceeds_scaled` (and
 such a sell, an `attached_risk` naming no leg included, raises
 `PolyesterValidationError` before sending, as the API refuses it:
 `ERROR_CODE_VALIDATION_ERROR` with the violation `order.quote_proceeds_scaled`
-(rule `no_attached_risk`, `items[i].quote_proceeds_scaled` on a batch item).
+(rule `no_attached_risk`). A batch create item with both is sent as given, and
+the API rejects that item alone.
 
 ```python
 result = await client.orders.create(
@@ -3577,7 +3611,15 @@ with Polyester(
 Realtime subscriptions are available via `subscribe_sync` helpers on the sync
 client. Private API-key policy snapshots use
 `client.policies.subscribe_api_policies_sync(...)` (async:
-`await client.policies.subscribe_api_policies(...)`).
+`await client.policies.subscribe_api_policies(...)`). To load the current
+policies at start-up, or again after a gap in either stream, read them:
+`client.policies.list_api_policies()` and `get_api_policy(policy_id=...)`
+(optionally for a `key_id`), `list_subaccount_policies()` and
+`get_subaccount_policy(policy_id=...)` (for the call's sub-account, as other
+reads take it: `account` or `sub_account_id`, else the client's default). Each
+returns the same `ApiPolicy` / `SubaccountPolicy` models the subscriptions
+deliver; the lists come as `ApiPoliciesList` / `SubaccountPoliciesList`
+(`.policies`), unpaged.
 
 A sync call ends when its async call ends. The sync client adds no deadline of
 its own: the configured `timeout` and a method's own `timeout` bound each call,

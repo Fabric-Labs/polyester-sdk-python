@@ -323,7 +323,6 @@ def _side_encoders(side: str) -> list[Any]:
     return [
         lambda s: risk_policy_from_dict({"trailing_stop": s}, symbol="BTC-USDT", side=side),
         lambda s: _create(side, s),
-        lambda s: _batch_create(side, s),
     ]
 
 
@@ -334,10 +333,20 @@ def _assert_rule(error: PolyesterValidationError, code: str, rule_id: str) -> No
     assert violation.rule_id == rule_id
 
 
-# Batch create checks a maximum as create does.
+# A batch create item's negative maximum in ticks is sent as given: the API
+# applies the side rule to that item alone, and the other items go on. A
+# maximum of 0, which the wire reads as none, and a signed decimal, which is
+# malformed, keep the codes a single create refuses them with.
 @pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
-def test_batch_create_codes_a_maximum_that_is_not_positive_by_side(maximum: dict[str, Any]) -> None:
+def test_batch_create_sends_only_a_negative_maximum_in_ticks(maximum: dict[str, Any]) -> None:
     stop = {"trailing_distance_bps": 100, **maximum}
+    [value] = maximum.values()
+    in_ticks = "limit_price" not in maximum
+    if in_ticks and int(value) < 0:
+        for side in ("sell", "buy"):
+            sent = _batch_create(side, stop).items[0].attached_risk.trailing_stop
+            assert sent.limit_price_ticks == int(value)
+        return
     sell = _refusal(lambda s: _batch_create("sell", s), stop, "must be positive")
     if maximum in NEGATIVE:
         _assert_rule(sell, "ERROR_CODE_BAD_PRICE", "positive")
@@ -345,6 +354,12 @@ def test_batch_create_codes_a_maximum_that_is_not_positive_by_side(maximum: dict
         _assert_rule(buy, "ERROR_CODE_BAD_PRICE", "positive")
         return
     _assert_rule(sell, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT", "buy_required")
+    signed = isinstance(value, str | Decimal) and str(value).strip().startswith("-")
+    if not signed and (in_ticks or isinstance(value, str | Decimal | Price)):
+        # On a buy parent a maximum of 0 is no maximum, as the API reads it.
+        sent = _batch_create("buy", stop).items[0].attached_risk.trailing_stop
+        assert sent.limit_price_ticks == 0
+        return
     buy = _refusal(lambda s: _batch_create("buy", s), stop, "unset when the order buys")
     _assert_rule(buy, "ERROR_CODE_BAD_PRICE", "sell_unset")
 

@@ -3,9 +3,11 @@
 A SELL sized by ``quote_proceeds`` cannot carry ``attached_risk``, and an
 iceberg's ``display_qty`` cannot be negative, whatever form it is given in.
 Each is refused before sending with ``ERROR_CODE_VALIDATION_ERROR`` and the
-field violation the server names, on ``orders.create``, in ``polyester.pure``
-and on each ``orders.batch_create`` item (``items[i].``), at the place the
-server checks it among the order's other fields.
+field violation the server names, on ``orders.create`` and in ``polyester.pure``,
+at the place the server checks it among the order's other fields. A negative
+display is refused on each ``orders.batch_create`` item too (``items[i].``); a
+batch item with quote proceeds and attached risk is sent, and the API rejects
+that item alone.
 """
 
 from __future__ import annotations
@@ -216,17 +218,12 @@ def test_polyester_pure_refuses_both_with_the_code_and_violation() -> None:
     ("item", "message", "violations"),
     [
         (
-            {**PROCEEDS, "attached_risk": STOP_LOSS},
-            NO_RISK,
-            [("items[1].quote_proceeds_scaled", "no_attached_risk")],
-        ),
-        (
             {**LIMIT, "display_qty": "-1"},
             NON_NEGATIVE,
             [("items[1].limit_gtc.display_qty_scaled", "non_negative")],
         ),
     ],
-    ids=["quote_proceeds_with_risk", "negative_display_qty"],
+    ids=["negative_display_qty"],
 )
 def test_a_batch_create_item_is_refused_under_its_index(
     item: dict[str, Any], message: str, violations: list[tuple[str, str]]

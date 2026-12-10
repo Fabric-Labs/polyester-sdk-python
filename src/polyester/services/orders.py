@@ -41,6 +41,7 @@ from polyester.codecs.orders import (
     empty_batch_refusal,
     modify_order_to_proto,
     modify_result_request_id,
+    normalize_batch_create_item,
     normalize_create_order_request,
     parse_optional_subaccount_id,
     preview_order_to_proto,
@@ -1192,6 +1193,22 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``accepted_count`` and ``rejected_count`` total them. There is no
         option to make a batch all-or-nothing.
 
+        An item's own mistake that the API answers on the item is sent as
+        given, not refused: the item's result is ``"rejected"`` with the
+        API's ``code`` and, when the API names a field, its violation. That
+        covers a ``symbol_id`` of 0 with its base quantity given scaled, a
+        missing side, sizing or order type, an amount or price that is not
+        positive, quote sizing on the wrong side or a resting limit order, a
+        base fee on a sell, a client order ID's format or ``trg:`` prefix or
+        one an earlier item uses (the API rejects the later item), a GTD
+        expiry missing or out of range, a peg the order can't take, a
+        slippage cap out of range and the attached-risk mistakes the API
+        refuses. What can't reach the API as an item, such as a field the
+        item's execution has no place for, a malformed or signed decimal, or
+        a value the wire would read as none (an attached risk with no leg, an
+        activation price of 0, a sell's trailing maximum of 0), is still refused before
+        sending.
+
         ``request_id`` is the batch's idempotency key, sent exactly as given:
         one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or
         padded one included, raises :class:`PolyesterValidationError` before
@@ -1207,10 +1224,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         or ``items[i].limit_gtc.price_ticks`` where a single order's refusal
         reads ``order.``. One that names no field reads
         ``items[i]: <message>``, with the Go SDK's separator
-        (``items[i]: side must be 'buy' or 'sell'``), and so does a repeated
-        ``client_order_id``, on its second item. The error's class and code
-        are those of the item's own refusal. A refusal of the whole request
-        (its size, ``request_id`` or ``sub_account_id``) names no item.
+        (``items[i]: side must be 'buy' or 'sell'``). The error's class and
+        code are those of the item's own refusal. A refusal of the whole
+        request (its size, ``request_id`` or ``sub_account_id``) names no item.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come first, as
@@ -1226,16 +1242,25 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         scope = self._resolve_sub_account_id(sub_account_id, account=account)
         await self._ensure_catalogs()
         resolved_items: list[CreateOrderRequest] = []
-        item_scales: list[tuple[int, int]] = []
+        item_scales: list[tuple[int | None, int | None]] = []
         markets: list[OrderMarket] = []
         for index, item in enumerate(items):
             # Each item's refusal names it: items[i]: or its violations' items[i]. paths.
             with batch_item_refusals(index, "order."):
+                # Read as a batch item, which may lack its market, side or sizing.
                 normalized = (
                     item
                     if isinstance(item, CreateOrderRequest)
-                    else normalize_create_order_request(item)
+                    else normalize_batch_create_item(item)
                 )
+                if normalized.symbol_id == 0 and normalized.symbol is None:
+                    # symbol_id 0: sent, for the API to reject first, when its
+                    # base amounts are given scaled; a decimal or quote amount
+                    # has no scale to be sent with, and is refused.
+                    item_scales.append((None, None))
+                    markets.append(OrderMarket(None, 0, None))
+                    resolved_items.append(msgspec.structs.replace(normalized, symbol_id=0))
+                    continue
                 canonical_symbol, symbol_id = resolve_order_identity(
                     self._catalogs,
                     symbol=(

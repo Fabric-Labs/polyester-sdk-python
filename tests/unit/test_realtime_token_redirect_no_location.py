@@ -3,7 +3,7 @@
 The realtime token request and the sub-account list a resubscribe reads are
 signed GETs that never follow a redirect. One with a ``Location`` is refused
 with :class:`PolyesterRedirectError`; so is every other 3xx, as the Go and
-Rust SDKs read it: one with no ``Location``, a 304 or a 305. Nothing in its
+Rust SDKs read it: one with no ``Location``, a 300, a 304 or a 305. Nothing in its
 body is read or quoted, it keeps the answer's status and ``Retry-After``, its
 outcome is unknown, it is not retryable, and it ends the subscription.
 """
@@ -35,6 +35,8 @@ BODY = b'{"code":"failed_precondition","message":"' + SECRET.encode() + b'"}'
 # or a status no client follows whatever its Location says.
 ANSWERS = [
     pytest.param(300, None, id="300 without Location"),
+    # No client follows a 300: as in the Go SDK, its Location names nothing.
+    pytest.param(300, f"{API}/elsewhere", id="300 with Location"),
     pytest.param(304, None, id="304"),
     pytest.param(304, f"{API}/elsewhere", id="304 with Location"),
     pytest.param(305, f"{API}/proxy", id="305 with Location"),
@@ -116,9 +118,17 @@ async def test_a_redirect_with_nothing_to_follow_is_a_refused_redirect(
 
 
 # Control: a redirect with a Location to follow is still refused naming its
-# origin, as before.
-async def test_a_redirect_with_a_location_still_names_its_origin() -> None:
-    async with _client(307, "https://other.example.invalid/x", cut_short=False) as http:
+# origin, as before, on both requests and before its body is read.
+@pytest.mark.parametrize("cut_short", [False, True], ids=["whole body", "body cut short"])
+@pytest.mark.parametrize("request_", REQUESTS)
+async def test_a_redirect_with_a_location_still_names_its_origin(
+    request_: Callable[[httpx.AsyncClient], Awaitable[object]], cut_short: bool
+) -> None:
+    async with _client(307, "https://other.example.invalid/x", cut_short=cut_short) as http:
         with pytest.raises(PolyesterRedirectError) as raised:
-            await _token(http)
-    assert raised.value.origin == "https://other.example.invalid"
+            await request_(http)
+    error = raised.value
+    assert error.origin == "https://other.example.invalid"
+    assert error.status_code == 307
+    assert error.retry_after == 5
+    assert SECRET not in str(error)

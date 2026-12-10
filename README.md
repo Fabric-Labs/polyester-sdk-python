@@ -1414,6 +1414,23 @@ so a restart can read the last hour rather than the whole history; an explicit
 `end_ts_ns=0` returns an empty page, and a start after any other end raises
 `PolyesterValidationError` before sending.
 
+They also filter by side and market: `side=` (`"buy"` or `"sell"`) on
+`orders.list_open`, `orders.list_history` and `trades.list`, `symbols=` or
+`symbol_ids=` (several markets, at most 100) on the two order reads, and
+`status=` (`"filled"`, `"canceled"` or `"rejected"`) on the history. A page
+token is bound to its filters, so pass the same ones with each
+`next_page_token`. Another side or status, a blank or unknown market name, a
+market of 0, or the history's single `symbol=` together with a list raises
+`PolyesterValidationError` before sending.
+
+```python
+page = await client.orders.list_history(side="sell", status="filled", symbols=["BTC-USDT", "ETH-USDT"])
+while page.next_page_token:
+    page = await client.orders.list_history(
+        side="sell", status="filled", symbols=["BTC-USDT", "ETH-USDT"], page_token=page.next_page_token
+    )
+```
+
 To read every generation of one logical order (an order and the orders that
 replaced it), pass its lineage ID as `lineage_id=`: `orders.list_open` returns
 the open generation and `orders.list_history` the ended ones, newest generation

@@ -392,7 +392,17 @@ A request body over an endpoint's size limit is refused with HTTP 413 and the pr
 it to fit the limit. A ConnectRPC call over the limit answers `resource_exhausted` with a typed
 `RequestErrorDetail`: it raises the same final `PolyesterApiError` `REQUEST_TOO_LARGE`, with the
 limit it is over in `error.limit_bytes`, and is never retried. A `resource_exhausted` without that
-detail stays a retryable rate limit. Preview
+detail stays a retryable rate limit.
+
+A market data request the caller can correct (candles, trades and the other
+`client.market_data` reads) is refused with its stable code as the error's message:
+`BAD_REQUEST`, `INVALID_ARGUMENT`, `UNKNOWN_SYMBOL`, `NOT_FOUND` or `PAGE_TOKEN_INVALID`. Branch on
+that. `error.reason` holds the server's text for it, from its `marketdata.v1.ErrorDetail`, for
+display: for example `"bad page_token"` against `"page_token does not match request"`, either way
+request the first page again. Its wording can change; `reason` is `None` on any other error, and
+over REST the problem's `detail` carries the same text.
+
+Preview
 and batch rejections expose the same payload on `OrderErrorDetail.rate_limit` / batch item
 `rate_limit`. That error payload is distinct from `client.rate_limits`
 (`ratelimit.v1.RateLimitService`), which returns the public trading quota catalog and

@@ -73,6 +73,7 @@ from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
@@ -149,6 +150,25 @@ def _unpack_error_detail(detail: Message) -> Message | None:
                 return unpacked
         return None
     return detail
+
+
+def _market_data_reason(exc: ConnectError) -> str | None:
+    """The ``reason`` of the ``marketdata.v1.ErrorDetail`` ``exc`` carries,
+    raw or packed in an ``Any``; ``None`` without one, or with an empty one."""
+    for detail in exc.details:
+        if isinstance(detail, AnyMessage) or detail.DESCRIPTOR.full_name == "google.protobuf.Any":
+            packed = cast(AnyMessage, detail)
+            if not packed.Is(marketdata_pb2.ErrorDetail.DESCRIPTOR):  # type: ignore[arg-type]
+                continue
+            unpacked = marketdata_pb2.ErrorDetail()
+            try:
+                packed.Unpack(unpacked)
+            except DecodeError:
+                continue
+            return unpacked.reason or None
+        if detail.DESCRIPTOR.full_name == "marketdata.v1.ErrorDetail":
+            return cast(marketdata_pb2.ErrorDetail, detail).reason or None
+    return None
 
 
 def _field_path(path: validate_pb2.FieldPath) -> str:
@@ -473,6 +493,8 @@ def map_connect_error(exc: ConnectError):
         # How the answer reads, in the order every SDK reads it: the mapping
         # above only chose the exception class.
         mapped._verdict = _verdict(exc)
+    if isinstance(mapped, PolyesterApiError):
+        mapped.reason = _market_data_reason(exc)
     if isinstance(exc, GatewayProblemError):
         mapped.problem = exc.problem
     # The mapped error holds what it decoded from the answer too, such as a

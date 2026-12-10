@@ -69,6 +69,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_EXTERNAL_DESTINATION_COOLING_DOWN: _ClassVar[ErrorCode]
     ERROR_CODE_ROUTE_SUSPENDED: _ClassVar[ErrorCode]
     ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS: _ClassVar[ErrorCode]
+    ERROR_CODE_WITHDRAWALS_PAUSED: _ClassVar[ErrorCode]
+    ERROR_CODE_SPOT_TRADING_NOT_PERMITTED: _ClassVar[ErrorCode]
 
 class TradingWithdrawAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -145,6 +147,8 @@ ERROR_CODE_VERSION_CONFLICT: ErrorCode
 ERROR_CODE_EXTERNAL_DESTINATION_COOLING_DOWN: ErrorCode
 ERROR_CODE_ROUTE_SUSPENDED: ErrorCode
 ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS: ErrorCode
+ERROR_CODE_WITHDRAWALS_PAUSED: ErrorCode
+ERROR_CODE_SPOT_TRADING_NOT_PERMITTED: ErrorCode
 ACTION_UNSPECIFIED: TradingWithdrawAction
 TO_FUNDING: TradingWithdrawAction
 TO_EXTERNAL_CHAIN: TradingWithdrawAction

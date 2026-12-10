@@ -4,6 +4,7 @@ from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import struct_pb2 as _struct_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
+from polyester.gen.orders.v1 import orders_pb2 as _orders_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
@@ -65,6 +66,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     FUNDING_BELOW_SPEND: _ClassVar[ErrorCode]
     FUNDING_CHANGE_IN_PROGRESS: _ClassVar[ErrorCode]
     BOT_FUNDING_CLOSED: _ClassVar[ErrorCode]
+    BOT_PAUSE_ID_MISMATCH: _ClassVar[ErrorCode]
+    WINDOW_TOO_LONG: _ClassVar[ErrorCode]
 
 class NotBacktestableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -88,6 +91,54 @@ class EvidenceGrade(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     LOW: _ClassVar[EvidenceGrade]
     MEDIUM: _ClassVar[EvidenceGrade]
     HIGH: _ClassVar[EvidenceGrade]
+
+class BotRefusalCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    REFUSAL_CODE_UNSPECIFIED: _ClassVar[BotRefusalCode]
+    NOT_SENT_EXPIRED: _ClassVar[BotRefusalCode]
+    NOT_SENT_SERVICE_BUSY: _ClassVar[BotRefusalCode]
+    NOT_SENT_BOT_STARTING: _ClassVar[BotRefusalCode]
+    NOT_SENT_BOT_NOT_STARTED: _ClassVar[BotRefusalCode]
+    NOT_SENT_BOT_RECOVERING: _ClassVar[BotRefusalCode]
+    NOT_SENT_BOT_HANDED_OVER: _ClassVar[BotRefusalCode]
+    NOT_SENT_LIMITS_NOT_LOADED: _ClassVar[BotRefusalCode]
+    NOT_SENT_TRADING_KEY_UNAVAILABLE: _ClassVar[BotRefusalCode]
+    NOT_SENT: _ClassVar[BotRefusalCode]
+    NOT_PLACED: _ClassVar[BotRefusalCode]
+    NOT_PLACED_PLATFORM_RESTARTED: _ClassVar[BotRefusalCode]
+    MAX_OPEN_ORDERS: _ClassVar[BotRefusalCode]
+    MAX_ORDER_SIZE: _ClassVar[BotRefusalCode]
+    BASE_CAP_NEEDS_BASE_SIZE: _ClassVar[BotRefusalCode]
+    PRICE_UNKNOWN: _ClassVar[BotRefusalCode]
+    INVALID_ORDER: _ClassVar[BotRefusalCode]
+    UNREADABLE_REQUEST: _ClassVar[BotRefusalCode]
+    EXITS_UNAVAILABLE: _ClassVar[BotRefusalCode]
+    UNAVAILABLE: _ClassVar[BotRefusalCode]
+    RESTING_CHILD_UNAVAILABLE: _ClassVar[BotRefusalCode]
+    POV_UNAVAILABLE: _ClassVar[BotRefusalCode]
+    SETTLEMENT_BACKLOG: _ClassVar[BotRefusalCode]
+    SETTLEMENT_REFUSED: _ClassVar[BotRefusalCode]
+    POSITION_UNKNOWN: _ClassVar[BotRefusalCode]
+    BOT_LIMIT_SIZE: _ClassVar[BotRefusalCode]
+    BOT_LIMIT_MARKET: _ClassVar[BotRefusalCode]
+    BOT_LIMIT_ACCOUNT: _ClassVar[BotRefusalCode]
+    BOT_KEY_MISSING: _ClassVar[BotRefusalCode]
+    BOT_SIGNING_FAILED: _ClassVar[BotRefusalCode]
+    BOT_OCO_NOT_BOUND: _ClassVar[BotRefusalCode]
+    BOT_TRIGGER_NOT_BOUND: _ClassVar[BotRefusalCode]
+    EXCHANGE_REFUSED: _ClassVar[BotRefusalCode]
+    EXCHANGE_REJECTED: _ClassVar[BotRefusalCode]
+    AUTH_TEMPORARILY_UNAVAILABLE: _ClassVar[BotRefusalCode]
+    AUTH_TIMESTAMP_SKEW: _ClassVar[BotRefusalCode]
+    AUTH_MISSING_HEADERS: _ClassVar[BotRefusalCode]
+    AUTH_KEY_EXPIRED: _ClassVar[BotRefusalCode]
+    AUTH_KEY_DISABLED: _ClassVar[BotRefusalCode]
+    AUTH_IP_NOT_ALLOWED: _ClassVar[BotRefusalCode]
+    AUTH_RECV_WINDOW_INVALID: _ClassVar[BotRefusalCode]
+    AUTH_REPLAY_CAPACITY_EXHAUSTED: _ClassVar[BotRefusalCode]
+    AUTH_REFUSED: _ClassVar[BotRefusalCode]
+    GATEWAY_RATE_LIMITED: _ClassVar[BotRefusalCode]
+    NOT_SENT_NOT_ENABLED: _ClassVar[BotRefusalCode]
 
 class StopMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -178,6 +229,8 @@ BOT_NOT_PAUSED: ErrorCode
 FUNDING_BELOW_SPEND: ErrorCode
 FUNDING_CHANGE_IN_PROGRESS: ErrorCode
 BOT_FUNDING_CLOSED: ErrorCode
+BOT_PAUSE_ID_MISMATCH: ErrorCode
+WINDOW_TOO_LONG: ErrorCode
 NOT_BACKTESTABLE_REASON_UNSPECIFIED: NotBacktestableReason
 REACTS_TO_TRADES_OR_QUOTES: NotBacktestableReason
 READS_SOCIAL_SIGNALS: NotBacktestableReason
@@ -192,6 +245,51 @@ NOT_ENOUGH: EvidenceGrade
 LOW: EvidenceGrade
 MEDIUM: EvidenceGrade
 HIGH: EvidenceGrade
+REFUSAL_CODE_UNSPECIFIED: BotRefusalCode
+NOT_SENT_EXPIRED: BotRefusalCode
+NOT_SENT_SERVICE_BUSY: BotRefusalCode
+NOT_SENT_BOT_STARTING: BotRefusalCode
+NOT_SENT_BOT_NOT_STARTED: BotRefusalCode
+NOT_SENT_BOT_RECOVERING: BotRefusalCode
+NOT_SENT_BOT_HANDED_OVER: BotRefusalCode
+NOT_SENT_LIMITS_NOT_LOADED: BotRefusalCode
+NOT_SENT_TRADING_KEY_UNAVAILABLE: BotRefusalCode
+NOT_SENT: BotRefusalCode
+NOT_PLACED: BotRefusalCode
+NOT_PLACED_PLATFORM_RESTARTED: BotRefusalCode
+MAX_OPEN_ORDERS: BotRefusalCode
+MAX_ORDER_SIZE: BotRefusalCode
+BASE_CAP_NEEDS_BASE_SIZE: BotRefusalCode
+PRICE_UNKNOWN: BotRefusalCode
+INVALID_ORDER: BotRefusalCode
+UNREADABLE_REQUEST: BotRefusalCode
+EXITS_UNAVAILABLE: BotRefusalCode
+UNAVAILABLE: BotRefusalCode
+RESTING_CHILD_UNAVAILABLE: BotRefusalCode
+POV_UNAVAILABLE: BotRefusalCode
+SETTLEMENT_BACKLOG: BotRefusalCode
+SETTLEMENT_REFUSED: BotRefusalCode
+POSITION_UNKNOWN: BotRefusalCode
+BOT_LIMIT_SIZE: BotRefusalCode
+BOT_LIMIT_MARKET: BotRefusalCode
+BOT_LIMIT_ACCOUNT: BotRefusalCode
+BOT_KEY_MISSING: BotRefusalCode
+BOT_SIGNING_FAILED: BotRefusalCode
+BOT_OCO_NOT_BOUND: BotRefusalCode
+BOT_TRIGGER_NOT_BOUND: BotRefusalCode
+EXCHANGE_REFUSED: BotRefusalCode
+EXCHANGE_REJECTED: BotRefusalCode
+AUTH_TEMPORARILY_UNAVAILABLE: BotRefusalCode
+AUTH_TIMESTAMP_SKEW: BotRefusalCode
+AUTH_MISSING_HEADERS: BotRefusalCode
+AUTH_KEY_EXPIRED: BotRefusalCode
+AUTH_KEY_DISABLED: BotRefusalCode
+AUTH_IP_NOT_ALLOWED: BotRefusalCode
+AUTH_RECV_WINDOW_INVALID: BotRefusalCode
+AUTH_REPLAY_CAPACITY_EXHAUSTED: BotRefusalCode
+AUTH_REFUSED: BotRefusalCode
+GATEWAY_RATE_LIMITED: BotRefusalCode
+NOT_SENT_NOT_ENABLED: BotRefusalCode
 STOP_UNSPECIFIED: StopMode
 KEEP_ORDERS: StopMode
 CANCEL_ORDERS: StopMode
@@ -382,7 +480,7 @@ class GetStrategyReferenceRequest(_message.Message):
     def __init__(self, runtime_version: _Optional[str] = ...) -> None: ...
 
 class GetStrategyReferenceResponse(_message.Message):
-    __slots__ = ("runtime_version", "indicator_library", "reference", "manifest_schema", "indicators", "limits", "skill_pack", "skill_pack_version")
+    __slots__ = ("runtime_version", "indicator_library", "reference", "manifest_schema", "indicators", "limits", "skill_pack", "skill_pack_version", "bot_markets")
     RUNTIME_VERSION_FIELD_NUMBER: _ClassVar[int]
     INDICATOR_LIBRARY_FIELD_NUMBER: _ClassVar[int]
     REFERENCE_FIELD_NUMBER: _ClassVar[int]
@@ -391,6 +489,7 @@ class GetStrategyReferenceResponse(_message.Message):
     LIMITS_FIELD_NUMBER: _ClassVar[int]
     SKILL_PACK_FIELD_NUMBER: _ClassVar[int]
     SKILL_PACK_VERSION_FIELD_NUMBER: _ClassVar[int]
+    BOT_MARKETS_FIELD_NUMBER: _ClassVar[int]
     runtime_version: str
     indicator_library: IndicatorLibrary
     reference: str
@@ -399,7 +498,8 @@ class GetStrategyReferenceResponse(_message.Message):
     limits: StrategyLimits
     skill_pack: _containers.RepeatedCompositeFieldContainer[SkillDocument]
     skill_pack_version: str
-    def __init__(self, runtime_version: _Optional[str] = ..., indicator_library: _Optional[_Union[IndicatorLibrary, _Mapping]] = ..., reference: _Optional[str] = ..., manifest_schema: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., indicators: _Optional[_Iterable[_Union[Indicator, _Mapping]]] = ..., limits: _Optional[_Union[StrategyLimits, _Mapping]] = ..., skill_pack: _Optional[_Iterable[_Union[SkillDocument, _Mapping]]] = ..., skill_pack_version: _Optional[str] = ...) -> None: ...
+    bot_markets: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, runtime_version: _Optional[str] = ..., indicator_library: _Optional[_Union[IndicatorLibrary, _Mapping]] = ..., reference: _Optional[str] = ..., manifest_schema: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., indicators: _Optional[_Iterable[_Union[Indicator, _Mapping]]] = ..., limits: _Optional[_Union[StrategyLimits, _Mapping]] = ..., skill_pack: _Optional[_Iterable[_Union[SkillDocument, _Mapping]]] = ..., skill_pack_version: _Optional[str] = ..., bot_markets: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SkillDocument(_message.Message):
     __slots__ = ("name", "markdown")
@@ -648,7 +748,7 @@ class DataGap(_message.Message):
     def __init__(self, market: _Optional[str] = ..., timeframe: _Optional[str] = ..., window: _Optional[_Union[TimeWindow, _Mapping]] = ..., affected: _Optional[bool] = ...) -> None: ...
 
 class BacktestReport(_message.Message):
-    __slots__ = ("fidelity", "period", "held_back_period", "metrics", "held_back_metrics", "baselines", "trades", "data_gaps", "warnings", "evidence_grade", "held_back_baselines", "scenarios", "equity", "held_back_start", "window_max_drawdown_percent", "window_max_drawdown_start", "window_max_drawdown_end", "held_back_seen")
+    __slots__ = ("fidelity", "period", "held_back_period", "metrics", "held_back_metrics", "baselines", "trades", "data_gaps", "warnings", "evidence_grade", "held_back_baselines", "scenarios", "equity", "held_back_start", "window_max_drawdown_percent", "window_max_drawdown_start", "window_max_drawdown_end", "held_back_seen", "data_gaps_left_out")
     FIDELITY_FIELD_NUMBER: _ClassVar[int]
     PERIOD_FIELD_NUMBER: _ClassVar[int]
     HELD_BACK_PERIOD_FIELD_NUMBER: _ClassVar[int]
@@ -667,6 +767,7 @@ class BacktestReport(_message.Message):
     WINDOW_MAX_DRAWDOWN_START_FIELD_NUMBER: _ClassVar[int]
     WINDOW_MAX_DRAWDOWN_END_FIELD_NUMBER: _ClassVar[int]
     HELD_BACK_SEEN_FIELD_NUMBER: _ClassVar[int]
+    DATA_GAPS_LEFT_OUT_FIELD_NUMBER: _ClassVar[int]
     fidelity: str
     period: TimeWindow
     held_back_period: TimeWindow
@@ -685,7 +786,8 @@ class BacktestReport(_message.Message):
     window_max_drawdown_start: _timestamp_pb2.Timestamp
     window_max_drawdown_end: _timestamp_pb2.Timestamp
     held_back_seen: bool
-    def __init__(self, fidelity: _Optional[str] = ..., period: _Optional[_Union[TimeWindow, _Mapping]] = ..., held_back_period: _Optional[_Union[TimeWindow, _Mapping]] = ..., metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., held_back_metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., baselines: _Optional[_Iterable[_Union[Baseline, _Mapping]]] = ..., trades: _Optional[_Iterable[_Union[BacktestTrade, _Mapping]]] = ..., data_gaps: _Optional[_Iterable[_Union[DataGap, _Mapping]]] = ..., warnings: _Optional[_Iterable[str]] = ..., evidence_grade: _Optional[_Union[EvidenceGrade, str]] = ..., held_back_baselines: _Optional[_Iterable[_Union[Baseline, _Mapping]]] = ..., scenarios: _Optional[_Iterable[_Union[BacktestScenario, _Mapping]]] = ..., equity: _Optional[_Iterable[_Union[EquityPoint, _Mapping]]] = ..., held_back_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_max_drawdown_percent: _Optional[str] = ..., window_max_drawdown_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_max_drawdown_end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., held_back_seen: _Optional[bool] = ...) -> None: ...
+    data_gaps_left_out: int
+    def __init__(self, fidelity: _Optional[str] = ..., period: _Optional[_Union[TimeWindow, _Mapping]] = ..., held_back_period: _Optional[_Union[TimeWindow, _Mapping]] = ..., metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., held_back_metrics: _Optional[_Union[BacktestMetrics, _Mapping]] = ..., baselines: _Optional[_Iterable[_Union[Baseline, _Mapping]]] = ..., trades: _Optional[_Iterable[_Union[BacktestTrade, _Mapping]]] = ..., data_gaps: _Optional[_Iterable[_Union[DataGap, _Mapping]]] = ..., warnings: _Optional[_Iterable[str]] = ..., evidence_grade: _Optional[_Union[EvidenceGrade, str]] = ..., held_back_baselines: _Optional[_Iterable[_Union[Baseline, _Mapping]]] = ..., scenarios: _Optional[_Iterable[_Union[BacktestScenario, _Mapping]]] = ..., equity: _Optional[_Iterable[_Union[EquityPoint, _Mapping]]] = ..., held_back_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_max_drawdown_percent: _Optional[str] = ..., window_max_drawdown_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_max_drawdown_end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., held_back_seen: _Optional[bool] = ..., data_gaps_left_out: _Optional[int] = ...) -> None: ...
 
 class Backtest(_message.Message):
     __slots__ = ("backtest_id", "version_id", "status", "window", "created_at", "finished_at", "report", "failure", "attempts", "not_backtestable_reason", "settings", "initial_balances")
@@ -740,10 +842,10 @@ class StartBacktestRequest(_message.Message):
     version_id: str
     start_time: _timestamp_pb2.Timestamp
     end_time: _timestamp_pb2.Timestamp
-    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    settings: _containers.RepeatedCompositeFieldContainer[SettingInput]
     initial_balances: _containers.RepeatedCompositeFieldContainer[Money]
     idempotency_key: str
-    def __init__(self, version_id: _Optional[str] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., initial_balances: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., idempotency_key: _Optional[str] = ...) -> None: ...
+    def __init__(self, version_id: _Optional[str] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingInput, _Mapping]]] = ..., initial_balances: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., idempotency_key: _Optional[str] = ...) -> None: ...
 
 class StartBacktestResponse(_message.Message):
     __slots__ = ("backtest_id", "status", "estimated_seconds")
@@ -822,8 +924,8 @@ class ExplainStrategyRequest(_message.Message):
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     SETTINGS_FIELD_NUMBER: _ClassVar[int]
     version_id: str
-    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
-    def __init__(self, version_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ...) -> None: ...
+    settings: _containers.RepeatedCompositeFieldContainer[SettingInput]
+    def __init__(self, version_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingInput, _Mapping]]] = ...) -> None: ...
 
 class ExplainStrategyResponse(_message.Message):
     __slots__ = ("version_id", "money_card", "settings", "scenarios", "backtest", "backtest_absent_reason", "warnings", "limitations", "effective_settings", "required_funding")
@@ -862,6 +964,14 @@ class SettingValue(_message.Message):
     kind: str
     asset: str
     def __init__(self, name: _Optional[str] = ..., value: _Optional[str] = ..., description: _Optional[str] = ..., kind: _Optional[str] = ..., asset: _Optional[str] = ...) -> None: ...
+
+class SettingInput(_message.Message):
+    __slots__ = ("name", "value")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    value: str
+    def __init__(self, name: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
 
 class DeployProposalSummary(_message.Message):
     __slots__ = ("version_id", "bot_name", "money_card", "settings", "funding_subaccount_id", "funding", "scenarios_passed", "backtest", "strategy_id", "revision", "not_backtestable_reason", "required_funding")
@@ -903,11 +1013,11 @@ class ProposeDeployRequest(_message.Message):
     strategy_id: int
     revision: int
     bot_name: str
-    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
+    settings: _containers.RepeatedCompositeFieldContainer[SettingInput]
     funding: _containers.RepeatedCompositeFieldContainer[Money]
     idempotency_key: str
     funding_subaccount_id: int
-    def __init__(self, strategy_id: _Optional[int] = ..., revision: _Optional[int] = ..., bot_name: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., idempotency_key: _Optional[str] = ..., funding_subaccount_id: _Optional[int] = ...) -> None: ...
+    def __init__(self, strategy_id: _Optional[int] = ..., revision: _Optional[int] = ..., bot_name: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingInput, _Mapping]]] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., idempotency_key: _Optional[str] = ..., funding_subaccount_id: _Optional[int] = ...) -> None: ...
 
 class ProposeDeployResponse(_message.Message):
     __slots__ = ("proposal_id", "deploy_url", "summary", "expires_at")
@@ -1038,7 +1148,7 @@ class GetDeployProposalResponse(_message.Message):
     def __init__(self, proposal_id: _Optional[int] = ..., summary: _Optional[_Union[DeployProposalSummary, _Mapping]] = ..., status: _Optional[_Union[DeployStatus, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., funding_subaccount_label: _Optional[str] = ...) -> None: ...
 
 class Bot(_message.Message):
-    __slots__ = ("bot_id", "name", "subaccount_id", "status", "status_reason", "version_id", "last_decision_at", "created_at", "quote_asset", "markets", "funding", "uptime_ratio", "running_since", "pause_reason", "activity", "strategy_id", "revision")
+    __slots__ = ("bot_id", "name", "subaccount_id", "status", "status_reason", "version_id", "last_decision_at", "created_at", "quote_asset", "markets", "funding", "uptime_ratio", "running_since", "pause_reason", "activity", "strategy_id", "revision", "pause_id", "attention")
     class Status(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         STATUS_UNSPECIFIED: _ClassVar[Bot.Status]
@@ -1088,6 +1198,8 @@ class Bot(_message.Message):
     ACTIVITY_FIELD_NUMBER: _ClassVar[int]
     STRATEGY_ID_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_ID_FIELD_NUMBER: _ClassVar[int]
+    ATTENTION_FIELD_NUMBER: _ClassVar[int]
     bot_id: int
     name: str
     subaccount_id: int
@@ -1105,7 +1217,35 @@ class Bot(_message.Message):
     activity: _containers.RepeatedCompositeFieldContainer[BotActivityHour]
     strategy_id: int
     revision: int
-    def __init__(self, bot_id: _Optional[int] = ..., name: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., status: _Optional[_Union[Bot.Status, str]] = ..., status_reason: _Optional[str] = ..., version_id: _Optional[str] = ..., last_decision_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., quote_asset: _Optional[str] = ..., markets: _Optional[_Iterable[str]] = ..., funding: _Optional[_Union[BotFunding, _Mapping]] = ..., uptime_ratio: _Optional[str] = ..., running_since: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause_reason: _Optional[_Union[Bot.PauseReason, str]] = ..., activity: _Optional[_Iterable[_Union[BotActivityHour, _Mapping]]] = ..., strategy_id: _Optional[int] = ..., revision: _Optional[int] = ...) -> None: ...
+    pause_id: str
+    attention: BotAttention
+    def __init__(self, bot_id: _Optional[int] = ..., name: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., status: _Optional[_Union[Bot.Status, str]] = ..., status_reason: _Optional[str] = ..., version_id: _Optional[str] = ..., last_decision_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., quote_asset: _Optional[str] = ..., markets: _Optional[_Iterable[str]] = ..., funding: _Optional[_Union[BotFunding, _Mapping]] = ..., uptime_ratio: _Optional[str] = ..., running_since: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause_reason: _Optional[_Union[Bot.PauseReason, str]] = ..., activity: _Optional[_Iterable[_Union[BotActivityHour, _Mapping]]] = ..., strategy_id: _Optional[int] = ..., revision: _Optional[int] = ..., pause_id: _Optional[str] = ..., attention: _Optional[_Union[BotAttention, _Mapping]] = ...) -> None: ...
+
+class BotAttention(_message.Message):
+    __slots__ = ("latest", "refused_orders", "since")
+    LATEST_FIELD_NUMBER: _ClassVar[int]
+    REFUSED_ORDERS_FIELD_NUMBER: _ClassVar[int]
+    SINCE_FIELD_NUMBER: _ClassVar[int]
+    latest: BotRefusal
+    refused_orders: int
+    since: _timestamp_pb2.Timestamp
+    def __init__(self, latest: _Optional[_Union[BotRefusal, _Mapping]] = ..., refused_orders: _Optional[int] = ..., since: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class BotRefusal(_message.Message):
+    __slots__ = ("code", "exchange_code", "message", "market", "client_order_id", "at")
+    CODE_FIELD_NUMBER: _ClassVar[int]
+    EXCHANGE_CODE_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    AT_FIELD_NUMBER: _ClassVar[int]
+    code: BotRefusalCode
+    exchange_code: _orders_pb2.ErrorCode
+    message: str
+    market: str
+    client_order_id: str
+    at: _timestamp_pb2.Timestamp
+    def __init__(self, code: _Optional[_Union[BotRefusalCode, str]] = ..., exchange_code: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., message: _Optional[str] = ..., market: _Optional[str] = ..., client_order_id: _Optional[str] = ..., at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class BotActivityHour(_message.Message):
     __slots__ = ("start", "decisions", "fills", "expired")
@@ -1158,26 +1298,30 @@ class ListBotsResponse(_message.Message):
     def __init__(self, bots: _Optional[_Iterable[_Union[Bot, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., status_counts: _Optional[_Iterable[_Union[BotStatusCount, _Mapping]]] = ...) -> None: ...
 
 class BotDecision(_message.Message):
-    __slots__ = ("decided_at", "event", "orders", "logs")
+    __slots__ = ("decided_at", "event", "orders", "logs", "call_seq")
     DECIDED_AT_FIELD_NUMBER: _ClassVar[int]
     EVENT_FIELD_NUMBER: _ClassVar[int]
     ORDERS_FIELD_NUMBER: _ClassVar[int]
     LOGS_FIELD_NUMBER: _ClassVar[int]
+    CALL_SEQ_FIELD_NUMBER: _ClassVar[int]
     decided_at: _timestamp_pb2.Timestamp
     event: str
     orders: _containers.RepeatedCompositeFieldContainer[_struct_pb2.Struct]
     logs: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, decided_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., event: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ..., logs: _Optional[_Iterable[str]] = ...) -> None: ...
+    call_seq: int
+    def __init__(self, decided_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., event: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ..., logs: _Optional[_Iterable[str]] = ..., call_seq: _Optional[int] = ...) -> None: ...
 
 class BotError(_message.Message):
-    __slots__ = ("time", "event", "message")
+    __slots__ = ("time", "event", "message", "call_seq")
     TIME_FIELD_NUMBER: _ClassVar[int]
     EVENT_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    CALL_SEQ_FIELD_NUMBER: _ClassVar[int]
     time: _timestamp_pb2.Timestamp
     event: str
     message: str
-    def __init__(self, time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., event: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
+    call_seq: int
+    def __init__(self, time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., event: _Optional[str] = ..., message: _Optional[str] = ..., call_seq: _Optional[int] = ...) -> None: ...
 
 class GetBotRequest(_message.Message):
     __slots__ = ("bot_id",)
@@ -1204,12 +1348,14 @@ class StopBotResponse(_message.Message):
     def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ..., mode: _Optional[_Union[StopMode, str]] = ...) -> None: ...
 
 class ResumeBotRequest(_message.Message):
-    __slots__ = ("bot_id", "idempotency_key")
+    __slots__ = ("bot_id", "idempotency_key", "expected_pause_id")
     BOT_ID_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_PAUSE_ID_FIELD_NUMBER: _ClassVar[int]
     bot_id: int
     idempotency_key: str
-    def __init__(self, bot_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ...) -> None: ...
+    expected_pause_id: str
+    def __init__(self, bot_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., expected_pause_id: _Optional[str] = ...) -> None: ...
 
 class ResumeBotResponse(_message.Message):
     __slots__ = ("bot",)
@@ -1928,16 +2074,14 @@ class ListBotLogsRequest(_message.Message):
     def __init__(self, bot_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
 
 class ListBotLogsResponse(_message.Message):
-    __slots__ = ("entries", "next_page_token", "follow_token", "deployed_again")
+    __slots__ = ("entries", "next_page_token", "follow_token")
     ENTRIES_FIELD_NUMBER: _ClassVar[int]
     NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
     FOLLOW_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    DEPLOYED_AGAIN_FIELD_NUMBER: _ClassVar[int]
     entries: _containers.RepeatedCompositeFieldContainer[BotLogEntry]
     next_page_token: str
     follow_token: str
-    deployed_again: bool
-    def __init__(self, entries: _Optional[_Iterable[_Union[BotLogEntry, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., follow_token: _Optional[str] = ..., deployed_again: _Optional[bool] = ...) -> None: ...
+    def __init__(self, entries: _Optional[_Iterable[_Union[BotLogEntry, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., follow_token: _Optional[str] = ...) -> None: ...
 
 class CommunityBacktest(_message.Message):
     __slots__ = ("status", "not_backtestable_reason", "window", "metrics", "report", "failure", "sparkline")
@@ -2132,8 +2276,8 @@ class GetStrategyFilmRequest(_message.Message):
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     SETTINGS_FIELD_NUMBER: _ClassVar[int]
     version_id: str
-    settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
-    def __init__(self, version_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ...) -> None: ...
+    settings: _containers.RepeatedCompositeFieldContainer[SettingInput]
+    def __init__(self, version_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingInput, _Mapping]]] = ...) -> None: ...
 
 class GetStrategyFilmResponse(_message.Message):
     __slots__ = ("film",)
@@ -2191,6 +2335,8 @@ class StrategyFilm(_message.Message):
         CHECKS_NOT_PASSED: _ClassVar[StrategyFilm.AbsentReason]
         NARRATION_FAILED: _ClassVar[StrategyFilm.AbsentReason]
         DAILY_LIMIT: _ClassVar[StrategyFilm.AbsentReason]
+        FILM_FAILED: _ClassVar[StrategyFilm.AbsentReason]
+        SETTINGS_UNSUPPORTED: _ClassVar[StrategyFilm.AbsentReason]
     ABSENT_REASON_UNSPECIFIED: StrategyFilm.AbsentReason
     NOT_STARTED: StrategyFilm.AbsentReason
     VERSION_NOT_READY: StrategyFilm.AbsentReason
@@ -2203,6 +2349,8 @@ class StrategyFilm(_message.Message):
     CHECKS_NOT_PASSED: StrategyFilm.AbsentReason
     NARRATION_FAILED: StrategyFilm.AbsentReason
     DAILY_LIMIT: StrategyFilm.AbsentReason
+    FILM_FAILED: StrategyFilm.AbsentReason
+    SETTINGS_UNSUPPORTED: StrategyFilm.AbsentReason
     STATUS_FIELD_NUMBER: _ClassVar[int]
     ABSENT_REASON_FIELD_NUMBER: _ClassVar[int]
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
@@ -2316,20 +2464,22 @@ class FilmHookPicture(_message.Message):
     def __init__(self, icon: _Optional[_Union[FilmScene.Icon, str]] = ..., coin: _Optional[str] = ..., label: _Optional[str] = ...) -> None: ...
 
 class FilmWatchScene(_message.Message):
-    __slots__ = ("pane", "series_ids", "level_ids", "range", "near_step_id", "tight")
+    __slots__ = ("pane", "series_ids", "level_ids", "range", "near_step_id", "tight", "sizing_step_id")
     PANE_FIELD_NUMBER: _ClassVar[int]
     SERIES_IDS_FIELD_NUMBER: _ClassVar[int]
     LEVEL_IDS_FIELD_NUMBER: _ClassVar[int]
     RANGE_FIELD_NUMBER: _ClassVar[int]
     NEAR_STEP_ID_FIELD_NUMBER: _ClassVar[int]
     TIGHT_FIELD_NUMBER: _ClassVar[int]
+    SIZING_STEP_ID_FIELD_NUMBER: _ClassVar[int]
     pane: FilmPane
     series_ids: _containers.RepeatedScalarFieldContainer[str]
     level_ids: _containers.RepeatedScalarFieldContainer[str]
     range: bool
     near_step_id: str
     tight: bool
-    def __init__(self, pane: _Optional[_Union[FilmPane, str]] = ..., series_ids: _Optional[_Iterable[str]] = ..., level_ids: _Optional[_Iterable[str]] = ..., range: _Optional[bool] = ..., near_step_id: _Optional[str] = ..., tight: _Optional[bool] = ...) -> None: ...
+    sizing_step_id: str
+    def __init__(self, pane: _Optional[_Union[FilmPane, str]] = ..., series_ids: _Optional[_Iterable[str]] = ..., level_ids: _Optional[_Iterable[str]] = ..., range: _Optional[bool] = ..., near_step_id: _Optional[str] = ..., tight: _Optional[bool] = ..., sizing_step_id: _Optional[str] = ...) -> None: ...
 
 class FilmRuleScene(_message.Message):
     __slots__ = ("pane", "level_id", "side", "tone", "held")
@@ -2518,7 +2668,7 @@ class FilmVoice(_message.Message):
     def __init__(self, url: _Optional[str] = ..., url_expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., start_ms: _Optional[int] = ..., duration_ms: _Optional[int] = ..., word_start_ms: _Optional[_Iterable[int]] = ..., word_end_ms: _Optional[_Iterable[int]] = ...) -> None: ...
 
 class FilmData(_message.Message):
-    __slots__ = ("start_ts_sec", "end_ts_sec", "slots", "markets", "charts", "lines", "lines_left_out", "levels", "levels_left_out", "marks", "mark_counts", "steps", "biggest_fall", "longest_wait", "best_run", "biggest_held_fall", "recap", "stop_state", "risks", "coins", "checks", "not_shown", "tape")
+    __slots__ = ("start_ts_sec", "end_ts_sec", "slots", "markets", "charts", "lines", "lines_left_out", "levels", "levels_left_out", "marks", "mark_counts", "steps", "biggest_fall", "longest_wait", "best_run", "biggest_held_fall", "recap", "stop_state", "risks", "coins", "checks", "not_shown", "tape", "bars")
     class StopState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         STOP_STATE_UNSPECIFIED: _ClassVar[FilmData.StopState]
@@ -2568,6 +2718,7 @@ class FilmData(_message.Message):
     CHECKS_FIELD_NUMBER: _ClassVar[int]
     NOT_SHOWN_FIELD_NUMBER: _ClassVar[int]
     TAPE_FIELD_NUMBER: _ClassVar[int]
+    BARS_FIELD_NUMBER: _ClassVar[int]
     start_ts_sec: int
     end_ts_sec: int
     slots: int
@@ -2591,7 +2742,28 @@ class FilmData(_message.Message):
     checks: _containers.RepeatedScalarFieldContainer[str]
     not_shown: _containers.RepeatedCompositeFieldContainer[FilmNotShown]
     tape: FilmTape
-    def __init__(self, start_ts_sec: _Optional[int] = ..., end_ts_sec: _Optional[int] = ..., slots: _Optional[int] = ..., markets: _Optional[_Iterable[str]] = ..., charts: _Optional[_Iterable[_Union[FilmChart, _Mapping]]] = ..., lines: _Optional[_Iterable[_Union[FilmLine, _Mapping]]] = ..., lines_left_out: _Optional[int] = ..., levels: _Optional[_Iterable[_Union[FilmLevel, _Mapping]]] = ..., levels_left_out: _Optional[int] = ..., marks: _Optional[_Iterable[_Union[FilmMark, _Mapping]]] = ..., mark_counts: _Optional[_Iterable[_Union[FilmMarkCount, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[FilmStep, _Mapping]]] = ..., biggest_fall: _Optional[_Union[FilmStretch, _Mapping]] = ..., longest_wait: _Optional[_Union[FilmStretch, _Mapping]] = ..., best_run: _Optional[_Union[FilmStretch, _Mapping]] = ..., biggest_held_fall: _Optional[_Union[FilmHeldFall, _Mapping]] = ..., recap: _Optional[_Union[FilmRecap, _Mapping]] = ..., stop_state: _Optional[_Union[FilmData.StopState, str]] = ..., risks: _Optional[_Iterable[_Union[FilmRisk, _Mapping]]] = ..., coins: _Optional[_Iterable[_Union[FilmCoin, _Mapping]]] = ..., checks: _Optional[_Iterable[str]] = ..., not_shown: _Optional[_Iterable[_Union[FilmNotShown, _Mapping]]] = ..., tape: _Optional[_Union[FilmTape, _Mapping]] = ...) -> None: ...
+    bars: _containers.RepeatedCompositeFieldContainer[FilmBars]
+    def __init__(self, start_ts_sec: _Optional[int] = ..., end_ts_sec: _Optional[int] = ..., slots: _Optional[int] = ..., markets: _Optional[_Iterable[str]] = ..., charts: _Optional[_Iterable[_Union[FilmChart, _Mapping]]] = ..., lines: _Optional[_Iterable[_Union[FilmLine, _Mapping]]] = ..., lines_left_out: _Optional[int] = ..., levels: _Optional[_Iterable[_Union[FilmLevel, _Mapping]]] = ..., levels_left_out: _Optional[int] = ..., marks: _Optional[_Iterable[_Union[FilmMark, _Mapping]]] = ..., mark_counts: _Optional[_Iterable[_Union[FilmMarkCount, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[FilmStep, _Mapping]]] = ..., biggest_fall: _Optional[_Union[FilmStretch, _Mapping]] = ..., longest_wait: _Optional[_Union[FilmStretch, _Mapping]] = ..., best_run: _Optional[_Union[FilmStretch, _Mapping]] = ..., biggest_held_fall: _Optional[_Union[FilmHeldFall, _Mapping]] = ..., recap: _Optional[_Union[FilmRecap, _Mapping]] = ..., stop_state: _Optional[_Union[FilmData.StopState, str]] = ..., risks: _Optional[_Iterable[_Union[FilmRisk, _Mapping]]] = ..., coins: _Optional[_Iterable[_Union[FilmCoin, _Mapping]]] = ..., checks: _Optional[_Iterable[str]] = ..., not_shown: _Optional[_Iterable[_Union[FilmNotShown, _Mapping]]] = ..., tape: _Optional[_Union[FilmTape, _Mapping]] = ..., bars: _Optional[_Iterable[_Union[FilmBars, _Mapping]]] = ...) -> None: ...
+
+class FilmBars(_message.Message):
+    __slots__ = ("market", "first_ts_sec", "bar_sec", "opens", "highs", "lows", "closes", "timeframe")
+    MARKET_FIELD_NUMBER: _ClassVar[int]
+    FIRST_TS_SEC_FIELD_NUMBER: _ClassVar[int]
+    BAR_SEC_FIELD_NUMBER: _ClassVar[int]
+    OPENS_FIELD_NUMBER: _ClassVar[int]
+    HIGHS_FIELD_NUMBER: _ClassVar[int]
+    LOWS_FIELD_NUMBER: _ClassVar[int]
+    CLOSES_FIELD_NUMBER: _ClassVar[int]
+    TIMEFRAME_FIELD_NUMBER: _ClassVar[int]
+    market: int
+    first_ts_sec: int
+    bar_sec: int
+    opens: _containers.RepeatedScalarFieldContainer[str]
+    highs: _containers.RepeatedScalarFieldContainer[str]
+    lows: _containers.RepeatedScalarFieldContainer[str]
+    closes: _containers.RepeatedScalarFieldContainer[str]
+    timeframe: str
+    def __init__(self, market: _Optional[int] = ..., first_ts_sec: _Optional[int] = ..., bar_sec: _Optional[int] = ..., opens: _Optional[_Iterable[str]] = ..., highs: _Optional[_Iterable[str]] = ..., lows: _Optional[_Iterable[str]] = ..., closes: _Optional[_Iterable[str]] = ..., timeframe: _Optional[str] = ...) -> None: ...
 
 class FilmChart(_message.Message):
     __slots__ = ("id", "line_ids")
@@ -2764,7 +2936,7 @@ class FilmMarkCount(_message.Message):
     def __init__(self, slot: _Optional[int] = ..., market: _Optional[int] = ..., side: _Optional[_Union[OrderSide, str]] = ..., fills: _Optional[int] = ...) -> None: ...
 
 class FilmStep(_message.Message):
-    __slots__ = ("id", "kind", "ts_sec", "last_ts_sec", "actions", "log", "placed_by_step_id", "level_id", "causes")
+    __slots__ = ("id", "kind", "ts_sec", "last_ts_sec", "actions", "log", "placed_by_step_id", "level_id", "causes", "sizing")
     class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         KIND_UNSPECIFIED: _ClassVar[FilmStep.Kind]
@@ -2798,6 +2970,7 @@ class FilmStep(_message.Message):
     PLACED_BY_STEP_ID_FIELD_NUMBER: _ClassVar[int]
     LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
     CAUSES_FIELD_NUMBER: _ClassVar[int]
+    SIZING_FIELD_NUMBER: _ClassVar[int]
     id: str
     kind: FilmStep.Kind
     ts_sec: int
@@ -2807,7 +2980,26 @@ class FilmStep(_message.Message):
     placed_by_step_id: str
     level_id: str
     causes: _containers.RepeatedCompositeFieldContainer[FilmCause]
-    def __init__(self, id: _Optional[str] = ..., kind: _Optional[_Union[FilmStep.Kind, str]] = ..., ts_sec: _Optional[int] = ..., last_ts_sec: _Optional[int] = ..., actions: _Optional[_Iterable[_Union[FilmStepAction, _Mapping]]] = ..., log: _Optional[str] = ..., placed_by_step_id: _Optional[str] = ..., level_id: _Optional[str] = ..., causes: _Optional[_Iterable[_Union[FilmCause, _Mapping]]] = ...) -> None: ...
+    sizing: FilmSizing
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[_Union[FilmStep.Kind, str]] = ..., ts_sec: _Optional[int] = ..., last_ts_sec: _Optional[int] = ..., actions: _Optional[_Iterable[_Union[FilmStepAction, _Mapping]]] = ..., log: _Optional[str] = ..., placed_by_step_id: _Optional[str] = ..., level_id: _Optional[str] = ..., causes: _Optional[_Iterable[_Union[FilmCause, _Mapping]]] = ..., sizing: _Optional[_Union[FilmSizing, _Mapping]] = ...) -> None: ...
+
+class FilmSizing(_message.Message):
+    __slots__ = ("price", "atr", "stop_distance", "risk_quote", "equity", "qty", "stop_level_id")
+    PRICE_FIELD_NUMBER: _ClassVar[int]
+    ATR_FIELD_NUMBER: _ClassVar[int]
+    STOP_DISTANCE_FIELD_NUMBER: _ClassVar[int]
+    RISK_QUOTE_FIELD_NUMBER: _ClassVar[int]
+    EQUITY_FIELD_NUMBER: _ClassVar[int]
+    QTY_FIELD_NUMBER: _ClassVar[int]
+    STOP_LEVEL_ID_FIELD_NUMBER: _ClassVar[int]
+    price: str
+    atr: str
+    stop_distance: str
+    risk_quote: str
+    equity: str
+    qty: str
+    stop_level_id: str
+    def __init__(self, price: _Optional[str] = ..., atr: _Optional[str] = ..., stop_distance: _Optional[str] = ..., risk_quote: _Optional[str] = ..., equity: _Optional[str] = ..., qty: _Optional[str] = ..., stop_level_id: _Optional[str] = ...) -> None: ...
 
 class FilmStepAction(_message.Message):
     __slots__ = ("side", "market", "what", "reason", "level_id")

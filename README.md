@@ -1824,6 +1824,9 @@ balances period must start inside the account history: an earlier start raises
 the earliest acceptable `start_time` (rounded up to the microsecond); if the
 history moves later before the file is produced, the export ends `"failed"` with
 `failure_reason` `"history_unavailable"` and `history_available_from` set.
+`statements.get_history()` reads that earliest start ahead of a create, the same
+for every account: `history.history_available_from` (`None` while no balance
+history is available yet). The create still checks the period again.
 `start_time` is inclusive and `end_time` exclusive, both timezone-aware, at most
 366 days apart. `asset_id` keeps one asset, and `account` / `sub_account_id`
 choose the account as for `transfers.list`, the client's default sub-account
@@ -3769,6 +3772,23 @@ IDs), ordered by `order_by` (`"last_activity"` or `"started_at"`). The public
 page = await client.lifecycle.list_account_flows(
     flow_kinds=["deposit", "withdraw"], flow_states=["pending_source", "failed"]
 )
+```
+
+A list reads one time range, `start` to `end` (timezone-aware datetimes, both
+inclusive, on the `order_by` time), and every filter reads within it. Without
+`start` the server reads the 7 days before the end, and without `end` the range
+ends now. A range is at most 31 days (`FLOWS_MAX_RANGE` in
+`polyester.services.lifecycle`): a longer one raises
+`PolyesterValidationError` with code `ERROR_CODE_TIME_RANGE_TOO_LONG` before
+sending. To read older flows, step the range back. `iter_account_flows` and
+the public `list_flows` take `start` and `end` too.
+
+```python
+from datetime import UTC, datetime, timedelta
+
+end = datetime(2026, 9, 1, tzinfo=UTC)
+async for flow in client.lifecycle.iter_account_flows(start=end - timedelta(days=31), end=end):
+    print(flow.intent_id, flow.flow_kind)
 ```
 
 Each row's `participation` says how the account takes part: `"owner"` (its

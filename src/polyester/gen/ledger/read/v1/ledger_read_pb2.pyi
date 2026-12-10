@@ -63,6 +63,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_STATEMENT_EXPORT_NOT_CANCELABLE: _ClassVar[ErrorCode]
     ERROR_CODE_STATEMENT_EXPORT_CANCELED: _ClassVar[ErrorCode]
     ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_TIME_RANGE_TOO_LONG: _ClassVar[ErrorCode]
+    ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
 RANGE_UNSPECIFIED: BalanceRange
 DAY_1: BalanceRange
 DAY_7: BalanceRange
@@ -100,6 +102,8 @@ ERROR_CODE_STATEMENT_EXPORT_FAILED: ErrorCode
 ERROR_CODE_STATEMENT_EXPORT_NOT_CANCELABLE: ErrorCode
 ERROR_CODE_STATEMENT_EXPORT_CANCELED: ErrorCode
 ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE: ErrorCode
+ERROR_CODE_TIME_RANGE_TOO_LONG: ErrorCode
+ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
 
 class GetBalancesRequest(_message.Message):
     __slots__ = ("subaccount_id",)

@@ -691,6 +691,7 @@ class SyncStatementsService(_SyncService):
     create_export = call(AsyncStatementsService.create_export)
     get_export = call(AsyncStatementsService.get_export)
     get_export_download_url = call(AsyncStatementsService.get_export_download_url)
+    get_history = call(AsyncStatementsService.get_history)
     iter_exports = iterate(AsyncStatementsService.iter_exports)
     list_exports = call(AsyncStatementsService.list_exports)
     wait_export = call(AsyncStatementsService.wait_export)

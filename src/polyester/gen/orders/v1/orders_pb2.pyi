@@ -246,6 +246,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_MAX_OPEN_ORDERS_PER_PAIR: _ClassVar[ErrorCode]
     ERROR_CODE_SELF_TRADE_PREVENTED: _ClassVar[ErrorCode]
     ERROR_CODE_ATTACHED_LEGS_EXCEEDED: _ClassVar[ErrorCode]
+    ERROR_CODE_INVALID_FEE_ASSET: _ClassVar[ErrorCode]
     ERROR_CODE_FEE_ASSET_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_FEE_CEILING_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_UNSUPPORTED_FIELD_SET: _ClassVar[ErrorCode]
@@ -255,6 +256,9 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_TWAP_CAPACITY_REACHED: _ClassVar[ErrorCode]
     ERROR_CODE_CHILD_ORDER_INCONSISTENT: _ClassVar[ErrorCode]
     ERROR_CODE_PATH_BODY_ID_MISMATCH: _ClassVar[ErrorCode]
+    ERROR_CODE_SYMBOL_REQUIRED: _ClassVar[ErrorCode]
+    ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_TIME_RANGE_TOO_LONG: _ClassVar[ErrorCode]
     ERROR_CODE_REQUEST_DEADLINE_EXCEEDED: _ClassVar[ErrorCode]
     ERROR_CODE_ICEBERG_NOT_ALLOWED: _ClassVar[ErrorCode]
     ERROR_CODE_ICEBERG_DISPLAY_TOO_SMALL: _ClassVar[ErrorCode]
@@ -268,6 +272,14 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_POV_RATE_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_POV_DURATION_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_POV_LIMIT_PRICE_REQUIRED: _ClassVar[ErrorCode]
+    ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH: _ClassVar[ErrorCode]
+    ERROR_CODE_INTEGRATOR_DISABLED: _ClassVar[ErrorCode]
+    ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER: _ClassVar[ErrorCode]
+    ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED: _ClassVar[ErrorCode]
+    ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH: _ClassVar[ErrorCode]
+    ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH: _ClassVar[ErrorCode]
+    ERROR_CODE_INTEGRATOR_FEE_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED: _ClassVar[ErrorCode]
 
 class TriggerPriceSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -518,6 +530,7 @@ ERROR_CODE_TRIGGER_SYMBOL_MISMATCH: ErrorCode
 ERROR_CODE_MAX_OPEN_ORDERS_PER_PAIR: ErrorCode
 ERROR_CODE_SELF_TRADE_PREVENTED: ErrorCode
 ERROR_CODE_ATTACHED_LEGS_EXCEEDED: ErrorCode
+ERROR_CODE_INVALID_FEE_ASSET: ErrorCode
 ERROR_CODE_FEE_ASSET_INVALID: ErrorCode
 ERROR_CODE_FEE_CEILING_INVALID: ErrorCode
 ERROR_CODE_UNSUPPORTED_FIELD_SET: ErrorCode
@@ -527,6 +540,9 @@ ERROR_CODE_CONDITION_PARAMETER_SET: ErrorCode
 ERROR_CODE_TWAP_CAPACITY_REACHED: ErrorCode
 ERROR_CODE_CHILD_ORDER_INCONSISTENT: ErrorCode
 ERROR_CODE_PATH_BODY_ID_MISMATCH: ErrorCode
+ERROR_CODE_SYMBOL_REQUIRED: ErrorCode
+ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
+ERROR_CODE_TIME_RANGE_TOO_LONG: ErrorCode
 ERROR_CODE_REQUEST_DEADLINE_EXCEEDED: ErrorCode
 ERROR_CODE_ICEBERG_NOT_ALLOWED: ErrorCode
 ERROR_CODE_ICEBERG_DISPLAY_TOO_SMALL: ErrorCode
@@ -540,6 +556,14 @@ ERROR_CODE_MODIFY_APPLY_EXPIRED: ErrorCode
 ERROR_CODE_POV_RATE_INVALID: ErrorCode
 ERROR_CODE_POV_DURATION_INVALID: ErrorCode
 ERROR_CODE_POV_LIMIT_PRICE_REQUIRED: ErrorCode
+ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH: ErrorCode
+ERROR_CODE_INTEGRATOR_DISABLED: ErrorCode
+ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER: ErrorCode
+ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED: ErrorCode
+ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH: ErrorCode
+ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH: ErrorCode
+ERROR_CODE_INTEGRATOR_FEE_INVALID: ErrorCode
+ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED: ErrorCode
 TRIGGER_PRICE_SOURCE_UNSPECIFIED: TriggerPriceSource
 LAST_PRICE: TriggerPriceSource
 INDEX_PRICE: TriggerPriceSource
@@ -615,7 +639,7 @@ class StaticPeg(_message.Message):
     def __init__(self, reference: _Optional[_Union[PegReference, str]] = ..., offset_increments: _Optional[int] = ...) -> None: ...
 
 class OrderIntent(_message.Message):
-    __slots__ = ("symbol_id", "side", "base_qty_scaled", "max_quote_debit_scaled", "quote_proceeds_scaled", "market_ioc", "limit_gtc", "limit_ioc", "limit_fok", "limit_gtd", "client_order_id", "fee_asset", "self_trade_prevention_mode", "attached_risk", "peg")
+    __slots__ = ("symbol_id", "side", "base_qty_scaled", "max_quote_debit_scaled", "quote_proceeds_scaled", "market_ioc", "limit_gtc", "limit_ioc", "limit_fok", "limit_gtd", "client_order_id", "fee_asset", "self_trade_prevention_mode", "attached_risk", "peg", "integrator_fee")
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
     BASE_QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
@@ -631,6 +655,7 @@ class OrderIntent(_message.Message):
     SELF_TRADE_PREVENTION_MODE_FIELD_NUMBER: _ClassVar[int]
     ATTACHED_RISK_FIELD_NUMBER: _ClassVar[int]
     PEG_FIELD_NUMBER: _ClassVar[int]
+    INTEGRATOR_FEE_FIELD_NUMBER: _ClassVar[int]
     symbol_id: int
     side: Side
     base_qty_scaled: int
@@ -646,7 +671,16 @@ class OrderIntent(_message.Message):
     self_trade_prevention_mode: SelfTradePreventionMode
     attached_risk: RiskPolicy
     peg: StaticPeg
-    def __init__(self, symbol_id: _Optional[int] = ..., side: _Optional[_Union[Side, str]] = ..., base_qty_scaled: _Optional[int] = ..., max_quote_debit_scaled: _Optional[int] = ..., quote_proceeds_scaled: _Optional[int] = ..., market_ioc: _Optional[_Union[MarketIoc, _Mapping]] = ..., limit_gtc: _Optional[_Union[LimitGtc, _Mapping]] = ..., limit_ioc: _Optional[_Union[LimitIoc, _Mapping]] = ..., limit_fok: _Optional[_Union[LimitFok, _Mapping]] = ..., limit_gtd: _Optional[_Union[LimitGtd, _Mapping]] = ..., client_order_id: _Optional[str] = ..., fee_asset: _Optional[_Union[FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ..., attached_risk: _Optional[_Union[RiskPolicy, _Mapping]] = ..., peg: _Optional[_Union[StaticPeg, _Mapping]] = ...) -> None: ...
+    integrator_fee: IntegratorFee
+    def __init__(self, symbol_id: _Optional[int] = ..., side: _Optional[_Union[Side, str]] = ..., base_qty_scaled: _Optional[int] = ..., max_quote_debit_scaled: _Optional[int] = ..., quote_proceeds_scaled: _Optional[int] = ..., market_ioc: _Optional[_Union[MarketIoc, _Mapping]] = ..., limit_gtc: _Optional[_Union[LimitGtc, _Mapping]] = ..., limit_ioc: _Optional[_Union[LimitIoc, _Mapping]] = ..., limit_fok: _Optional[_Union[LimitFok, _Mapping]] = ..., limit_gtd: _Optional[_Union[LimitGtd, _Mapping]] = ..., client_order_id: _Optional[str] = ..., fee_asset: _Optional[_Union[FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ..., attached_risk: _Optional[_Union[RiskPolicy, _Mapping]] = ..., peg: _Optional[_Union[StaticPeg, _Mapping]] = ..., integrator_fee: _Optional[_Union[IntegratorFee, _Mapping]] = ...) -> None: ...
+
+class IntegratorFee(_message.Message):
+    __slots__ = ("integrator_id", "fee_rate_tenth_bps")
+    INTEGRATOR_ID_FIELD_NUMBER: _ClassVar[int]
+    FEE_RATE_TENTH_BPS_FIELD_NUMBER: _ClassVar[int]
+    integrator_id: int
+    fee_rate_tenth_bps: int
+    def __init__(self, integrator_id: _Optional[int] = ..., fee_rate_tenth_bps: _Optional[int] = ...) -> None: ...
 
 class CreateOrderRequest(_message.Message):
     __slots__ = ("subaccount_id", "order")

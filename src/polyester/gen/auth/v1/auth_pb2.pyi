@@ -100,6 +100,7 @@ class AuthErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AUTH_STRATEGY_BOT_OPERATION_CONFLICT: _ClassVar[AuthErrorCode]
     AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT: _ClassVar[AuthErrorCode]
     AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED: _ClassVar[AuthErrorCode]
+    AUTH_STEP_UP_PROOF_CONSUMED: _ClassVar[AuthErrorCode]
 WALLET_PROOF_UNSPECIFIED: WalletChallengePurpose
 LOGIN: WalletChallengePurpose
 AUTH_UNSPECIFIED: AuthErrorCode
@@ -179,6 +180,7 @@ AUTH_STRATEGY_BOT_SUBACCOUNT_INELIGIBLE: AuthErrorCode
 AUTH_STRATEGY_BOT_OPERATION_CONFLICT: AuthErrorCode
 AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT: AuthErrorCode
 AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED: AuthErrorCode
+AUTH_STEP_UP_PROOF_CONSUMED: AuthErrorCode
 
 class CreateWalletChallengeRequest(_message.Message):
     __slots__ = ("smart_account_address", "signer_address", "uri", "purpose")

@@ -1290,8 +1290,13 @@ class TriggerEvent(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One step of a trigger's history.
 
     ``event_type`` is ``fired``, ``canceled``, ``updated``, ``failed``,
-    ``activated``, ``armed`` or ``fire_refused``; a type newer than this SDK
-    reads as its lowercase name or number. ``fire_refused`` records an attempt
+    ``activated``, ``armed``, ``fire_refused`` or ``exit_modified``; a type
+    newer than this SDK reads as its lowercase name or number.
+    ``exit_modified`` records an attached exit leg's working order amended or
+    replaced with ``orders.modify``: ``child_order_id`` is the leg's working
+    order right after the change (the replacement after a replace), and the
+    leg keeps its status and configuration, so it is not terminal; read the
+    order's price and remaining quantity from the order itself. ``fire_refused`` records an attempt
     whose order was refused while the trigger stayed live (armed or running):
     ``child_seq`` is the refused attempt and ``fire_refusal_reason`` says why,
     as a ``failure_reason`` label (``rate_limited``, ``account_repairing``,

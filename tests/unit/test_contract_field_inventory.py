@@ -125,6 +125,9 @@ MESSAGES = [
     "pnl.v1.GetTradingStatisticsResponse",
     "pnl.v1.DailyProfitAndLoss",
     "pnl.v1.ListDailyProfitAndLossResponse",
+    # Public contract 0.94.5.
+    "ledger.read.v1.GetStatementHistoryRequest",
+    "ledger.read.v1.GetStatementHistoryResponse",
 ]
 
 METHODS = {
@@ -135,6 +138,7 @@ METHODS = {
     "statements.list_exports": AsyncStatementsService.list_exports,
     "statements.cancel_export": AsyncStatementsService.cancel_export,
     "statements.get_export_download_url": AsyncStatementsService.get_export_download_url,
+    "statements.get_history": AsyncStatementsService.get_history,
     "internal_transfers.get_batch": AsyncInternalTransfersService.get_batch,
     "internal_transfers.abandon_batch": AsyncInternalTransfersService.abandon_batch,
     "internal_transfers.abandon_batch_matching": (

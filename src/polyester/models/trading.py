@@ -96,6 +96,11 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
     # ``leaves_qty``).
     display_qty: Quantity | None = None
     hidden_qty: Quantity | None = None
+    # Base quantity self-trade prevention in "decrement" mode removed from this
+    # order (as ``orig_qty``); a replacement starts at zero under its new order
+    # ID. None when the read does not carry it, as for orders recorded before
+    # it was reported: unknown, never zero. A present zero removed nothing.
+    stp_reduced_quantity: Quantity | None = None
     # A LIMIT order's limit price. A MARKET order's protection price: the worst
     # price it may fill at (a BUY at or below it, a SELL at or above it), its
     # reference price moved by its maximum slippage, or by the pair's default
@@ -516,6 +521,13 @@ class UserTrade(msgspec.Struct, kw_only=True, omit_defaults=True):
     # Proto3 omits false, so sparse wire encoding only sets this for rebates.
     fee_is_rebate: bool = False
     lineage: OrderLineage | None = None
+    # Public account ID of the main account of the integrator the order was
+    # placed for; "" when the order names none.
+    integrator_id: str = ""
+    # Exact integrator fee magnitude in fixed 18-decimal units of fee_asset,
+    # charged on top of fee_amount_e18 and never part of it; "0" without an
+    # integrator.
+    integrator_fee_amount_e18: str = "0"
 
 
 class UserTradesList(msgspec.Struct, kw_only=True, omit_defaults=True):

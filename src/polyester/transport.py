@@ -779,6 +779,11 @@ def unread_answer_error(status: int, headers: pyqwest.Headers) -> ConnectError:
 
 
 def _refuse_redirect(status: int, headers: pyqwest.Headers, url: str) -> None:
+    # No client follows a 300, whatever its Location says: as in the Go SDK,
+    # it is a redirect not followed (see _redirect_not_followed), and its
+    # Location is never read.
+    if status == 300:
+        return
     refusal = redirect_refusal(status, headers.get("location"), url)
     if refusal is not None:
         refusal.retry_after = retry_after_from_headers(headers)

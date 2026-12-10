@@ -5,7 +5,8 @@ nothing about the request: it is a ``PolyesterServerError`` whose outcome is
 unknown (``HTTP 302: redirect not followed``), as the Rust SDK reads it.
 Nothing in its body is read: no ConnectRPC error, no REST problem code and no
 typed detail. A redirect with a ``Location`` that answers a signed request is
-still refused with ``PolyesterRedirectError``.
+still refused with ``PolyesterRedirectError``, except a 300, which no client
+follows.
 """
 
 from __future__ import annotations
@@ -83,4 +84,28 @@ async def test_a_signed_redirect_with_a_location_is_still_refused_control(status
     )
     assert type(error) is PolyesterRedirectError, repr(error)
     assert error.status_code == status
+    assert calls == 1
+
+
+# No client follows a 300, so a signed call's 300 names nothing to follow even
+# with a Location: as in the Go SDK, it is a redirect not followed, not a
+# refused redirect, and its Location is never read.
+@pytest.mark.parametrize("op", ["read", "write"])
+async def test_a_300_with_a_location_is_a_redirect_not_followed(op: str) -> None:
+    content_type, body = BODIES["rest-code"]
+    error, calls = await _call(
+        op,
+        300,
+        content_type,
+        body,
+        headers={"Location": "https://elsewhere.example.com/x", "Retry-After": "5"},
+    )
+    assert type(error) is PolyesterServerError, repr(error)
+    assert str(error) == "HTTP 300: redirect not followed"
+    assert "elsewhere" not in repr(error)
+    assert error.status_code == 300
+    assert error.retry_after == 5
+    assert error.problem is None
+    assert not is_retryable_error(error)
+    assert mutation_outcome_unknown(error)
     assert calls == 1

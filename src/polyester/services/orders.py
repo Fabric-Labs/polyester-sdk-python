@@ -4,7 +4,7 @@ import asyncio
 import functools
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Unpack, overload
+from typing import Any, Unpack, cast, overload
 
 import msgspec
 
@@ -43,6 +43,7 @@ from polyester.codecs.orders import (
     modify_result_request_id,
     normalize_batch_create_item,
     normalize_create_order_request,
+    order_history_status_to_proto,
     parse_optional_subaccount_id,
     preview_order_to_proto,
     refuse_batch_items,
@@ -54,8 +55,8 @@ from polyester.codecs.orders import (
     set_order_key,
 )
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
-from polyester.codecs.refusal_codes import held_before, validation_order
-from polyester.codecs.scalars import format_id, id_to_int, market_ids
+from polyester.codecs.refusal_codes import held_before, validation_order, validation_refusal
+from polyester.codecs.scalars import format_id, id_to_int, market_id, market_ids
 from polyester.errors import (
     PolyesterApiError,
     PolyesterBatchReplaceTimeoutError,
@@ -220,6 +221,10 @@ def _echoed_batch_replace_status(
     )
 
 
+# The most markets one order read filters by.
+MAX_READ_MARKETS = 100
+
+
 class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
     def __init__(
         self,
@@ -266,8 +271,18 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         include_attached_risk_state: bool = False,
         trigger_id: str | int | None = None,
         lineage_id: str | int | None = None,
+        side: str | None = None,
+        symbols: Iterable[str] | None = None,
+        symbol_ids: Iterable[int] | None = None,
     ) -> OrdersList:
         """List open orders.
+
+        ``side`` (``"buy"`` or ``"sell"``, in any case) keeps one side, and
+        ``symbols`` or ``symbol_ids`` (not both) keep the orders of up to 100
+        markets, repeats dropped; leave them out for every side and market. A
+        page token is bound to its filters: send the same ones with it. Another
+        side, a blank name, a name the catalogs don't list, a market of 0 or a
+        101st market raises :class:`PolyesterValidationError` before sending.
 
         When ``trigger_id`` is set, only child orders created by that trigger
         are returned (for example TWAP/ladder slice children).
@@ -298,6 +313,11 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.trigger_id = id_to_int(trigger_id, "trigger_id")
         if lineage_id is not None:
             request.lineage_id = _lineage_filter(lineage_id)
+        if side is not None:
+            request.side = cancel_side_to_proto(side)
+        request.symbol_id.extend(
+            await self._read_markets(symbols, symbol_ids, "orders.list_open", GetOpenOrdersRequest)
+        )
         # Decoded with the pair's catalog scales: a load in progress is
         # awaited, and a failed one leaves the quantities unscaled.
         await self._ensure_catalogs(required=False)
@@ -310,6 +330,71 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                 orders_list_from_proto, scales=self._order_scales, symbols=self._symbol
             ),
         )
+
+    async def _read_markets(
+        self, symbols: object, symbol_ids: object, label: str, request: Any
+    ) -> list[int]:
+        """An order read's markets, by name or by ID (not both), read once:
+        repeats are dropped, and reading stops at a blank name, a name the
+        catalogs don't list, a market of 0 or the 101st distinct market."""
+        for name, values in (("symbols", symbols), ("symbol_ids", symbol_ids)):
+            if values is not None and (
+                isinstance(values, str | bytes | bytearray | memoryview | Mapping)
+                or not isinstance(values, Iterable)
+            ):
+                raise PolyesterValidationError(
+                    f"{label} {name} must be a list, not {type(values).__name__}"
+                )
+        if symbols is not None and symbol_ids is not None:
+            raise PolyesterValidationError(f"{label} accepts symbols or symbol_ids, not both")
+        unique: dict[int, None] = {}
+
+        def add(value: int) -> None:
+            if value == 0:
+                raise validation_refusal(
+                    f"{label} symbol_ids must be positive",
+                    f"symbol_id[{len(unique)}]",
+                    "uint32.gt",
+                    request=request,
+                )
+            if value in unique:
+                return
+            if len(unique) == MAX_READ_MARKETS:
+                raise validation_refusal(
+                    f"{label} accepts at most {MAX_READ_MARKETS} markets",
+                    "symbol_id",
+                    "repeated.max_items",
+                    request=request,
+                )
+            unique[value] = None
+
+        # Lists are only iterated, never tested for truth: an array-like with
+        # no plain truth value reads as its items.
+        if symbols is not None:
+            loaded = False
+            for index, value in enumerate(cast(Iterable[object], symbols)):
+                if not isinstance(value, str) or not value.strip():
+                    raise PolyesterValidationError(
+                        f"{label} symbols[{index}] must not be blank; "
+                        "leave symbols out to match every market"
+                    )
+                # The catalogs are awaited for the first name only: an empty
+                # list resolves nothing and sends no filter.
+                if not loaded:
+                    await self._ensure_catalogs()
+                    loaded = True
+                add(
+                    resolve_symbol_id(
+                        self._catalogs,
+                        symbol=value.strip(),
+                        symbol_id=None,
+                        label=f"{label} symbols",
+                    )
+                )
+        elif symbol_ids is not None:
+            for value in cast(Iterable[object], symbol_ids):
+                add(market_id(value, f"{label} symbol_ids"))
+        return list(unique)
 
     async def list_history(
         self,
@@ -326,8 +411,18 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         start_ts_ns: int | None = None,
         end_ts_ns: int | None = None,
         lineage_id: str | int | None = None,
+        side: str | None = None,
+        status: str | None = None,
+        symbols: Iterable[str] | None = None,
+        symbol_ids: Iterable[int] | None = None,
     ) -> OrdersList:
         """List order history.
+
+        ``side``, ``symbols`` and ``symbol_ids`` filter as for
+        :meth:`list_open`, and ``status`` (``"filled"``, ``"canceled"`` or
+        ``"rejected"``, in any case) keeps the orders that ended so; another
+        status raises :class:`PolyesterValidationError` before sending. The
+        single ``symbol`` or ``symbol_id`` cannot be combined with a list.
 
         When ``trigger_id`` is set, only child orders created by that trigger
         are returned (for example TWAP/ladder slice children).
@@ -359,11 +454,27 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # masks the refusal.
         if lineage_id is not None:
             request.lineage_id = _lineage_filter(lineage_id)
+        if side is not None:
+            request.side = cancel_side_to_proto(side)
+        if status is not None:
+            request.status = order_history_status_to_proto(status)
+        if (symbol is not None or symbol_id is not None) and (
+            symbols is not None or symbol_ids is not None
+        ):
+            raise PolyesterValidationError(
+                "orders.list_history accepts symbol or symbol_id, or symbols or symbol_ids, "
+                "not both"
+            )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
+        request.symbol_id.extend(
+            await self._read_markets(
+                symbols, symbol_ids, "orders.list_history", GetOrderHistoryRequest
+            )
+        )
         # A blank symbol would list every market: refused before any wait.
         if check_optional_symbol(symbol, label="orders.list_history symbol") is not None:
             await self._ensure_catalogs()

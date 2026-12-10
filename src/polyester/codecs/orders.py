@@ -37,7 +37,7 @@ from polyester.codecs.scalars import (
 from polyester.codecs.schema_text import schema_message, schema_violation
 from polyester.errors import PolyesterValidationError
 from polyester.gen.buf.validate import validate_pb2
-from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.models import BatchReplaceItem, CreateOrderRequest
 from polyester.models.order_key import OrderKey
 from polyester.models.trading import (
@@ -764,9 +764,10 @@ def check_modify_behavior(behavior: object) -> None:
 
 
 def cancel_side_to_proto(side: object) -> Any:
-    """The one side a cancel narrows to: ``"buy"`` or ``"sell"``, in any case.
+    """The one side a cancel, or an order or fill read, narrows to: ``"buy"``
+    or ``"sell"``, in any case.
 
-    Only an omitted side (``None``) cancels both sides. Any other value, such as
+    Only an omitted side (``None``) matches both sides. Any other value, such as
     ``""``, ``0`` or ``False``, is refused rather than read as both sides.
     """
     key = side.lower() if isinstance(side, str) else ""
@@ -774,6 +775,19 @@ def cancel_side_to_proto(side: object) -> Any:
         code = INVALID_SIDE if isinstance(side, str) else None
         raise PolyesterValidationError("side must be buy or sell", code=code)
     return getattr(orders_pb2, ORDER_SIDE_TO_PROTO[key])
+
+
+ORDER_HISTORY_STATUSES = ("filled", "canceled", "rejected")
+
+
+def order_history_status_to_proto(status: object) -> Any:
+    """The status an order history narrows to: ``"filled"``, ``"canceled"``
+    or ``"rejected"``, in any case. Any other value is refused rather than
+    read as every status."""
+    key = status.lower() if isinstance(status, str) else ""
+    if key not in ORDER_HISTORY_STATUSES:
+        raise PolyesterValidationError("status must be filled, canceled or rejected")
+    return getattr(orders_read_pb2, key.upper())
 
 
 def check_dry_run(dry_run: object) -> bool:

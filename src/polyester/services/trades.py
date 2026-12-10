@@ -4,7 +4,11 @@ import functools
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.orders import user_trades_list_from_proto
-from polyester.codecs.orders import catalog_order_scales, parse_optional_subaccount_id
+from polyester.codecs.orders import (
+    cancel_side_to_proto,
+    catalog_order_scales,
+    parse_optional_subaccount_id,
+)
 from polyester.codecs.realtime_decode import decode_user_trade_batch_bytes
 from polyester.codecs.scalars import UINT64_MAX, ascii_int, id_to_int
 from polyester.errors import PolyesterValidationError
@@ -64,6 +68,7 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
         page_token: str | None = None,
         start_ts_ns: int | None = None,
         end_ts_ns: int | None = None,
+        side: str | None = None,
     ) -> UserTradesList:
         """List user fills, optionally scoped to one physical order or lineage.
 
@@ -81,6 +86,10 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
         Unix nanoseconds; each is sent only when not ``None``. An explicit
         ``end_ts_ns=0`` returns an empty page, and a start after any other end
         raises :class:`PolyesterValidationError` before sending.
+
+        ``side`` (``"buy"`` or ``"sell"``, in any case) keeps the fills on one
+        side; another value raises :class:`PolyesterValidationError` before
+        sending.
         """
         start, end = validate_time_range("trades.list", start_ts_ns, end_ts_ns)
         if order_id is not None and lineage_id is not None:
@@ -112,6 +121,8 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
             request.through_generation = through_generation
         if include_transfers:
             request.include_transfers = True
+        if side is not None:
+            request.side = cancel_side_to_proto(side)
         if symbol:
             await self._ensure_catalogs()
         if after_match_id is not None:

@@ -6,7 +6,10 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from polyester.catalogs.zipper import build_zipper_catalog_data
-from polyester.catalogs.zipper_supply import patch_zipper_catalog_supply
+from polyester.catalogs.zipper_supply import (
+    patch_deposit_withdraw_config_supply,
+    patch_zipper_catalog_supply,
+)
 from polyester.codecs.scalars import MAX_PROTOCOL_SCALE, UINT32_MAX, validate_protocol_scale
 from polyester.codecs.spot_config import (
     max_open_orders_total_from_dict,
@@ -621,12 +624,21 @@ class CatalogManager:
         return None
 
     def patch_zipper_supply(self, updates: list[ZippedAssetSupplyUpdate]) -> bool:
+        """Apply supply stream updates to every view of the funding config:
+        ``zipper``, ``deposit_withdraw_config`` and the ``zipper_config`` dict
+        built from it all report each updated route's ``supply``,
+        ``supply_status`` and ``supply_observed_at``. True when a route
+        changed."""
         if self.zipper is None or not updates:
             return False
         patched = patch_zipper_catalog_supply(self.zipper, updates)
         if patched is self.zipper:
             return False
         self.zipper = patched
+        if self.deposit_withdraw_config is not None:
+            self.deposit_withdraw_config = patch_deposit_withdraw_config_supply(
+                self.deposit_withdraw_config, updates
+            )
         return True
 
     def _pair_for_symbol(self, symbol: str) -> dict[str, Any] | None:

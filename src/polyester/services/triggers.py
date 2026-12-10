@@ -77,7 +77,7 @@ from polyester.services._retry import (
     TRIGGER_READ_RETRY,
     unary_auth_decoded_retry_unavailable,
 )
-from polyester.services._scope import AccountScope, ScopedSubAccountMixin
+from polyester.services._scope import AccountScope, ScopedSubAccountMixin, account_dict_selector
 from polyester.services._symbols import (
     catalog_lookup,
     check_optional_symbol,
@@ -120,9 +120,10 @@ def _refuse_zero_batch_cancel_subaccount(sub_account_id: object, account: object
         return
     explicit = sub_account_id
     if isinstance(account, dict):
-        explicit = account.get("subaccountId")
-        if explicit is None:
-            explicit = account.get("sub_account_id")
+        # A dict whose two keys disagree is left to the scope, which refuses it.
+        explicit, conflict = account_dict_selector(account)
+        if conflict:
+            return
     elif isinstance(account, str) and account not in ("main", "active"):
         explicit = account
     if isinstance(explicit, bool) or not isinstance(explicit, (str, int)):

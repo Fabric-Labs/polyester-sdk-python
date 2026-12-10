@@ -770,6 +770,10 @@ class SyncApiKeysService(_SyncSubscribeService):
 class SyncPoliciesService(_SyncSubscribeService):
     """``Polyester`` view of :class:`~polyester.services.AsyncPoliciesService`."""
 
+    get_api_policy = call(AsyncPoliciesService.get_api_policy)
+    get_subaccount_policy = call(AsyncPoliciesService.get_subaccount_policy)
+    list_api_policies = call(AsyncPoliciesService.list_api_policies)
+    list_subaccount_policies = call(AsyncPoliciesService.list_subaccount_policies)
     subscribe_api_policies = call(AsyncPoliciesService.subscribe_api_policies)
     subscribe_subaccount_policies = call(AsyncPoliciesService.subscribe_subaccount_policies)
 

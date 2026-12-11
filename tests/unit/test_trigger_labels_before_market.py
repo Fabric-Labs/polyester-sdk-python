@@ -18,7 +18,7 @@ import pytest
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, Quantity
 from polyester.catalogs import CatalogManager
 from polyester.errors import PolyesterCatalogHydrationError, PolyesterValidationError
 from polyester.services.triggers import AsyncTriggersService
@@ -234,4 +234,43 @@ async def test_a_quantity_waits_for_the_pair_unless_finer_than_any(
 ) -> None:
     with pytest.raises(PolyesterValidationError) as caught:
         await _loading_triggers().create(**{**_DOGE_STOP, "qty": qty})
+    assert (caught.value.code, str(caught.value)) == want
+
+
+# A quantity bound to its market, as a typed Quantity is: the pair the
+# request is checked with before the market lookup never refuses it as bound
+# to another market. Its mistakes and the unknown market are refused as they
+# are for a quantity written as a decimal.
+_DOGE_QTY = Quantity.from_scaled(1_000_000, scale=8, symbol="DOGE-USDT", symbol_id=9)
+
+
+@pytest.mark.parametrize(
+    ("send", "want"),
+    [
+        (
+            lambda t: t.create(**{**_DOGE_STOP, "qty": _DOGE_QTY}),
+            ("ERROR_CODE_UNKNOWN_SYMBOL", _UNKNOWN_DOGE),
+        ),
+        (
+            lambda t: t.create(**{**_DOGE_STOP, "qty": _DOGE_QTY}, self_trade_prevention_mode="nope"),
+            _STP,
+        ),
+        (
+            lambda t: t.create_oco(**{**_DOGE_OCO, "qty": _DOGE_QTY}),
+            ("ERROR_CODE_UNKNOWN_SYMBOL", _UNKNOWN_DOGE),
+        ),
+        (
+            lambda t: t.create_oco(
+                **{**_DOGE_OCO, "qty": _DOGE_QTY}, self_trade_prevention_mode="nope"
+            ),
+            _STP,
+        ),
+    ],
+    ids=["create", "create STP label", "OCO", "OCO STP label"],
+)
+async def test_a_quantity_bound_to_its_market_is_not_refused_for_its_binding(
+    send: Send, want: tuple[str, str]
+) -> None:
+    with pytest.raises(PolyesterValidationError) as caught:
+        await send(_loading_triggers())
     assert (caught.value.code, str(caught.value)) == want

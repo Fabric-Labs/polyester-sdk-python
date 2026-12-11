@@ -1262,6 +1262,7 @@ RATE_CODES = {
 OWN_SERVICE_RETRYABLE = {
     ("orders", "ACCOUNT_REPAIRING"),
     ("orders", "REQUEST_DEADLINE_EXCEEDED"),
+    ("orders", "REQUEST_TIMESTAMP_AHEAD"),
     ("transfer", "DUST_BUSY"),
     ("claims", "CONFLICT"),
     ("claims", "CLAIM_TEMPORARILY_UNAVAILABLE"),

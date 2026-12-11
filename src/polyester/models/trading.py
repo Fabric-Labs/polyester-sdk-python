@@ -61,7 +61,7 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     A refused batch replacement carries no order terms. When a
     ``batch_replace`` item is admitted and then refused as it applies, the
-    successor order it would have created never exists, but for 60 seconds
+    successor order it would have created never exists, but for 90 seconds
     from the batch's acceptance ``orders.get`` of that successor's ID answers
     it: ``status`` ``"rejected"`` with the refusal in ``reject_reason`` (for
     example ``"modify_apply_expired"``), ``batch_request_id`` set,
@@ -71,7 +71,7 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``self_trade_prevention_mode`` and ``fee_asset`` are ``None``, and its
     quantities and prices are 0 placeholders that name no pair, so the
     catalogs give them no scale. Take its terms from the batch you sent.
-    After the 60 seconds it is not found. Open orders, order history and the
+    After the 90 seconds it is not found. Open orders, order history and the
     order streams always carry the terms.
     """
 

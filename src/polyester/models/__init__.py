@@ -193,6 +193,7 @@ from polyester.models.sub_accounts import (
     SubAccountsList,
 )
 from polyester.models.system import (
+    DeadlineHorizon,
     ServerTime,
     ServerVersion,
     StatusEvent,
@@ -525,6 +526,7 @@ __all__ = [
     "ChangelogEnvironmentStatus",
     "ChangelogPost",
     "ChangelogPostArtwork",
+    "DeadlineHorizon",
     "ServerTime",
     "ServerVersion",
     "StatementExport",

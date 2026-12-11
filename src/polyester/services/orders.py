@@ -123,7 +123,7 @@ from polyester.services._validation import validate_limit, validate_time_range
 from polyester.types import Quantity
 
 # GetBatchReplaceStatus keeps a batch's status this long from acceptance.
-BATCH_REPLACE_STATUS_WINDOW_SECONDS = 60.0
+BATCH_REPLACE_STATUS_WINDOW_SECONDS = 90.0
 _BATCH_REPLACE_POLL_INITIAL = 0.05
 _BATCH_REPLACE_POLL_MAX = 0.5
 # The clocks wait_batch_replace polls by; tests replace them with a controlled
@@ -744,7 +744,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_ORDER_ALREADY_TERMINAL``; :func:`is_order_already_terminal`
         tells it apart from other refusals. Treat it as "already done" and read
         the order for how it ended. That answer is not guaranteed for every
-        ended order: a client order ID names its order for at least a minute
+        ended order: a client order ID names its order for at least 90 seconds
         after the order ends, and an order ID while the exchange can still
         confirm it placed that order. After that the cancel raises
         ``ERROR_CODE_ORDER_UNKNOWN`` (``not_found``), as for an ID never
@@ -889,7 +889,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
           because a result is not found.
 
         Use a fresh ``request_id`` for each distinct modification. One used
-        again after its 60-second replay names the newest modification
+        again after its 90-second replay names the newest modification
         accepted under it; compare the result's ``ts_ns`` with when the
         modification was sent. A ``request_id`` that is not 1 to 64 of
         ``[A-Za-z0-9._:/-]`` raises :class:`PolyesterValidationError` before
@@ -1080,7 +1080,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         """Replace several same-symbol orders and return after admission.
 
         Reuse the same ``request_id`` when retrying the same logical batch: an
-        identical retry replays the admission for 60 seconds from acceptance.
+        identical retry replays the admission for 90 seconds from acceptance.
         Read the status with :meth:`get_batch_replace_status` within that
         window; after it, reconcile the individual orders and never send an
         accepted batch again. ``request_id`` is sent exactly as given: one
@@ -1151,7 +1151,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
     ) -> BatchReplaceStatusResult:
         """Read the execution status of one accepted batch replacement.
 
-        The status is retained for 60 seconds from the batch's acceptance and
+        The status is retained for 90 seconds from the batch's acceptance and
         is readable as soon as :meth:`batch_replace` returns; each item's phase
         then advances asynchronously. ``batch_request_id`` is the exact 64-bit
         ``batch_request_id`` that :meth:`batch_replace` returned.
@@ -1213,7 +1213,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         server errors and network errors keep polling. ``not_found`` keeps
         polling too, because an older API could answer it for a few seconds
         after admission; it never means the batch was rejected. The server
-        keeps a batch's status for 60 seconds from acceptance, so the wait
+        keeps a batch's status for 90 seconds from acceptance, so the wait
         ends there, or after ``timeout`` seconds when that comes first, even
         during a read, with
         :class:`~polyester.errors.PolyesterBatchReplaceTimeoutError` carrying
@@ -1281,7 +1281,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     return last
                 if not window_known and last.accepted_ts_ns:
                     # The window runs from acceptance; never extend it past
-                    # 60 s from the first read when clocks disagree.
+                    # 90 s from the first read when clocks disagree.
                     window_known = True
                     left = (
                         last.accepted_ts_ns / 1e9

@@ -251,6 +251,7 @@ orderbook.v1.GetOrderBookResponse.symbol_id	covered	OrderbookData.symbol (the sy
 orderbook.v1.GetOrderBookResponse.ts	covered	OrderbookData.ts (None when the response has none)
 orders.v1.ErrorDetail.cause_code	covered	PolyesterApiError.cause_code, PolyesterRateLimitError.cause_code
 orders.v1.ErrorDetail.code	covered	PolyesterApiError.code, PolyesterValidationError.code, PolyesterRateLimitError.code
+orders.v1.ErrorDetail.deadline_horizon	covered	DeadlineHorizon (PolyesterApiError.deadline_horizon)
 orders.v1.ErrorDetail.existing_order_id	covered	PolyesterApiError.existing_order_id
 orders.v1.ErrorDetail.level_index	covered	PolyesterApiError.level_index, PolyesterRateLimitError.level_index
 orders.v1.ErrorDetail.price_band_limit_ticks	covered	OrderErrorDetail.price_band_limit

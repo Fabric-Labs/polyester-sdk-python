@@ -596,7 +596,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         which the result echoes. Both legs read the OCO back on
         ``Trigger.order_list_id`` and ``Trigger.client_list_id``. Sending the
         same create again with the same ``client_list_id`` returns the same
-        OCO while it is active and for 60 seconds after both legs end; a
+        OCO while it is active and for 90 seconds after both legs end; a
         different create with the same ID is refused
         ``CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID``. A create not confirmed in
         time raises an error for which ``mutation_outcome_unknown`` is true

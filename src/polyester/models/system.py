@@ -15,7 +15,9 @@ class ServerTime(msgspec.Struct, kw_only=True, frozen=True):
     <polyester.errors.PolyesterTimestampSkewError.timestamp_window>`) the
     server also names the window it applied: a timestamp is accepted while it
     is at most ``max_future_ms`` ahead of ``server_time_ms`` and at most
-    ``recv_window_ms`` behind it. Both are ``None`` from ``client.get_time()``.
+    ``recv_window_ms`` behind it, ``server_time_ms`` being the reading the
+    timestamp was checked against. Both are ``None`` from
+    ``client.get_time()``.
     """
 
     server_time_ms: int
@@ -26,6 +28,25 @@ class ServerTime(msgspec.Struct, kw_only=True, frozen=True):
     def server_time(self) -> datetime:
         """``server_time_ms`` as an aware UTC datetime."""
         return datetime.fromtimestamp(self.server_time_ms / 1000, tz=UTC)
+
+
+class DeadlineHorizon(msgspec.Struct, kw_only=True, frozen=True):
+    """What decided an ``ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`` refusal
+    (:attr:`PolyesterApiError.deadline_horizon
+    <polyester.errors.PolyesterApiError.deadline_horizon>`).
+
+    The exchange refuses a write whose deadline, its signed timestamp plus its
+    receive window plus 1 ms, lies more than ``max_deadline_ahead_ms`` (61001)
+    ahead of ``server_time_ms``, the exchange clock reading it would have
+    recorded the write at. ``deadline_ms`` is that deadline, in milliseconds
+    since the Unix epoch like ``server_time_ms``. ``server_time_ms`` is not
+    the clock :meth:`~polyester.AsyncPolyester.get_time` reads: never correct
+    a clock with it.
+    """
+
+    server_time_ms: int
+    deadline_ms: int
+    max_deadline_ahead_ms: int
 
 
 class ServerVersion(msgspec.Struct, kw_only=True, omit_defaults=True):

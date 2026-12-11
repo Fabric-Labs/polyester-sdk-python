@@ -281,6 +281,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_INTEGRATOR_FEE_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED: _ClassVar[ErrorCode]
     ERROR_CODE_LEG_CHILD_LIMIT: _ClassVar[ErrorCode]
+    ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY: _ClassVar[ErrorCode]
 
 class TriggerPriceSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -566,6 +567,7 @@ ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH: ErrorCode
 ERROR_CODE_INTEGRATOR_FEE_INVALID: ErrorCode
 ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED: ErrorCode
 ERROR_CODE_LEG_CHILD_LIMIT: ErrorCode
+ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY: ErrorCode
 TRIGGER_PRICE_SOURCE_UNSPECIFIED: TriggerPriceSource
 LAST_PRICE: TriggerPriceSource
 INDEX_PRICE: TriggerPriceSource

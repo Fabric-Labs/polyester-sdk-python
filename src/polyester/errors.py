@@ -82,7 +82,10 @@ AUTH_REPLAY_CAPACITY_EXHAUSTED = "AUTH_REPLAY_CAPACITY_EXHAUSTED"
 # before it was sent on for admission (308; REST 400 ``REQUEST_DEADLINE_EXCEEDED``,
 # ConnectRPC ``failed_precondition``). It passed authentication, but nothing
 # changed and it is never an unknown outcome: it is retryable, and sending it
-# again signs it with a fresh timestamp.
+# again signs it with a fresh timestamp, which makes it a new request. If an
+# earlier attempt of the same write has an unknown outcome, reconcile that
+# attempt (read the order back by its client order ID) instead of sending it
+# again: a create without a client order ID sent again can place a second order.
 REQUEST_DEADLINE_EXCEEDED = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
 
 # orders.v1.ErrorCode of an order or trigger write whose deadline (its
@@ -92,7 +95,9 @@ REQUEST_DEADLINE_EXCEEDED = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
 # REQUEST_DEADLINE_EXCEEDED it refuses only this attempt, which executed
 # nothing, and is never an unknown outcome. The SDK never sends the write
 # again on its own; :attr:`PolyesterApiError.deadline_horizon` names what
-# decided.
+# decided. It says nothing of an earlier attempt: if one has an unknown
+# outcome, reconcile it (read the order back by its client order ID) instead
+# of sending the write again, which signs a fresh timestamp.
 REQUEST_TIMESTAMP_AHEAD = "ERROR_CODE_REQUEST_TIMESTAMP_AHEAD"
 
 # A valid signed wallet login named an account address no account uses, and
@@ -849,14 +854,17 @@ def is_replay_capacity_exhausted(err: BaseException) -> bool:
 
 def is_request_deadline_exceeded(err: BaseException) -> bool:
     """True when a write's receive window ended before admission
-    (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). Nothing changed; retryable."""
+    (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). This attempt changed nothing;
+    retryable. If an earlier attempt has an unknown outcome, reconcile it
+    instead of sending the write again."""
     return isinstance(err, PolyesterApiError) and err.code == REQUEST_DEADLINE_EXCEEDED
 
 
 def is_request_timestamp_ahead(err: BaseException) -> bool:
     """True when a write's deadline lay too far ahead of the exchange clock
     (``ERROR_CODE_REQUEST_TIMESTAMP_AHEAD``). This attempt executed nothing;
-    ``err.deadline_horizon`` names what decided."""
+    ``err.deadline_horizon`` names what decided. If an earlier attempt has an
+    unknown outcome, reconcile it instead of sending the write again."""
     return isinstance(err, PolyesterApiError) and err.code == REQUEST_TIMESTAMP_AHEAD
 
 

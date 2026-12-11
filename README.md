@@ -1821,7 +1821,11 @@ An order or trigger write whose deadline (timestamp plus receive window plus
 1 ms) lies more than 61001 ms ahead of the exchange clock when the exchange
 comes to record it raises `PolyesterApiError` with
 `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD` (`is_request_timestamp_ahead`). This
-attempt executed nothing, and the SDK never sends it again on its own. Its
+attempt was refused and executed nothing, and the SDK never sends it again on
+its own. It says nothing of an earlier attempt: if one has an unknown outcome,
+reconcile it (read the order back by its client order ID) instead of sending
+the write again, which signs a fresh timestamp and is a new request; a create
+without a client order ID sent again can place a second order. Its
 `deadline_horizon` (`DeadlineHorizon`) names `server_time_ms`, the exchange's
 own clock reading, `deadline_ms` and `max_deadline_ahead_ms`; it is not the
 clock `get_time()` reads, so never correct a clock with it.

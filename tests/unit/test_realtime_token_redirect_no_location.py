@@ -122,7 +122,7 @@ async def test_a_redirect_with_nothing_to_follow_is_a_refused_redirect(
 @pytest.mark.parametrize("cut_short", [False, True], ids=["whole body", "body cut short"])
 @pytest.mark.parametrize("request_", REQUESTS)
 async def test_a_redirect_with_a_location_still_names_its_origin(
-    request_: Callable[[httpx.AsyncClient], Awaitable[object]], cut_short: bool
+    request_: Callable[[TokenHTTP], Awaitable[object]], cut_short: bool
 ) -> None:
     async with _client(307, "https://other.example.invalid/x", cut_short=cut_short) as http:
         with pytest.raises(PolyesterRedirectError) as raised:

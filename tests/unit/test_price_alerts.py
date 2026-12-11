@@ -699,15 +699,18 @@ def test_price_unavailable_is_retryable_and_changed_nothing() -> None:
     assert not mutation_outcome_unknown(err)
 
 
-def test_service_unavailable_is_a_retryable_refusal() -> None:
-    # A typed code answered unavailable is the server's decision: "retry the
-    # same request". Nothing changed.
-    err = _alert_error(pb.SERVICE_UNAVAILABLE, Code.UNAVAILABLE)
+@pytest.mark.parametrize(
+    "connect_code", [Code.UNAVAILABLE, Code.INTERNAL, Code.FAILED_PRECONDITION, Code.ABORTED]
+)
+def test_service_unavailable_leaves_the_outcome_unknown(connect_code: Code) -> None:
+    # The service can answer it after its write committed, so under every
+    # status, its own unavailable included, a create, update or cancel may
+    # have applied: not retryable, resend only with the same idempotency key.
+    err = _alert_error(pb.SERVICE_UNAVAILABLE, connect_code)
     assert isinstance(err, PolyesterServerError)
     assert err.code == "SERVICE_UNAVAILABLE"
-    assert err.status_code == 503
-    assert not mutation_outcome_unknown(err)
-    assert is_retryable_error(err)
+    assert mutation_outcome_unknown(err)
+    assert not is_retryable_error(err)
 
 
 @pytest.mark.parametrize(

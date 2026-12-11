@@ -4,7 +4,7 @@ server decision, whatever its Connect or HTTP status.
 Only these leave a mutation's outcome unknown: a ``*_OUTCOME_UNKNOWN`` code,
 and the generic codes a service can still answer after it forwarded a write
 (orders ``UNAVAILABLE`` and ``UPSTREAM_ERROR``; withdraw, internal transfer,
-swap, assistant and strategies ``SERVICE_UNAVAILABLE``). A typed code answered
+swap, assistant, strategies and price alert ``SERVICE_UNAVAILABLE``). A typed code answered
 unavailable (HTTP 503) is retryable, unless its contract says retrying cannot
 help. Every case goes through a local server on its service's own procedure,
 over a REST problem body and over a ConnectRPC error detail.
@@ -140,6 +140,7 @@ GENERIC_OUTCOME_UNKNOWN = [
     ("swap", "SERVICE_UNAVAILABLE"),
     ("ai", "SERVICE_UNAVAILABLE"),
     ("strategies", "SERVICE_UNAVAILABLE"),
+    ("alerts", "SERVICE_UNAVAILABLE"),
 ]
 
 # Typed codes answered unavailable (HTTP 503): definite, and retryable.
@@ -161,7 +162,6 @@ DEFINITE_RETRYABLE_UNAVAILABLE = [
     ("orders", "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE"),
     ("orders", "FEE_SCHEDULE_UNAVAILABLE"),
     ("claims", "CLAIM_TEMPORARILY_UNAVAILABLE"),
-    ("alerts", "SERVICE_UNAVAILABLE"),
 ]
 
 # The same kind of codes from a service whose codes the contract's code table
@@ -490,19 +490,17 @@ async def test_generic_rest_unavailable_echo_stays_outcome_unknown(httpserver, s
 )
 async def test_same_named_service_unavailable_does_not_collide_over_rest(httpserver, service):
     # SERVICE_UNAVAILABLE names a different code in each service: the request
-    # path, not the name, says whose it is. A price alert's, whose own status
-    # is unavailable, is a retryable refusal; the generic ones of the
-    # assistant, Swap and Strategies are outcome unknown; and the claims and
-    # notifications ones, with no status of their own, read as a server
-    # failure does.
-    unknown = service != "alerts"
+    # path, not the name, says whose it is. The generic ones of price alerts,
+    # the assistant, Swap and Strategies are outcome unknown, and the claims
+    # and notifications ones, with no status of their own, read as a server
+    # failure does: outcome unknown too.
     for path in _paths(service):
         error = await _answer(
             httpserver, path, 503, {"code": "SERVICE_UNAVAILABLE", "status": 503, "detail": "d"}
         )
         assert error.code.removeprefix("ERROR_CODE_") == "SERVICE_UNAVAILABLE"
-        assert mutation_outcome_unknown(error) is unknown, repr(error)
-        assert is_retryable_error(error) is (not unknown), repr(error)
+        assert mutation_outcome_unknown(error), repr(error)
+        assert not is_retryable_error(error), repr(error)
         httpserver.clear()
 
 

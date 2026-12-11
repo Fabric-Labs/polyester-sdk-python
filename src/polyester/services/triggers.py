@@ -136,10 +136,18 @@ def _refuse_zero_batch_cancel_subaccount(sub_account_id: object, account: object
 
 
 # The pair a trigger's request is built with to find the mistakes its request
-# validation refuses when the market lookup fails: any listed ID, and a scale
-# at which the quantity given is exact, so the stand-in refuses nothing of its own.
+# validation refuses when the market lookup fails: the quantity's own market
+# ID when it is bound to one, else any listed ID, and a scale at which the
+# quantity given is exact, so the stand-in refuses nothing of its own.
 _STAND_IN_SYMBOL_ID = 1
 _MAX_STAND_IN_SCALE = 18
+
+
+def _stand_in_symbol_id(qty: object) -> int:
+    """The market ID ``qty`` is bound to, when it is, so the stand-in pair
+    never refuses it as bound to another market."""
+    own = getattr(qty, "symbol_id", None)
+    return own if isinstance(own, int) and not isinstance(own, bool) else _STAND_IN_SYMBOL_ID
 
 
 def _stand_in_scale(qty: object) -> int:
@@ -513,7 +521,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         # A mistake request validation refuses needs no pair: it comes before
         # the sub-account and the market lookup.
         with (
-            schema_before_market(lambda: build(_STAND_IN_SYMBOL_ID, _stand_in_scale(qty))),
+            schema_before_market(lambda: build(_stand_in_symbol_id(qty), _stand_in_scale(qty))),
             held_before(held_scope),
         ):
             await self._ensure_catalogs()
@@ -660,7 +668,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         # A mistake request validation refuses needs no pair: it comes before
         # the sub-account and the market lookup.
         with (
-            schema_before_market(lambda: build(_STAND_IN_SYMBOL_ID, _stand_in_scale(qty))),
+            schema_before_market(lambda: build(_stand_in_symbol_id(qty), _stand_in_scale(qty))),
             held_before(held_scope),
         ):
             await self._ensure_catalogs()

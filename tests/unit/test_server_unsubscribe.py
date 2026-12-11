@@ -7,7 +7,7 @@ import contextlib
 from typing import Any
 from unittest.mock import MagicMock
 
-import httpx
+import pyqwest
 import pytest
 import websockets
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -28,6 +28,8 @@ from polyester.realtime.resubscribe import (
     subaccount_channel_id,
 )
 from polyester.services.orderbook import AsyncOrderbookService
+from tests.pyqwest_fake import FakeRequest, FakeTransport, fake_http, realtime_client
+from tests.pyqwest_fake import response as fake_response
 
 ACK_CONNECT = bytes.fromhex("020801")
 ACK_SUBSCRIBE = bytes.fromhex("020802")
@@ -351,30 +353,30 @@ class ResumeApi:
         self.token_channels: list[str] = []
         self.connection_tokens = 0
         self.list_response = self.listed(SUB_ID)
-        self.token_refusal: httpx.Response | None = None
+        self.token_refusal: pyqwest.Response | None = None
         # Holds list answers open while set, and marks that one arrived.
         self.list_gate: asyncio.Event | None = None
         self.list_arrived = asyncio.Event()
-        self.transport = httpx.MockTransport(self._handle)
+        self.transport = FakeTransport(self._handle)
 
     @staticmethod
-    def listed(*ids: int) -> httpx.Response:
-        return httpx.Response(
+    def listed(*ids: int) -> pyqwest.Response:
+        return fake_response(
             200,
             json={"subaccounts": [{"id": f"acc_{format_id(i)}", "role": "VIEWER"} for i in ids]},
         )
 
-    async def _handle(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path
+    async def _handle(self, request: FakeRequest) -> pyqwest.Response:
+        path = request.path
         if path == "/v1/rt/token":
             self.connection_tokens += 1
-            return httpx.Response(200, json={"token": "connection"})
+            return fake_response(200, json={"token": "connection"})
         if path == "/v1/rt/subscribe":
             self.token_calls += 1
-            self.token_channels.append(request.url.params["channel"])
+            self.token_channels.append(request.params["channel"])
             if self.token_refusal is not None:
                 return self.token_refusal
-            return httpx.Response(200, json={"token": "subscribe"})
+            return fake_response(200, json={"token": "subscribe"})
         if path == "/v1/auth/subaccounts":
             self.list_calls += 1
             self.list_arrived.set()
@@ -385,16 +387,16 @@ class ResumeApi:
                 if callable(self.list_response)
                 else self.list_response
             )
-        return httpx.Response(404)
+        return fake_response(404)
 
 
 def _client(server: CentrifugoServer, api: ResumeApi, timing=FAST) -> AsyncRealtimeClient:
     private = Ed25519PrivateKey.generate().private_bytes_raw()
-    client = AsyncRealtimeClient(
+    client = realtime_client(
         server.url,
         api_url="https://api.test",
         credentials=ApiKeyCredentials(key_id="ak_test", private_key=private),
-        http=httpx.AsyncClient(transport=api.transport),
+        http=fake_http(api.transport),
     )
     client._access = SubaccountAccess(client, timing)
     return client
@@ -462,7 +464,7 @@ async def test_listed_without_a_role_does_not_resubscribe() -> None:
         client = _client(server, api)
         sub = await client.subscribe_proto(channel, decode=lambda data: data)
         await server.wait_subscribed(channel)
-        api.list_response = httpx.Response(
+        api.list_response = fake_response(
             200,
             json={
                 "subaccounts": [
@@ -534,7 +536,7 @@ async def test_refused_token_stops_with_the_refusal() -> None:
         client = _client(server, api)
         sub = await client.subscribe_proto(channel, decode=lambda data: data)
         await server.wait_subscribed(channel)
-        api.token_refusal = httpx.Response(
+        api.token_refusal = fake_response(
             403, json={"code": "SUBACCOUNT_READ_FORBIDDEN", "message": "no access"}
         )
         await server.push(channel, unsubscribe(channel))
@@ -554,7 +556,7 @@ async def test_refused_list_stops_and_says_why(status: int) -> None:
         client = _client(server, api)
         sub = await client.subscribe_proto(channel, decode=lambda data: data)
         await server.wait_subscribed(channel)
-        api.list_response = httpx.Response(
+        api.list_response = fake_response(
             status, json={"code": "AUTH_SUBACCOUNT_ACCESS_DENIED", "message": "forbidden"}
         )
         await server.push(channel, unsubscribe(channel))
@@ -578,7 +580,7 @@ async def test_temporary_list_failure_retries_then_resumes() -> None:
         sub = await client.subscribe_proto(channel, decode=lambda data: data)
         await server.wait_subscribed(channel)
         api.list_response = lambda call: (
-            httpx.Response(503, json={}) if call == 1 else api.listed(SUB_ID)
+            fake_response(503, json={}) if call == 1 else api.listed(SUB_ID)
         )
         await server.push(channel, unsubscribe(channel))
         await server.wait_subscribed(channel)
@@ -594,7 +596,7 @@ async def test_list_failures_have_a_hard_limit() -> None:
         client = _client(server, api)
         sub = await client.subscribe_proto(channel, decode=lambda data: data)
         await server.wait_subscribed(channel)
-        api.list_response = httpx.Response(503, json={})
+        api.list_response = fake_response(503, json={})
         await server.push(channel, unsubscribe(channel))
         ended = await _ended(sub, 10)
         assert ended.reason == "retries_exhausted"
@@ -737,7 +739,7 @@ async def test_a_listed_id_that_is_not_a_rest_account_id_is_an_invalid_list(list
     channel = _channel()
     api = ResumeApi()
     entry = {"id": listed, "role": "VIEWER"}
-    api.list_response = httpx.Response(200, json={"subaccounts": [entry]})
+    api.list_response = fake_response(200, json={"subaccounts": [entry]})
     async with CentrifugoServer() as server:
         client = _client(server, api)
         sub = await client.subscribe_proto(channel, decode=lambda data: data)

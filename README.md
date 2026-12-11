@@ -4050,10 +4050,9 @@ follows a redirect either: the subscription raises `PolyesterRedirectError`
 and does not reconnect. Public channels keep following handshake redirects.
 
 Unsigned public calls carry no credentials and keep following redirects. An
-`httpx.AsyncClient` you pass to `AsyncRealtimeClient(http=...)` keeps its own
-`follow_redirects` setting for everything else; the SDK turns it off for each
-signed token request it sends through it. A custom httpx transport that
-follows redirects by itself is outside that; don't pass one.
+`AsyncRealtimeClient` sends its signed token requests through an HTTP client
+of its own, which never follows a redirect; its `timeout=` bounds each of
+them (10 seconds by default).
 
 Some RPCs may return HTTP 404 on devnet. A bare 404 (no JSON body, or a router's
 own "not found" message) raises `PolyesterRouteNotFoundError` with a clearer message

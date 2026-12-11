@@ -12,20 +12,22 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 
-import httpx
+import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from polyester import PolyesterRedirectError
 from polyester.auth import ApiKeyCredentials
 from polyester.errors import is_retryable_error, mutation_outcome_unknown
-from polyester.realtime.auth import fetch_connection_token, signed_get
+from polyester.realtime.auth import TokenHTTP, fetch_connection_token, signed_get
 from polyester.realtime.private_orders import _is_terminal_token_error
 from polyester.realtime.resubscribe import (
     _MAX_SUBACCOUNT_LIST_BYTES,
     _SUBACCOUNTS_LIST_LABEL,
     _SUBACCOUNTS_LIST_PATH,
 )
+from tests.pyqwest_fake import FakeHTTP, FakeRequest, fake_http
+from tests.pyqwest_fake import response as fake_response
 
 API = "https://api.example.invalid"
 SECRET = "secret-redirect-body"
@@ -51,31 +53,29 @@ def _creds() -> ApiKeyCredentials:
     )
 
 
-class _CutShort(httpx.AsyncByteStream):
+async def _cut_short() -> AsyncIterator[bytes]:
     """A body that breaks after its first bytes."""
-
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        yield BODY[:8]
-        raise httpx.ReadError("connection reset")
+    yield BODY[:8]
+    raise pyqwest.ReadError("connection reset")
 
 
-def _client(status: int, location: str | None, *, cut_short: bool) -> httpx.AsyncClient:
-    def answer(request: httpx.Request) -> httpx.Response:
+def _client(status: int, location: str | None, *, cut_short: bool) -> FakeHTTP:
+    def answer(request: FakeRequest) -> pyqwest.Response:
         headers = {"content-type": "application/json", "retry-after": "5"}
         if location is not None:
             headers["location"] = location
         if cut_short:
-            return httpx.Response(status, headers=headers, stream=_CutShort())
-        return httpx.Response(status, headers=headers, content=BODY)
+            return fake_response(status, headers=headers, content=_cut_short())
+        return fake_response(status, headers=headers, content=BODY)
 
-    return httpx.AsyncClient(transport=httpx.MockTransport(answer), timeout=5)
+    return fake_http(answer, timeout=5)
 
 
-async def _token(http: httpx.AsyncClient) -> object:
+async def _token(http: TokenHTTP) -> object:
     return await fetch_connection_token(http, _creds(), api_url=API)
 
 
-async def _subaccount_list(http: httpx.AsyncClient) -> object:
+async def _subaccount_list(http: TokenHTTP) -> object:
     return await signed_get(
         http,
         _creds(),
@@ -97,7 +97,7 @@ REQUESTS = [
 async def test_a_redirect_with_nothing_to_follow_is_a_refused_redirect(
     status: int,
     location: str | None,
-    request_: Callable[[httpx.AsyncClient], Awaitable[object]],
+    request_: Callable[[TokenHTTP], Awaitable[object]],
     cut_short: bool,
 ) -> None:
     async with _client(status, location, cut_short=cut_short) as http:
@@ -122,7 +122,7 @@ async def test_a_redirect_with_nothing_to_follow_is_a_refused_redirect(
 @pytest.mark.parametrize("cut_short", [False, True], ids=["whole body", "body cut short"])
 @pytest.mark.parametrize("request_", REQUESTS)
 async def test_a_redirect_with_a_location_still_names_its_origin(
-    request_: Callable[[httpx.AsyncClient], Awaitable[object]], cut_short: bool
+    request_: Callable[[TokenHTTP], Awaitable[object]], cut_short: bool
 ) -> None:
     async with _client(307, "https://other.example.invalid/x", cut_short=cut_short) as http:
         with pytest.raises(PolyesterRedirectError) as raised:

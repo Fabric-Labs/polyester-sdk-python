@@ -11,7 +11,6 @@ from http import HTTPStatus
 from typing import Any, Literal, NoReturn, TypeVar
 from urllib.parse import urlsplit
 
-import httpx
 import pyqwest
 from connectrpc.code import Code
 from connectrpc.codec import proto_binary_codec
@@ -49,7 +48,6 @@ from polyester.errors import (
     PolyesterRedirectError,
     PolyesterTransportError,
 )
-from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
 
 WireFormat = Literal["binary", "json"]
 MAX_CONNECT_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -894,11 +892,6 @@ class TransportFactory:
         if credentials is not None:
             secrets += [credentials.private_key.hex(), credentials.private_key[:32].hex()]
         self._release_secrets = register(*secrets)
-        self.public_http = httpx.AsyncClient(
-            base_url=config.api_url,
-            timeout=config.timeout,
-            headers={USER_AGENT_HEADER: USER_AGENT},
-        )
         self._codec = codec_for_config(config)
         self._connect_http = _ConnectHTTPClient()
         # Builds the transport of a fresh connection; see fresh_public_client.
@@ -980,7 +973,6 @@ class TransportFactory:
         :class:`PolyesterError` before it is signed or sent. Idempotent."""
         self.refuse_calls()
         self._release_secrets()
-        await self.public_http.aclose()
 
 
 def map_transport_error(exc: Exception) -> PolyesterTransportError:

@@ -1,4 +1,4 @@
-import httpx
+import pyqwest
 import pytest
 
 from polyester.auth import ApiKeyCredentials, canonical_signing_string, sign_request
@@ -10,6 +10,8 @@ from polyester.realtime.auth import (
     fetch_rt_token,
     subscription_token_url,
 )
+from tests.pyqwest_fake import FakeRequest, FakeTransport, fake_http
+from tests.pyqwest_fake import response as fake_response
 
 
 def test_connection_token_url() -> None:
@@ -56,9 +58,9 @@ def test_sign_request_headers_for_rt_subscribe() -> None:
 
 
 def test_content_length_above_cap_is_rejected() -> None:
-    response = httpx.Response(200, headers={"content-length": str(MAX_TOKEN_RESPONSE_BYTES + 1)})
+    response = fake_response(200, headers={"content-length": str(MAX_TOKEN_RESPONSE_BYTES + 1)})
     assert _content_length_exceeds_limit(response, MAX_TOKEN_RESPONSE_BYTES)
-    response = httpx.Response(200, headers={"content-length": "1024"})
+    response = fake_response(200, headers={"content-length": "1024"})
     assert not _content_length_exceeds_limit(response, MAX_TOKEN_RESPONSE_BYTES)
 
 
@@ -70,11 +72,11 @@ async def test_fetch_rt_token_rejects_oversized_body() -> None:
     creds = ApiKeyCredentials(key_id="ak_test", private_key=private)
     oversized = b"x" * (MAX_TOKEN_RESPONSE_BYTES + 1)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=oversized)
+    def handler(request: FakeRequest) -> pyqwest.Response:
+        return fake_response(200, content=oversized)
 
-    transport = httpx.MockTransport(handler)
-    async with httpx.AsyncClient(transport=transport) as http:
+    transport = FakeTransport(handler)
+    async with fake_http(transport) as http:
         with pytest.raises(PolyesterRealtimeError, match="exceeds"):
             await fetch_rt_token(
                 http,

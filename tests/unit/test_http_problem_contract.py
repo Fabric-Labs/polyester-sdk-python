@@ -1,4 +1,5 @@
-import httpx
+import json
+
 import pytest
 
 from polyester.realtime.auth import _auth_http_error
@@ -54,7 +55,7 @@ async def test_early_auth_and_realtime_share_problem_decoder(
         status_code=status,
         label="token",
         endpoint="https://api.test/v1/rt/token",
-        body=httpx.Response(status, json=body).content,
+        body=json.dumps(body).encode(),
     )
     for error in (gateway_error, realtime_error):
         assert error.problem.code == code

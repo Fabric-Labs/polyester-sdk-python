@@ -2325,12 +2325,13 @@ parse, is finer than the price tick or is beyond int64 keeps its own error, on
 every side. `modify` refuses a positive maximum below an `activation_price`
 given with it before sending, with `ERROR_CODE_BAD_PRICE` /
 `buy_at_least_activation`. Otherwise it sends a positive maximum as given: it
-does not know the order's side, so the server applies the side rule and
-answers `ERROR_CODE_BAD_PRICE` with no violation. It refuses one that is not
-positive before sending: below zero with `ERROR_CODE_VALIDATION_ERROR`
-(`new_attached_risk.trailing_stop.limit_price_ticks` / `int64.gt`), as the
-server's request validation does; zero, which the server reads as no maximum,
-with no code and no violation.
+does not know the order's side, so the server applies the side rule:
+`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` for a maximum on an order that buys,
+`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` for none on an order that sells. A
+maximum of zero is no maximum, and is sent as none. One below zero is refused
+before sending with `ERROR_CODE_BAD_PRICE`
+(`new_attached_risk.trailing_stop.limit_price_ticks` / `positive`), as on
+create; `batch_replace` refuses an item's under `items[i].new_attached_risk`.
 
 ```python
 await client.orders.create(

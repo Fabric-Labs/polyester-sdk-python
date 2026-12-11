@@ -435,9 +435,12 @@ def risk_policy_from_dict(
 
     ``side`` is the parent order's side when known. A selling order's trailing
     stop buys back, so it requires ``limit_price``; a buying order's must not
-    set one. Without a side (modify), the server applies that rule and answers
-    ``ERROR_CODE_BAD_PRICE`` with no violation either way; a maximum that is
-    not positive is refused before sending, with no code and no violation.
+    set one. Without a side (modify, batch replace), a positive maximum and a
+    maximum of 0, which is no maximum, are sent, and the server applies that
+    rule: ``ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY`` for a maximum when the
+    order buys, ``ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`` for none when it
+    sells. A maximum below zero is refused before sending with
+    ``ERROR_CODE_BAD_PRICE`` / ``positive``, as on create.
 
     A refused trailing-stop maximum raises :class:`PolyesterValidationError`
     with the code and the violation (rule ID and ``field_path`` under

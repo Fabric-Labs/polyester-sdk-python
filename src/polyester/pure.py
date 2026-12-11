@@ -1454,16 +1454,16 @@ def polyester(
       signed = isinstance(value, (str, _Decimal)) and str(value).strip()[:1] == "-"
       if s == 1 and side == "buy" and not most and not (name == "limit_price" and signed):
         return None
-      # Below zero is a bad price, then the side's rule.
-      if most < 0 and side:
+      # Below zero is a bad price on every order operation, then the side's rule.
+      if most < 0 and (side or s != 1):
         raise _verr(f"{label} must be positive", _BAD_PRICE, path, "positive")
       if side == "buy":
         raise _verr(f"{field}.limit_price must be unset when the order buys", _SELL_TAKES_NO_LIMIT, path, "sell_unset")
+      # Without the order's side (modify, batch replace) a 0 is no maximum: the API applies the side rule.
+      if not side and s != 1 and not most:
+        return None
       if most <= 0:
-        message = f"{label} must be positive"
-        if side == "sell" or s == 1:
-          raise _verr(message, _BUY_REQUIRES_LIMIT, path, "buy_required")
-        raise _rule_err(message, path if most < 0 else None, "int64.gt")
+        raise _verr(f"{label} must be positive", _BUY_REQUIRES_LIMIT, path, "buy_required")
       return most
 
     most = _first(data, lambda v: maximum(v, "limit_price"), "limit_price")

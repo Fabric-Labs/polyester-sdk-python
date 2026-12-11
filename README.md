@@ -1131,7 +1131,7 @@ keeps its previous price and quantity, and no successor exists. So the
 receipt's `replacement_order_id` is a planned ID, not proof of an order.
 `orders.wait_batch_replace(batch_request_id=...)` polls
 `get_batch_replace_status` with a short backoff until no item is `admitted`,
-and returns that status. The status is retained for 60 seconds from
+and returns that status. The status is retained for 90 seconds from
 acceptance and is readable as soon as `batch_replace` returns.
 `get_batch_replace_status` raises the retryable `PolyesterServerError` for
 `unavailable` (send the same read again within the window), and `not_found`
@@ -1143,7 +1143,7 @@ orders with `orders.get` and never send an accepted batch again. An item's
 `updated_ts_ns` is an observation time, not the refusal's identity. A `rejected` item's `code` names the refusal as a
 single modify raises it (`ERROR_CODE_POST_ONLY_CROSS`), and its
 `replacement_order_id` is empty. The server keeps
-a batch's status for 60 seconds from acceptance, so the wait stops there (or
+a batch's status for 90 seconds from acceptance, so the wait stops there (or
 at `timeout=`), even during a read, with `PolyesterBatchReplaceTimeoutError`,
 whose `last_status` is the last status read: a `not_found` proves nothing, so
 reconcile the orders themselves with order reads. `working` means the order is live, not that it is final. Retry an
@@ -1153,14 +1153,14 @@ reads back from `orders.get`, `orders.list_open`, `orders.list_history` and
 `batch_request_id`; it is `""` for an order of any other origin.
 
 An item admitted and then refused as it applies creates no successor, but for
-60 seconds from the batch's acceptance `orders.get` of its
+90 seconds from the batch's acceptance `orders.get` of its
 `replacement_order_id` answers an order without terms: `status` `"rejected"`
 with the refusal in `reject_reason` (for example `"modify_apply_expired"`, an
 admitted item not applied within 2 seconds), `batch_request_id` set and
 `version` 1. Its `symbol_id`, `side`, `order_type`, `tif`,
 `self_trade_prevention_mode` and `fee_asset` are `None` and its quantities and
 prices are 0 placeholders; take its terms from the batch you sent. After the
-60 seconds it is not found. Open orders, order history and `orders.subscribe`
+90 seconds it is not found. Open orders, order history and `orders.subscribe`
 always carry the terms.
 
 <!-- readme-setup
@@ -2420,7 +2420,7 @@ takes no `limit_price`: cancel the trigger and create a new one instead.
 
 A cancel, pause, resume or modify of a trigger that has ended (completed,
 canceled or failed) raises `PolyesterApiError`
-`ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at least 60 seconds after
+`ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at least 90 seconds after
 it ended, a repeat of a cancel that succeeded included;
 `is_trigger_already_ended(err)` tells it apart. Treat it as "already done"
 and read the trigger for how it ended. After that window the server may

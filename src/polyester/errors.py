@@ -117,7 +117,7 @@ TIMESTAMP_SKEW = "TIMESTAMP_SKEW"
 ORDER_ALREADY_TERMINAL = "ERROR_CODE_ORDER_ALREADY_TERMINAL"
 
 # orders.v1.ErrorCode of a cancel, pause, resume or modify of a trigger that
-# has already ended (completed, canceled or failed), for at least 60 s after
+# has already ended (completed, canceled or failed), for at least 90 s after
 # it ended; later the server may answer ERROR_CODE_TRIGGER_NOT_FOUND instead.
 TRIGGER_STATUS_INVALID = "ERROR_CODE_TRIGGER_STATUS_INVALID"
 
@@ -527,7 +527,7 @@ class PolyesterBatchReplaceTimeoutError(PolyesterTimeoutError):
     """Raised when a batch replace has no status, or still has admitted items,
     at the end of its status window or of the caller's timeout.
 
-    The server keeps a batch's status for 60 seconds from acceptance. A
+    The server keeps a batch's status for 90 seconds from acceptance. A
     ``not_found`` status read does not mean an item was refused, so reconcile
     the orders themselves with order reads.
     ``last_status`` is the last status read, or ``None`` when none succeeded.
@@ -909,7 +909,7 @@ def is_order_already_terminal(err: BaseException) -> bool:
     done" and read the order for how it ended.
 
     It matches that code only. Once the exchange can no longer confirm an
-    ended order (by client order ID after at least a minute; by order ID
+    ended order (by client order ID after at least 90 seconds; by order ID
     after some exchange maintenance), a cancel or modify of it raises
     ``ERROR_CODE_ORDER_UNKNOWN`` instead, as for an ID never placed: for an
     order the caller placed, read it and treat it as done if it ended.
@@ -921,7 +921,7 @@ def is_trigger_already_ended(err: BaseException) -> bool:
     """True when a trigger cancel, pause, resume or modify named a trigger that
     has already ended (``ERROR_CODE_TRIGGER_STATUS_INVALID``, HTTP 400).
 
-    The server answers it for at least 60 seconds after the trigger ends,
+    The server answers it for at least 90 seconds after the trigger ends,
     including a repeat of a cancel that succeeded. Treat it as "already done"
     and read the trigger for how it ended. Later the server may answer
     ``ERROR_CODE_TRIGGER_NOT_FOUND`` instead; this helper is false for that

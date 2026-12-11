@@ -252,7 +252,9 @@ _DOGE_QTY = Quantity.from_scaled(1_000_000, scale=8, symbol="DOGE-USDT", symbol_
             ("ERROR_CODE_UNKNOWN_SYMBOL", _UNKNOWN_DOGE),
         ),
         (
-            lambda t: t.create(**{**_DOGE_STOP, "qty": _DOGE_QTY}, self_trade_prevention_mode="nope"),
+            lambda t: t.create(
+                **{**_DOGE_STOP, "qty": _DOGE_QTY}, self_trade_prevention_mode="nope"
+            ),
             _STP,
         ),
         (

@@ -452,9 +452,11 @@ grants exactly its reads: `READ_API_KEYS` (`api_keys.list`, `api_keys.get`),
 `policies.subscribe_api_policies`) and `READ_SUBACCOUNT_POLICIES`
 (`policies.list_subaccount_policies`, `policies.get_subaccount_policy`,
 `policies.subscribe_subaccount_policies`). `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
-`READ_ACCOUNT_DIRECTORY`, `READ_CHECKPOINTS`, `READ_REWARDS` and
-`READ_NOTIFICATIONS` (notification reads, on a key scoped to the main account)
-open calls this SDK does not wrap yet. `READ_DAILY_CLAIMS`
+`READ_ACCOUNT_DIRECTORY`, `READ_CHECKPOINTS`, `READ_REWARDS`, `READ_LENDING`,
+`MANAGE_LENDING_SETTINGS` and `READ_NOTIFICATIONS` (notification reads, on a key
+scoped to the main account) open calls this SDK does not wrap yet.
+`ENABLE_MARGIN` switches margin on from an interactive session with a fresh
+step-up only: no API key can use it, whatever its policy lists. `READ_DAILY_CLAIMS`
 (`daily_claims.get_status`) and `CLAIM_DAILY_REWARD` (`daily_claims.claim`) open
 the daily reward, on a key scoped to the main account (see
 [Daily rewards](#daily-rewards)). `READ_ACCOUNT_ACTIVITY` opens `sub_accounts.list_account_activity` and
@@ -2188,8 +2190,8 @@ buy trailing stop whose `limit_price` is left out or zero (violation
 `trigger.trailing_stop.limit_price_ticks` / `buy_required`),
 `ERROR_CODE_BAD_PRICE` for one below `activation_price` (violation
 `buy_at_least_activation` on the same path), and, as the exchange answers it,
-`ERROR_CODE_BAD_PRICE` for a sell trailing stop given a `limit_price`
-(`sell_unset`). A sell trailing stop given `order_type="limit"` raises
+`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` for a sell trailing stop given a
+`limit_price` (`sell_unset`). A sell trailing stop given `order_type="limit"` raises
 `ERROR_CODE_TRAILING_CHILD_NOT_MARKET`. Every trailing stop, standalone or
 attached to an order, takes `max_slippage_bps` from 1 to 9999;
 `triggers.create` and an order's attached trailing stop raise
@@ -2316,7 +2318,7 @@ Create, preview and batch create check this before sending and raise
 `PolyesterValidationError` with a `code` and `violations` (field
 `order.attached_risk.trailing_stop.limit_price_ticks`): below zero, on either
 side, `ERROR_CODE_BAD_PRICE` / `positive`; set on a buying order, any other
-maximum that parses, `ERROR_CODE_BAD_PRICE` / `sell_unset`; missing or zero on
+maximum that parses, `ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` / `sell_unset`; missing or zero on
 a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`; below the activation price on an order that does not buy
 `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A maximum that does not
 parse, is finer than the price tick or is beyond int64 keeps its own error, on

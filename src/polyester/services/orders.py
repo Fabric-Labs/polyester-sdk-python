@@ -4,7 +4,7 @@ import asyncio
 import functools
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Unpack, overload
+from typing import Any, Unpack, cast, overload
 
 import msgspec
 
@@ -41,7 +41,9 @@ from polyester.codecs.orders import (
     empty_batch_refusal,
     modify_order_to_proto,
     modify_result_request_id,
+    normalize_batch_create_item,
     normalize_create_order_request,
+    order_history_status_to_proto,
     parse_optional_subaccount_id,
     preview_order_to_proto,
     refuse_batch_items,
@@ -53,8 +55,8 @@ from polyester.codecs.orders import (
     set_order_key,
 )
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
-from polyester.codecs.refusal_codes import held_before, validation_order
-from polyester.codecs.scalars import format_id, id_to_int, market_ids
+from polyester.codecs.refusal_codes import held_before, validation_order, validation_refusal
+from polyester.codecs.scalars import format_id, id_to_int, market_id, market_ids
 from polyester.errors import (
     PolyesterApiError,
     PolyesterBatchReplaceTimeoutError,
@@ -66,6 +68,7 @@ from polyester.errors import (
     PolyesterValidationError,
     is_not_found,
 )
+from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.orders.v1.orders_connect import OrdersServiceClient
 from polyester.gen.orders.v1.orders_pb2 import CancelOrderRequest
 from polyester.gen.orders.v1.orders_read_connect import OrdersReadServiceClient
@@ -120,7 +123,7 @@ from polyester.services._validation import validate_limit, validate_time_range
 from polyester.types import Quantity
 
 # GetBatchReplaceStatus keeps a batch's status this long from acceptance.
-BATCH_REPLACE_STATUS_WINDOW_SECONDS = 60.0
+BATCH_REPLACE_STATUS_WINDOW_SECONDS = 90.0
 _BATCH_REPLACE_POLL_INITIAL = 0.05
 _BATCH_REPLACE_POLL_MAX = 0.5
 # The clocks wait_batch_replace polls by; tests replace them with a controlled
@@ -218,6 +221,10 @@ def _echoed_batch_replace_status(
     )
 
 
+# The most markets one order read filters by.
+MAX_READ_MARKETS = 100
+
+
 class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
     def __init__(
         self,
@@ -264,8 +271,18 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         include_attached_risk_state: bool = False,
         trigger_id: str | int | None = None,
         lineage_id: str | int | None = None,
+        side: str | None = None,
+        symbols: Iterable[str] | None = None,
+        symbol_ids: Iterable[int] | None = None,
     ) -> OrdersList:
         """List open orders.
+
+        ``side`` (``"buy"`` or ``"sell"``, in any case) keeps one side, and
+        ``symbols`` or ``symbol_ids`` (not both) keep the orders of up to 100
+        markets, repeats dropped; leave them out for every side and market. A
+        page token is bound to its filters: send the same ones with it. Another
+        side, a blank name, a name the catalogs don't list, a market of 0 or a
+        101st market raises :class:`PolyesterValidationError` before sending.
 
         When ``trigger_id`` is set, only child orders created by that trigger
         are returned (for example TWAP/ladder slice children).
@@ -296,6 +313,11 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             request.trigger_id = id_to_int(trigger_id, "trigger_id")
         if lineage_id is not None:
             request.lineage_id = _lineage_filter(lineage_id)
+        if side is not None:
+            request.side = cancel_side_to_proto(side)
+        request.symbol_id.extend(
+            await self._read_markets(symbols, symbol_ids, "orders.list_open", GetOpenOrdersRequest)
+        )
         # Decoded with the pair's catalog scales: a load in progress is
         # awaited, and a failed one leaves the quantities unscaled.
         await self._ensure_catalogs(required=False)
@@ -308,6 +330,71 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                 orders_list_from_proto, scales=self._order_scales, symbols=self._symbol
             ),
         )
+
+    async def _read_markets(
+        self, symbols: object, symbol_ids: object, label: str, request: Any
+    ) -> list[int]:
+        """An order read's markets, by name or by ID (not both), read once:
+        repeats are dropped, and reading stops at a blank name, a name the
+        catalogs don't list, a market of 0 or the 101st distinct market."""
+        for name, values in (("symbols", symbols), ("symbol_ids", symbol_ids)):
+            if values is not None and (
+                isinstance(values, str | bytes | bytearray | memoryview | Mapping)
+                or not isinstance(values, Iterable)
+            ):
+                raise PolyesterValidationError(
+                    f"{label} {name} must be a list, not {type(values).__name__}"
+                )
+        if symbols is not None and symbol_ids is not None:
+            raise PolyesterValidationError(f"{label} accepts symbols or symbol_ids, not both")
+        unique: dict[int, None] = {}
+
+        def add(value: int) -> None:
+            if value == 0:
+                raise validation_refusal(
+                    f"{label} symbol_ids must be positive",
+                    f"symbol_id[{len(unique)}]",
+                    "uint32.gt",
+                    request=request,
+                )
+            if value in unique:
+                return
+            if len(unique) == MAX_READ_MARKETS:
+                raise validation_refusal(
+                    f"{label} accepts at most {MAX_READ_MARKETS} markets",
+                    "symbol_id",
+                    "repeated.max_items",
+                    request=request,
+                )
+            unique[value] = None
+
+        # Lists are only iterated, never tested for truth: an array-like with
+        # no plain truth value reads as its items.
+        if symbols is not None:
+            loaded = False
+            for index, value in enumerate(cast(Iterable[object], symbols)):
+                if not isinstance(value, str) or not value.strip():
+                    raise PolyesterValidationError(
+                        f"{label} symbols[{index}] must not be blank; "
+                        "leave symbols out to match every market"
+                    )
+                # The catalogs are awaited for the first name only: an empty
+                # list resolves nothing and sends no filter.
+                if not loaded:
+                    await self._ensure_catalogs()
+                    loaded = True
+                add(
+                    resolve_symbol_id(
+                        self._catalogs,
+                        symbol=value.strip(),
+                        symbol_id=None,
+                        label=f"{label} symbols",
+                    )
+                )
+        elif symbol_ids is not None:
+            for value in cast(Iterable[object], symbol_ids):
+                add(market_id(value, f"{label} symbol_ids"))
+        return list(unique)
 
     async def list_history(
         self,
@@ -324,16 +411,33 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         start_ts_ns: int | None = None,
         end_ts_ns: int | None = None,
         lineage_id: str | int | None = None,
+        side: str | None = None,
+        status: str | None = None,
+        symbols: Iterable[str] | None = None,
+        symbol_ids: Iterable[int] | None = None,
     ) -> OrdersList:
         """List order history.
+
+        ``side``, ``symbols`` and ``symbol_ids`` filter as for
+        :meth:`list_open`, and ``status`` (``"filled"``, ``"canceled"`` or
+        ``"rejected"``, in any case) keeps the orders that ended so; another
+        status raises :class:`PolyesterValidationError` before sending. The
+        single ``symbol`` or ``symbol_id`` cannot be combined with a list.
 
         When ``trigger_id`` is set, only child orders created by that trigger
         are returned (for example TWAP/ladder slice children).
 
         ``start_ts_ns`` and ``end_ts_ns`` bound the inclusive time range in
-        Unix nanoseconds; each is sent only when not ``None``. An explicit
-        ``end_ts_ns=0`` returns an empty page, and a start after any other end
-        raises :class:`PolyesterValidationError` before sending.
+        Unix nanoseconds; each is sent only when not ``None``. One call reads
+        at most 31 days: without a start (or with 0) the server reads the 7
+        days before the end, and without an end the window ends at its clock.
+        Bounds more than 31 days apart raise :class:`PolyesterValidationError`
+        before sending with ``ERROR_CODE_TIME_RANGE_TOO_LONG`` naming
+        ``start_ts_ns``, as the server refuses a start alone more than 31 days
+        back; step 31-day windows back to read older history, and send the same
+        bounds with every page token. An explicit ``end_ts_ns=0`` returns an
+        empty page, and a start after any other end raises
+        :class:`PolyesterValidationError` before sending.
 
         ``lineage_id`` lists the ended generations of one logical order,
         newest (highest lineage generation) first, by its ``Order.lineage``
@@ -357,11 +461,27 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # masks the refusal.
         if lineage_id is not None:
             request.lineage_id = _lineage_filter(lineage_id)
+        if side is not None:
+            request.side = cancel_side_to_proto(side)
+        if status is not None:
+            request.status = order_history_status_to_proto(status)
+        if (symbol is not None or symbol_id is not None) and (
+            symbols is not None or symbol_ids is not None
+        ):
+            raise PolyesterValidationError(
+                "orders.list_history accepts symbol or symbol_id, or symbols or symbol_ids, "
+                "not both"
+            )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
+        request.symbol_id.extend(
+            await self._read_markets(
+                symbols, symbol_ids, "orders.list_history", GetOrderHistoryRequest
+            )
+        )
         # A blank symbol would list every market: refused before any wait.
         if check_optional_symbol(symbol, label="orders.list_history symbol") is not None:
             await self._ensure_catalogs()
@@ -624,7 +744,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_ORDER_ALREADY_TERMINAL``; :func:`is_order_already_terminal`
         tells it apart from other refusals. Treat it as "already done" and read
         the order for how it ended. That answer is not guaranteed for every
-        ended order: a client order ID names its order for at least a minute
+        ended order: a client order ID names its order for at least 90 seconds
         after the order ends, and an order ID while the exchange can still
         confirm it placed that order. After that the cancel raises
         ``ERROR_CODE_ORDER_UNKNOWN`` (``not_found``), as for an ID never
@@ -698,7 +818,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # patch field, the key, the request_id, new_price and new_qty's sign,
         # then behavior.
         refuse_modify_head(key, new_price, new_qty, new_attached_risk, clear_attached_risk)
-        exact_request_id(request_id, "mod")
+        exact_request_id(request_id, "mod", request=orders_pb2.ModifyOrderRequest)
         refuse_modify_prices(new_price, new_qty, symbol)
         check_modify_behavior(behavior)
         # The handler authorises the sub-account first, then looks the market
@@ -769,7 +889,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
           because a result is not found.
 
         Use a fresh ``request_id`` for each distinct modification. One used
-        again after its 60-second replay names the newest modification
+        again after its 90-second replay names the newest modification
         accepted under it; compare the result's ``ts_ns`` with when the
         modification was sent. A ``request_id`` that is not 1 to 64 of
         ``[A-Za-z0-9._:/-]`` raises :class:`PolyesterValidationError` before
@@ -867,7 +987,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         check_dry_run(dry_run)
         # A refused request_id is held and the catalogs are read as they stand,
         # not awaited; the request is then refused in the server's order.
-        held = request_id_refusal(request_id)
+        held = request_id_refusal(request_id, request=orders_pb2.CancelAllOrdersRequest)
         if (symbol or symbol_list) and held is None:
             await self._ensure_catalogs()
         with validation_order(held):
@@ -882,6 +1002,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                         symbols=symbol_list,
                         symbol_ids=id_list,
                         label="orders.cancel_all",
+                        request=orders_pb2.CancelAllOrdersRequest,
                     ),
                     side=side,
                     dry_run=dry_run,
@@ -959,7 +1080,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         """Replace several same-symbol orders and return after admission.
 
         Reuse the same ``request_id`` when retrying the same logical batch: an
-        identical retry replays the admission for 60 seconds from acceptance.
+        identical retry replays the admission for 90 seconds from acceptance.
         Read the status with :meth:`get_batch_replace_status` within that
         window; after it, reconcile the individual orders and never send an
         accepted batch again. ``request_id`` is sent exactly as given: one
@@ -984,7 +1105,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # validation's order: a batch too large, an item that is no item, a
         # repeated target, then the request_id.
         refuse_batch_replace_head(items)
-        exact_request_id(request_id, "batch-replace")
+        exact_request_id(request_id, "batch-replace", request=orders_pb2.BatchReplaceOrdersRequest)
         # The handler authorises the sub-account first, then looks the market
         # up: a market the catalogs do not list gives way to a refused
         # sub-account, and request validation's refusals of a known market
@@ -1030,7 +1151,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
     ) -> BatchReplaceStatusResult:
         """Read the execution status of one accepted batch replacement.
 
-        The status is retained for 60 seconds from the batch's acceptance and
+        The status is retained for 90 seconds from the batch's acceptance and
         is readable as soon as :meth:`batch_replace` returns; each item's phase
         then advances asynchronously. ``batch_request_id`` is the exact 64-bit
         ``batch_request_id`` that :meth:`batch_replace` returned.
@@ -1092,7 +1213,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         server errors and network errors keep polling. ``not_found`` keeps
         polling too, because an older API could answer it for a few seconds
         after admission; it never means the batch was rejected. The server
-        keeps a batch's status for 60 seconds from acceptance, so the wait
+        keeps a batch's status for 90 seconds from acceptance, so the wait
         ends there, or after ``timeout`` seconds when that comes first, even
         during a read, with
         :class:`~polyester.errors.PolyesterBatchReplaceTimeoutError` carrying
@@ -1160,7 +1281,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                     return last
                 if not window_known and last.accepted_ts_ns:
                     # The window runs from acceptance; never extend it past
-                    # 60 s from the first read when clocks disagree.
+                    # 90 s from the first read when clocks disagree.
                     window_known = True
                     left = (
                         last.accepted_ts_ns / 1e9
@@ -1190,6 +1311,22 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``accepted_count`` and ``rejected_count`` total them. There is no
         option to make a batch all-or-nothing.
 
+        An item's own mistake that the API answers on the item is sent as
+        given, not refused: the item's result is ``"rejected"`` with the
+        API's ``code`` and, when the API names a field, its violation. That
+        covers a ``symbol_id`` of 0 with its base quantity given scaled, a
+        missing side, sizing or order type, an amount or price that is not
+        positive, quote sizing on the wrong side or a resting limit order, a
+        base fee on a sell, a client order ID's format or ``trg:`` prefix or
+        one an earlier item uses (the API rejects the later item), a GTD
+        expiry missing or out of range, a peg the order can't take, a
+        slippage cap out of range and the attached-risk mistakes the API
+        refuses. What can't reach the API as an item, such as a field the
+        item's execution has no place for, a malformed or signed decimal, or
+        a value the wire would read as none (an attached risk with no leg, an
+        activation price of 0, a sell's trailing maximum of 0), is still refused before
+        sending.
+
         ``request_id`` is the batch's idempotency key, sent exactly as given:
         one that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or
         padded one included, raises :class:`PolyesterValidationError` before
@@ -1205,33 +1342,43 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         or ``items[i].limit_gtc.price_ticks`` where a single order's refusal
         reads ``order.``. One that names no field reads
         ``items[i]: <message>``, with the Go SDK's separator
-        (``items[i]: side must be 'buy' or 'sell'``), and so does a repeated
-        ``client_order_id``, on its second item. The error's class and code
-        are those of the item's own refusal. A refusal of the whole request
-        (its size, ``request_id`` or ``sub_account_id``) names no item.
+        (``items[i]: side must be 'buy' or 'sell'``). The error's class and
+        code are those of the item's own refusal. A refusal of the whole
+        request (its size, ``request_id`` or ``sub_account_id``) names no item.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides a refused batch or request_id. They come first, as
         # the server checks them: a batch too large, an item that is no item,
         # the request_id, then an empty batch, before any item's fields.
         refuse_batch_items("batch_create", items)
-        request_id = exact_request_id(request_id, "batch-create", rule="format")
+        request_id = exact_request_id(
+            request_id, "batch-create", request=orders_pb2.BatchCreateOrdersRequest, rule="format"
+        )
         if not items:
             raise empty_batch_refusal("batch_create")
         # The handler authorises the sub-account after the envelope, before the items.
         scope = self._resolve_sub_account_id(sub_account_id, account=account)
         await self._ensure_catalogs()
         resolved_items: list[CreateOrderRequest] = []
-        item_scales: list[tuple[int, int]] = []
+        item_scales: list[tuple[int | None, int | None]] = []
         markets: list[OrderMarket] = []
         for index, item in enumerate(items):
             # Each item's refusal names it: items[i]: or its violations' items[i]. paths.
             with batch_item_refusals(index, "order."):
+                # Read as a batch item, which may lack its market, side or sizing.
                 normalized = (
                     item
                     if isinstance(item, CreateOrderRequest)
-                    else normalize_create_order_request(item)
+                    else normalize_batch_create_item(item)
                 )
+                if normalized.symbol_id == 0 and normalized.symbol is None:
+                    # symbol_id 0: sent, for the API to reject first, when its
+                    # base amounts are given scaled; a decimal or quote amount
+                    # has no scale to be sent with, and is refused.
+                    item_scales.append((None, None))
+                    markets.append(OrderMarket(None, 0, None))
+                    resolved_items.append(msgspec.structs.replace(normalized, symbol_id=0))
+                    continue
                 canonical_symbol, symbol_id = resolve_order_identity(
                     self._catalogs,
                     symbol=(
@@ -1364,7 +1511,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             cancel_side_to_proto(side)
         # A refused request_id is held and the catalogs are read as they stand,
         # not awaited; the request is then refused in the server's order.
-        held = request_id_refusal(request_id)
+        held = request_id_refusal(request_id, request=orders_pb2.CancelAllAfterRequest)
         if symbol_given and held is None:
             await self._ensure_catalogs()
         with validation_order(held):
@@ -1396,7 +1543,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[PrivateOrdersEvent]:
         """Stream an account's live orders over the private WebSocket.
 
-        Returns once the server confirmed the subscription. Iterate the
+        Returns once the server confirmed the subscription, or at once when
+        joining an account it already confirmed or while the stream waits to
+        reconnect (its ``PrivateOrdersConnected`` then follows on the resume,
+        and a failure that ends it is raised from iteration). Iterate the
         events: ``PrivateOrdersSnapshot`` (the full live view; replace local
         state), ``PrivateOrdersUnit`` (changed orders, removed order IDs and
         order events), ``PrivateOrdersReady`` (the stream reflects every order

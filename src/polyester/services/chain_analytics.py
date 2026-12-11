@@ -60,8 +60,13 @@ class AsyncChainAnalyticsService(BaseService):
         ``startTsSec + i * bucket``: the response holds exactly ``points``
         values per column, ``(endTsSec - startTsSec) / bucket + 1``, on a
         UTC-aligned grid that every series shares. Each value is the level at
-        the end of its bucket; a bucket with no new record repeats the level
-        before it, and one with no record at or before it is ``0``.
+        the end of its bucket, except the last: it is the level at the
+        window's end, the requested ``end_ts_sec`` (or the time of the request
+        when it is omitted), which can be earlier than that bucket's end. The
+        returned ``endTsSec`` is the last bucket's start, not that time, so two
+        reads that return the same ``endTsSec`` can differ in their last value.
+        A bucket with no new record repeats the level before it, and one with
+        no record at or before it is ``0``.
         """
         request = analytics_read_pb2.GetZippedAssetSupplyRequest(
             zipped_asset_id=zipped_asset_id,
@@ -93,8 +98,13 @@ class AsyncChainAnalyticsService(BaseService):
         ``startTsSec + i * bucket``: the response holds exactly ``points``
         values per column, ``(endTsSec - startTsSec) / bucket + 1``, on a
         UTC-aligned grid that every series shares. Each value is the level at
-        the end of its bucket; a bucket with no new record repeats the level
-        before it, and one with no record at or before it is ``0``.
+        the end of its bucket, except the last: it is the level at the
+        window's end, the requested ``end_ts_sec`` (or the time of the request
+        when it is omitted), which can be earlier than that bucket's end. The
+        returned ``endTsSec`` is the last bucket's start, not that time, so two
+        reads that return the same ``endTsSec`` can differ in their last value.
+        A bucket with no new record repeats the level before it, and one with
+        no record at or before it is ``0``.
         """
         request = analytics_read_pb2.GetZippedAssetSupplyGroupRequest(
             group_id=group_id,
@@ -126,8 +136,13 @@ class AsyncChainAnalyticsService(BaseService):
         ``startTsSec + i * bucket``: the response holds exactly ``points``
         values per column, ``(endTsSec - startTsSec) / bucket + 1``, on a
         UTC-aligned grid that every series shares. Each value is the level at
-        the end of its bucket; a bucket with no new record repeats the level
-        before it, and one with no record at or before it is ``0``.
+        the end of its bucket, except the last: it is the level at the
+        window's end, the requested ``end_ts_sec`` (or the time of the request
+        when it is omitted), which can be earlier than that bucket's end. The
+        returned ``endTsSec`` is the last bucket's start, not that time, so two
+        reads that return the same ``endTsSec`` can differ in their last value.
+        A bucket with no new record repeats the level before it, and one with
+        no record at or before it is ``0``.
         """
         if asset_id <= 0:
             raise PolyesterValidationError("asset_id must be positive")

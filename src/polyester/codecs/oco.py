@@ -9,18 +9,17 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from polyester.codecs.contract_limits import contract_string_length
 from polyester.codecs.orders import _risk_leg_model_to_dict, held_sub_account
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.refusal_codes import validation_order
-from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models.trading import RiskLeg
 
 
 def _contract_client_list_id_max_len() -> int:
     """The ``client_list_id`` length limit the public contract sets."""
-    field = triggers_pb2.OcoIntent.DESCRIPTOR.fields_by_name["client_list_id"]
-    return int(field.GetOptions().Extensions[validate_pb2.field].string.max_len)
+    return contract_string_length(triggers_pb2.OcoIntent, "client_list_id")[1]
 
 
 # Read from the contract; polyester.pure holds the same limit, tested equal.

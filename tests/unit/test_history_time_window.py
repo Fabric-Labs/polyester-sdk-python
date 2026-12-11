@@ -21,6 +21,7 @@ from polyester.services.trades import AsyncTradesService
 from tests.unit.support import CaptureUnary
 
 START = 1_700_000_000_000_000_000
+DAYS_31_NS = 31 * 24 * 60 * 60 * 1_000_000_000
 END = 1_700_000_003_600_000_000
 
 SENT: list[tuple[int | None, int | None]] = [
@@ -34,6 +35,11 @@ SENT: list[tuple[int | None, int | None]] = [
     # An explicit end of 0 is the contract's empty page, whatever the start.
     (START, 0),
     (UINT64_MAX, 0),
+    # Exactly 31 days, both bounds inclusive.
+    (START, START + DAYS_31_NS),
+    # A start alone is never checked against the local clock: the server
+    # ends its window at its own.
+    (1, None),
 ]
 
 REFUSED: list[tuple[int, int]] = [
@@ -116,3 +122,35 @@ async def test_a_bound_outside_the_uint64_field_is_refused_before_sending(
     ):
         await call(**{field: value})
     assert capture.calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", READS)
+@pytest.mark.parametrize("start", [START - 1, 1])
+async def test_a_range_over_31_days_is_refused_before_sending(read, start: int) -> None:
+    # One nanosecond over 31 days, or far more: the contract's
+    # ERROR_CODE_TIME_RANGE_TOO_LONG naming start_ts_ns, as the API answers it.
+    capture, call, module, label = read()
+    with (
+        patch(f"{module}.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError) as raised,
+    ):
+        await call(start_ts_ns=start, end_ts_ns=START + DAYS_31_NS)
+    assert capture.calls == 0
+    assert raised.value.code == "ERROR_CODE_TIME_RANGE_TOO_LONG"
+    assert [(v.field_path, v.rule_id) for v in raised.value.violations] == [
+        ("start_ts_ns", "TIME_RANGE_TOO_LONG")
+    ]
+    assert label in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", READS)
+async def test_a_bound_past_the_largest_is_left_to_the_server(read) -> None:
+    # The server refuses a bound past 2**63 - 1 nanoseconds first, with
+    # ERROR_CODE_INVALID_START_TIME or ERROR_CODE_INVALID_END_TIME, before it
+    # resolves the range: the range guard leaves it to the server.
+    capture, call, module, _ = read()
+    with patch(f"{module}.unary_auth_decoded", capture):
+        await call(start_ts_ns=9_220_693_636_854_775_807, end_ts_ns=9_223_372_036_854_775_808)
+    assert capture.calls == 1

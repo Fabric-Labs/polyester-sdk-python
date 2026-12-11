@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Protocol, cast
+
 from google.protobuf.message import DecodeError, Message
 
 from polyester.gen.ai.v1 import assistant_pb2
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts_pb2
 from polyester.gen.auth.v1 import auth_pb2, profile_pb2
+from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
@@ -19,6 +22,34 @@ from polyester.gen.strategies.v1 import strategies_pb2
 from polyester.gen.swap.quickswap.v1 import quickswap_pb2
 from polyester.gen.swap.v1 import swap_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
+
+if TYPE_CHECKING:
+    from google._upb._message import EnumDescriptor as _UpbEnumDescriptor
+    from google.protobuf.descriptor import EnumDescriptor
+
+    # A generated enum's descriptor, from the pure-Python or the upb runtime.
+    CodeEnum = EnumDescriptor | _UpbEnumDescriptor
+
+
+class _CodedDetail(Protocol):
+    @property
+    def code(self) -> int: ...
+
+
+def code_enum(detail: Message | type[Message]) -> CodeEnum:
+    """The enum of a service or auth detail's ``code`` field, which every
+    coded detail has."""
+    enum = detail.DESCRIPTOR.fields_by_name["code"].enum_type
+    if enum is None:
+        raise TypeError(f"{detail.DESCRIPTOR.full_name}.code is not an enum")
+    return enum
+
+
+def detail_code(detail: Message) -> int:
+    """The ``code`` number of a service or auth detail, a field every coded
+    detail has."""
+    return cast(_CodedDetail, detail).code
+
 
 # Each published service's error detail, whose ``code`` is its service's
 # error enum.
@@ -36,13 +67,14 @@ SERVICE_ERROR_DETAILS: tuple[type[Message], ...] = (
     swap_pb2.ErrorDetail,
     quickswap_pb2.ErrorDetail,
     profile_pb2.ProfileErrorDetail,
+    lifecycle_read_pb2.ErrorDetail,
 )
 
 _ENUM_CODES = frozenset(
     name
     for enum in (
         auth_pb2.AuthErrorCode.DESCRIPTOR,
-        *(d.DESCRIPTOR.fields_by_name["code"].enum_type for d in SERVICE_ERROR_DETAILS),
+        *(code_enum(d) for d in SERVICE_ERROR_DETAILS),
     )
     for name in enum.values_by_name
 )
@@ -124,9 +156,7 @@ _ORDERS = "orders.v1"
 _CLAIMS = "claims.v1"
 _PACKAGE_CODES: dict[str, frozenset[str]] = {
     **{
-        d.DESCRIPTOR.file.package: frozenset(
-            d.DESCRIPTOR.fields_by_name["code"].enum_type.values_by_name
-        )
+        d.DESCRIPTOR.file.package: frozenset(code_enum(d).values_by_name)
         for d in SERVICE_ERROR_DETAILS
         if d is not profile_pb2.ProfileErrorDetail
     },
@@ -136,6 +166,9 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
             *profile_pb2.ProfileErrorCode.DESCRIPTOR.values_by_name,
         }
     ),
+    # The price band read answers these over REST only; no ErrorDetail
+    # carries them.
+    "marketdata.v1": frozenset({"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}),
 }
 
 # The generic set: generic codes with which a service can answer a write it
@@ -157,6 +190,7 @@ UNAVAILABLE_STATUS_CODES = frozenset(
     {
         "ACCOUNT_ROUTING_INVALID",
         "ACCOUNT_SHARD_UNAVAILABLE",
+        "BATCH_OUTCOME_UNAVAILABLE",
         "CAPITAL_VIEW_UNAVAILABLE",
         "CHAIN_METADATA_UNAVAILABLE",
         "DESTINATION_VALIDATION_UNAVAILABLE",
@@ -166,6 +200,8 @@ UNAVAILABLE_STATUS_CODES = frozenset(
         "ORDER_PLACEMENT_PENDING",
         "PAIR_BACKLOGGED",
         "POLICY_UNAVAILABLE",
+        "PRICE_BAND_STALE",
+        "PRICE_BAND_UNKNOWN",
         "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
         "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
         "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
@@ -185,15 +221,17 @@ UNAVAILABLE_STATUS_CODES = frozenset(
 # The services whose code, answered with its own unavailable status, is a
 # refusal that changed nothing: those whose codes the contract's code table
 # gives a status (orders and triggers, withdraw, internal transfers,
-# ledger), and alerts.
+# ledger, and market data's REST-only price band codes), and alerts.
 UNAVAILABLE_REFUSAL_SERVICES = frozenset(
-    {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "alerts.v1"}
+    {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "alerts.v1", "marketdata.v1"}
 )
 
 # Refusals that changed nothing and may be retried, read so only from the
 # service that defines them.
 RETRYABLE_REFUSAL_CODES: dict[str, frozenset[str]] = {
-    _ORDERS: frozenset({"ACCOUNT_REPAIRING", "REQUEST_DEADLINE_EXCEEDED"}),
+    _ORDERS: frozenset(
+        {"ACCOUNT_REPAIRING", "REQUEST_DEADLINE_EXCEEDED", "REQUEST_TIMESTAMP_AHEAD"}
+    ),
     "transfer.v1": frozenset({"DUST_BUSY"}),
 }
 
@@ -337,8 +375,12 @@ def procedure_package(procedure: str) -> str:
     """The proto package whose error details the service of ``procedure``
     (a path ending ``/package.Service/Method``) answers with, or ``""`` for a
     service with no typed error code. The triggers service answers with the
-    orders codes."""
+    orders codes. The price band read's REST route,
+    ``/v1/spot/markets/{symbol}/price-band``, answers market data's REST-only
+    codes."""
     parts = procedure.rstrip("/").split("/")
+    if len(parts) >= 5 and parts[-5:-2] == ["v1", "spot", "markets"] and parts[-1] == "price-band":
+        return "marketdata.v1" if parts[-2] else ""
     if len(parts) < 2 or "." not in parts[-2]:
         return ""
     package = parts[-2].rsplit(".", 1)[0]
@@ -388,9 +430,12 @@ def is_placeholder_detail(detail: Message) -> bool:
         return False
     if name == "polyester.ratelimit.v1.RateLimitDetail":
         return detail.ByteSize() == 0
-    if name == "orders.v1.ErrorDetail" and detail.rate_limit.ByteSize() > 0:
+    if (
+        name == "orders.v1.ErrorDetail"
+        and cast(orders_pb2.ErrorDetail, detail).rate_limit.ByteSize() > 0
+    ):
         return False
-    return detail.code == 0
+    return detail_code(detail) == 0
 
 
 def has_future_code(detail: Message) -> bool:
@@ -402,12 +447,13 @@ def has_future_code(detail: Message) -> bool:
     field = detail.DESCRIPTOR.fields_by_name.get("code")
     if detail.DESCRIPTOR.full_name not in _CODED_DETAILS or field is None:
         return False
-    return detail.code != 0 and detail.code not in field.enum_type.values_by_number
+    code = detail_code(detail)
+    return code != 0 and code not in code_enum(detail).values_by_number
 
 
 def future_code_label(detail: Message) -> str:
     """The label a code from :func:`has_future_code` is reported under."""
-    return f"UNKNOWN_ERROR_CODE({detail.code})"
+    return f"UNKNOWN_ERROR_CODE({detail_code(detail)})"
 
 
 def decode_coded_detail(detail_type: str, value: bytes) -> Message | None:
@@ -429,7 +475,7 @@ def outcome_unknown_code(detail_type: str, value: bytes) -> str:
     detail = decode_coded_detail(detail_type, value)
     if not isinstance(detail, (orders_pb2.ErrorDetail, claims_pb2.ErrorDetail)):
         return ""
-    names = detail.DESCRIPTOR.fields_by_name["code"].enum_type.values_by_number
+    names = code_enum(detail).values_by_number
     if detail.code not in names:
         return ""
     name: str = names[detail.code].name

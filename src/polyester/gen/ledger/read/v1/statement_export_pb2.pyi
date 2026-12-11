@@ -189,3 +189,13 @@ class ListStatementExportsResponse(_message.Message):
     in_progress_exports: int
     max_in_progress_exports: int
     def __init__(self, exports: _Optional[_Iterable[_Union[StatementExport, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., in_progress_exports: _Optional[int] = ..., max_in_progress_exports: _Optional[int] = ...) -> None: ...
+
+class GetStatementHistoryRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class GetStatementHistoryResponse(_message.Message):
+    __slots__ = ("history_available_from",)
+    HISTORY_AVAILABLE_FROM_FIELD_NUMBER: _ClassVar[int]
+    history_available_from: _timestamp_pb2.Timestamp
+    def __init__(self, history_available_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...

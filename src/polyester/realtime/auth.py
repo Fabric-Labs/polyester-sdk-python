@@ -18,6 +18,7 @@ from polyester.errors import (
     PolyesterAuthError,
     PolyesterError,
     PolyesterRealtimeError,
+    PolyesterRedirectError,
     PolyesterTimestampSkewError,
     PolyesterTransportError,
 )
@@ -271,21 +272,46 @@ def _unread_answer_error(
     a refused redirect, or else its status alone, carrying the answer's
     metadata."""
     status = response.status_code
-    error: PolyesterError | None = redirect_refusal(
-        status, response.headers.get("location"), target
-    )
+    error: PolyesterError | None = _signed_redirect_refusal(response, target)
     if error is None:
         error = _answer_error(status, b"", url=url, label=label)
     attach_answer(error, status, response.headers)
     return error
 
 
+def _signed_redirect_refusal(
+    response: httpx.Response, target: str
+) -> PolyesterRedirectError | None:
+    """The refusal of a redirect answering a signed GET to ``target``; ``None``
+    when the answer is no redirect.
+
+    A signed request never follows a redirect. One with a ``Location`` to
+    follow names its origin. Any other 3xx, one with no ``Location`` or a 300,
+    304 or 305, names none: its ``Location`` is never read. No HTTP client
+    follows a 300 (Go's net/http never does), so the Go SDK names no origin
+    for it either. Asking again gets the same redirect either way.
+    """
+    status = response.status_code
+    if not 300 <= status < 400:
+        return None
+    location = None if status in _UNFOLLOWED_REDIRECT_STATUSES else response.headers.get("location")
+    return redirect_refusal(status, location, target) or (
+        PolyesterRedirectError(status_code=status, origin="", same_origin=False)
+    )
+
+
+# Redirect statuses no client follows, whatever their Location says: a signed
+# GET answered with one names no origin.
+_UNFOLLOWED_REDIRECT_STATUSES = frozenset({300, 304, 305})
+
+
 async def _read_signed_answer(
     response: httpx.Response, *, url: str, target: str, label: str, max_bytes: int
 ) -> bytes:
     """A signed GET's answer: its body when it succeeded, else the error it maps to."""
-    refusal = redirect_refusal(response.status_code, response.headers.get("location"), target)
+    refusal = _signed_redirect_refusal(response, target)
     if refusal is not None:
+        # Before the body is read: nothing in a redirect's body counts.
         raise refusal
     try:
         raw = await _read_limited(response, max_bytes, label=label)

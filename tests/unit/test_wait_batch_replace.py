@@ -259,8 +259,8 @@ async def test_wait_batch_replace_polls_until_no_item_is_admitted(
 async def test_wait_batch_replace_stops_at_the_status_window(
     httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
-    # Accepted 59.7 s ago: the 60 s status window ends in 0.3 s.
-    accepted_ts_ns = poll_clock.accepted_ago(59.7)
+    # Accepted 89.7 s ago: the 90 s status window ends in 0.3 s.
+    accepted_ts_ns = poll_clock.accepted_ago(89.7)
     httpserver.expect_request(STATUS_PATH, method="POST").respond_with_data(
         _status(_admitted(), accepted=1, accepted_ts_ns=accepted_ts_ns).SerializeToString(),
         content_type="application/proto",
@@ -423,8 +423,8 @@ async def test_wait_batch_replace_deadline_bounds_an_in_flight_read(
 async def test_wait_batch_replace_persistent_unavailable_ends_in_the_timeout_error(
     httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
-    # Accepted 59.7 s ago, then every read answers unavailable until the window ends.
-    accepted_ts_ns = poll_clock.accepted_ago(59.7)
+    # Accepted 89.7 s ago, then every read answers unavailable until the window ends.
+    accepted_ts_ns = poll_clock.accepted_ago(89.7)
     _respond(httpserver, _status(_admitted(), accepted=1, accepted_ts_ns=accepted_ts_ns))
     httpserver.expect_request(STATUS_PATH, method="POST").respond_with_json(
         {"code": "unavailable", "message": "catching up"}, status=503

@@ -125,6 +125,7 @@ chain.lifecycle.v1.FlowTxMatchView.zipper_request_id	covered	LifecycleFlowSummar
 chain.lifecycle.v1.GetAccountFlowRequest.flow_id	covered	lifecycle.get_account_flow flow_id
 chain.lifecycle.v1.GetAccountFlowRequest.subaccount_id	covered	lifecycle.get_account_flow account, sub_account_id
 chain.lifecycle.v1.GetAccountFlowResponse.flow	covered	LifecycleFlowSummary (the flow's summary; detail steps are not modelled, as for get_flow)
+chain.lifecycle.v1.ListAccountFlowsRequest.end_ms	covered	lifecycle.list_account_flows end
 chain.lifecycle.v1.ListAccountFlowsRequest.flow_kinds	covered	lifecycle.list_account_flows flow_kinds
 chain.lifecycle.v1.ListAccountFlowsRequest.flow_states	covered	lifecycle.list_account_flows flow_states
 chain.lifecycle.v1.ListAccountFlowsRequest.limit	covered	lifecycle.list_account_flows limit
@@ -134,6 +135,7 @@ chain.lifecycle.v1.ListAccountFlowsRequest.participation	covered	lifecycle.list_
 chain.lifecycle.v1.ListAccountFlowsRequest.polyester_chain_ids	covered	lifecycle.list_account_flows polyester_chain_ids
 chain.lifecycle.v1.ListAccountFlowsRequest.scope	covered	lifecycle.list_account_flows scope
 chain.lifecycle.v1.ListAccountFlowsRequest.sort	covered	lifecycle.list_account_flows reversed
+chain.lifecycle.v1.ListAccountFlowsRequest.start_ms	covered	lifecycle.list_account_flows start
 chain.lifecycle.v1.ListAccountFlowsRequest.subaccount_id	covered	lifecycle.list_account_flows account, sub_account_id
 chain.lifecycle.v1.ListAccountFlowsRequest.tx_ref	covered	lifecycle.list_account_flows tx_ref
 chain.lifecycle.v1.ListAccountFlowsRequest.unified_asset_ids	covered	lifecycle.list_account_flows unified_asset_ids
@@ -182,6 +184,7 @@ ledger.read.v1.GetStatementExportDownloadUrlResponse.filename	covered	StatementE
 ledger.read.v1.GetStatementExportDownloadUrlResponse.url	covered	StatementExportDownloadUrl.url
 ledger.read.v1.GetStatementExportRequest.export_id	covered	statements.get_export export_id
 ledger.read.v1.GetStatementExportResponse.export	covered	StatementExport
+ledger.read.v1.GetStatementHistoryResponse.history_available_from	covered	StatementHistory.history_available_from
 ledger.read.v1.ListStatementExportsRequest.limit	covered	statements.list_exports limit
 ledger.read.v1.ListStatementExportsRequest.page_token	covered	statements.list_exports page_token
 ledger.read.v1.ListStatementExportsRequest.subaccount_id	covered	statements.list_exports account, sub_account_id
@@ -248,6 +251,7 @@ orderbook.v1.GetOrderBookResponse.symbol_id	covered	OrderbookData.symbol (the sy
 orderbook.v1.GetOrderBookResponse.ts	covered	OrderbookData.ts (None when the response has none)
 orders.v1.ErrorDetail.cause_code	covered	PolyesterApiError.cause_code, PolyesterRateLimitError.cause_code
 orders.v1.ErrorDetail.code	covered	PolyesterApiError.code, PolyesterValidationError.code, PolyesterRateLimitError.code
+orders.v1.ErrorDetail.deadline_horizon	covered	DeadlineHorizon (PolyesterApiError.deadline_horizon)
 orders.v1.ErrorDetail.existing_order_id	covered	PolyesterApiError.existing_order_id
 orders.v1.ErrorDetail.level_index	covered	PolyesterApiError.level_index, PolyesterRateLimitError.level_index
 orders.v1.ErrorDetail.price_band_limit_ticks	covered	OrderErrorDetail.price_band_limit

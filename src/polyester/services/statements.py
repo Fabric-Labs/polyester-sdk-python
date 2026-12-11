@@ -17,6 +17,7 @@ from polyester.codecs.decode.statements import (
     statement_export_download_url_from_proto,
     statement_export_from_get_response,
     statement_exports_page_from_proto,
+    statement_history_from_proto,
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.proto_helpers import datetime_to_timestamp
@@ -36,6 +37,7 @@ from polyester.models.statements import (
     StatementExport,
     StatementExportDownloadUrl,
     StatementExportsPage,
+    StatementHistory,
 )
 from polyester.services._base import BaseService
 from polyester.services._echo import echoed
@@ -310,6 +312,26 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
             lambda client, req: client.get_statement_export_download_url(req),
             request,
             statement_export_download_url_from_proto,
+        )
+
+    async def get_history(self) -> StatementHistory:
+        """Where the balance history behind balances and PDF statements
+        starts (``StatementExportService/GetStatementHistory``), so a period
+        can start where :meth:`create_export` accepts it.
+
+        ``history_available_from`` is the earliest ``start_time`` of a
+        ``"balances"`` export or a ``"pdf"`` one, the same for every account
+        and sub-account, so the read names none; ``None`` while no balance
+        history is available yet. It is the value at the time of the read:
+        :meth:`create_export` checks the period again and stays the
+        authority. Signed; an API key needs ``READ_STATEMENTS``.
+        """
+        return await unary_auth_decoded(
+            self._transport,
+            StatementExportServiceClient,
+            lambda client, req: client.get_statement_history(req),
+            export_pb2.GetStatementHistoryRequest(),
+            statement_history_from_proto,
         )
 
     async def wait_export(self, *, export_id: str, timeout: float | None = None) -> StatementExport:

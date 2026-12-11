@@ -28,7 +28,7 @@ Requires **Python 3.11+**.
 | API keys (list/get/subscribe/local keypair generation) | Yes |
 | Subaccounts (list/get/members/invites/activity/subscribe) | Yes |
 | Address book (list/view/subscribe/create/update) | Yes |
-| Policies (realtime subscribe) | Yes |
+| Policies (list/get/subscribe) | Yes |
 | Guard signer | Yes |
 | VIP tiers + status | Yes |
 | Spot fee rates | Yes |
@@ -361,8 +361,10 @@ and any other value raises `PolyesterValidationError` before anything is sent. `
 sends no header, and the server applies 5000. A request that arrives after its window raises the
 retryable `PolyesterTimestampSkewError`; one that waited past it before admission raises
 `PolyesterApiError` with `code` `REQUEST_DEADLINE_EXCEEDED`, also retryable. Both changed nothing,
-and a retry signs again with a fresh timestamp. Realtime token requests always use the default
-window. `polyester.auth.sign_request` and `canonical_signing_string` take the same
+and a retry signs again with a fresh timestamp, which makes it a new request. Neither says anything
+of an earlier attempt: if one has an unknown outcome, reconcile it (read the order back by its
+client order ID) instead of sending the write again, since a create without a client order ID can
+place a second order. Realtime token requests always use the default window. `polyester.auth.sign_request` and `canonical_signing_string` take the same
 `recv_window_ms` for requests you sign yourself; the window's line follows the timestamp line.
 
 Recognized retry-later Connect `resource_exhausted` and REST admission-limit responses raise `PolyesterRateLimitError`. When the
@@ -392,7 +394,17 @@ A request body over an endpoint's size limit is refused with HTTP 413 and the pr
 it to fit the limit. A ConnectRPC call over the limit answers `resource_exhausted` with a typed
 `RequestErrorDetail`: it raises the same final `PolyesterApiError` `REQUEST_TOO_LARGE`, with the
 limit it is over in `error.limit_bytes`, and is never retried. A `resource_exhausted` without that
-detail stays a retryable rate limit. Preview
+detail stays a retryable rate limit.
+
+A market data request the caller can correct (candles, trades and the other
+`client.market_data` reads) is refused with its stable code as the error's message:
+`BAD_REQUEST`, `INVALID_ARGUMENT`, `UNKNOWN_SYMBOL`, `NOT_FOUND` or `PAGE_TOKEN_INVALID`. Branch on
+that. `error.reason` holds the server's text for it, from its `marketdata.v1.ErrorDetail`, for
+display: for example `"bad page_token"` against `"page_token does not match request"`, either way
+request the first page again. Its wording can change; `reason` is `None` on any other error, and
+over REST the problem's `detail` carries the same text.
+
+Preview
 and batch rejections expose the same payload on `OrderErrorDetail.rate_limit` / batch item
 `rate_limit`. That error payload is distinct from `client.rate_limits`
 (`ratelimit.v1.RateLimitService`), which returns the public trading quota catalog and
@@ -436,12 +448,17 @@ read `os.environ`.
 permission on its API-key policy, granted from an interactive session. Each
 grants exactly its reads: `READ_API_KEYS` (`api_keys.list`, `api_keys.get`),
 `READ_VIP_STATUS` (`vip.get_vip_status`), `READ_SOCIAL_VERIFICATION`
-(`social_verification.get`, link status only) and `READ_WITHDRAW_VALIDATION`
-(`trading_withdraws.validate_destination`). `READ_API_POLICIES`,
-`READ_SUBACCOUNT_POLICIES`, `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
-`READ_ACCOUNT_DIRECTORY`, `READ_CHECKPOINTS`, `READ_REWARDS` and
-`READ_NOTIFICATIONS` (notification reads, on a key scoped to the main account)
-open calls this SDK does not wrap yet. `READ_DAILY_CLAIMS`
+(`social_verification.get`, link status only), `READ_WITHDRAW_VALIDATION`
+(`trading_withdraws.validate_destination`), `READ_API_POLICIES`
+(`policies.list_api_policies`, `policies.get_api_policy`,
+`policies.subscribe_api_policies`) and `READ_SUBACCOUNT_POLICIES`
+(`policies.list_subaccount_policies`, `policies.get_subaccount_policy`,
+`policies.subscribe_subaccount_policies`). `READ_SUBACCOUNT_PERMISSIONS`, `READ_PROFILE`,
+`READ_ACCOUNT_DIRECTORY`, `READ_CHECKPOINTS`, `READ_REWARDS`, `READ_LENDING`,
+`MANAGE_LENDING_SETTINGS` and `READ_NOTIFICATIONS` (notification reads, on a key
+scoped to the main account) open calls this SDK does not wrap yet.
+`ENABLE_MARGIN` switches margin on from an interactive session with a fresh
+step-up only: no API key can use it, whatever its policy lists. `READ_DAILY_CLAIMS`
 (`daily_claims.get_status`) and `CLAIM_DAILY_REWARD` (`daily_claims.claim`) open
 the daily reward, on a key scoped to the main account (see
 [Daily rewards](#daily-rewards)). `READ_ACCOUNT_ACTIVITY` opens `sub_accounts.list_account_activity` and
@@ -560,10 +577,11 @@ item and `BatchReplaceAdmissionItem.existing_order_id` on a batch replace item
 whose new client order ID is held (empty otherwise).
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
 `-`. The prefix `trg:` (lower case, exactly) is reserved for the orders a
-trigger places (`trg:<n>:<child_seq>`, an opaque name): `create`, `preview`
-and `batch_create` refuse a client order ID that starts with it with
+trigger places (`trg:<n>:<child_seq>`, an opaque name): `create` and
+`preview` refuse a client order ID that starts with it with
 `PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, the code
 the API answers) before sending; `TRG:1` or `xtrg:1` are not refused. A
+`batch_create` item's is sent, and the API rejects that item alone. A
 modify's or batch replace's `new_client_order_id` is sent as given and left to
 the API, since an order a trigger placed may keep its own `trg:` name when it
 is modified. Get, cancel or modify a trigger's child by its `trg:` name as by
@@ -573,7 +591,36 @@ most 50, and refuse an item field they don't support. `batch_create`
 admits or rejects each item on its own: a batch is never all-or-nothing, so
 one rejected item does not stop the others from being placed. Read each item's
 outcome in `results` (`status` `"accepted"` with `order_id`, or `"rejected"`
-with `code`). `batch_create`
+with `code`).
+
+A `batch_create` item's own mistake that the API answers on the item is sent
+as given, not refused before sending: the item's result is `"rejected"` with
+the API's `code` and, when the API names a field, its violation at
+`order.<field>`, and the valid items are placed. A refusal that names no field
+(a duplicate or `trg:` client order ID, a sell's 10000 bps market slippage cap,
+a `mark` trigger price source, a trailing stop's 10000 bps slippage cap) leaves
+`violations` empty. That covers a `symbol_id` of 0 with its base quantity given
+scaled (`Quantity.from_scaled`); a missing side, sizing or `order_type`; a
+quantity or price that is not positive; quote sizing on the wrong side or on a
+resting limit order; a base fee on a sell; a client order ID's format, length
+or `trg:` prefix, or one an earlier item uses (the API rejects the later item);
+a GTD expiry that is missing or out of range; a peg the order can't take; a
+slippage cap out of range; and the attached-risk mistakes the API refuses. What
+can't reach the API as an item is still refused before sending, naming the
+item: an unknown label or a wrong type, two values of one oneof, a decimal that
+does not parse (a signed one included) or is finer than its scale, a value past
+its wire type, a field the item's execution has no place for (any execution
+field without an `order_type` included), a peg without a reference, a leg
+without its trigger price or a limit child without its price, an attached risk
+with no leg, an activation price of 0, a trailing stop maximum of 0 on a sell
+parent or without a side (the wire reads 0 as none; a buy parent's 0 is sent as
+no maximum, which the API accepts), a `display_qty` that is not positive, an unknown symbol or a symbol
+name with `symbol_id` 0, an item with no market, and a decimal or quote amount
+on an item whose `symbol_id` is 0. A `market_client_ref_price` that is not
+positive keeps its `ERROR_CODE_BAD_PRICE` refusal, as on a single create.
+`batch_replace` sends a trailing stop with no distance or with a
+`max_slippage_bps` of 10000, and a `mark` trigger price source, the same way.
+`batch_create`
 always sends `request_id` (the caller's value, exactly as given, or a
 generated `batch-create-*` key);
 that batch-level id is the idempotency boundary, so per-item `client_order_id`
@@ -622,6 +669,16 @@ refuses it: a value of the wrong type, two of `qty`, `max_quote_debit` and
 (`triggers.get`, `triggers.list_events`, `orders.get_modify_result`) stays
 uncoded, as the read service answers it.
 
+A violation of a rule the contract states carries the server's own text as
+its `message`: protovalidate's for a standard rule (`must be at most 36
+characters`, `must be greater than 0`, `exactly one field is required in
+oneof`), or the contract's message for a custom rule (`exactly one of order_id
+or client_order_id must be set`). So a local refusal's violations equal the
+server's answer to the same request. The exception's own message is the SDK's
+sentence, which says what to change. A rule a service's handler checks rather
+than the contract, such as a create's, keeps the SDK's sentence in its
+violation too.
+
 A request with several mistakes is refused for the first one in the server's
 order, with that mistake's own code, as the server answers only its first.
 Request validation, which checks every request but a create, comes first: the
@@ -644,7 +701,7 @@ trigger create's shape check runs before request validation: a TWAP's
 duration and interval, a POV's fee asset and self-trade prevention, come
 before its `symbol_id` and its sub-account. A create is refused in its
 handler's order: the sub-account, the market, the side (one left out is
-`ERROR_CODE_INVALID_SIDE`, `order.side` / `defined`), the sizing (none is
+`ERROR_CODE_INVALID_SIDE`, `order.side` / `required`), the sizing (none is
 `order.sizing` / `required`; `ERROR_CODE_BAD_QTY` for a quote amount of 0
 before the side it suits), the client order ID, fee asset and self-trade
 prevention, the execution (an `order_type` left out is `order.execution` /
@@ -781,8 +838,11 @@ when the target sells less than the pair's minimums. The create result and
 each accepted batch item echo `submitted_quote_proceeds_scaled` (and
 `submitted_max_quote_debit_scaled` for a buy), and `Order` reads it back;
 `cum_quote()` is then the proceeds received before fees. Attached risk on
-such a sell is refused by the API (`VALIDATION_ERROR`, rule
-`no_attached_risk`).
+such a sell, an `attached_risk` naming no leg included, raises
+`PolyesterValidationError` before sending, as the API refuses it:
+`ERROR_CODE_VALIDATION_ERROR` with the violation `order.quote_proceeds_scaled`
+(rule `no_attached_risk`). A batch create item with both is sent as given, and
+the API rejects that item alone.
 
 ```python
 result = await client.orders.create(
@@ -796,7 +856,12 @@ An iceberg order shows only part of its quantity on the book:
 GTD order. Once the shown part executes, the next part is shown at the same
 price, behind the orders already resting there. A display on a market, IOC or
 FOK order, or one that is not positive, raises `PolyesterValidationError`
-before sending; the API checks the rest (`ICEBERG_DISPLAY_INVALID` at or above
+before sending. A negative one, as a decimal string or `Decimal`, carries the
+API's `ERROR_CODE_VALIDATION_ERROR` and the violation
+`order.limit_gtc.display_qty_scaled` (`limit_gtd` for GTD; rule
+`non_negative`), unless the order also has a mistake the API names with its
+own code, such as a limit price of 0 (`ERROR_CODE_BAD_PRICE`), which then
+answers, as the API answers it. The API checks the rest (`ICEBERG_DISPLAY_INVALID` at or above
 `qty` or off the quantity step, `ICEBERG_DISPLAY_TOO_SMALL` below the minimum
 quantity or more than 100 parts, `ICEBERG_NOT_ALLOWED` with attached risk).
 `Order.display_qty` reads the display back and `Order.hidden_qty` the part of
@@ -881,8 +946,12 @@ at `order.base_qty_scaled` for the quantity, `ERROR_CODE_PRICE_TICK_SIZE` /
 `tick_size` for the limit price, the attached take-profit and stop-loss
 trigger and limit prices, the attached trailing stop's activation and limit
 prices, and modify's `new_price` (`new_price_ticks`). A trigger's or OCO's
-quantity raises `ERROR_CODE_QTY_STEP_SIZE`, and a trigger's prices
-`ERROR_CODE_PRICE_TICK_SIZE`, with no violation. `display_qty` raises
+quantity raises `ERROR_CODE_QTY_STEP_SIZE` / `step_size` at `trigger.qty_scaled`
+or `oco.qty_scaled`, and a trigger's prices `ERROR_CODE_PRICE_TICK_SIZE` /
+`tick_size` at the field the exchange names (`trigger.stop_loss.trigger_price_ticks`,
+`trigger.take_profit.child.limit_gtc.price_ticks`,
+`trigger.trailing_stop.activation_price_ticks`, `trigger.ladder.price_min_ticks`,
+a modify's `trigger_price_ticks`, ...). `display_qty` raises
 `ERROR_CODE_ICEBERG_DISPLAY_INVALID`. Other decimals (`max_quote_debit`,
 `quote_proceeds`, `market_client_ref_price`) raise it with no `code`.
 
@@ -1068,7 +1137,7 @@ keeps its previous price and quantity, and no successor exists. So the
 receipt's `replacement_order_id` is a planned ID, not proof of an order.
 `orders.wait_batch_replace(batch_request_id=...)` polls
 `get_batch_replace_status` with a short backoff until no item is `admitted`,
-and returns that status. The status is retained for 60 seconds from
+and returns that status. The status is retained for 90 seconds from
 acceptance and is readable as soon as `batch_replace` returns.
 `get_batch_replace_status` raises the retryable `PolyesterServerError` for
 `unavailable` (send the same read again within the window), and `not_found`
@@ -1080,7 +1149,7 @@ orders with `orders.get` and never send an accepted batch again. An item's
 `updated_ts_ns` is an observation time, not the refusal's identity. A `rejected` item's `code` names the refusal as a
 single modify raises it (`ERROR_CODE_POST_ONLY_CROSS`), and its
 `replacement_order_id` is empty. The server keeps
-a batch's status for 60 seconds from acceptance, so the wait stops there (or
+a batch's status for 90 seconds from acceptance, so the wait stops there (or
 at `timeout=`), even during a read, with `PolyesterBatchReplaceTimeoutError`,
 whose `last_status` is the last status read: a `not_found` proves nothing, so
 reconcile the orders themselves with order reads. `working` means the order is live, not that it is final. Retry an
@@ -1090,14 +1159,14 @@ reads back from `orders.get`, `orders.list_open`, `orders.list_history` and
 `batch_request_id`; it is `""` for an order of any other origin.
 
 An item admitted and then refused as it applies creates no successor, but for
-60 seconds from the batch's acceptance `orders.get` of its
+90 seconds from the batch's acceptance `orders.get` of its
 `replacement_order_id` answers an order without terms: `status` `"rejected"`
 with the refusal in `reject_reason` (for example `"modify_apply_expired"`, an
 admitted item not applied within 2 seconds), `batch_request_id` set and
 `version` 1. Its `symbol_id`, `side`, `order_type`, `tif`,
 `self_trade_prevention_mode` and `fee_asset` are `None` and its quantities and
 prices are 0 placeholders; take its terms from the batch you sent. After the
-60 seconds it is not found. Open orders, order history and `orders.subscribe`
+90 seconds it is not found. Open orders, order history and `orders.subscribe`
 always carry the terms.
 
 <!-- readme-setup
@@ -1358,10 +1427,32 @@ fee model and exact integer budgeting guidance.
 `symbol` or `symbol_id`.
 
 `orders.list_history` and `trades.list` take an inclusive time window,
-`start_ts_ns=` and `end_ts_ns=` (Unix nanoseconds), sent only when not `None`,
-so a restart can read the last hour rather than the whole history; an explicit
-`end_ts_ns=0` returns an empty page, and a start after any other end raises
+`start_ts_ns=` and `end_ts_ns=` (Unix nanoseconds), sent only when not `None`.
+One call reads at most 31 days: without a start it reads only the 7 days before
+the end (the server's clock without an end), so a catch-up after more than 7
+days must pass a start, and older history is read by stepping 31-day windows
+back. Bounds further apart than 31 days raise `PolyesterValidationError` before
+sending with `ERROR_CODE_TIME_RANGE_TOO_LONG`, an explicit `end_ts_ns=0`
+returns an empty page, and a start after any other end raises
+`PolyesterValidationError` before sending. `transfers.list` reads its `since=`
+/ `until=` the same way.
+
+They also filter by side and market: `side=` (`"buy"` or `"sell"`) on
+`orders.list_open`, `orders.list_history` and `trades.list`, `symbols=` or
+`symbol_ids=` (several markets, at most 100) on the two order reads, and
+`status=` (`"filled"`, `"canceled"` or `"rejected"`) on the history. A page
+token is bound to its filters, so pass the same ones with each
+`next_page_token`. Another side or status, a blank or unknown market name, a
+market of 0, or the history's single `symbol=` together with a list raises
 `PolyesterValidationError` before sending.
+
+```python
+page = await client.orders.list_history(side="sell", status="filled", symbols=["BTC-USDT", "ETH-USDT"])
+while page.next_page_token:
+    page = await client.orders.list_history(
+        side="sell", status="filled", symbols=["BTC-USDT", "ETH-USDT"], page_token=page.next_page_token
+    )
+```
 
 To read every generation of one logical order (an order and the orders that
 replaced it), pass its lineage ID as `lineage_id=`: `orders.list_open` returns
@@ -1725,9 +1816,25 @@ the API accepts while it is at most 1000 ms ahead of the server time and at
 most the receive window (5000 ms unless the client sets another) behind it. It
 needs no API key and is never cached. A request outside that window raises
 `PolyesterTimestampSkewError`, retryable; its `timestamp_window` is a
-`ServerTime` with the server time of the refusal, `recv_window_ms` and
-`max_future_ms` (`None` when the answer names none), so a client can measure
-its clock's offset from the refusal alone.
+`ServerTime` with `server_time_ms`, the reading the timestamp was checked
+against (the timestamp lies outside the window around it), `recv_window_ms`
+and `max_future_ms` (`None` when the answer names none), so a client can
+measure its clock's offset from a REST or ConnectRPC refusal alone. A realtime
+connection's login refused the same way may carry another server clock's
+reading: never measure an offset from it.
+
+An order or trigger write whose deadline (timestamp plus receive window plus
+1 ms) lies more than 61001 ms ahead of the exchange clock when the exchange
+comes to record it raises `PolyesterApiError` with
+`ERROR_CODE_REQUEST_TIMESTAMP_AHEAD` (`is_request_timestamp_ahead`). This
+attempt was refused and executed nothing, and the SDK never sends it again on
+its own. It says nothing of an earlier attempt: if one has an unknown outcome,
+reconcile it (read the order back by its client order ID) instead of sending
+the write again, which signs a fresh timestamp and is a new request; a create
+without a client order ID sent again can place a second order. Its
+`deadline_horizon` (`DeadlineHorizon`) names `server_time_ms`, the exchange's
+own clock reading, `deadline_ms` and `max_deadline_ahead_ms`; it is not the
+clock `get_time()` reads, so never correct a clock with it.
 
 ## Status events
 
@@ -1773,6 +1880,9 @@ balances period must start inside the account history: an earlier start raises
 the earliest acceptable `start_time` (rounded up to the microsecond); if the
 history moves later before the file is produced, the export ends `"failed"` with
 `failure_reason` `"history_unavailable"` and `history_available_from` set.
+`statements.get_history()` reads that earliest start ahead of a create, the same
+for every account: `history.history_available_from` (`None` while no balance
+history is available yet). The create still checks the period again.
 `start_time` is inclusive and `end_time` exclusive, both timezone-aware, at most
 366 days apart. `asset_id` keeps one asset, and `account` / `sub_account_id`
 choose the account as for `transfers.list`, the client's default sub-account
@@ -2099,13 +2209,19 @@ fixed at create, and at least `activation_price` when that is set. A sell
 trailing stop takes no `limit_price`. Before sending, `triggers.create` raises
 `PolyesterValidationError` with `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` for a
 buy trailing stop whose `limit_price` is left out or zero (violation
-`trigger.strategy.trailing_stop.limit_price_ticks` / `buy_required`),
-`ERROR_CODE_BAD_PRICE` for one below `activation_price`, and
-`ERROR_CODE_TRAILING_CHILD_NOT_MARKET` for a sell trailing stop given a
-`limit_price` (`sell_unset`) or `order_type="limit"`. Every trailing stop,
-standalone or attached to an order, takes `max_slippage_bps` from 1 to 9999;
+`trigger.trailing_stop.limit_price_ticks` / `buy_required`),
+`ERROR_CODE_BAD_PRICE` for one below `activation_price` (violation
+`buy_at_least_activation` on the same path), and, as the exchange answers it,
+`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` for a sell trailing stop given a
+`limit_price` (`sell_unset`). A sell trailing stop given `order_type="limit"` raises
+`ERROR_CODE_TRAILING_CHILD_NOT_MARKET`. Every trailing stop, standalone or
+attached to an order, takes `max_slippage_bps` from 1 to 9999;
 `triggers.create` and an order's attached trailing stop raise
-`ERROR_CODE_MAX_SLIPPAGE_INVALID` for 10000 or more. A standalone
+`ERROR_CODE_MAX_SLIPPAGE_INVALID` for 10000 or more. For a standalone
+trailing stop's 10000, as the exchange answers it, the message is
+`max_slippage_bps must be below 10000 for a SELL trailing stop` (or `BUY`)
+with the violation `trigger.trailing_stop.max_slippage_bps` /
+`sell_below_10000` (or `buy_below_10000`). A standalone
 trailing stop's `trailing_distance_bps` is 1 to 10000 to buy and 1 to 9999 to
 sell (at 100% a sell's trigger price would be zero): `triggers.create` refuses
 a sell's 10000 before sending with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
@@ -2222,21 +2338,22 @@ takes none and exits with a market child. `orders.get`, `orders.list_open` and
 as `TrailingStop.limit_price`, `None` when there is none.
 Create, preview and batch create check this before sending and raise
 `PolyesterValidationError` with a `code` and `violations` (field
-`order.attached_risk.trailing_stop.limit_price_ticks`): set on a buying order,
-any maximum that parses, `ERROR_CODE_TRAILING_CHILD_NOT_MARKET` / `sell_unset`; missing or not
-positive on a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
-`buy_required`; below the activation price on an order that does not buy
+`order.attached_risk.trailing_stop.limit_price_ticks`): below zero, on either
+side, `ERROR_CODE_BAD_PRICE` / `positive`; set on a buying order, any other
+maximum that parses, `ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` / `sell_unset`; missing or zero on
+a selling order `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`; below the activation price on an order that does not buy
 `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A maximum that does not
 parse, is finer than the price tick or is beyond int64 keeps its own error, on
 every side. `modify` refuses a positive maximum below an `activation_price`
 given with it before sending, with `ERROR_CODE_BAD_PRICE` /
 `buy_at_least_activation`. Otherwise it sends a positive maximum as given: it
-does not know the order's side, so the server applies the side rule and
-answers `ERROR_CODE_BAD_PRICE` with no violation. It refuses one that is not
-positive before sending: below zero with `ERROR_CODE_VALIDATION_ERROR`
-(`new_attached_risk.trailing_stop.limit_price_ticks` / `int64.gt`), as the
-server's request validation does; zero, which the server reads as no maximum,
-with no code and no violation.
+does not know the order's side, so the server applies the side rule:
+`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` for a maximum on an order that buys,
+`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` for none on an order that sells. A
+maximum of zero is no maximum, and is sent as none. One below zero is refused
+before sending with `ERROR_CODE_BAD_PRICE`
+(`new_attached_risk.trailing_stop.limit_price_ticks` / `positive`), as on
+create; `batch_replace` refuses an item's under `items[i].new_attached_risk`.
 
 ```python
 await client.orders.create(
@@ -2313,7 +2430,7 @@ takes no `limit_price`: cancel the trigger and create a new one instead.
 
 A cancel, pause, resume or modify of a trigger that has ended (completed,
 canceled or failed) raises `PolyesterApiError`
-`ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at least 60 seconds after
+`ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at least 90 seconds after
 it ended, a repeat of a cancel that succeeded included;
 `is_trigger_already_ended(err)` tells it apart. Treat it as "already done"
 and read the trigger for how it ended. After that window the server may
@@ -2855,7 +2972,11 @@ decimal) and `supply_observed_at` are set only while the status is
 never 0. `variant.known_supply()` returns the supply only while it is known.
 `zipper.subscribe_zipped_asset_supply` updates carry the same `status` and
 `observed_at`; a route whose supply stops refreshing gets one `"stale"` update
-repeating its last value. A withdrawal to a network whose destination supply is
+repeating its last value. With `patch_catalog=True`, the default, each update
+is applied to the client's catalogs: `catalogs.zipper`,
+`catalogs.deposit_withdraw_config` and the `catalogs.zipper_config` dict all
+report the route's latest `supply`, `supply_status` and `supply_observed_at`.
+A withdrawal to a network whose destination supply is
 missing or stale is refused with `ERROR_CODE_SUPPLY_UNAVAILABLE`, retryable;
 nothing was reserved.
 
@@ -3355,7 +3476,12 @@ async with subscription:
 - `subscribe()` returns once the server confirmed the subscription; the first
   event is `PrivateOrdersConnected`. A failure before that raises (for
   example `PolyesterAuthError` for a refused token, or
-  `PolyesterRealtimeError` with `code == "FORBIDDEN"`).
+  `PolyesterRealtimeError` with `code == "FORBIDDEN"`). It never waits out a
+  reconnect delay: joining an account the server already confirmed, or
+  subscribing while the stream waits to reconnect, returns at once. Its first
+  event is still `PrivateOrdersConnected`, followed by the account's view for
+  a consumer that joins, when the stream resumes; a failure that ends the
+  subscription before then is raised from iteration.
 - Live events are shared: every subscription of the same account receives the
   same event objects, their lists and the `Order` models in them, nested
   `lineage` and risk models included. Treat them as read-only, and copy what
@@ -3394,7 +3520,10 @@ async with subscription:
   at 24 hours, or one second after it closes a connection with code 1013
   (try again later). A subscription token refused with `Retry-After` while
   the stream subscribes again on its connection is waited the same way. A
-  token refused for good (401 or 403) still ends the stream. A refusal
+  token refused for good (401 or 403) still ends the stream. The pacing is
+  the stream's, not its consumers': if every consumer leaves during a wait
+  and another subscribes, the next connect still waits out what is left of
+  it, and the backoff goes on from where it was. A refusal
   arrives as a `PrivateOrdersError` with `kind == "connection"` (the upgrade)
   or `"connection_token"`; its error carries
   `status_code` and `retry_after`, the delay as the server sent it.
@@ -3542,7 +3671,15 @@ with Polyester(
 Realtime subscriptions are available via `subscribe_sync` helpers on the sync
 client. Private API-key policy snapshots use
 `client.policies.subscribe_api_policies_sync(...)` (async:
-`await client.policies.subscribe_api_policies(...)`).
+`await client.policies.subscribe_api_policies(...)`). To load the current
+policies at start-up, or again after a gap in either stream, read them:
+`client.policies.list_api_policies()` and `get_api_policy(policy_id=...)`
+(optionally for a `key_id`), `list_subaccount_policies()` and
+`get_subaccount_policy(policy_id=...)` (for the call's sub-account, as other
+reads take it: `account` or `sub_account_id`, else the client's default). Each
+returns the same `ApiPolicy` / `SubaccountPolicy` models the subscriptions
+deliver; the lists come as `ApiPoliciesList` / `SubaccountPoliciesList`
+(`.policies`), unpaged.
 
 A sync call ends when its async call ends. The sync client adds no deadline of
 its own: the configured `timeout` and a method's own `timeout` bound each call,
@@ -3692,6 +3829,23 @@ IDs), ordered by `order_by` (`"last_activity"` or `"started_at"`). The public
 page = await client.lifecycle.list_account_flows(
     flow_kinds=["deposit", "withdraw"], flow_states=["pending_source", "failed"]
 )
+```
+
+A list reads one time range, `start` to `end` (timezone-aware datetimes, both
+inclusive, on the `order_by` time), and every filter reads within it. Without
+`start` the server reads the 7 days before the end, and without `end` the range
+ends now. A range is at most 31 days (`FLOWS_MAX_RANGE` in
+`polyester.services.lifecycle`): a longer one raises
+`PolyesterValidationError` with code `ERROR_CODE_TIME_RANGE_TOO_LONG` before
+sending. To read older flows, step the range back. `iter_account_flows` and
+the public `list_flows` take `start` and `end` too.
+
+```python
+from datetime import UTC, datetime, timedelta
+
+end = datetime(2026, 9, 1, tzinfo=UTC)
+async for flow in client.lifecycle.iter_account_flows(start=end - timedelta(days=31), end=end):
+    print(flow.intent_id, flow.flow_kind)
 ```
 
 Each row's `participation` says how the account takes part: `"owner"` (its
@@ -4125,18 +4279,19 @@ the answer has always raised.
    too.
 10. An authentication answer: a refusal. A timestamp skew is retryable.
 11. Field violations with a recognised code: a refusal, retryable only for
-    `AUTH_TEMPORARILY_UNAVAILABLE`, for `ACCOUNT_REPAIRING` and
-    `REQUEST_DEADLINE_EXCEEDED` from the orders or triggers service, and for
-    `DUST_BUSY` from the internal transfer service.
+    `AUTH_TEMPORARILY_UNAVAILABLE`, for `ACCOUNT_REPAIRING`,
+    `REQUEST_DEADLINE_EXCEEDED` and `REQUEST_TIMESTAMP_AHEAD` from the orders
+    or triggers service, and for `DUST_BUSY` from the internal transfer
+    service.
 12. A code answered ConnectRPC `aborted` or HTTP 409: a refusal, not
     retryable, of any service. Re-read, then decide. The exceptions are the
     steps above and the codes the contract marks retryable: claims
     `CONFLICT` (only answered `aborted` or 409, not `already_exists`), and
-    `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED` and `DUST_BUSY`, each only
-    from its own service.
+    `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`, `REQUEST_TIMESTAMP_AHEAD`
+    and `DUST_BUSY`, each only from its own service.
 13. A recognised code at HTTP 501: not implemented.
-14. Any other code: a refusal. `ACCOUNT_REPAIRING` and
-    `REQUEST_DEADLINE_EXCEEDED` from the orders or triggers service and
+14. Any other code: a refusal. `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`
+    and `REQUEST_TIMESTAMP_AHEAD` from the orders or triggers service and
     `DUST_BUSY` from the internal transfer service stay retryable there; from
     another service they are refusals that are not retryable. A REST 4xx
     other than 401 and 403 whose code has the contract's form is a refusal

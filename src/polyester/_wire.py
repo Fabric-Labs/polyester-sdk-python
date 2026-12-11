@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC
-from typing import Any
+from typing import Any, cast
 
 from connectrpc.errors import ConnectError
 from google.protobuf.any_pb2 import Any as AnyMessage
@@ -12,6 +12,8 @@ from google.protobuf.message import DecodeError, Message
 
 from polyester._contract_codes import (
     SERVICE_ERROR_DETAILS,
+    code_enum,
+    detail_code,
     future_code_label,
     has_future_code,
     is_placeholder_code,
@@ -33,6 +35,8 @@ from polyester.codecs.proto_helpers import (
     u128_to_str,
 )
 from polyester.codecs.timestamp_window import (
+    deadline_horizon_from_json,
+    deadline_horizon_from_proto,
     timestamp_window_from_json,
     timestamp_window_from_proto,
 )
@@ -71,6 +75,7 @@ from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
@@ -89,15 +94,15 @@ _EMPTY_ERROR_MESSAGE = "request failed without server error details"
 _SERVER_FAILURE_CODES = AMBIGUOUS_CONNECT_CODES | {"internal", "unavailable", "deadline_exceeded"}
 # Every published service's error detail -> its error enum.
 _SERVICE_ERROR_ENUMS = {
-    detail.DESCRIPTOR.full_name: detail.DESCRIPTOR.fields_by_name["code"].enum_type
-    for detail in SERVICE_ERROR_DETAILS
+    detail.DESCRIPTOR.full_name: code_enum(detail) for detail in SERVICE_ERROR_DETAILS
 }
 
 
 def _service_code_name(detail: Message) -> str:
     """A service detail's code as its enum names it, or ``UNKNOWN_ERROR_CODE(n)``
     for a number this SDK's enum does not define yet."""
-    value = _SERVICE_ERROR_ENUMS[detail.DESCRIPTOR.full_name].values_by_number.get(detail.code)
+    enum = _SERVICE_ERROR_ENUMS[detail.DESCRIPTOR.full_name]
+    value = enum.values_by_number.get(detail_code(detail))
     return value.name if value is not None else future_code_label(detail)
 
 
@@ -131,17 +136,41 @@ _UNAVAILABLE_ALERT_CODES = frozenset({"PRICE_UNAVAILABLE", "SERVICE_UNAVAILABLE"
 
 def _unpack_error_detail(detail: Message) -> Message | None:
     if isinstance(detail, AnyMessage) or detail.DESCRIPTOR.full_name == "google.protobuf.Any":
+        # An Any, by its class or its name.
+        packed = cast(AnyMessage, detail)
         for message_type in _DETAIL_MESSAGES:
-            if detail.Is(message_type.DESCRIPTOR):
+            # The stub types a message's DESCRIPTOR as either runtime's
+            # descriptor, Any.Is as the pure-Python one; Is reads only its
+            # full_name, which both have.
+            if packed.Is(message_type.DESCRIPTOR):  # type: ignore[arg-type]
                 unpacked = message_type()
                 try:
-                    detail.Unpack(unpacked)
+                    packed.Unpack(unpacked)
                 except DecodeError:
                     # Undecodable bytes prove nothing; the Connect code still stands.
                     return None
                 return unpacked
         return None
     return detail
+
+
+def _market_data_reason(exc: ConnectError) -> str | None:
+    """The ``reason`` of the ``marketdata.v1.ErrorDetail`` ``exc`` carries,
+    raw or packed in an ``Any``; ``None`` without one, or with an empty one."""
+    for detail in exc.details:
+        if isinstance(detail, AnyMessage) or detail.DESCRIPTOR.full_name == "google.protobuf.Any":
+            packed = cast(AnyMessage, detail)
+            if not packed.Is(marketdata_pb2.ErrorDetail.DESCRIPTOR):  # type: ignore[arg-type]
+                continue
+            unpacked = marketdata_pb2.ErrorDetail()
+            try:
+                packed.Unpack(unpacked)
+            except DecodeError:
+                continue
+            return unpacked.reason or None
+        if detail.DESCRIPTOR.full_name == "marketdata.v1.ErrorDetail":
+            return cast(marketdata_pb2.ErrorDetail, detail).reason or None
+    return None
 
 
 def _field_path(path: validate_pb2.FieldPath) -> str:
@@ -167,7 +196,10 @@ def _request_violations(details) -> list[OrderFieldViolation]:
     for detail in details:
         if isinstance(detail, validate_pb2.Violations):
             violations = detail
-        elif isinstance(detail, AnyMessage) and detail.Is(validate_pb2.Violations.DESCRIPTOR):
+        # Any.Is takes either runtime's descriptor (see _unpack_error_detail).
+        elif isinstance(detail, AnyMessage) and detail.Is(
+            validate_pb2.Violations.DESCRIPTOR  # type: ignore[arg-type]
+        ):
             violations = validate_pb2.Violations()
             try:
                 detail.Unpack(violations)
@@ -399,13 +431,15 @@ def _map_rest_problem(exc: GatewayProblemError):
             raw=exc.problem,
             history_available_from=rfc3339_ceil(exc.history_available_from),
         )
-    return PolyesterApiError(
+    error = PolyesterApiError(
         message,
         code=order_code,
         violations=_rest_violations(exc.violations),
         cause_code=_error_code_from_rest(exc.cause_code) if exc.cause_code else None,
         level_index=exc.level_index,
     )
+    error.deadline_horizon = deadline_horizon_from_json(getattr(exc, "deadline_horizon", None))
+    return error
 
 
 # The longest a refusal's ``Retry-After`` holds a reconnect back: a longer one,
@@ -463,6 +497,8 @@ def map_connect_error(exc: ConnectError):
         # How the answer reads, in the order every SDK reads it: the mapping
         # above only chose the exception class.
         mapped._verdict = _verdict(exc)
+    if isinstance(mapped, PolyesterApiError):
+        mapped.reason = _market_data_reason(exc)
     if isinstance(exc, GatewayProblemError):
         mapped.problem = exc.problem
     # The mapped error holds what it decoded from the answer too, such as a
@@ -549,7 +585,7 @@ def _map_connect_error(exc: ConnectError):
             )
             for d in decoded_details
             if is_placeholder_detail(d) and d.DESCRIPTOR.full_name == "orders.v1.ErrorDetail"
-            for item in d.violations
+            for item in cast(orders_pb2.ErrorDetail, d).violations
         ]
         unpacked_details.sort(key=_error_detail_priority)
         if error_message.strip().endswith("_OUTCOME_UNKNOWN") and (
@@ -651,34 +687,40 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
     detail decides nothing."""
     full_name = unpacked.DESCRIPTOR.full_name
     if full_name == "polyester.api.v1.RequestErrorDetail":
+        # Each branch casts the detail to the type its full name names.
+        request_error = cast(request_error_pb2.RequestErrorDetail, unpacked)
         # The typed answer to a request over the size limit: never a
         # rate limit, and the same request is refused again. A code
         # this SDK does not know leaves the error as it reads without
         # the detail.
-        if unpacked.code == request_error_pb2.REQUEST_TOO_LARGE:
-            if not unpacked.limit_bytes:
+        if request_error.code == request_error_pb2.REQUEST_TOO_LARGE:
+            if not request_error.limit_bytes:
                 # The contract sets the limit for this code.
                 return PolyesterResponseContractError(
                     "RequestErrorDetail", "REQUEST_TOO_LARGE without limit_bytes"
                 )
             too_large = PolyesterApiError(error_message, code=REQUEST_TOO_LARGE)
-            too_large.limit_bytes = int(unpacked.limit_bytes)
+            too_large.limit_bytes = int(request_error.limit_bytes)
             return too_large
         return None
     if full_name == "alerts.v1.ErrorDetail":
-        code_name = error_code_name(alerts_pb2.ErrorCode, unpacked.code)
+        alert_detail = cast(alerts_pb2.ErrorDetail, unpacked)
+        code_name = error_code_name(alerts_pb2.ErrorCode, alert_detail.code)
         if code_name == "SUBACCOUNT_KEY_REFUSED":
             return PolyesterAuthError(error_message, code=code_name, status_code=403)
         if code_name in _UNAVAILABLE_ALERT_CODES:
             return PolyesterServerError(
-                error_message, code=code_name, status_code=503, raw=unpacked
+                error_message, code=code_name, status_code=503, raw=alert_detail
             )
-        return PolyesterApiError(error_message, code=code_name, raw=unpacked)
+        return PolyesterApiError(error_message, code=code_name, raw=alert_detail)
     if full_name in _SERVICE_ERROR_ENUMS:
         code_name = _service_code_name(unpacked)
+        orders_detail = (
+            cast(orders_pb2.ErrorDetail, unpacked) if full_name == "orders.v1.ErrorDetail" else None
+        )
         rate_limit = (
-            unpacked.rate_limit
-            if full_name == "orders.v1.ErrorDetail" and unpacked.HasField("rate_limit")
+            orders_detail.rate_limit
+            if orders_detail is not None and orders_detail.HasField("rate_limit")
             else None
         )
         # Preserve backoff hints and unknown mutation outcomes before
@@ -705,23 +747,25 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 error_message, code=code_name, status_code=503, raw=unpacked
             )
     if full_name == "claims.v1.ErrorDetail":
-        code_name = error_code_name(claims_pb2.ErrorCode, unpacked.code)
+        claim_detail = cast(claims_pb2.ErrorDetail, unpacked)
+        code_name = error_code_name(claims_pb2.ErrorCode, claim_detail.code)
         if code_name in ("ERROR_CODE_UNAUTHENTICATED", "ERROR_CODE_PERMISSION_DENIED"):
             return PolyesterAuthError(error_message, code=code_name, status_code=_auth_status(exc))
         if code_name == "ERROR_CODE_REQUEST_TOO_LARGE":
-            return PolyesterApiError(error_message, code=REQUEST_TOO_LARGE, raw=unpacked)
-        claim_error = PolyesterApiError(error_message, code=code_name, raw=unpacked)
+            return PolyesterApiError(error_message, code=REQUEST_TOO_LARGE, raw=claim_detail)
+        claim_error = PolyesterApiError(error_message, code=code_name, raw=claim_detail)
         # Set only with ERROR_CODE_CLAIM_OUTCOME_UNKNOWN.
-        claim_error.claim_id = unpacked.claim_id or None
+        claim_error.claim_id = claim_detail.claim_id or None
         return claim_error
     if full_name == "auth.v1.AuthErrorDetail":
-        code_name = error_code_name(auth_pb2.AuthErrorCode, unpacked.code)
-        message = unpacked.message or error_message
+        auth_detail = cast(auth_pb2.AuthErrorDetail, unpacked)
+        code_name = error_code_name(auth_pb2.AuthErrorCode, auth_detail.code)
+        message = auth_detail.message or error_message
         if code_name == AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED:
             return PolyesterSubaccountOwnerRoleLockedError(
                 message,
                 status_code=412 if exc.code.value == "failed_precondition" else None,
-                raw=unpacked,
+                raw=auth_detail,
             )
         if code_name == AUTH_TIMESTAMP_SKEW:
             # Same error as the gateway's TIMESTAMP_SKEW: re-sign and retry.
@@ -729,8 +773,8 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 message,
                 status_code=401 if exc.code.value == "unauthenticated" else None,
                 timestamp_window=(
-                    timestamp_window_from_proto(unpacked.timestamp_window)
-                    if unpacked.HasField("timestamp_window")
+                    timestamp_window_from_proto(auth_detail.timestamp_window)
+                    if auth_detail.HasField("timestamp_window")
                     else None
                 ),
             )
@@ -741,7 +785,7 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             return PolyesterSessionRequiredError(
                 message,
                 status_code=403 if exc.code.value == "permission_denied" else None,
-                raw=unpacked,
+                raw=auth_detail,
             )
         if code_name in API_KEY_AUTH_ERROR_CODES:
             return PolyesterAuthError(
@@ -752,17 +796,18 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
         return PolyesterApiError(
             message,
             code=code_name,
-            raw=unpacked,
+            raw=auth_detail,
             retry_at=(
-                unpacked.retry_after.ToDatetime(tzinfo=UTC)
-                if unpacked.HasField("retry_after")
+                auth_detail.retry_after.ToDatetime(tzinfo=UTC)
+                if auth_detail.HasField("retry_after")
                 else None
             ),
         )
     if full_name == "polyester.ratelimit.v1.RateLimitDetail":
         return _rate_limit_error(error_message, proto_detail=unpacked)
     if full_name == "orders.v1.ErrorDetail":
-        code_name = order_error_code(unpacked.code)
+        order_detail = cast(orders_pb2.ErrorDetail, unpacked)
+        code_name = order_error_code(order_detail.code)
         # A permission refusal raises the same error as its REST
         # problem (HTTP 403), code included. A sub-account policy
         # code is one only when its status says so: a policy cap
@@ -782,12 +827,14 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 if exc.code.value == "permission_denied"
                 else (401 if exc.code.value == "unauthenticated" else None),
             )
-        return PolyesterApiError(
+        error = PolyesterApiError(
             error_message,
             code=code_name,
-            raw=unpacked,
+            raw=order_detail,
             existing_order_id=(
-                format_uint64_id(unpacked.existing_order_id) if unpacked.existing_order_id else None
+                format_uint64_id(order_detail.existing_order_id)
+                if order_detail.existing_order_id
+                else None
             ),
             violations=[
                 OrderFieldViolation(
@@ -795,13 +842,17 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                     rule_id=item.rule_id,
                     message=item.message,
                 )
-                for item in unpacked.violations
+                for item in order_detail.violations
             ],
-            cause_code=_ladder_cause(unpacked)[0],
-            level_index=_ladder_cause(unpacked)[1],
+            cause_code=_ladder_cause(order_detail)[0],
+            level_index=_ladder_cause(order_detail)[1],
         )
+        if order_detail.HasField("deadline_horizon"):
+            error.deadline_horizon = deadline_horizon_from_proto(order_detail.deadline_horizon)
+        return error
     if full_name == "chain.withdraw.v1.ErrorDetail":
-        code_name = error_code_name(withdraw_pb2.ErrorCode, unpacked.code)
+        withdraw_detail = cast(withdraw_pb2.ErrorDetail, unpacked)
+        code_name = error_code_name(withdraw_pb2.ErrorCode, withdraw_detail.code)
         if (
             "UNAUTHENTICATED" in code_name
             or "PERMISSION" in code_name
@@ -812,21 +863,22 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
         return PolyesterWithdrawError(
             error_message,
             code=code_name,
-            raw=unpacked,
-            field_path=unpacked.field_path or None,
+            raw=withdraw_detail,
+            field_path=withdraw_detail.field_path or None,
             min_floor_e18=(
-                u128_to_str(unpacked.min_floor_e18.hi, unpacked.min_floor_e18.lo)
-                if unpacked.HasField("min_floor_e18")
+                u128_to_str(withdraw_detail.min_floor_e18.hi, withdraw_detail.min_floor_e18.lo)
+                if withdraw_detail.HasField("min_floor_e18")
                 else None
             ),
             payable_from=(
-                unpacked.payable_from.ToDatetime(tzinfo=UTC)
-                if unpacked.HasField("payable_from")
+                withdraw_detail.payable_from.ToDatetime(tzinfo=UTC)
+                if withdraw_detail.HasField("payable_from")
                 else None
             ),
         )
     if full_name == "transfer.v1.ErrorDetail":
-        code_name = error_code_name(transfer_pb2.ErrorCode, unpacked.code)
+        transfer_detail = cast(transfer_pb2.ErrorDetail, unpacked)
+        code_name = error_code_name(transfer_pb2.ErrorCode, transfer_detail.code)
         if (
             "UNAUTHENTICATED" in code_name
             or "PERMISSION" in code_name
@@ -835,14 +887,17 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             return PolyesterAuthError(error_message, code=code_name, status_code=_auth_status(exc))
         return PolyesterApiError(error_message, code=code_name)
     if full_name == "ledger.read.v1.ErrorDetail":
-        code_name = error_code_name(ledger_read_pb2.ErrorCode, unpacked.code)
+        ledger_detail = cast(ledger_read_pb2.ErrorDetail, unpacked)
+        code_name = error_code_name(ledger_read_pb2.ErrorCode, ledger_detail.code)
         if "UNAUTHENTICATED" in code_name or "PERMISSION" in code_name:
             return PolyesterAuthError(error_message, code=code_name, status_code=_auth_status(exc))
         if code_name == STATEMENT_HISTORY_UNAVAILABLE:
             return PolyesterStatementHistoryUnavailableError(
                 error_message,
-                raw=unpacked,
-                history_available_from=optional_timestamp_ceil(unpacked, "history_available_from"),
+                raw=ledger_detail,
+                history_available_from=optional_timestamp_ceil(
+                    ledger_detail, "history_available_from"
+                ),
             )
         return PolyesterApiError(error_message, code=code_name)
     if full_name in _SERVICE_ERROR_ENUMS:

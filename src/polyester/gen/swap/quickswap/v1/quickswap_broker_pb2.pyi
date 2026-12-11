@@ -875,7 +875,7 @@ class PayoutStep(_message.Message):
     def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., state: _Optional[_Union[PayoutStepState, str]] = ..., reason: _Optional[str] = ..., available: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., minimum: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., tx_hash: _Optional[str] = ..., charged_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., close: _Optional[_Union[PayoutClose, str]] = ..., refunded_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
 
 class Payout(_message.Message):
-    __slots__ = ("run_id", "vault_account_id", "status", "reason", "stage", "rule_version", "scheduled_for", "started_at", "finished_at", "min_usd_value", "steps", "conversions")
+    __slots__ = ("run_id", "vault_account_id", "status", "reason", "stage", "rule_version", "scheduled_for", "started_at", "finished_at", "min_usd_value", "steps", "conversions", "rule_id")
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -888,6 +888,7 @@ class Payout(_message.Message):
     MIN_USD_VALUE_FIELD_NUMBER: _ClassVar[int]
     STEPS_FIELD_NUMBER: _ClassVar[int]
     CONVERSIONS_FIELD_NUMBER: _ClassVar[int]
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     run_id: int
     vault_account_id: int
     status: PayoutStatus
@@ -900,7 +901,8 @@ class Payout(_message.Message):
     min_usd_value: _quickswap_pb2.TokenAmount
     steps: _containers.RepeatedCompositeFieldContainer[PayoutStep]
     conversions: _containers.RepeatedCompositeFieldContainer[PayoutConversion]
-    def __init__(self, run_id: _Optional[int] = ..., vault_account_id: _Optional[int] = ..., status: _Optional[_Union[PayoutStatus, str]] = ..., reason: _Optional[str] = ..., stage: _Optional[_Union[PayoutStage, str]] = ..., rule_version: _Optional[int] = ..., scheduled_for: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., min_usd_value: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., steps: _Optional[_Iterable[_Union[PayoutStep, _Mapping]]] = ..., conversions: _Optional[_Iterable[_Union[PayoutConversion, _Mapping]]] = ...) -> None: ...
+    rule_id: int
+    def __init__(self, run_id: _Optional[int] = ..., vault_account_id: _Optional[int] = ..., status: _Optional[_Union[PayoutStatus, str]] = ..., reason: _Optional[str] = ..., stage: _Optional[_Union[PayoutStage, str]] = ..., rule_version: _Optional[int] = ..., scheduled_for: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., min_usd_value: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., steps: _Optional[_Iterable[_Union[PayoutStep, _Mapping]]] = ..., conversions: _Optional[_Iterable[_Union[PayoutConversion, _Mapping]]] = ..., rule_id: _Optional[int] = ...) -> None: ...
 
 class PayoutConversion(_message.Message):
     __slots__ = ("source_asset_id", "payout_asset_id", "amount", "swap_id", "execution", "status", "reason", "is_terminal", "executed_amount", "unspent_amount", "received_amount", "skip_reason")
@@ -1003,24 +1005,26 @@ class UpcomingPayoutAsset(_message.Message):
     def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., available: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., payable: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., held_back: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., hold_reason: _Optional[str] = ..., minimum: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., priced_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., estimated_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., estimated_network_fee_sampled_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., payable_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., conversion: _Optional[_Union[UpcomingPayoutConversion, _Mapping]] = ...) -> None: ...
 
 class UpcomingPayoutConversion(_message.Message):
-    __slots__ = ("payout_asset_id", "expected_amount_out", "min_amount_out", "price_impact_bps", "execution", "skip_reason")
+    __slots__ = ("payout_asset_id", "expected_amount_out", "min_amount_out", "price_impact_bps", "execution", "skip_reason", "sell_amount")
     PAYOUT_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_AMOUNT_OUT_FIELD_NUMBER: _ClassVar[int]
     MIN_AMOUNT_OUT_FIELD_NUMBER: _ClassVar[int]
     PRICE_IMPACT_BPS_FIELD_NUMBER: _ClassVar[int]
     EXECUTION_FIELD_NUMBER: _ClassVar[int]
     SKIP_REASON_FIELD_NUMBER: _ClassVar[int]
+    SELL_AMOUNT_FIELD_NUMBER: _ClassVar[int]
     payout_asset_id: int
     expected_amount_out: _quickswap_pb2.TokenAmount
     min_amount_out: _quickswap_pb2.TokenAmount
     price_impact_bps: int
     execution: _swap_pb2.Execution
     skip_reason: str
-    def __init__(self, payout_asset_id: _Optional[int] = ..., expected_amount_out: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., min_amount_out: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., price_impact_bps: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., skip_reason: _Optional[str] = ...) -> None: ...
+    sell_amount: _quickswap_pb2.TokenAmount
+    def __init__(self, payout_asset_id: _Optional[int] = ..., expected_amount_out: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., min_amount_out: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., price_impact_bps: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., skip_reason: _Optional[str] = ..., sell_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
 
 class UpcomingPayout(_message.Message):
-    __slots__ = ("vault_account_id", "status", "next_run_at", "rule_version", "pause", "min_usd_value", "assets", "computed_at")
-    VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("rule_id", "status", "next_run_at", "rule_version", "pause", "min_usd_value", "assets", "computed_at")
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     NEXT_RUN_AT_FIELD_NUMBER: _ClassVar[int]
     RULE_VERSION_FIELD_NUMBER: _ClassVar[int]
@@ -1028,7 +1032,7 @@ class UpcomingPayout(_message.Message):
     MIN_USD_VALUE_FIELD_NUMBER: _ClassVar[int]
     ASSETS_FIELD_NUMBER: _ClassVar[int]
     COMPUTED_AT_FIELD_NUMBER: _ClassVar[int]
-    vault_account_id: int
+    rule_id: int
     status: _auto_withdraw_pb2.AutoWithdrawPreviewStatus
     next_run_at: _timestamp_pb2.Timestamp
     rule_version: int
@@ -1036,7 +1040,15 @@ class UpcomingPayout(_message.Message):
     min_usd_value: _quickswap_pb2.TokenAmount
     assets: _containers.RepeatedCompositeFieldContainer[UpcomingPayoutAsset]
     computed_at: _timestamp_pb2.Timestamp
-    def __init__(self, vault_account_id: _Optional[int] = ..., status: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPreviewStatus, str]] = ..., next_run_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., rule_version: _Optional[int] = ..., pause: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPause, _Mapping]] = ..., min_usd_value: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., assets: _Optional[_Iterable[_Union[UpcomingPayoutAsset, _Mapping]]] = ..., computed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, rule_id: _Optional[int] = ..., status: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPreviewStatus, str]] = ..., next_run_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., rule_version: _Optional[int] = ..., pause: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPause, _Mapping]] = ..., min_usd_value: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., assets: _Optional[_Iterable[_Union[UpcomingPayoutAsset, _Mapping]]] = ..., computed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class VaultUpcomingPayouts(_message.Message):
+    __slots__ = ("vault_account_id", "upcoming_payouts")
+    VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    UPCOMING_PAYOUTS_FIELD_NUMBER: _ClassVar[int]
+    vault_account_id: int
+    upcoming_payouts: _containers.RepeatedCompositeFieldContainer[UpcomingPayout]
+    def __init__(self, vault_account_id: _Optional[int] = ..., upcoming_payouts: _Optional[_Iterable[_Union[UpcomingPayout, _Mapping]]] = ...) -> None: ...
 
 class ListUpcomingPayoutsRequest(_message.Message):
     __slots__ = ("broker", "vault_account_id", "limit", "page_token")
@@ -1051,15 +1063,15 @@ class ListUpcomingPayoutsRequest(_message.Message):
     def __init__(self, broker: _Optional[str] = ..., vault_account_id: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
 
 class ListUpcomingPayoutsResponse(_message.Message):
-    __slots__ = ("upcoming_payouts", "next_page_token")
-    UPCOMING_PAYOUTS_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("vaults", "next_page_token")
+    VAULTS_FIELD_NUMBER: _ClassVar[int]
     NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    upcoming_payouts: _containers.RepeatedCompositeFieldContainer[UpcomingPayout]
+    vaults: _containers.RepeatedCompositeFieldContainer[VaultUpcomingPayouts]
     next_page_token: str
-    def __init__(self, upcoming_payouts: _Optional[_Iterable[_Union[UpcomingPayout, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
+    def __init__(self, vaults: _Optional[_Iterable[_Union[VaultUpcomingPayouts, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class PayoutRuleDestination(_message.Message):
-    __slots__ = ("asset_id", "destination_chain_id", "destination_address", "min_amount", "max_amount", "min_floor", "estimated_network_fee", "estimated_network_fee_sampled_at")
+    __slots__ = ("asset_id", "destination_chain_id", "destination_address", "min_amount", "max_amount", "min_floor", "estimated_network_fee", "estimated_network_fee_sampled_at", "keep_at_least")
     ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     DESTINATION_CHAIN_ID_FIELD_NUMBER: _ClassVar[int]
     DESTINATION_ADDRESS_FIELD_NUMBER: _ClassVar[int]
@@ -1068,6 +1080,7 @@ class PayoutRuleDestination(_message.Message):
     MIN_FLOOR_FIELD_NUMBER: _ClassVar[int]
     ESTIMATED_NETWORK_FEE_FIELD_NUMBER: _ClassVar[int]
     ESTIMATED_NETWORK_FEE_SAMPLED_AT_FIELD_NUMBER: _ClassVar[int]
+    KEEP_AT_LEAST_FIELD_NUMBER: _ClassVar[int]
     asset_id: int
     destination_chain_id: int
     destination_address: str
@@ -1076,7 +1089,8 @@ class PayoutRuleDestination(_message.Message):
     min_floor: _quickswap_pb2.TokenAmount
     estimated_network_fee: _quickswap_pb2.TokenAmount
     estimated_network_fee_sampled_at: _timestamp_pb2.Timestamp
-    def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., min_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., max_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., min_floor: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., estimated_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., estimated_network_fee_sampled_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    keep_at_least: _quickswap_pb2.TokenAmount
+    def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., min_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., max_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., min_floor: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., estimated_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., estimated_network_fee_sampled_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., keep_at_least: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
 
 class AssetWithoutDestination(_message.Message):
     __slots__ = ("asset_id", "balance")
@@ -1086,31 +1100,65 @@ class AssetWithoutDestination(_message.Message):
     balance: _quickswap_pb2.TokenAmount
     def __init__(self, asset_id: _Optional[int] = ..., balance: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
 
+class PayoutRuleSweep(_message.Message):
+    __slots__ = ("destinations", "min_usd_value")
+    DESTINATIONS_FIELD_NUMBER: _ClassVar[int]
+    MIN_USD_VALUE_FIELD_NUMBER: _ClassVar[int]
+    destinations: _containers.RepeatedCompositeFieldContainer[PayoutRuleDestination]
+    min_usd_value: _quickswap_pb2.TokenAmount
+    def __init__(self, destinations: _Optional[_Iterable[_Union[PayoutRuleDestination, _Mapping]]] = ..., min_usd_value: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
+
+class PayoutRuleConversionSource(_message.Message):
+    __slots__ = ("asset_id", "keep_at_least", "max_per_run")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    KEEP_AT_LEAST_FIELD_NUMBER: _ClassVar[int]
+    MAX_PER_RUN_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    keep_at_least: _quickswap_pb2.TokenAmount
+    max_per_run: _quickswap_pb2.TokenAmount
+    def __init__(self, asset_id: _Optional[int] = ..., keep_at_least: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., max_per_run: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
+
+class PayoutRuleConversion(_message.Message):
+    __slots__ = ("payout_asset_id", "sources", "twap_duration_ms")
+    PAYOUT_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    SOURCES_FIELD_NUMBER: _ClassVar[int]
+    TWAP_DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    payout_asset_id: int
+    sources: _containers.RepeatedCompositeFieldContainer[PayoutRuleConversionSource]
+    twap_duration_ms: int
+    def __init__(self, payout_asset_id: _Optional[int] = ..., sources: _Optional[_Iterable[_Union[PayoutRuleConversionSource, _Mapping]]] = ..., twap_duration_ms: _Optional[int] = ...) -> None: ...
+
 class VaultPayoutRule(_message.Message):
-    __slots__ = ("vault_account_id", "rule_version", "enabled", "schedule", "destinations", "pause", "min_usd_value", "updated_at", "assets_without_destination", "payout_asset_id", "conversion_twap_duration_ms")
-    VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("rule_id", "rule_version", "name", "enabled", "schedule", "sweep", "conversion", "pause", "updated_at")
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
     RULE_VERSION_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
     ENABLED_FIELD_NUMBER: _ClassVar[int]
     SCHEDULE_FIELD_NUMBER: _ClassVar[int]
-    DESTINATIONS_FIELD_NUMBER: _ClassVar[int]
+    SWEEP_FIELD_NUMBER: _ClassVar[int]
+    CONVERSION_FIELD_NUMBER: _ClassVar[int]
     PAUSE_FIELD_NUMBER: _ClassVar[int]
-    MIN_USD_VALUE_FIELD_NUMBER: _ClassVar[int]
     UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
-    ASSETS_WITHOUT_DESTINATION_FIELD_NUMBER: _ClassVar[int]
-    PAYOUT_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
-    CONVERSION_TWAP_DURATION_MS_FIELD_NUMBER: _ClassVar[int]
-    vault_account_id: int
+    rule_id: int
     rule_version: int
+    name: str
     enabled: bool
     schedule: _auto_withdraw_pb2.AutoWithdrawSchedule
-    destinations: _containers.RepeatedCompositeFieldContainer[PayoutRuleDestination]
+    sweep: PayoutRuleSweep
+    conversion: PayoutRuleConversion
     pause: _auto_withdraw_pb2.AutoWithdrawPause
-    min_usd_value: _quickswap_pb2.TokenAmount
     updated_at: _timestamp_pb2.Timestamp
+    def __init__(self, rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., name: _Optional[str] = ..., enabled: _Optional[bool] = ..., schedule: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawSchedule, _Mapping]] = ..., sweep: _Optional[_Union[PayoutRuleSweep, _Mapping]] = ..., conversion: _Optional[_Union[PayoutRuleConversion, _Mapping]] = ..., pause: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPause, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class VaultPayoutRules(_message.Message):
+    __slots__ = ("vault_account_id", "rules", "assets_without_destination")
+    VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    RULES_FIELD_NUMBER: _ClassVar[int]
+    ASSETS_WITHOUT_DESTINATION_FIELD_NUMBER: _ClassVar[int]
+    vault_account_id: int
+    rules: _containers.RepeatedCompositeFieldContainer[VaultPayoutRule]
     assets_without_destination: _containers.RepeatedCompositeFieldContainer[AssetWithoutDestination]
-    payout_asset_id: int
-    conversion_twap_duration_ms: int
-    def __init__(self, vault_account_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., enabled: _Optional[bool] = ..., schedule: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawSchedule, _Mapping]] = ..., destinations: _Optional[_Iterable[_Union[PayoutRuleDestination, _Mapping]]] = ..., pause: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPause, _Mapping]] = ..., min_usd_value: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., assets_without_destination: _Optional[_Iterable[_Union[AssetWithoutDestination, _Mapping]]] = ..., payout_asset_id: _Optional[int] = ..., conversion_twap_duration_ms: _Optional[int] = ...) -> None: ...
+    def __init__(self, vault_account_id: _Optional[int] = ..., rules: _Optional[_Iterable[_Union[VaultPayoutRule, _Mapping]]] = ..., assets_without_destination: _Optional[_Iterable[_Union[AssetWithoutDestination, _Mapping]]] = ...) -> None: ...
 
 class ListVaultPayoutRulesRequest(_message.Message):
     __slots__ = ("broker", "vault_account_id", "limit", "page_token")
@@ -1125,12 +1173,12 @@ class ListVaultPayoutRulesRequest(_message.Message):
     def __init__(self, broker: _Optional[str] = ..., vault_account_id: _Optional[int] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
 
 class ListVaultPayoutRulesResponse(_message.Message):
-    __slots__ = ("rules", "next_page_token")
-    RULES_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("vaults", "next_page_token")
+    VAULTS_FIELD_NUMBER: _ClassVar[int]
     NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    rules: _containers.RepeatedCompositeFieldContainer[VaultPayoutRule]
+    vaults: _containers.RepeatedCompositeFieldContainer[VaultPayoutRules]
     next_page_token: str
-    def __init__(self, rules: _Optional[_Iterable[_Union[VaultPayoutRule, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
+    def __init__(self, vaults: _Optional[_Iterable[_Union[VaultPayoutRules, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class VaultLedgerFeeCredit(_message.Message):
     __slots__ = ("credit_id", "swap_id", "fee_kind", "fee_bps", "source_zipped_asset_id", "destination_zipped_asset_id", "quoted_source_amount", "quoted_destination_amount", "source_amount", "destination_amount")

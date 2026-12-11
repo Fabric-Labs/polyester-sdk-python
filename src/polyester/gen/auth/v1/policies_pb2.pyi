@@ -68,6 +68,10 @@ class PolicyAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     FORK_STRATEGIES: _ClassVar[PolicyAction]
     RETURN_STRATEGY_BOT_FUNDS: _ClassVar[PolicyAction]
     RESUME_STRATEGY_BOTS: _ClassVar[PolicyAction]
+    READ_INTEGRATOR_FEE_APPROVALS: _ClassVar[PolicyAction]
+    READ_LENDING: _ClassVar[PolicyAction]
+    MANAGE_LENDING_SETTINGS: _ClassVar[PolicyAction]
+    ENABLE_MARGIN: _ClassVar[PolicyAction]
 UNSPECIFIED: PolicyAction
 TRADE_SPOT: PolicyAction
 INTERNAL_TRANSFER: PolicyAction
@@ -118,6 +122,10 @@ STOP_STRATEGIES: PolicyAction
 FORK_STRATEGIES: PolicyAction
 RETURN_STRATEGY_BOT_FUNDS: PolicyAction
 RESUME_STRATEGY_BOTS: PolicyAction
+READ_INTEGRATOR_FEE_APPROVALS: PolicyAction
+READ_LENDING: PolicyAction
+MANAGE_LENDING_SETTINGS: PolicyAction
+ENABLE_MARGIN: PolicyAction
 
 class MarketScope(_message.Message):
     __slots__ = ()

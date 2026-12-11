@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from typing import cast
+
+from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
+from google.protobuf.message import Message
+
 from polyester.codecs.decode.balances import u128_from_proto
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.invariants import (
@@ -57,7 +62,7 @@ _TRIGGER_STATUS_LABELS: dict[int, str] = {
     triggers_pb2.STATUS_PAUSED: "paused",
 }
 
-_TRIGGER_STATUS_FROM_LABEL: dict[str, int] = {
+_TRIGGER_STATUS_FROM_LABEL: dict[str, triggers_pb2.TriggerStatus] = {
     "created": triggers_pb2.STATUS_CREATED,
     "armed": triggers_pb2.STATUS_ARMED,
     "running": triggers_pb2.STATUS_RUNNING,
@@ -76,6 +81,7 @@ _TRIGGER_EVENT_TYPE_LABELS: dict[int, str] = {
     triggers_pb2.EVENT_ACTIVATED: "activated",
     triggers_pb2.EVENT_ARMED: "armed",
     triggers_pb2.EVENT_FIRE_REFUSED: "fire_refused",
+    triggers_pb2.EVENT_EXIT_MODIFIED: "exit_modified",
 }
 _TRIGGER_EVENT_TYPE_FROM_LABEL: dict[str, int] = {
     "fired": triggers_pb2.EVENT_FIRED,
@@ -85,9 +91,11 @@ _TRIGGER_EVENT_TYPE_FROM_LABEL: dict[str, int] = {
     "activated": triggers_pb2.EVENT_ACTIVATED,
     "armed": triggers_pb2.EVENT_ARMED,
     "fire_refused": triggers_pb2.EVENT_FIRE_REFUSED,
+    "exit_modified": triggers_pb2.EVENT_EXIT_MODIFIED,
 }
 # Event types after which the trigger has ended. ``fire_refused`` is not one:
-# the trigger stays armed or running and fires again.
+# the trigger stays armed or running and fires again. Nor is ``exit_modified``:
+# the leg keeps its status.
 _TERMINAL_TRIGGER_EVENT_TYPES = frozenset({"canceled", "failed"})
 
 
@@ -97,7 +105,7 @@ def _trigger_status_label(value: int) -> str:
     return _TRIGGER_STATUS_LABELS.get(value, proto_enum_name(triggers_pb2.TriggerStatus, value))
 
 
-def trigger_status_from_label(label: str) -> int:
+def trigger_status_from_label(label: str) -> triggers_pb2.TriggerStatus:
     key = label.strip().lower()
     if key not in _TRIGGER_STATUS_FROM_LABEL:
         raise PolyesterValidationError(
@@ -121,7 +129,8 @@ def trigger_event_type_from_label(label: str) -> int:
     if key not in _TRIGGER_EVENT_TYPE_FROM_LABEL:
         raise PolyesterValidationError(
             f"invalid trigger event type {label!r}; "
-            "expected one of: fired, canceled, updated, failed, activated, armed, fire_refused"
+            "expected one of: fired, canceled, updated, failed, activated, armed, fire_refused, "
+            "exit_modified"
         )
     return _TRIGGER_EVENT_TYPE_FROM_LABEL[key]
 
@@ -129,8 +138,9 @@ def trigger_event_type_from_label(label: str) -> int:
 def is_terminal_trigger_event(event_type: str) -> bool:
     """Whether a trigger event type ends its trigger (``canceled``, ``failed``).
 
-    ``fire_refused`` and event types this SDK does not know return false: read
-    the trigger's ``status`` rather than inferring it from its last event.
+    ``fire_refused``, ``exit_modified`` and event types this SDK does not know
+    return false: read the trigger's ``status`` rather than inferring it from
+    its last event.
     """
     return event_type.strip().lower() in _TERMINAL_TRIGGER_EVENT_TYPES
 
@@ -535,7 +545,13 @@ def trigger_mutation_from_proto(
     # "accepted". Cancel/Modify/Pause/Resume still return a status enum.
     require_id(msg.DESCRIPTOR.name.removesuffix("Response"), "trigger_id", msg.trigger_id)
     if any(field.name == "status" for field in msg.DESCRIPTOR.fields):
-        status = _trigger_status_label(msg.status)
+        # Every response here but a create's carries a status.
+        with_status = cast(
+            "triggers_pb2.CancelTriggerResponse | triggers_pb2.ModifyTriggerResponse"
+            " | triggers_pb2.PauseTriggerResponse | triggers_pb2.ResumeTriggerResponse",
+            msg,
+        )
+        status = _trigger_status_label(with_status.status)
     else:
         status = "accepted"
     return TriggerMutationResult(
@@ -666,10 +682,10 @@ def trigger_event_from_proto(
     )
 
 
-def _terminal_reason_label(enum_cls: object, msg: object, field: str) -> str:
+def _terminal_reason_label(enum_cls: EnumTypeWrapper, msg: Message, field: str) -> str:
     if not has_field(msg, field):
         return ""
-    return proto_enum_name(enum_cls, int(getattr(msg, field)))  # type: ignore[arg-type]
+    return proto_enum_name(enum_cls, int(getattr(msg, field)))
 
 
 def trigger_events_list_from_proto(

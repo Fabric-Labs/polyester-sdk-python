@@ -213,6 +213,7 @@ def _public_ids(msg: Message, rendered: dict[str, Any]) -> None:
                 rendered[field.json_name] = format_id(int(value))
         elif (
             field.type == FieldDescriptor.TYPE_MESSAGE
+            and field.message_type is not None
             and not field.message_type.GetOptions().map_entry
         ):
             if field.is_repeated:

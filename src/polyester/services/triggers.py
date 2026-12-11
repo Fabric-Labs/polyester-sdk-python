@@ -42,6 +42,7 @@ from polyester.codecs.triggers import (
 from polyester.errors import PolyesterValidationError
 from polyester.gen.triggers.v1.triggers_connect import TriggersServiceClient
 from polyester.gen.triggers.v1.triggers_pb2 import (
+    CancelAllTriggersRequest,
     CancelOcoRequest,
     CancelTriggerRequest,
     GetTriggerRequest,
@@ -76,7 +77,7 @@ from polyester.services._retry import (
     TRIGGER_READ_RETRY,
     unary_auth_decoded_retry_unavailable,
 )
-from polyester.services._scope import AccountScope, ScopedSubAccountMixin
+from polyester.services._scope import AccountScope, ScopedSubAccountMixin, account_dict_selector
 from polyester.services._symbols import (
     catalog_lookup,
     check_optional_symbol,
@@ -119,9 +120,10 @@ def _refuse_zero_batch_cancel_subaccount(sub_account_id: object, account: object
         return
     explicit = sub_account_id
     if isinstance(account, dict):
-        explicit = account.get("subaccountId")
-        if explicit is None:
-            explicit = account.get("sub_account_id")
+        # A dict whose two keys disagree is left to the scope, which refuses it.
+        explicit, conflict = account_dict_selector(account)
+        if conflict:
+            return
     elif isinstance(account, str) and account not in ("main", "active"):
         explicit = account
     if isinstance(explicit, bool) or not isinstance(explicit, (str, int)):
@@ -625,7 +627,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         which the result echoes. Both legs read the OCO back on
         ``Trigger.order_list_id`` and ``Trigger.client_list_id``. Sending the
         same create again with the same ``client_list_id`` returns the same
-        OCO while it is active and for 60 seconds after both legs end; a
+        OCO while it is active and for 90 seconds after both legs end; a
         different create with the same ID is refused
         ``CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID``. A create not confirmed in
         time raises an error for which ``mutation_outcome_unknown`` is true
@@ -841,7 +843,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         id_list = None if symbol_ids is None else cancel_all_trigger_symbol_ids(symbol_ids)
         # A refused request_id is held and the catalogs are read as they stand,
         # not awaited; the request is then refused in the server's order.
-        held = request_id_refusal(request_id)
+        held = request_id_refusal(request_id, request=CancelAllTriggersRequest)
         if (symbol or symbol_list) and held is None:
             await self._ensure_catalogs()
         with validation_order(held):
@@ -856,6 +858,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                         symbols=symbol_list,
                         symbol_ids=id_list,
                         label="triggers.cancel_all",
+                        request=CancelAllTriggersRequest,
                     ),
                     side=side,
                     trigger_types=trigger_types,

@@ -61,7 +61,7 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     A refused batch replacement carries no order terms. When a
     ``batch_replace`` item is admitted and then refused as it applies, the
-    successor order it would have created never exists, but for 60 seconds
+    successor order it would have created never exists, but for 90 seconds
     from the batch's acceptance ``orders.get`` of that successor's ID answers
     it: ``status`` ``"rejected"`` with the refusal in ``reject_reason`` (for
     example ``"modify_apply_expired"``), ``batch_request_id`` set,
@@ -71,7 +71,7 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``self_trade_prevention_mode`` and ``fee_asset`` are ``None``, and its
     quantities and prices are 0 placeholders that name no pair, so the
     catalogs give them no scale. Take its terms from the batch you sent.
-    After the 60 seconds it is not found. Open orders, order history and the
+    After the 90 seconds it is not found. Open orders, order history and the
     order streams always carry the terms.
     """
 
@@ -96,6 +96,11 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
     # ``leaves_qty``).
     display_qty: Quantity | None = None
     hidden_qty: Quantity | None = None
+    # Base quantity self-trade prevention in "decrement" mode removed from this
+    # order (as ``orig_qty``); a replacement starts at zero under its new order
+    # ID. None when the read does not carry it, as for orders recorded before
+    # it was reported: unknown, never zero. A present zero removed nothing.
+    stp_reduced_quantity: Quantity | None = None
     # A LIMIT order's limit price. A MARKET order's protection price: the worst
     # price it may fill at (a BUY at or below it, a SELL at or above it), its
     # reference price moved by its maximum slippage, or by the pair's default
@@ -516,6 +521,13 @@ class UserTrade(msgspec.Struct, kw_only=True, omit_defaults=True):
     # Proto3 omits false, so sparse wire encoding only sets this for rebates.
     fee_is_rebate: bool = False
     lineage: OrderLineage | None = None
+    # Public account ID of the main account of the integrator the order was
+    # placed for; "" when the order names none.
+    integrator_id: str = ""
+    # Exact integrator fee magnitude in fixed 18-decimal units of fee_asset,
+    # charged on top of fee_amount_e18 and never part of it; "0" without an
+    # integrator.
+    integrator_fee_amount_e18: str = "0"
 
 
 class UserTradesList(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1290,8 +1302,13 @@ class TriggerEvent(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One step of a trigger's history.
 
     ``event_type`` is ``fired``, ``canceled``, ``updated``, ``failed``,
-    ``activated``, ``armed`` or ``fire_refused``; a type newer than this SDK
-    reads as its lowercase name or number. ``fire_refused`` records an attempt
+    ``activated``, ``armed``, ``fire_refused`` or ``exit_modified``; a type
+    newer than this SDK reads as its lowercase name or number.
+    ``exit_modified`` records an attached exit leg's working order amended or
+    replaced with ``orders.modify``: ``child_order_id`` is the leg's working
+    order right after the change (the replacement after a replace), and the
+    leg keeps its status and configuration, so it is not terminal; read the
+    order's price and remaining quantity from the order itself. ``fire_refused`` records an attempt
     whose order was refused while the trigger stayed live (armed or running):
     ``child_seq`` is the refused attempt and ``fire_refusal_reason`` says why,
     as a ``failure_reason`` label (``rate_limited``, ``account_repairing``,

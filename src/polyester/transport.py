@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal, NoReturn, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -54,6 +54,10 @@ from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
 WireFormat = Literal["binary", "json"]
 MAX_CONNECT_RESPONSE_BYTES = 4 * 1024 * 1024
 
+# connectrpc's UnaryInterceptor is generic in its request and response.
+REQ = TypeVar("REQ")
+RES = TypeVar("RES")
+
 
 class _ProtoJSONCodec:
     """Protobuf JSON codec that ignores fields and enum names this SDK does not
@@ -96,6 +100,7 @@ class GatewayProblemError(ConnectError):
         cause_code: str = "",
         level_index: int | None = None,
         timestamp_window: object | None = None,
+        deadline_horizon: object | None = None,
         history_available_from: object | None = None,
         claim_id: str = "",
         outcome_code: str = "",
@@ -113,6 +118,8 @@ class GatewayProblemError(ConnectError):
         self.history_available_from = history_available_from
         # A TIMESTAMP_SKEW problem's ``timestampWindow`` object, as sent.
         self.timestamp_window = timestamp_window
+        # A REQUEST_TIMESTAMP_AHEAD problem's ``deadlineHorizon`` object, as sent.
+        self.deadline_horizon = deadline_horizon
         # A refused ladder's ``causeCode`` and ``levelIndex``, when sent.
         self.cause_code = cause_code
         self.level_index = level_index
@@ -181,6 +188,8 @@ _NO_RECOGNISED_CODE_STATUS_TO_CODE = {
 # other JSON body, an application/problem+json one included, is no ConnectRPC
 # error.
 _CONNECT_ERROR_CONTENT_TYPES = frozenset({"application/json", "application/json; charset=utf-8"})
+# The content types, in any case, whose error body is read at all.
+_JSON_CONTENT_TYPE_PREFIXES = ("application/json", "application/problem+json")
 
 # Statuses that refuse a request whatever their code says.
 _REFUSAL_STATUSES = frozenset({401, 403})
@@ -301,6 +310,21 @@ def _read_by_status(status: int) -> _AnswerError:
     return _AnswerError(_connect_code_for_status(status), _status_line(status), [])
 
 
+def _redirect_not_followed(response: pyqwest.FullResponse) -> GatewayProblemError:
+    """A redirect this client does not follow: the request was not processed
+    where it was sent, so it proves nothing about it, a server error whose
+    outcome is unknown, as the Rust SDK reads it. Nothing in its body is read,
+    and its ``Location`` is not repeated, since it may name anything."""
+    status = response.status
+    return GatewayProblemError(
+        Code.INTERNAL,
+        "",
+        http_status=status,
+        detail=f"HTTP {status}: redirect not followed",
+        retry_after=_retry_after_header(response),
+    )
+
+
 def _raise_for_gateway_rejection(
     response: pyqwest.FullResponse, procedure: str = ""
 ) -> pyqwest.FullResponse:
@@ -332,12 +356,18 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     """
     if response.status == 200:
         return response
+    if 300 <= response.status < 400:
+        raise _redirect_not_followed(response)
     content_type = response.headers.get("content-type", "")
-    is_json = "json" in content_type.lower()
+    # A JSON or problem body, as the Go and Rust SDKs read one: any other
+    # content type reads by its status alone.
+    is_json = content_type.lower().startswith(_JSON_CONTENT_TYPE_PREFIXES)
     # Whether the body is read as a ConnectRPC error, as connect-go reads one.
     connect_json = content_type in _CONNECT_ERROR_CONTENT_TYPES
     body = None
-    if is_json:
+    # A 504's body is read whatever its content type: it may name the outcome
+    # it leaves unknown.
+    if is_json or response.status == 504:
         with suppress(Exception):
             body = response.json()
         if body is None:
@@ -551,6 +581,7 @@ def _raise_problem(
         retry_after=retry_after,
         rate_limit=body.get("rateLimit"),
         timestamp_window=body.get("timestampWindow"),
+        deadline_horizon=body.get("deadlineHorizon"),
         history_available_from=body.get("historyAvailableFrom"),
         cause_code=cause_code if isinstance(cause_code, str) else "",
         level_index=(
@@ -744,7 +775,7 @@ def unread_answer_error(status: int, headers: pyqwest.Headers) -> ConnectError:
         _raise_for_gateway_rejection(pyqwest.FullResponse(status, headers, b"", pyqwest.Headers()))
     except ConnectError as exc:
         return exc
-    # An answer below 400 that is no redirect: Connect reads it by status.
+    # An answer below 300: Connect reads it by status.
     error = _AnswerError(_connect_code_for_status(status), _status_line(status))
     error.http_status = status
     error.retry_after = retry_after_from_headers(headers)
@@ -752,6 +783,11 @@ def unread_answer_error(status: int, headers: pyqwest.Headers) -> ConnectError:
 
 
 def _refuse_redirect(status: int, headers: pyqwest.Headers, url: str) -> None:
+    # No client follows a 300, whatever its Location says: as in the Go SDK,
+    # it is a redirect not followed (see _redirect_not_followed), and its
+    # Location is never read.
+    if status == 300:
+        return
     refusal = redirect_refusal(status, headers.get("location"), url)
     if refusal is not None:
         refusal.retry_after = retry_after_from_headers(headers)
@@ -775,10 +811,10 @@ class _CancellationUnaryInterceptor(UnaryInterceptor):
 
     async def intercept_unary(
         self,
-        call_next: Callable[[Message, RequestContext], Awaitable[Message]],
-        request: Message,
+        call_next: Callable[[REQ, RequestContext], Awaitable[RES]],
+        request: REQ,
         ctx: RequestContext,
-    ) -> Message:
+    ) -> RES:
         task = asyncio.current_task()
         cancelling = task.cancelling() if task is not None else 0
         try:

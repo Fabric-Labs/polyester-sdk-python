@@ -56,27 +56,27 @@ def _pure_create() -> Any:
     )
 
 
-def _trigger() -> Any:
+def _trigger(side: str = "sell", **maximum: Any) -> Any:
     return create_trigger_to_proto(
         symbol="BTC-USDT",
         symbol_id=1,
         quantity_scale=8,
         trigger_type="trailing_stop",
-        side="sell",
+        side=side,
         qty="0.002",
         trailing_distance_bps=100,
-        limit_price="105",
+        **(maximum if side == "buy" else {"limit_price": "105"}),
     )
 
 
-def _pure_trigger() -> Any:
+def _pure_trigger(side: str = "sell", **maximum: Any) -> Any:
     return pure.triggers.create(
         MARKET,
         trigger_type="trailing_stop",
-        side="sell",
+        side=side,
         qty="0.002",
         trailing_distance_bps=100,
-        limit_price="105",
+        **(maximum if side == "buy" else {"limit_price": "105"}),
     )
 
 
@@ -111,3 +111,18 @@ def test_a_maximum_on_a_selling_trailing_stop_is_refused_with_its_code(
     with pytest.raises((PolyesterValidationError, ValueError)) as refused:
         check()
     assert _seen(refused.value) == (CODE, [(path, "sell_unset")])
+
+
+# A standalone trailing stop names its maximum at the trigger's own
+# trailing_stop, never under a strategy: the same path for both side rules.
+@pytest.mark.parametrize("check", [_trigger, _pure_trigger], ids=["trigger", "pure-trigger"])
+@pytest.mark.parametrize("maximum", [{}, {"limit_price": "0"}], ids=["missing", "zero"])
+def test_a_buying_trailing_trigger_without_a_maximum_names_the_same_field(
+    check: Callable[..., Any], maximum: dict[str, Any]
+) -> None:
+    with pytest.raises((PolyesterValidationError, ValueError)) as refused:
+        check("buy", **maximum)
+    assert _seen(refused.value) == (
+        "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+        [(TRIGGER, "buy_required")],
+    )

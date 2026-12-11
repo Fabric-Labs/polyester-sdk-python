@@ -35,6 +35,8 @@ from polyester.codecs.proto_helpers import (
     u128_to_str,
 )
 from polyester.codecs.timestamp_window import (
+    deadline_horizon_from_json,
+    deadline_horizon_from_proto,
     timestamp_window_from_json,
     timestamp_window_from_proto,
 )
@@ -429,13 +431,15 @@ def _map_rest_problem(exc: GatewayProblemError):
             raw=exc.problem,
             history_available_from=rfc3339_ceil(exc.history_available_from),
         )
-    return PolyesterApiError(
+    error = PolyesterApiError(
         message,
         code=order_code,
         violations=_rest_violations(exc.violations),
         cause_code=_error_code_from_rest(exc.cause_code) if exc.cause_code else None,
         level_index=exc.level_index,
     )
+    error.deadline_horizon = deadline_horizon_from_json(getattr(exc, "deadline_horizon", None))
+    return error
 
 
 # The longest a refusal's ``Retry-After`` holds a reconnect back: a longer one,
@@ -823,7 +827,7 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 if exc.code.value == "permission_denied"
                 else (401 if exc.code.value == "unauthenticated" else None),
             )
-        return PolyesterApiError(
+        error = PolyesterApiError(
             error_message,
             code=code_name,
             raw=order_detail,
@@ -843,6 +847,9 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             cause_code=_ladder_cause(order_detail)[0],
             level_index=_ladder_cause(order_detail)[1],
         )
+        if order_detail.HasField("deadline_horizon"):
+            error.deadline_horizon = deadline_horizon_from_proto(order_detail.deadline_horizon)
+        return error
     if full_name == "chain.withdraw.v1.ErrorDetail":
         withdraw_detail = cast(withdraw_pb2.ErrorDetail, unpacked)
         code_name = error_code_name(withdraw_pb2.ErrorCode, withdraw_detail.code)

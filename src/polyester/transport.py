@@ -100,6 +100,7 @@ class GatewayProblemError(ConnectError):
         cause_code: str = "",
         level_index: int | None = None,
         timestamp_window: object | None = None,
+        deadline_horizon: object | None = None,
         history_available_from: object | None = None,
         claim_id: str = "",
         outcome_code: str = "",
@@ -117,6 +118,8 @@ class GatewayProblemError(ConnectError):
         self.history_available_from = history_available_from
         # A TIMESTAMP_SKEW problem's ``timestampWindow`` object, as sent.
         self.timestamp_window = timestamp_window
+        # A REQUEST_TIMESTAMP_AHEAD problem's ``deadlineHorizon`` object, as sent.
+        self.deadline_horizon = deadline_horizon
         # A refused ladder's ``causeCode`` and ``levelIndex``, when sent.
         self.cause_code = cause_code
         self.level_index = level_index
@@ -578,6 +581,7 @@ def _raise_problem(
         retry_after=retry_after,
         rate_limit=body.get("rateLimit"),
         timestamp_window=body.get("timestampWindow"),
+        deadline_horizon=body.get("deadlineHorizon"),
         history_available_from=body.get("historyAvailableFrom"),
         cause_code=cause_code if isinstance(cause_code, str) else "",
         level_index=(

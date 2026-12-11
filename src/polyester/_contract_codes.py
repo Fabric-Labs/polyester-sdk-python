@@ -229,7 +229,9 @@ UNAVAILABLE_REFUSAL_SERVICES = frozenset(
 # Refusals that changed nothing and may be retried, read so only from the
 # service that defines them.
 RETRYABLE_REFUSAL_CODES: dict[str, frozenset[str]] = {
-    _ORDERS: frozenset({"ACCOUNT_REPAIRING", "REQUEST_DEADLINE_EXCEEDED"}),
+    _ORDERS: frozenset(
+        {"ACCOUNT_REPAIRING", "REQUEST_DEADLINE_EXCEEDED", "REQUEST_TIMESTAMP_AHEAD"}
+    ),
     "transfer.v1": frozenset({"DUST_BUSY"}),
 }
 

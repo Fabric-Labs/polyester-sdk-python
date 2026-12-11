@@ -1810,9 +1810,21 @@ the API accepts while it is at most 1000 ms ahead of the server time and at
 most the receive window (5000 ms unless the client sets another) behind it. It
 needs no API key and is never cached. A request outside that window raises
 `PolyesterTimestampSkewError`, retryable; its `timestamp_window` is a
-`ServerTime` with the server time of the refusal, `recv_window_ms` and
-`max_future_ms` (`None` when the answer names none), so a client can measure
-its clock's offset from the refusal alone.
+`ServerTime` with `server_time_ms`, the reading the timestamp was checked
+against (the timestamp lies outside the window around it), `recv_window_ms`
+and `max_future_ms` (`None` when the answer names none), so a client can
+measure its clock's offset from a REST or ConnectRPC refusal alone. A realtime
+connection's login refused the same way may carry another server clock's
+reading: never measure an offset from it.
+
+An order or trigger write whose deadline (timestamp plus receive window plus
+1 ms) lies more than 61001 ms ahead of the exchange clock when the exchange
+comes to record it raises `PolyesterApiError` with
+`ERROR_CODE_REQUEST_TIMESTAMP_AHEAD` (`is_request_timestamp_ahead`). This
+attempt executed nothing, and the SDK never sends it again on its own. Its
+`deadline_horizon` (`DeadlineHorizon`) names `server_time_ms`, the exchange's
+own clock reading, `deadline_ms` and `max_deadline_ahead_ms`; it is not the
+clock `get_time()` reads, so never correct a clock with it.
 
 ## Status events
 

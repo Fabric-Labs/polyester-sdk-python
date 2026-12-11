@@ -200,6 +200,10 @@ def polyester(
         _tag(exc, code)
       raise
 
+  # _coded, with a digit past the scale named at path, as _grid names it.
+  def _fine(code, path, fn, *args):
+    return _coded(code, fn, *args) if path is None else _coded(code, _grid, _FINE[fn], path, fn, *args)
+
   # fn(*args), with code and path's rule on a refusal of a value out of its
   # field's bounds (marked bound) that has no code; any other is raised as it is.
   # fn(*args); for a batch create item (s 1), a value out of its field's
@@ -1689,11 +1693,11 @@ def polyester(
       market["maxSlippageBps"] = _slippage_bps(slip_bps, max_bps)
     return market
 
-  def _child_price(limit_price, symbol):
-    ticks = _coded(_BAD_PRICE, _resolve_price_ticks, limit_price, "limit_price", symbol, True)
+  def _child_price(limit_price, symbol, path=None):
+    ticks = _fine(_BAD_PRICE, path, _resolve_price_ticks, limit_price, "limit_price", symbol, True)
     return {"priceTicks": str(ticks)}
 
-  def _conditional_child(side, order_type, tif, limit_price, post_only, symbol, slip_ticks, slip_bps):
+  def _conditional_child(side, order_type, tif, limit_price, post_only, symbol, slip_ticks, slip_bps, at):
     if order_type == "market":
       if post_only:
         raise _err("post_only is only valid for limit GTC executions", _INVALID_ORDER_FLAGS)
@@ -1707,7 +1711,9 @@ def polyester(
         "max_slippage_ticks and max_slippage_bps apply to a market child only; "
         "a limit child is capped by its limit price"
       )
-    body = _child_price(limit_price, symbol) if limit_price is not None else {}
+    t = tif.lower() if isinstance(tif, str) else ""
+    path = f"{at}.limit_{t}.price_ticks" if t in ("gtc", "ioc", "fok") else None
+    body = _child_price(limit_price, symbol, path) if limit_price is not None else {}
     tif = tif.lower()
     if tif not in ("gtc", "ioc", "fok"):
       raise _err("tif must be one of 'gtc', 'ioc', or 'fok'", _INVALID_TIF)
@@ -1838,7 +1844,9 @@ def polyester(
       raise _rule_err(message, "trigger.symbol_id" if symbol_id == 0 else None, "uint32.gt")
     intent["symbolId"] = symbol_id
     intent["qtyScaled"] = str(
-      _coded(_TRIGGER_QTY_INVALID, _resolve_qty_scaled, qty, quantity_scale, "qty", symbol, symbol_id)
+      _fine(
+        _TRIGGER_QTY_INVALID, "trigger.qty_scaled", _resolve_qty_scaled, qty, quantity_scale, "qty", symbol, symbol_id
+      )
     )
     if client_trigger_id is not None:
       intent["clientTriggerId"] = _client_trigger_id(client_trigger_id)
@@ -1852,10 +1860,27 @@ def polyester(
       # Left out, it is 0 on the wire, which the contract refuses.
       if trigger_price is None:
         raise _err(f"trigger_price is required for a {kind}", _TRIGGER_PRICE_INVALID)
-      ticks = _coded(_TRIGGER_PRICE_INVALID, _resolve_price_ticks, trigger_price, "trigger_price", symbol, True)
+      at = f"trigger.{kind}."
+      ticks = _fine(
+        _TRIGGER_PRICE_INVALID,
+        at + "trigger_price_ticks",
+        _resolve_price_ticks,
+        trigger_price,
+        "trigger_price",
+        symbol,
+        True,
+      )
       strategy = {"triggerPriceTicks": str(ticks), "side": wire_side}
       strategy["child"] = _conditional_child(
-        side, child_type, tif or "gtc", limit_price, post_only, symbol, max_slippage_ticks, max_slippage_bps
+        side,
+        child_type,
+        tif or "gtc",
+        limit_price,
+        post_only,
+        symbol,
+        max_slippage_ticks,
+        max_slippage_bps,
+        at + "child",
       )
       _put(strategy, "triggerPriceSource", source)
     elif kind == "trailing_stop":
@@ -1903,7 +1928,7 @@ def polyester(
       if limit_price is None:
         message = "trailing_stop with side=buy requires limit_price (the maximum price)"
         raise _handler(_verr(message, _BUY_REQUIRES_LIMIT, path, "buy_required"))
-      most = _coded(_BAD_PRICE, _resolve_price_ticks, limit_price, "limit_price", symbol)
+      most = _fine(_BAD_PRICE, path, _resolve_price_ticks, limit_price, "limit_price", symbol)
       if most <= 0:
         message = "trailing_stop with side=buy: limit_price must be positive (the maximum price)"
         raise (
@@ -1929,7 +1954,8 @@ def polyester(
         _TRAILING_DISTANCE_INVALID, _bps, dist_bps, "trailing_distance_bps", False, _max_slippage_bps_for_side(side)
       )
     if activation is not None:
-      active = _coded(_ACTIVATION_PRICE_INVALID, _resolve_price_ticks, activation, "activation_price", symbol, True)
+      at = "trigger.trailing_stop.activation_price_ticks"
+      active = _fine(_ACTIVATION_PRICE_INVALID, at, _resolve_price_ticks, activation, "activation_price", symbol, True)
       stop["activationPriceTicks"] = str(active)
       if side == "buy" and most < active:
         message = "trailing_stop with side=buy requires limit_price at least activation_price"
@@ -1948,7 +1974,9 @@ def polyester(
     duration, interval = _twap_window(duration, interval)
     twap = {"side": wire_side, "durationMs": str(duration), "sliceIntervalMs": str(interval)}
     if child_type == "limit":
-      twap["limitGtc"] = _child_price(limit_price, symbol) if limit_price is not None else {}
+      twap["limitGtc"] = (
+        _child_price(limit_price, symbol, "trigger.twap.limit_gtc.price_ticks") if limit_price is not None else {}
+      )
       return twap
     if slip_ticks is not None and slip_bps is not None:
       raise _err(
@@ -1997,7 +2025,10 @@ def polyester(
     if price is None:
       raise _err("limit_price is required for a pov", _POV_PRICE_REQUIRED)
     # One that does not parse is BAD_PRICE.
-    ticks = _signed_ticks(price, lambda p: _coded(_BAD_PRICE, _resolve_price_ticks, p, "limit_price", symbol))
+    ticks = _signed_ticks(
+      price,
+      lambda p: _fine(_BAD_PRICE, "trigger.pov.limit_price_ticks", _resolve_price_ticks, p, "limit_price", symbol),
+    )
     if ticks <= 0:
       raise _err("limit_price must be positive for a pov", _POV_PRICE_REQUIRED)
     pov = {"side": wire_side, "limitPriceTicks": str(ticks)}
@@ -2018,7 +2049,11 @@ def polyester(
     bounds = []
     for name, price in (("ladder_price_min", price_min), ("ladder_price_max", price_max)):
       bounds.append(
-        None if price is None else _coded(_TRIGGER_PRICE_INVALID, _resolve_price_ticks, price, name, symbol, True)
+        None
+        if price is None
+        else _fine(
+          _TRIGGER_PRICE_INVALID, f"trigger.ladder.{name[7:]}_ticks", _resolve_price_ticks, price, name, symbol, True
+        )
       )
     low, high = bounds
     # Both are required: a bound left out is 0 on the wire.
@@ -2068,7 +2103,15 @@ def polyester(
     request = _put({"triggerId": str(trigger)}, "symbolId", int(symbol_id))
     if trigger_price is not None:
       request["triggerPriceTicks"] = str(
-        _coded(_TRIGGER_PRICE_INVALID, _resolve_price_ticks, trigger_price, "trigger_price", symbol, True)
+        _fine(
+          _TRIGGER_PRICE_INVALID,
+          "trigger_price_ticks",
+          _resolve_price_ticks,
+          trigger_price,
+          "trigger_price",
+          symbol,
+          True,
+        )
       )
     if trailing_distance_ticks is not None:
       request["trailingDistanceTicks"] = str(
@@ -2081,7 +2124,14 @@ def polyester(
       )
     if activation_price is not None:
       request["activationPriceTicks"] = str(
-        _coded(_ACTIVATION_PRICE_INVALID, _resolve_price_ticks, activation_price, "activation_price", symbol)
+        _fine(
+          _ACTIVATION_PRICE_INVALID,
+          "activation_price_ticks",
+          _resolve_price_ticks,
+          activation_price,
+          "activation_price",
+          symbol,
+        )
       )
     if max_slippage_ticks is not None:
       request["maxSlippageTicks"] = str(
@@ -2110,7 +2160,9 @@ def polyester(
     label, side = side, side.lower() if isinstance(side, str) else ""
     if side not in ("buy", "sell"):
       raise _label_err(label, "side must be buy or sell", _INVALID_SIDE)
-    qty_scaled = _coded(_TRIGGER_QTY_INVALID, _resolve_qty_scaled, qty, quantity_scale, "qty", symbol, symbol_id)
+    qty_scaled = _fine(
+      _TRIGGER_QTY_INVALID, "oco.qty_scaled", _resolve_qty_scaled, qty, quantity_scale, "qty", symbol, symbol_id
+    )
     intent = {"symbolId": symbol_id, "side": _SIDES[side], "qtyScaled": str(qty_scaled)}
     if client_list_id is not None:
       intent["clientListId"] = _client_list_id(client_list_id)

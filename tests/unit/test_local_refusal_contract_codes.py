@@ -614,7 +614,7 @@ ROWS: dict[str, Row] = {
     ),
     "attached trailing with a maximum on a buy": (
         _risk("buy", {"trailing_stop": {"trailing_distance_bps": 100, "limit_price": "105"}}),
-        "ERROR_CODE_BAD_PRICE",
+        "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
         "attached_risk.trailing_stop.limit_price must be unset when the order buys",
         [(ATTACHED_TRAILING_LIMIT, "sell_unset")],
         False,
@@ -1151,7 +1151,7 @@ ROWS: dict[str, Row] = {
     ),
     "sell trailing with limit_price": (
         _trailing("sell", limit_price="100"),
-        "ERROR_CODE_BAD_PRICE",
+        "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
         "trailing_stop with side=sell does not take limit_price; the maximum price applies to "
         "buys only",
         [(TRAILING_LIMIT, "sell_unset")],

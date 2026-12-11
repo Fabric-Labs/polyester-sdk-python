@@ -4,7 +4,8 @@ The Triggers API checks a standalone trailing stop's maximum price
 (``limit_price``) by its side, then its distance and activation, then its
 slippage cap, and a modify for a field to change:
 
-- a SELL trailing stop given a maximum: ``ERROR_CODE_BAD_PRICE``,
+- a SELL trailing stop given a maximum:
+  ``ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY``,
   ``trigger.trailing_stop.limit_price_ticks`` / ``sell_unset``;
 - a BUY trailing stop whose maximum is below its activation price:
   ``ERROR_CODE_BAD_PRICE``, the same path / ``buy_at_least_activation``;
@@ -64,7 +65,11 @@ CREATE: dict[str, tuple[str, dict[str, Any], Seen]] = {
     "sell with a maximum": (
         "sell",
         {"limit_price": "100"},
-        (SELL_UNSET, "ERROR_CODE_BAD_PRICE", [(LIMIT, "sell_unset", SELL_UNSET)]),
+        (
+            SELL_UNSET,
+            "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
+            [(LIMIT, "sell_unset", SELL_UNSET)],
+        ),
     ),
     "buy with a maximum below its activation price": (
         "buy",
@@ -97,7 +102,11 @@ CREATE: dict[str, tuple[str, dict[str, Any], Seen]] = {
     "sell with a maximum and a slippage cap of 10000": (
         "sell",
         {"limit_price": "100", "max_slippage_bps": 10_000},
-        (SELL_UNSET, "ERROR_CODE_BAD_PRICE", [(LIMIT, "sell_unset", SELL_UNSET)]),
+        (
+            SELL_UNSET,
+            "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
+            [(LIMIT, "sell_unset", SELL_UNSET)],
+        ),
     ),
     "buy below its activation price with a slippage cap of 10000": (
         "buy",

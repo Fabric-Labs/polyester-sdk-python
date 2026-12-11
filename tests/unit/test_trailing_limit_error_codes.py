@@ -50,7 +50,7 @@ def _create(side: str, trailing_stop: dict[str, Any]) -> Any:
         (
             "buy",
             {"trailing_distance_bps": 100, "limit_price": "105"},
-            "ERROR_CODE_BAD_PRICE",
+            "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
             "sell_unset",
         ),
         (
@@ -233,7 +233,8 @@ def test_a_positive_maximum_on_a_sell_still_encodes(maximum: dict[str, Any], tic
 
 
 # On a buying order any maximum is one too many: zero reads as a positive one
-# does there, BAD_PRICE / sell_unset; one below zero is a bad price first.
+# does there, TRAILING_LIMIT_PRICE_BUY_ONLY / sell_unset; one below zero is a
+# bad price first.
 @pytest.mark.parametrize("maximum", NOT_POSITIVE, ids=repr)
 def test_a_maximum_that_is_not_positive_on_a_buy_is_refused(maximum: dict[str, Any]) -> None:
     negative = maximum in NEGATIVE
@@ -247,7 +248,9 @@ def test_a_maximum_that_is_not_positive_on_a_buy_is_refused(maximum: dict[str, A
         match = "must be positive" if negative else "unset when the order buys"
         with pytest.raises(PolyesterValidationError, match=match) as caught:
             encode(maximum)
-        assert caught.value.code == "ERROR_CODE_BAD_PRICE"
+        assert caught.value.code == (
+            "ERROR_CODE_BAD_PRICE" if negative else "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY"
+        )
         [violation] = caught.value.violations
         assert (violation.field_path, violation.rule_id) == (
             CREATE_PATH,
@@ -361,7 +364,7 @@ def test_batch_create_sends_only_a_negative_maximum_in_ticks(maximum: dict[str, 
         assert sent.limit_price_ticks == 0
         return
     buy = _refusal(lambda s: _batch_create("buy", s), stop, "unset when the order buys")
-    _assert_rule(buy, "ERROR_CODE_BAD_PRICE", "sell_unset")
+    _assert_rule(buy, "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY", "sell_unset")
 
 
 # Batch replace knows no side, as modify: the same rule as modify.
@@ -393,7 +396,7 @@ def test_any_maximum_on_a_buy_is_sell_unset_before_the_activation_check(
     stop = {"trailing_distance_bps": 100, "activation_price": "100", **maximum}
     for encode in _side_encoders("buy"):
         error = _refusal(encode, stop, "unset when the order buys")
-        _assert_rule(error, "ERROR_CODE_BAD_PRICE", "sell_unset")
+        _assert_rule(error, "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY", "sell_unset")
 
 
 TICK_SIZE = "ERROR_CODE_PRICE_TICK_SIZE"

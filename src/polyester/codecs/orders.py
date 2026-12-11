@@ -442,7 +442,8 @@ def risk_policy_from_dict(
     A refused trailing-stop maximum raises :class:`PolyesterValidationError`
     with the code and the violation (rule ID and ``field_path`` under
     ``risk_field``) the server answers for the same mistake: set on a buying
-    order, any maximum that parses, ``ERROR_CODE_BAD_PRICE`` / ``sell_unset``;
+    order, any maximum that parses,
+    ``ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY`` / ``sell_unset``;
     missing or not positive on a selling order
     ``ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`` / ``buy_required``; below the
     activation price on an order that does not buy ``ERROR_CODE_BAD_PRICE`` /

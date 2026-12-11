@@ -113,7 +113,7 @@ ROWS: dict[str, tuple[Callable[[], Any], str, str, str]] = {
         _order(
             attached_risk={"trailing_stop": {**TRAILING, "limit_price_ticks": 80_000_000_000_000}}
         ),
-        "ERROR_CODE_BAD_PRICE",
+        "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
         "order.attached_risk.trailing_stop.limit_price_ticks",
         "sell_unset",
     ),
@@ -139,7 +139,7 @@ ROWS: dict[str, tuple[Callable[[], Any], str, str, str]] = {
     ),
     "trigger_trailing_sell_with_maximum": (
         _trigger("trailing_stop", "sell", **TRAILING, limit_price="70000"),
-        "ERROR_CODE_BAD_PRICE",
+        "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
         "trigger.trailing_stop.limit_price_ticks",
         "sell_unset",
     ),

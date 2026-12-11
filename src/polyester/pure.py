@@ -200,9 +200,15 @@ def polyester(
         _tag(exc, code)
       raise
 
-  # _coded, with a digit past the scale named at path, as _grid names it.
+  # _coded; a digit past the scale also names path and its grid rule, with the message.
   def _fine(code, path, fn, *args):
-    return _coded(code, fn, *args) if path is None else _coded(code, _grid, _FINE[fn], path, fn, *args)
+    try:
+      return _coded(code, fn, *args)
+    except ValueError as exc:
+      rule = path and getattr(exc, "fractional", False) and _GRID_RULES.get(getattr(exc, "code", None))
+      if rule:
+        _tag(exc, violations=[_violation(path, rule[0], str(exc))])
+      raise
 
   # fn(*args), with code and path's rule on a refusal of a value out of its
   # field's bounds (marked bound) that has no code; any other is raised as it is.

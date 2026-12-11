@@ -944,8 +944,12 @@ at `order.base_qty_scaled` for the quantity, `ERROR_CODE_PRICE_TICK_SIZE` /
 `tick_size` for the limit price, the attached take-profit and stop-loss
 trigger and limit prices, the attached trailing stop's activation and limit
 prices, and modify's `new_price` (`new_price_ticks`). A trigger's or OCO's
-quantity raises `ERROR_CODE_QTY_STEP_SIZE`, and a trigger's prices
-`ERROR_CODE_PRICE_TICK_SIZE`, with no violation. `display_qty` raises
+quantity raises `ERROR_CODE_QTY_STEP_SIZE` / `step_size` at `trigger.qty_scaled`
+or `oco.qty_scaled`, and a trigger's prices `ERROR_CODE_PRICE_TICK_SIZE` /
+`tick_size` at the field the exchange names (`trigger.stop_loss.trigger_price_ticks`,
+`trigger.take_profit.child.limit_gtc.price_ticks`,
+`trigger.trailing_stop.activation_price_ticks`, `trigger.ladder.price_min_ticks`,
+a modify's `trigger_price_ticks`, ...). `display_qty` raises
 `ERROR_CODE_ICEBERG_DISPLAY_INVALID`. Other decimals (`max_quote_debit`,
 `quote_proceeds`, `market_client_ref_price`) raise it with no `code`.
 

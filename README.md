@@ -2036,10 +2036,12 @@ trigger's is `"canceled"`); a triggered alert has `triggered_at` and
 update again after a lost answer: it applies at most once. Refusals keep the
 contract code: a typed `PRICE_UNAVAILABLE` detail raises a retryable
 `PolyesterServerError` (nothing changed); `SERVICE_UNAVAILABLE`, which the
-service can answer after its write committed, is a `PolyesterServerError`
-whose outcome is unknown under every status, ConnectRPC `unavailable` and
-HTTP 503 included (send it again only with the same `idempotency_key`, or
-read the alerts back), as is a REST problem `PRICE_UNAVAILABLE` at 503;
+service can answer after its write committed, leaves the outcome unknown
+under every status, ConnectRPC `unavailable` and HTTP 503 included, whichever
+error class it raises: `mutation_outcome_unknown` is true and
+`is_retryable_error` false (send it again only with the same
+`idempotency_key`, or read the alerts back), as for a REST problem
+`PRICE_UNAVAILABLE` at 503;
 `REVISION_CONFLICT` means the alert changed since you
 read it (read it again); `IDEMPOTENCY_CONFLICT` means the key was used for
 another request; `ALERT_LIMIT_REACHED`, `ALERT_UPDATE_LIMIT_REACHED`,

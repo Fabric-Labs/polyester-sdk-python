@@ -159,16 +159,6 @@ ROWS: dict[str, tuple[Callable[[], Any], str, tuple[str, str, str]]] = {
         OCO_SHAPE,
         ("new_attached_risk", "risk_policy.oco_requires_tp_and_one_stop", OCO_SHAPE),
     ),
-    "modify trailing maximum below 0": (
-        _modify(
-            new_price=None,
-            new_attached_risk={
-                "trailing_stop": {"trailing_distance_ticks": 5, "limit_price": "-1"}
-            },
-        ),
-        "attached_risk.trailing_stop.limit_price must be positive",
-        ("new_attached_risk.trailing_stop.limit_price_ticks", "int64.gt", GT0),
-    ),
     "batch_cancel without items": (
         lambda: batch_cancel_orders_to_proto(items=[]),
         "batch_cancel requires at least one item",

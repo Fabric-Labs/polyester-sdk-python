@@ -100,6 +100,7 @@ def polyester(
   _POV_DURATION_INVALID = "ERROR_CODE_POV_DURATION_INVALID"
   _POV_PRICE_REQUIRED = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED"
   _BUY_REQUIRES_LIMIT = "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"
+  _SELL_TAKES_NO_LIMIT = "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY"
   _QTY_STEP_SIZE = "ERROR_CODE_QTY_STEP_SIZE"
   _PRICE_TICK_SIZE = "ERROR_CODE_PRICE_TICK_SIZE"
   _BAD_QTY = "ERROR_CODE_BAD_QTY"
@@ -1453,16 +1454,16 @@ def polyester(
       signed = isinstance(value, (str, _Decimal)) and str(value).strip()[:1] == "-"
       if s == 1 and side == "buy" and not most and not (name == "limit_price" and signed):
         return None
-      # Below zero is a bad price, then the side's rule.
-      if most < 0 and side:
+      # Below zero is a bad price on every order operation, then the side's rule.
+      if most < 0 and (side or s != 1):
         raise _verr(f"{label} must be positive", _BAD_PRICE, path, "positive")
       if side == "buy":
-        raise _verr(f"{field}.limit_price must be unset when the order buys", _BAD_PRICE, path, "sell_unset")
+        raise _verr(f"{field}.limit_price must be unset when the order buys", _SELL_TAKES_NO_LIMIT, path, "sell_unset")
+      # Without the order's side (modify, batch replace) a 0 is no maximum: the API applies the side rule.
+      if not side and s != 1 and not most:
+        return None
       if most <= 0:
-        message = f"{label} must be positive"
-        if side == "sell" or s == 1:
-          raise _verr(message, _BUY_REQUIRES_LIMIT, path, "buy_required")
-        raise _rule_err(message, path if most < 0 else None, "int64.gt")
+        raise _verr(f"{label} must be positive", _BUY_REQUIRES_LIMIT, path, "buy_required")
       return most
 
     most = _first(data, lambda v: maximum(v, "limit_price"), "limit_price")
@@ -1913,7 +1914,7 @@ def polyester(
       stop["limitPriceTicks"] = str(most)
     elif limit_price is not None:
       message = "trailing_stop with side=sell does not take limit_price; the maximum price applies to buys only"
-      raise _handler(_verr(message, _BAD_PRICE, path, "sell_unset"))
+      raise _handler(_verr(message, _SELL_TAKES_NO_LIMIT, path, "sell_unset"))
     if dist_ticks is not None and dist_bps is not None:
       raise _err("set at most one of trailing_distance_ticks or trailing_distance_bps")
     if slip_ticks is not None and slip_bps is not None:

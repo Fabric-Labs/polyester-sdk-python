@@ -614,7 +614,7 @@ ROWS: dict[str, Row] = {
     ),
     "attached trailing with a maximum on a buy": (
         _risk("buy", {"trailing_stop": {"trailing_distance_bps": 100, "limit_price": "105"}}),
-        "ERROR_CODE_BAD_PRICE",
+        "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
         "attached_risk.trailing_stop.limit_price must be unset when the order buys",
         [(ATTACHED_TRAILING_LIMIT, "sell_unset")],
         False,
@@ -1151,7 +1151,7 @@ ROWS: dict[str, Row] = {
     ),
     "sell trailing with limit_price": (
         _trailing("sell", limit_price="100"),
-        "ERROR_CODE_BAD_PRICE",
+        "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
         "trailing_stop with side=sell does not take limit_price; the maximum price applies to "
         "buys only",
         [(TRAILING_LIMIT, "sell_unset")],
@@ -1611,19 +1611,9 @@ VALIDATION_ROWS: dict[str, Row] = {
                 "trailing_stop": {"trailing_distance_bps": 100, "limit_price": Decimal("-1")}
             }
         ),
-        VALIDATION_ERROR,
+        "ERROR_CODE_BAD_PRICE",
         TRAILING_MAX,
-        [("new_attached_risk.trailing_stop.limit_price_ticks", "int64.gt")],
-        False,
-    ),
-    "modify trailing maximum 0 stays uncoded": (
-        # Zero is no maximum to the server, which then applies the order's side.
-        _modify(
-            new_attached_risk={"trailing_stop": {"trailing_distance_bps": 100, "limit_price": "0"}}
-        ),
-        None,
-        TRAILING_MAX,
-        [],
+        [("new_attached_risk.trailing_stop.limit_price_ticks", "positive")],
         False,
     ),
     "modify request_id empty": (

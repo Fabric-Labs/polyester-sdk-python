@@ -6,6 +6,7 @@ from polyester.codecs.decode.deposit import (
     deposit_addresses_list_from_proto,
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
+from polyester.codecs.scalars import UINT32_MAX, exact_integer
 from polyester.errors import PolyesterValidationError
 from polyester.gen.chain.deposit.v1.deposit_connect import DepositAddressServiceClient
 from polyester.gen.chain.deposit.v1.deposit_pb2 import (
@@ -38,7 +39,9 @@ class AsyncDepositService(ScopedSubAccountMixin, BaseService):
         sub_account_id: str | int | None = None,
     ) -> DepositAddressesList:
         """List deposit addresses. An API key needs ``READ_DEPOSIT_ADDRESSES``."""
-        request = ListDepositAddressesRequest(chain_id=chain_id)
+        request = ListDepositAddressesRequest(
+            chain_id=exact_integer(chain_id, "chain_id", min_value=0, max_value=UINT32_MAX)
+        )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )

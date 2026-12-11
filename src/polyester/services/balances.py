@@ -12,6 +12,7 @@ from polyester.codecs.decode.balances import (
 from polyester.codecs.ledger import resolve_balance_range, resolve_equity_group_by
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.realtime_decode import decode_balance_update_bytes
+from polyester.codecs.scalars import UINT32_MAX, exact_integer
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.ledger.read.v1.ledger_read_connect import LedgerReadServiceClient
 from polyester.gen.ledger.read.v1.ledger_read_pb2 import (
@@ -39,6 +40,15 @@ if TYPE_CHECKING:
 # GetBalances answers UNAVAILABLE while it cannot yet reflect every balance
 # update published before the call; the contract says to retry with a backoff.
 BALANCES_READ_RETRY = UnavailableRetry()
+
+
+def _account_codes(codes: builtins.list[int]) -> builtins.list[int]:
+    """The contract's AccountCode numbers as given, each within the enum's
+    int32 wire range."""
+    return [
+        exact_integer(code, "account_codes", min_value=-(2**31), max_value=2**31 - 1)
+        for code in codes
+    ]
 
 
 class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
@@ -98,7 +108,7 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
     ) -> BalanceHistory:
         request = GetBalanceHistoryRequest(
             range=resolve_balance_range(range),
-            ledger=ledger,
+            ledger=exact_integer(ledger, "ledger", min_value=0, max_value=UINT32_MAX),
         )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
@@ -107,7 +117,9 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
             request.subaccount_id = parsed_sub
         if account_codes:
             # Sent as given: the contract's AccountCode numbers.
-            request.account_codes.extend(cast("list[catalog_pb2.AccountCode]", account_codes))
+            request.account_codes.extend(
+                cast("list[catalog_pb2.AccountCode]", _account_codes(account_codes))
+            )
         return await unary_auth_decoded(
             self._transport,
             LedgerReadServiceClient,
@@ -136,7 +148,9 @@ class AsyncBalancesService(ScopedSubAccountMixin, BaseService):
             request.subaccount_id = parsed_sub
         if account_codes:
             # Sent as given: the contract's AccountCode numbers.
-            request.account_codes.extend(cast("list[catalog_pb2.AccountCode]", account_codes))
+            request.account_codes.extend(
+                cast("list[catalog_pb2.AccountCode]", _account_codes(account_codes))
+            )
         return await unary_auth_decoded(
             self._transport,
             LedgerReadServiceClient,

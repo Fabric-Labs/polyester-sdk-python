@@ -15,7 +15,7 @@ from polyester.codecs.decode.alerts import (
     price_alerts_page_from_proto,
     required_price_alert,
 )
-from polyester.codecs.scalars import parse_account_id
+from polyester.codecs.scalars import UINT64_MAX, parse_account_id
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.alerts.v1 import price_alerts_pb2 as pb
 from polyester.gen.alerts.v1.price_alerts_connect import PriceAlertServiceClient
@@ -315,6 +315,8 @@ class AsyncAlertsService(BaseService):
             raise PolyesterValidationError("expected_revision must be an integer")
         if expected_revision <= 0:
             raise PolyesterValidationError("expected_revision must be greater than zero")
+        if expected_revision > UINT64_MAX:
+            raise PolyesterValidationError("expected_revision must be at most 2**64 - 1")
         request = pb.UpdateAlertRequest(
             alert_id=parsed_id,
             expected_revision=expected_revision,

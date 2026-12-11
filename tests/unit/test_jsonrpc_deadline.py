@@ -4,7 +4,7 @@ Loopback servers stall a call at each phase: plain HTTP and HTTPS, directly
 and through an HTTP CONNECT proxy (the tunnel's CONNECT answer, the TLS
 handshake inside it, partial or complete headers, the body). The call must end
 within its budget, not a per-phase read timeout later. The HTTPS server uses a
-throwaway self-signed certificate that the client trusts through
+throwaway certificate, signed by a throwaway CA that the client trusts through
 SSL_CERT_FILE.
 """
 
@@ -158,15 +158,31 @@ def _proxy(target_port: int, *, answer_after_s: float = 0.0, forward: bool = Tru
 
 
 @pytest.fixture(scope="module")
-def certificate(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    """A throwaway self-signed certificate for 127.0.0.1 and localhost."""
-    key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+def certificate(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
+    """A throwaway CA, and a certificate it signs for 127.0.0.1 and localhost.
+
+    A CA's own certificate can't be the server's: rustls refuses a CA
+    certificate used as an end entity.
+    """
     now = datetime.datetime.now(datetime.UTC)
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "polyester sdk test CA")])
+    ca = (
+        x509.CertificateBuilder()
+        .subject_name(ca_name)
+        .issuer_name(ca_name)
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(ca_key, hashes.SHA256())
+    )
+    key = ec.generate_private_key(ec.SECP256R1())
     cert = (
         x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]))
+        .issuer_name(ca_name)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
@@ -177,12 +193,13 @@ def certificate(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
             ),
             critical=False,
         )
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .sign(key, hashes.SHA256())
+        .sign(ca_key, hashes.SHA256())
     )
     directory = tmp_path_factory.mktemp("tls")
+    ca_path = directory / "ca.pem"
     cert_path = directory / "cert.pem"
     key_path = directory / "key.pem"
+    ca_path.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
     cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     key_path.write_bytes(
         key.private_bytes(
@@ -191,17 +208,17 @@ def certificate(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
             serialization.NoEncryption(),
         )
     )
-    return cert_path, key_path
+    return ca_path, cert_path, key_path
 
 
 @pytest.fixture
 def servers(
-    certificate: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+    certificate: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[Callable[..., _Server]]:
-    cert_path, key_path = certificate
+    ca_path, cert_path, key_path = certificate
     server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_tls.load_cert_chain(cert_path, key_path)
-    monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+    monkeypatch.setenv("SSL_CERT_FILE", str(ca_path))
     for name in (
         "HTTPS_PROXY",
         "https_proxy",

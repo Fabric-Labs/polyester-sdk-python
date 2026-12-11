@@ -258,7 +258,7 @@ async def _await_peer_close_or_timeout(
 ) -> None:
     """Block until the client closes, or ``timeout`` elapses.
 
-    Polls in short slices so a cancelled/httpx-aborted peer is noticed promptly
+    Polls in short slices so a cancelled or aborted peer is noticed promptly
     even when the OS does not deliver a full read wake-up immediately.
     """
     if timeout is None:

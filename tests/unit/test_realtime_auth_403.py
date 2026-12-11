@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import httpx
+import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from polyester.auth import ApiKeyCredentials
 from polyester.errors import PolyesterAuthError, PolyesterRealtimeError
 from polyester.realtime.auth import fetch_rt_token
+from tests.pyqwest_fake import FakeRequest, FakeTransport, fake_http
+from tests.pyqwest_fake import response as fake_response
 
 
 def _creds() -> ApiKeyCredentials:
@@ -20,11 +22,11 @@ def _creds() -> ApiKeyCredentials:
 async def test_fetch_rt_token_403_is_auth_error_with_fields() -> None:
     body = b'{"code":"permission_denied","message":"missing rt:subscribe"}'
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, content=body)
+    def handler(request: FakeRequest) -> pyqwest.Response:
+        return fake_response(403, content=body)
 
-    transport = httpx.MockTransport(handler)
-    async with httpx.AsyncClient(transport=transport, timeout=2.0) as http:
+    transport = FakeTransport(handler)
+    async with fake_http(transport, timeout=2.0) as http:
         with pytest.raises(PolyesterAuthError) as exc_info:
             await fetch_rt_token(
                 http,
@@ -46,11 +48,11 @@ async def test_fetch_rt_token_403_is_auth_error_with_fields() -> None:
 
 @pytest.mark.asyncio
 async def test_fetch_rt_token_401_remains_auth() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, content=b"unauthorized")
+    def handler(request: FakeRequest) -> pyqwest.Response:
+        return fake_response(401, content=b"unauthorized")
 
-    transport = httpx.MockTransport(handler)
-    async with httpx.AsyncClient(transport=transport, timeout=2.0) as http:
+    transport = FakeTransport(handler)
+    async with fake_http(transport, timeout=2.0) as http:
         with pytest.raises(PolyesterAuthError) as exc_info:
             await fetch_rt_token(
                 http,

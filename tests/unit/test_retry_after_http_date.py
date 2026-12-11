@@ -16,7 +16,7 @@ import json
 from email.utils import formatdate
 from typing import TYPE_CHECKING
 
-import httpx
+import pyqwest
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
@@ -39,6 +39,8 @@ from polyester.realtime.auth import fetch_rt_token
 from polyester.services.market_data import AsyncMarketDataService
 from polyester.transport import TransportConfig, TransportFactory
 from tests.hardening_support import HttpScript, MockHttpServer, ParsedRequest
+from tests.pyqwest_fake import FakeRequest, fake_http
+from tests.pyqwest_fake import response as fake_response
 from tests.unit.test_trigger_read_retry import (
     GET_PATH,
     TRIGGER_ID,
@@ -79,7 +81,7 @@ FORMS = {
 @pytest.mark.parametrize("form", list(FORMS))
 def test_retry_after_from_headers_reads_both_forms(form: str) -> None:
     value, expected = FORMS[form]
-    headers = httpx.Headers({} if value is None else {"Retry-After": value})
+    headers = pyqwest.Headers({} if value is None else {"Retry-After": value})
     assert retry_after_from_headers(headers) == expected
 
 
@@ -88,11 +90,11 @@ def test_retry_after_from_headers_reads_both_forms(form: str) -> None:
     ["soon", "Sun, 06 Dec 2026 25:99:99 GMT", "", "-5", "nan", "inf"],
 )
 def test_unparsable_retry_after_asks_for_no_delay(value: str) -> None:
-    assert retry_after_from_headers(httpx.Headers({"Retry-After": value})) is None
+    assert retry_after_from_headers(pyqwest.Headers({"Retry-After": value})) is None
 
 
 def test_current_date_asks_for_no_delay() -> None:
-    assert retry_after_from_headers(httpx.Headers({"Retry-After": _date(0)})) == 0.0
+    assert retry_after_from_headers(pyqwest.Headers({"Retry-After": _date(0)})) == 0.0
 
 
 def test_a_date_with_an_unknown_zone_reads_as_gmt() -> None:
@@ -100,11 +102,11 @@ def test_a_date_with_an_unknown_zone_reads_as_gmt() -> None:
     # zone; an HTTP-date is always GMT, so it reads as one.
     value = _date(30).replace("GMT", "-0000")
     assert value == "Sun, 06 Dec 2026 15:10:50 -0000"
-    assert retry_after_from_headers(httpx.Headers({"Retry-After": value})) == 30.0
+    assert retry_after_from_headers(pyqwest.Headers({"Retry-After": value})) == 30.0
 
 
 def test_unparsable_retry_after_still_falls_back_to_the_millisecond_header() -> None:
-    headers = httpx.Headers({"Retry-After": "soon", "Retry-After-Ms": "1500"})
+    headers = pyqwest.Headers({"Retry-After": "soon", "Retry-After-Ms": "1500"})
     assert retry_after_from_headers(headers) == 1.5
 
 
@@ -135,7 +137,7 @@ def test_unparsable_retry_after_still_falls_back_to_the_millisecond_header() -> 
 def test_a_date_comes_after_every_clock_independent_header(
     headers: dict[str, str], expected: float
 ) -> None:
-    assert retry_after_from_headers(httpx.Headers(headers)) == expected
+    assert retry_after_from_headers(pyqwest.Headers(headers)) == expected
 
 
 @pytest.mark.parametrize("path", ["http", "connect"])
@@ -318,8 +320,8 @@ async def test_get_trigger_retries_a_past_date_after_its_first_backoff(
 async def test_realtime_token_refusal_carries_the_retry_after_in_either_form(form: str) -> None:
     value, expected = FORMS[form]
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+    def handler(request: FakeRequest) -> pyqwest.Response:
+        return fake_response(
             503,
             content=b'{"code":"AUTH_TEMPORARILY_UNAVAILABLE","status":503}',
             headers={} if value is None else {"Retry-After": value},
@@ -328,7 +330,7 @@ async def test_realtime_token_refusal_carries_the_retry_after_in_either_form(for
     creds = ApiKeyCredentials(
         key_id="ak_test", private_key=Ed25519PrivateKey.generate().private_bytes_raw()
     )
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=2.0) as http:
+    async with fake_http(handler, timeout=2.0) as http:
         with pytest.raises(PolyesterRealtimeError) as raised:
             await fetch_rt_token(
                 http, creds, url="https://api.example.test/v1/rt/token", label="token"

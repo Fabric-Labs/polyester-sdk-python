@@ -3,23 +3,33 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import itertools
 import json
-import socket
-import threading
 import time
-from collections.abc import Iterator
 from typing import Any
 
-import httpx
+import pyqwest
 
 from polyester._answer import retry_after_from_headers
+from polyester._redact import (
+    redact_exception_chain,
+    url_for_error,
+    url_without_userinfo,
+    userinfo_authorization,
+)
 from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
 
 # Reject oversized JSON-RPC bodies before decode (DoS / memory).
 MAX_JSONRPC_RESPONSE_BYTES = 1 * 1024 * 1024
-_HTTP_HEADERS = {USER_AGENT_HEADER: USER_AGENT}
+_HTTP_HEADERS = {USER_AGENT_HEADER: USER_AGENT, "Content-Type": "application/json"}
+# What pyqwest raises for a request that got no full answer, a timeout apart:
+# a connection refused or reset, or a body cut short or broken.
+_TRANSPORT_ERRORS = (
+    ConnectionError,
+    pyqwest.ReadError,
+    pyqwest.WriteError,
+    pyqwest.RemoteProtocolError,
+)
 
 
 class JsonRpcError(RuntimeError):
@@ -29,38 +39,50 @@ class JsonRpcError(RuntimeError):
         self.data = data
 
 
-class JsonRpcHttpError(JsonRpcError, httpx.HTTPStatusError):
-    """A JSON-RPC endpoint's failed HTTP answer. It is the ``httpx.HTTPStatusError``
-    httpx raises for it, and keeps the answer's ``status_code`` and the delay it
-    asked for with ``Retry-After`` (``retry_after``, seconds, ``None`` without
-    one)."""
+class JsonRpcHttpError(JsonRpcError):
+    """A JSON-RPC endpoint's failed HTTP answer, a redirect included (none is
+    followed). It keeps the answer's ``status_code`` and the delay it asked
+    for with ``Retry-After`` (``retry_after``, seconds, ``None`` without one).
+    Its body is not read."""
 
-    def __init__(self, error: httpx.HTTPStatusError) -> None:
-        httpx.HTTPStatusError.__init__(
-            self, str(error), request=error.request, response=error.response
-        )
-        self.code = None
-        self.data = None
-        self.status_code = error.response.status_code
-        self.retry_after = retry_after_from_headers(error.response.headers)
+    def __init__(self, status_code: int, headers: pyqwest.Headers, url: str) -> None:
+        super().__init__(f"json-rpc answered HTTP {status_code} ({url_for_error(url)})")
+        self.status_code = status_code
+        self.retry_after = retry_after_from_headers(headers)
 
 
-def _raise_for_status(response: httpx.Response) -> None:
-    """``response.raise_for_status()``, with the answer's metadata on its error.
+def _check_status(response: pyqwest.Response | pyqwest.SyncResponse, url: str) -> None:
+    """Raise :class:`JsonRpcHttpError` for an answer that is no success.
 
-    It runs as a response hook, when the answer's headers arrive: before its
-    body is read and before httpx reads a redirect's ``Location``, so a body
-    cut short or a malformed ``Location`` cannot hide the answer. A redirect is
-    never followed.
+    It is read when the answer's headers arrive, before its body, so a body
+    cut short cannot hide the answer.
     """
-    try:
-        response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        raise JsonRpcHttpError(exc) from exc
+    if not 200 <= response.status < 300:
+        raise JsonRpcHttpError(response.status, response.headers, url)
 
 
-async def _araise_for_status(response: httpx.Response) -> None:
-    _raise_for_status(response)
+def _request(url: str, payload: dict[str, Any]) -> tuple[str, dict[str, str], bytes]:
+    """The URL a JSON-RPC call is sent to, its headers and its body.
+
+    The URL goes without its userinfo, which pyqwest would print in its
+    errors; the userinfo is sent as Basic auth instead.
+    """
+    headers = dict(_HTTP_HEADERS)
+    authorization = userinfo_authorization(url)
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return url_without_userinfo(url), headers, body.encode("utf-8")
+
+
+# The settings of a JSON-RPC call's transport. A redirect is never followed.
+_TRANSPORT_SETTINGS: dict[str, Any] = {
+    "tls_include_system_certs": True,
+    "connect_timeout": 30.0,
+    "pool_idle_timeout": 90.0,
+    "tcp_keepalive_interval": 30.0,
+    "follow_redirects": False,
+}
 
 
 class JsonRpcClient:
@@ -88,36 +110,34 @@ class JsonRpcClient:
         }
         budget = self._timeout if timeout is None else min(timeout, self._timeout)
         deadline = time.monotonic() + budget
-        # httpx Timeout is per-phase, not a total wall clock. Enforce an absolute
-        # deadline via a guard that, at ``deadline``, shuts down the connection
-        # and closes the client, plus between-chunk checks. The guard takes the
-        # connection from httpcore's trace as soon as TCP connects, so it cuts a
-        # stall in any later phase, through a proxy tunnel and TLS included (see
-        # _DeadlineGuard). Connecting is bounded by the connect timeout, which is
-        # the budget.
-        with (
-            httpx.Client(
-                timeout=httpx.Timeout(max(budget, 0.0)),
-                headers=_HTTP_HEADERS,
-                event_hooks={"response": [_raise_for_status]},
-            ) as client,
-            _deadline_guard(client, deadline) as guard,
-        ):
-            try:
-                with client.stream(
-                    "POST", self._url, json=payload, extensions={"trace": guard.trace}
-                ) as response:
-                    raw = _read_limited_sync(
-                        response,
-                        MAX_JSONRPC_RESPONSE_BYTES,
-                        deadline=deadline,
-                    )
-            except httpx.TimeoutException as exc:
+        if budget <= 0:
+            raise JsonRpcError("json-rpc timed out")
+        url, headers, body = _request(self._url, payload)
+        # pyqwest's per-request timeout is one deadline from the start of the
+        # request to the end of the answer's body: it ends a stall in any
+        # phase, connecting through a proxy and TLS included, and slow-drip
+        # chunks between checks below.
+        # A transport of the call's own, as each call had its own client: it
+        # reads the proxy and certificate settings the environment has now.
+        try:
+            with (
+                pyqwest.SyncHTTPTransport(**_TRANSPORT_SETTINGS) as transport,
+                pyqwest.SyncClient(transport).stream(
+                    "POST", url, headers=headers, content=body, timeout=budget
+                ) as response,
+            ):
+                _check_status(response, url)
+                raw = _read_limited_sync(response, MAX_JSONRPC_RESPONSE_BYTES, deadline=deadline)
+        except TimeoutError as exc:
+            redact_exception_chain(exc)
+            raise JsonRpcError("json-rpc timed out") from exc
+        except (*_TRANSPORT_ERRORS, ValueError) as exc:
+            # pyqwest names the URL in its errors, which print as every SDK
+            # error's URL does.
+            redact_exception_chain(exc)
+            if time.monotonic() >= deadline:
                 raise JsonRpcError("json-rpc timed out") from exc
-            except (httpx.HTTPError, OSError) as exc:
-                if time.monotonic() >= deadline:
-                    raise JsonRpcError("json-rpc timed out") from exc
-                raise
+            raise
         return _decode_jsonrpc_envelope(raw, expected_id=req_id)
 
     async def arequest(self, method: str, params: list[Any] | None = None) -> Any:
@@ -128,113 +148,29 @@ class JsonRpcClient:
             "method": method,
             "params": params or [],
         }
+        url, headers, body = _request(self._url, payload)
         try:
-            async with asyncio.timeout(self._timeout):
-                async with (
-                    httpx.AsyncClient(
-                        timeout=self._timeout,
-                        headers=_HTTP_HEADERS,
-                        event_hooks={"response": [_araise_for_status]},
-                    ) as client,
-                    client.stream("POST", self._url, json=payload) as response,
-                ):
-                    raw = await _read_limited(response, MAX_JSONRPC_RESPONSE_BYTES)
+            async with (
+                asyncio.timeout(self._timeout),
+                pyqwest.HTTPTransport(**_TRANSPORT_SETTINGS) as transport,
+                pyqwest.Client(transport).stream(
+                    "POST", url, headers=headers, content=body
+                ) as response,
+            ):
+                _check_status(response, url)
+                raw = await _read_limited(response, MAX_JSONRPC_RESPONSE_BYTES)
         except TimeoutError as exc:
+            redact_exception_chain(exc)
             raise JsonRpcError("json-rpc timed out") from exc
-        except httpx.TimeoutException as exc:
-            raise JsonRpcError("json-rpc timed out") from exc
+        except (*_TRANSPORT_ERRORS, ValueError) as exc:
+            redact_exception_chain(exc)
+            raise
         return _decode_jsonrpc_envelope(raw, expected_id=req_id)
 
 
-class _DeadlineGuard:
-    """Aborts a sync request at its deadline.
-
-    httpcore's ``trace`` request extension reports each TCP connection as soon
-    as it is made, before anything is sent on it: the API's, or a proxy's. The
-    guard keeps a duplicate of each connection's socket descriptor. A proxy
-    tunnel and TLS wrap the same connection, so at the deadline shutting the
-    duplicates down cuts every later phase at once: a CONNECT answer, a TLS
-    handshake, sending the request, partial or complete headers and the body.
-    Closing the client alone does not interrupt a blocked send or read. A
-    connection still being made ends at the connect timeout, which is the
-    budget.
-    """
-
-    def __init__(self, client: httpx.Client) -> None:
-        self._client = client
-        self._lock = threading.Lock()
-        self._sockets: list[socket.socket] = []
-        self._expired = False
-        self._closed = False
-
-    def trace(self, event: str, info: dict[str, Any]) -> None:
-        """httpcore trace callback: keep each new TCP connection's socket."""
-        if not event.endswith(".connect_tcp.complete"):
-            return
-        stream = info.get("return_value")
-        sock = stream.get_extra_info("socket") if stream is not None else None
-        if not isinstance(sock, socket.socket):
-            return
-        try:
-            # A duplicate descriptor of the same connection: it stays valid when
-            # TLS replaces the socket object httpcore reads through.
-            duplicate = sock.dup()
-        except OSError:
-            return
-        # Under the lock, shutting down and closing never race, so a closed
-        # descriptor's number, reused by another socket, is never shut down.
-        with self._lock:
-            if self._closed:
-                duplicate.close()
-                return
-            self._sockets.append(duplicate)
-            if self._expired:
-                _shutdown(duplicate)
-
-    def expire(self) -> None:
-        with self._lock:
-            self._expired = True
-            # The connections first: closing the client can wait on the read
-            # it ends.
-            for sock in self._sockets:
-                _shutdown(sock)
-        self._client.close()
-
-    def close(self) -> None:
-        """Release the duplicate descriptors; the guard then cuts nothing more."""
-        with self._lock:
-            self._closed = True
-            for sock in self._sockets:
-                sock.close()
-            self._sockets.clear()
-
-
-def _shutdown(sock: socket.socket) -> None:
-    with contextlib.suppress(OSError):
-        sock.shutdown(socket.SHUT_RDWR)
-
-
-@contextlib.contextmanager
-def _deadline_guard(client: httpx.Client, deadline: float) -> Iterator[_DeadlineGuard]:
-    """A :class:`_DeadlineGuard` for ``client`` that expires at ``deadline``.
-
-    The timer is cancelled on exit, so successful calls leave no worker threads.
-    """
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise JsonRpcError("json-rpc timed out")
-    guard = _DeadlineGuard(client)
-    timer = threading.Timer(remaining, guard.expire)
-    timer.daemon = True
-    timer.start()
-    try:
-        yield guard
-    finally:
-        timer.cancel()
-        guard.close()
-
-
-def _content_length_exceeds(response: httpx.Response, max_bytes: int) -> bool:
+def _content_length_exceeds(
+    response: pyqwest.Response | pyqwest.SyncResponse, max_bytes: int
+) -> bool:
     raw = response.headers.get("content-length")
     if raw is None:
         return False
@@ -245,7 +181,7 @@ def _content_length_exceeds(response: httpx.Response, max_bytes: int) -> bool:
 
 
 def _read_limited_sync(
-    response: httpx.Response,
+    response: pyqwest.SyncResponse,
     max_bytes: int,
     *,
     deadline: float,
@@ -254,29 +190,29 @@ def _read_limited_sync(
         raise JsonRpcError(f"json-rpc response exceeds {max_bytes} bytes")
     chunks: list[bytes] = []
     total = 0
-    for chunk in response.iter_bytes():
+    for chunk in response.content:
         if time.monotonic() >= deadline:
             response.close()
             raise JsonRpcError("json-rpc timed out")
         total += len(chunk)
         if total > max_bytes:
             raise JsonRpcError(f"json-rpc response exceeds {max_bytes} bytes")
-        chunks.append(chunk)
+        chunks.append(bytes(chunk))
     if time.monotonic() >= deadline:
         raise JsonRpcError("json-rpc timed out")
     return b"".join(chunks)
 
 
-async def _read_limited(response: httpx.Response, max_bytes: int) -> bytes:
+async def _read_limited(response: pyqwest.Response, max_bytes: int) -> bytes:
     if _content_length_exceeds(response, max_bytes):
         raise JsonRpcError(f"json-rpc response exceeds {max_bytes} bytes")
     chunks: list[bytes] = []
     total = 0
-    async for chunk in response.aiter_bytes():
+    async for chunk in response.content:
         total += len(chunk)
         if total > max_bytes:
             raise JsonRpcError(f"json-rpc response exceeds {max_bytes} bytes")
-        chunks.append(chunk)
+        chunks.append(bytes(chunk))
     return b"".join(chunks)
 
 

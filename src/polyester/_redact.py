@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import dataclasses
 import inspect
@@ -33,6 +34,24 @@ def url_without_userinfo(url: str) -> str:
     return urlunsplit((parts.scheme, host, parts.path, parts.query, parts.fragment))
 
 
+def userinfo_authorization(url: str) -> str | None:
+    """The ``Authorization: Basic`` value of ``url``'s userinfo, or ``None``.
+
+    pyqwest neither turns a URL's userinfo into Basic auth nor keeps it out
+    of its errors, which print the URL they requested. So the SDK requests
+    the URL without its userinfo (:func:`url_without_userinfo`) and sends
+    this header instead, the user name and password percent-decoded.
+    """
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if parts.username is None and parts.password is None:
+        return None
+    pair = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}"
+    return "Basic " + base64.b64encode(pair.encode()).decode("ascii")
+
+
 def url_for_error(url: str) -> str:
     """Return ``url`` as an error may name it: scheme, host, port and path.
 
@@ -51,7 +70,7 @@ def url_for_error(url: str) -> str:
     return urlunsplit((parts.scheme, host, parts.path, "", ""))
 
 
-# The proxy settings pyqwest (reqwest) and httpx read from the environment.
+# The proxy settings pyqwest (reqwest) reads from the environment.
 _PROXY_ENV = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")
 PROXY_PLACEHOLDER = "[proxy]"
 SECRET_PLACEHOLDER = "[REDACTED]"

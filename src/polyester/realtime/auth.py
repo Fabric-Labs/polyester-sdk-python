@@ -266,16 +266,23 @@ def _signed_redirect_refusal(
     when the answer is no redirect.
 
     A signed request never follows a redirect. One with a ``Location`` to
-    follow names its origin. Any other 3xx, one with no ``Location`` or a 304
-    or 305, names none: its ``Location`` is never read. Asking again gets the
-    same redirect either way.
+    follow names its origin. Any other 3xx, one with no ``Location`` or a 300,
+    304 or 305, names none: its ``Location`` is never read. No HTTP client
+    follows a 300 (Go's net/http never does), so the Go SDK names no origin
+    for it either. Asking again gets the same redirect either way.
     """
     status = response.status
     if not 300 <= status < 400:
         return None
-    return redirect_refusal(status, response.headers.get("location"), target) or (
+    location = None if status in _UNFOLLOWED_REDIRECT_STATUSES else response.headers.get("location")
+    return redirect_refusal(status, location, target) or (
         PolyesterRedirectError(status_code=status, origin="", same_origin=False)
     )
+
+
+# Redirect statuses no client follows, whatever their Location says: a signed
+# GET answered with one names no origin.
+_UNFOLLOWED_REDIRECT_STATUSES = frozenset({300, 304, 305})
 
 
 async def _read_signed_answer(

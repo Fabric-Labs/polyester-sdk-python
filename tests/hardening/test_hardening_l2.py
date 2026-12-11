@@ -602,7 +602,9 @@ def test_l2_jsonrpc_25_concurrent_reordered_responses_succeed() -> None:
 
     with _Server(("127.0.0.1", 0), _Handler) as server:
         host, port = server.server_address
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
         thread.start()
         try:
             rpc = JsonRpcClient(f"http://{host}:{port}", timeout=5.0)

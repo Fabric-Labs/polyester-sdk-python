@@ -71,6 +71,7 @@ class QuickSwapReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SOURCE_WALLET_SCREENING_FAILED: _ClassVar[QuickSwapReason]
     INSUFFICIENT_LIQUIDITY: _ClassVar[QuickSwapReason]
     ORDER_REJECTED: _ClassVar[QuickSwapReason]
+    DESTINATION_BELOW_MINIMUM: _ClassVar[QuickSwapReason]
 
 class DepositReturnState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -175,6 +176,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
     PARTNER_APPLICATION_EXISTS: _ClassVar[ErrorCode]
     AFFILIATE_VAULT_DISABLED: _ClassVar[ErrorCode]
+    MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM: _ClassVar[ErrorCode]
 BASIS_UNSPECIFIED: QuoteBasis
 SOURCE_AMOUNT: QuoteBasis
 DESTINATION_AMOUNT: QuoteBasis
@@ -219,6 +221,7 @@ MARKET_CLOSED: QuickSwapReason
 SOURCE_WALLET_SCREENING_FAILED: QuickSwapReason
 INSUFFICIENT_LIQUIDITY: QuickSwapReason
 ORDER_REJECTED: QuickSwapReason
+DESTINATION_BELOW_MINIMUM: QuickSwapReason
 RETURN_UNSPECIFIED: DepositReturnState
 RETURN_PENDING: DepositReturnState
 RETURN_COMPLETED: DepositReturnState
@@ -308,6 +311,7 @@ SOURCE_WALLET_REJECTED: ErrorCode
 PAGE_TOKEN_INVALID: ErrorCode
 PARTNER_APPLICATION_EXISTS: ErrorCode
 AFFILIATE_VAULT_DISABLED: ErrorCode
+MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM: ErrorCode
 
 class TokenAmount(_message.Message):
     __slots__ = ("base_units", "decimals")
@@ -793,13 +797,19 @@ class GetQuickSwapResponse(_message.Message):
     def __init__(self, quick_swap: _Optional[_Union[QuickSwap, _Mapping]] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "swap_id", "min_deposit_amount", "max_deposit_amount")
+    __slots__ = ("code", "swap_id", "min_deposit_amount", "max_deposit_amount", "field", "route_minimum_amount_out", "destination_zipped_asset_id")
     CODE_FIELD_NUMBER: _ClassVar[int]
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     MIN_DEPOSIT_AMOUNT_FIELD_NUMBER: _ClassVar[int]
     MAX_DEPOSIT_AMOUNT_FIELD_NUMBER: _ClassVar[int]
+    FIELD_FIELD_NUMBER: _ClassVar[int]
+    ROUTE_MINIMUM_AMOUNT_OUT_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_ZIPPED_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     swap_id: int
     min_deposit_amount: TokenAmount
     max_deposit_amount: TokenAmount
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., swap_id: _Optional[int] = ..., min_deposit_amount: _Optional[_Union[TokenAmount, _Mapping]] = ..., max_deposit_amount: _Optional[_Union[TokenAmount, _Mapping]] = ...) -> None: ...
+    field: str
+    route_minimum_amount_out: TokenAmount
+    destination_zipped_asset_id: int
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., swap_id: _Optional[int] = ..., min_deposit_amount: _Optional[_Union[TokenAmount, _Mapping]] = ..., max_deposit_amount: _Optional[_Union[TokenAmount, _Mapping]] = ..., field: _Optional[str] = ..., route_minimum_amount_out: _Optional[_Union[TokenAmount, _Mapping]] = ..., destination_zipped_asset_id: _Optional[int] = ...) -> None: ...

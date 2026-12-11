@@ -361,6 +361,8 @@ class AsyncPolyester:
             self._transport,
             default_account_id=default_account_id,
             realtime=self.realtime,
+            default_sub_account_id=default_sub_account_id,
+            catalogs=self.catalogs,
         )
         self.sub_accounts = AsyncSubAccountsService(
             self._transport,

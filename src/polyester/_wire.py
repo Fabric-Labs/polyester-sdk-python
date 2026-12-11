@@ -35,6 +35,8 @@ from polyester.codecs.proto_helpers import (
     u128_to_str,
 )
 from polyester.codecs.timestamp_window import (
+    deadline_horizon_from_json,
+    deadline_horizon_from_proto,
     timestamp_window_from_json,
     timestamp_window_from_proto,
 )
@@ -73,6 +75,7 @@ from polyester.gen.buf.validate import validate_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
@@ -149,6 +152,25 @@ def _unpack_error_detail(detail: Message) -> Message | None:
                 return unpacked
         return None
     return detail
+
+
+def _market_data_reason(exc: ConnectError) -> str | None:
+    """The ``reason`` of the ``marketdata.v1.ErrorDetail`` ``exc`` carries,
+    raw or packed in an ``Any``; ``None`` without one, or with an empty one."""
+    for detail in exc.details:
+        if isinstance(detail, AnyMessage) or detail.DESCRIPTOR.full_name == "google.protobuf.Any":
+            packed = cast(AnyMessage, detail)
+            if not packed.Is(marketdata_pb2.ErrorDetail.DESCRIPTOR):  # type: ignore[arg-type]
+                continue
+            unpacked = marketdata_pb2.ErrorDetail()
+            try:
+                packed.Unpack(unpacked)
+            except DecodeError:
+                continue
+            return unpacked.reason or None
+        if detail.DESCRIPTOR.full_name == "marketdata.v1.ErrorDetail":
+            return cast(marketdata_pb2.ErrorDetail, detail).reason or None
+    return None
 
 
 def _field_path(path: validate_pb2.FieldPath) -> str:
@@ -409,13 +431,15 @@ def _map_rest_problem(exc: GatewayProblemError):
             raw=exc.problem,
             history_available_from=rfc3339_ceil(exc.history_available_from),
         )
-    return PolyesterApiError(
+    error = PolyesterApiError(
         message,
         code=order_code,
         violations=_rest_violations(exc.violations),
         cause_code=_error_code_from_rest(exc.cause_code) if exc.cause_code else None,
         level_index=exc.level_index,
     )
+    error.deadline_horizon = deadline_horizon_from_json(getattr(exc, "deadline_horizon", None))
+    return error
 
 
 # The longest a refusal's ``Retry-After`` holds a reconnect back: a longer one,
@@ -473,6 +497,8 @@ def map_connect_error(exc: ConnectError):
         # How the answer reads, in the order every SDK reads it: the mapping
         # above only chose the exception class.
         mapped._verdict = _verdict(exc)
+    if isinstance(mapped, PolyesterApiError):
+        mapped.reason = _market_data_reason(exc)
     if isinstance(exc, GatewayProblemError):
         mapped.problem = exc.problem
     # The mapped error holds what it decoded from the answer too, such as a
@@ -801,7 +827,7 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 if exc.code.value == "permission_denied"
                 else (401 if exc.code.value == "unauthenticated" else None),
             )
-        return PolyesterApiError(
+        error = PolyesterApiError(
             error_message,
             code=code_name,
             raw=order_detail,
@@ -821,6 +847,9 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             cause_code=_ladder_cause(order_detail)[0],
             level_index=_ladder_cause(order_detail)[1],
         )
+        if order_detail.HasField("deadline_horizon"):
+            error.deadline_horizon = deadline_horizon_from_proto(order_detail.deadline_horizon)
+        return error
     if full_name == "chain.withdraw.v1.ErrorDetail":
         withdraw_detail = cast(withdraw_pb2.ErrorDetail, unpacked)
         code_name = error_code_name(withdraw_pb2.ErrorCode, withdraw_detail.code)

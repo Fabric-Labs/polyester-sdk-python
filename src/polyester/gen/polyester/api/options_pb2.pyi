@@ -68,6 +68,9 @@ class IdKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ID_KIND_DAILY_CLAIM: _ClassVar[IdKind]
     ID_KIND_FUNDING_CHANGE: _ClassVar[IdKind]
     ID_KIND_AUTO_WITHDRAW_RULE: _ClassVar[IdKind]
+    ID_KIND_LIQUIDATION_RECEIPT: _ClassVar[IdKind]
+    ID_KIND_LENDING_LOSS: _ClassVar[IdKind]
+    ID_KIND_FUND_LOT: _ClassVar[IdKind]
 MFA_UNSPECIFIED: MFARequirement
 MFA_RECENT: MFARequirement
 MFA_FRESH_STEP_UP: MFARequirement
@@ -123,6 +126,9 @@ ID_KIND_WITHDRAW_BATCH: IdKind
 ID_KIND_DAILY_CLAIM: IdKind
 ID_KIND_FUNDING_CHANGE: IdKind
 ID_KIND_AUTO_WITHDRAW_RULE: IdKind
+ID_KIND_LIQUIDATION_RECEIPT: IdKind
+ID_KIND_LENDING_LOSS: IdKind
+ID_KIND_FUND_LOT: IdKind
 PUBLIC_FIELD_NUMBER: _ClassVar[int]
 public: _descriptor.FieldDescriptor
 HIDDEN_FIELD_NUMBER: _ClassVar[int]
@@ -133,6 +139,8 @@ AUTHENTICATION_METHODS_FIELD_NUMBER: _ClassVar[int]
 authentication_methods: _descriptor.FieldDescriptor
 ERROR_CODES_FIELD_NUMBER: _ClassVar[int]
 error_codes: _descriptor.FieldDescriptor
+TRANSPORT_ERRORS_ONLY_FIELD_NUMBER: _ClassVar[int]
+transport_errors_only: _descriptor.FieldDescriptor
 DOCS_GROUP_FIELD_NUMBER: _ClassVar[int]
 docs_group: _descriptor.FieldDescriptor
 ID_PREFIX_FIELD_NUMBER: _ClassVar[int]

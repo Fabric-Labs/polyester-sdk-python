@@ -50,7 +50,7 @@ def test_attached_trailing_slippage_bps_is_capped() -> None:
 
 def test_standalone_trailing_slippage_cap_is_retained() -> None:
     _create_trailing(max_slippage_bps=9_999)
-    with pytest.raises(PolyesterValidationError, match="max_slippage_bps.*1.*9999"):
+    with pytest.raises(PolyesterValidationError, match="max_slippage_bps must be below 10000"):
         _create_trailing(max_slippage_bps=10_000)
     # Modify takes the contract's 0 to 10000 and the server decides by side
     # and type: a trailing stop answers MAX_SLIPPAGE_INVALID.
@@ -68,12 +68,13 @@ def test_standalone_trailing_slippage_cap_is_retained() -> None:
     )
 
 
-def test_batch_create_rejects_duplicate_nonempty_client_order_ids() -> None:
-    with pytest.raises(PolyesterValidationError, match="duplicate client_order_id.*duplicate"):
-        batch_create_orders_to_proto(
-            items=[_batch_item("duplicate"), _batch_item("duplicate")],
-            quantity_scale=8,
-        )
+def test_batch_create_sends_duplicate_nonempty_client_order_ids() -> None:
+    # The API rejects the later item alone, and places the earlier one.
+    proto = batch_create_orders_to_proto(
+        items=[_batch_item("duplicate"), _batch_item("duplicate")],
+        quantity_scale=8,
+    )
+    assert [item.client_order_id for item in proto.items] == ["duplicate", "duplicate"]
 
 
 def test_batch_create_allows_empty_or_omitted_client_order_ids() -> None:
@@ -293,9 +294,7 @@ def test_stale_reset_does_not_rewind_newer_snapshot() -> None:
     ("seq_start", "seq_end", "expected_seq"),
     [("100", "100", 100), ("99", "101", 101), ("101", "102", 102)],
 )
-def test_reset_sequence_boundary_semantics(
-    seq_start: str, seq_end: str, expected_seq: int
-) -> None:
+def test_reset_sequence_boundary_semantics(seq_start: str, seq_end: str, expected_seq: int) -> None:
     bids = {100: 5}
     asks = {200: 3}
 

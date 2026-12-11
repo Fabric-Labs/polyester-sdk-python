@@ -52,6 +52,7 @@ class TransferCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     LENDING_CREDIT_LINE_RECOVERY: _ClassVar[TransferCode]
     LENDING_YIELD_RESERVE_RETURN: _ClassVar[TransferCode]
     LENDING_TAKEOVER_COLLATERAL: _ClassVar[TransferCode]
+    INTEGRATOR_FEE: _ClassVar[TransferCode]
 ACCOUNT_CODE_UNSPECIFIED: AccountCode
 FUNDING: AccountCode
 TRADING: AccountCode
@@ -95,3 +96,4 @@ LENDING_YIELD_RESERVE_CREDIT: TransferCode
 LENDING_CREDIT_LINE_RECOVERY: TransferCode
 LENDING_YIELD_RESERVE_RETURN: TransferCode
 LENDING_TAKEOVER_COLLATERAL: TransferCode
+INTEGRATOR_FEE: TransferCode

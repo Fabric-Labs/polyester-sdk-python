@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from polyester._problem import HTTPProblem
 
 if TYPE_CHECKING:
-    from polyester.models.system import ServerTime
+    from polyester.models.system import DeadlineHorizon, ServerTime
     from polyester.models.trading import OrderFieldViolation, StopAllTradingResult
 
 # Stable auth.v1.AuthErrorDetail codes used for MFA control flow.
@@ -82,8 +82,23 @@ AUTH_REPLAY_CAPACITY_EXHAUSTED = "AUTH_REPLAY_CAPACITY_EXHAUSTED"
 # before it was sent on for admission (308; REST 400 ``REQUEST_DEADLINE_EXCEEDED``,
 # ConnectRPC ``failed_precondition``). It passed authentication, but nothing
 # changed and it is never an unknown outcome: it is retryable, and sending it
-# again signs it with a fresh timestamp.
+# again signs it with a fresh timestamp, which makes it a new request. If an
+# earlier attempt of the same write has an unknown outcome, reconcile that
+# attempt (read the order back by its client order ID) instead of sending it
+# again: a create without a client order ID sent again can place a second order.
 REQUEST_DEADLINE_EXCEEDED = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
+
+# orders.v1.ErrorCode of an order or trigger write whose deadline (its
+# timestamp plus its receive window plus 1 ms) lay more than 61001 ms ahead of
+# the exchange clock when the exchange came to record it (330; REST 400
+# ``REQUEST_TIMESTAMP_AHEAD``, ConnectRPC ``failed_precondition``). Like
+# REQUEST_DEADLINE_EXCEEDED it refuses only this attempt, which executed
+# nothing, and is never an unknown outcome. The SDK never sends the write
+# again on its own; :attr:`PolyesterApiError.deadline_horizon` names what
+# decided. It says nothing of an earlier attempt: if one has an unknown
+# outcome, reconcile it (read the order back by its client order ID) instead
+# of sending the write again, which signs a fresh timestamp.
+REQUEST_TIMESTAMP_AHEAD = "ERROR_CODE_REQUEST_TIMESTAMP_AHEAD"
 
 # A valid signed wallet login named an account address no account uses, and
 # the signing wallet is already linked to another account (ConnectRPC
@@ -107,7 +122,7 @@ TIMESTAMP_SKEW = "TIMESTAMP_SKEW"
 ORDER_ALREADY_TERMINAL = "ERROR_CODE_ORDER_ALREADY_TERMINAL"
 
 # orders.v1.ErrorCode of a cancel, pause, resume or modify of a trigger that
-# has already ended (completed, canceled or failed), for at least 60 s after
+# has already ended (completed, canceled or failed), for at least 90 s after
 # it ended; later the server may answer ERROR_CODE_TRIGGER_NOT_FOUND instead.
 TRIGGER_STATUS_INVALID = "ERROR_CODE_TRIGGER_STATUS_INVALID"
 
@@ -264,8 +279,11 @@ class PolyesterValidationError(PolyesterError):
     the call's service answers (an ``orders.v1.ErrorCode`` such as
     ``ERROR_CODE_BAD_PRICE``, or a withdraw or internal transfer
     ``ErrorCode`` such as ``ERROR_CODE_INVALID_AMOUNT``), and ``violations``
-    names the refused field when the refusal names one. Both are empty for a
-    value of the wrong type and for a check the contract gives no code for.
+    names the refused field when the refusal names one. For a service whose
+    contract has no error codes, such as the guard signer's, ``code`` is the
+    ConnectRPC code its request validation answers, ``invalid_argument``, as
+    the decoded answer reads, with its violations. Both are empty for a value
+    of the wrong type and for a check the contract gives no code for.
     """
 
     def __init__(
@@ -337,8 +355,8 @@ class PolyesterRedirectError(PolyesterError):
 
     ``origin`` is also empty for a realtime token request, or the sub-account
     list a resubscribe reads, answered with a redirect that names nothing to
-    follow: no ``Location``, or a 304 or 305, whose ``Location`` is never
-    read.
+    follow: no ``Location``, or a 300, 304 or 305, whose ``Location`` is
+    never read.
 
     ``malformed`` is true when the redirect's ``Location`` does not parse as a
     URL; ``origin`` is then empty. Such a redirect cannot be followed, and the
@@ -514,7 +532,7 @@ class PolyesterBatchReplaceTimeoutError(PolyesterTimeoutError):
     """Raised when a batch replace has no status, or still has admitted items,
     at the end of its status window or of the caller's timeout.
 
-    The server keeps a batch's status for 60 seconds from acceptance. A
+    The server keeps a batch's status for 90 seconds from acceptance. A
     ``not_found`` status read does not mean an item was refused, so reconcile
     the orders themselves with order reads.
     ``last_status`` is the last status read, or ``None`` when none succeeded.
@@ -532,10 +550,13 @@ class PolyesterTimestampSkewError(PolyesterTransportError):
     Retryable: the gateway rejected the request before any service saw it,
     and a retry signs it again with a fresh timestamp. If it persists, the
     local clock is wrong: ``timestamp_window`` (a
-    :class:`~polyester.models.ServerTime`) is the server time of the refusal
-    and the window it applied, ``None`` when the answer names none; measure
-    the offset of this host's clock from ``timestamp_window.server_time_ms``
-    or from ``client.get_time()``. For large bursts, bound concurrency so
+    :class:`~polyester.models.ServerTime`) is the server clock reading the
+    timestamp was checked against and the window it applied around it,
+    ``None`` when the answer names none; measure the offset of this host's
+    clock from ``timestamp_window.server_time_ms`` of a REST or ConnectRPC
+    refusal, or from ``client.get_time()``. Never from a realtime
+    connection's login refusal: its reading can come from another server
+    clock. For large bursts, bound concurrency so
     requests do not wait locally past the skew window.
     """
 
@@ -589,6 +610,18 @@ class PolyesterApiError(PolyesterError):
     # transport or HTTP status carried it. Not a refusal: the claim exists and
     # is never paid twice. ``None`` for every other error.
     claim_id: str | None = None
+    # Why a market data request the caller can correct was refused (a bad
+    # page token, an unknown symbol, a timeframe a series lacks), from its
+    # ``marketdata.v1.ErrorDetail``: for display, never to branch on, since
+    # its wording can change. Branch on the message, the stable code (for
+    # example ``PAGE_TOKEN_INVALID``). ``None`` for every other error, and for
+    # a REST refusal, whose problem ``detail`` carries the same text.
+    reason: str | None = None
+    # With ``ERROR_CODE_REQUEST_TIMESTAMP_AHEAD``: the exchange clock reading
+    # that decided, the write's deadline and the limit it broke, from the
+    # ``orders.v1.ErrorDetail.deadline_horizon`` (REST ``deadlineHorizon``).
+    # ``None`` for every other error, and when the answer names none.
+    deadline_horizon: DeadlineHorizon | None = None
 
     def __init__(
         self,
@@ -821,8 +854,18 @@ def is_replay_capacity_exhausted(err: BaseException) -> bool:
 
 def is_request_deadline_exceeded(err: BaseException) -> bool:
     """True when a write's receive window ended before admission
-    (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). Nothing changed; retryable."""
+    (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). This attempt changed nothing;
+    retryable. If an earlier attempt has an unknown outcome, reconcile it
+    instead of sending the write again."""
     return isinstance(err, PolyesterApiError) and err.code == REQUEST_DEADLINE_EXCEEDED
+
+
+def is_request_timestamp_ahead(err: BaseException) -> bool:
+    """True when a write's deadline lay too far ahead of the exchange clock
+    (``ERROR_CODE_REQUEST_TIMESTAMP_AHEAD``). This attempt executed nothing;
+    ``err.deadline_horizon`` names what decided. If an earlier attempt has an
+    unknown outcome, reconcile it instead of sending the write again."""
+    return isinstance(err, PolyesterApiError) and err.code == REQUEST_TIMESTAMP_AHEAD
 
 
 def is_route_suspended(err: BaseException) -> bool:
@@ -874,7 +917,7 @@ def is_order_already_terminal(err: BaseException) -> bool:
     done" and read the order for how it ended.
 
     It matches that code only. Once the exchange can no longer confirm an
-    ended order (by client order ID after at least a minute; by order ID
+    ended order (by client order ID after at least 90 seconds; by order ID
     after some exchange maintenance), a cancel or modify of it raises
     ``ERROR_CODE_ORDER_UNKNOWN`` instead, as for an ID never placed: for an
     order the caller placed, read it and treat it as done if it ended.
@@ -886,7 +929,7 @@ def is_trigger_already_ended(err: BaseException) -> bool:
     """True when a trigger cancel, pause, resume or modify named a trigger that
     has already ended (``ERROR_CODE_TRIGGER_STATUS_INVALID``, HTTP 400).
 
-    The server answers it for at least 60 seconds after the trigger ends,
+    The server answers it for at least 90 seconds after the trigger ends,
     including a repeat of a cancel that succeeded. Treat it as "already done"
     and read the trigger for how it ended. Later the server may answer
     ``ERROR_CODE_TRIGGER_NOT_FOUND`` instead; this helper is false for that
@@ -1090,8 +1133,9 @@ def is_retryable_error(err: BaseException) -> bool:
       ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
     - claims ``ERROR_CODE_CONFLICT`` answered ConnectRPC ``aborted`` or HTTP
       409, and claims ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``;
-    - ``ERROR_CODE_ACCOUNT_REPAIRING`` and ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``
-      from the orders or triggers service and ``ERROR_CODE_DUST_BUSY`` from the
+    - ``ERROR_CODE_ACCOUNT_REPAIRING``, ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``
+      and ``ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`` from the orders or triggers
+      service and ``ERROR_CODE_DUST_BUSY`` from the
       internal transfer service, under any ConnectRPC code but ``unavailable``
       and at a REST 4xx other than 401 and 403 (or, with field violations, at
       a REST 500);
@@ -1174,6 +1218,7 @@ def _legacy_retryable(err: BaseException) -> bool:
         AUTH_TEMPORARILY_UNAVAILABLE,
         "ERROR_CODE_ACCOUNT_REPAIRING",
         REQUEST_DEADLINE_EXCEEDED,
+        REQUEST_TIMESTAMP_AHEAD,
     ):
         return True
     return isinstance(

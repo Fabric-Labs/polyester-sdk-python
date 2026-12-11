@@ -50,12 +50,16 @@ class _StallHandler(BaseHTTPRequestHandler):
 def stall_server():
     port = _free_port()
     server = ThreadingHTTPServer(("127.0.0.1", port), _StallHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
     thread.start()
     try:
         yield f"http://127.0.0.1:{port}"
     finally:
         server.shutdown()
+        thread.join(timeout=5.0)
+        server.server_close()
 
 
 @pytest.mark.asyncio
@@ -104,7 +108,9 @@ async def test_l1_token_slow_drip_hits_wall_clock_deadline() -> None:
 
     port = _free_port()
     server = ThreadingHTTPServer(("127.0.0.1", port), _SlowHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
     thread.start()
     try:
         started = time.monotonic()
@@ -122,6 +128,8 @@ async def test_l1_token_slow_drip_hits_wall_clock_deadline() -> None:
         assert "timeout" in msg or "timed out" in msg
     finally:
         server.shutdown()
+        thread.join(timeout=5.0)
+        server.server_close()
 
 
 @pytest.mark.asyncio

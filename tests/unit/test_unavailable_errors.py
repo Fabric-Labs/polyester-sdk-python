@@ -45,6 +45,7 @@ TEMPORARY_CODES = [
     (transfer_pb2, "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE"),
     (transfer_pb2, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"),
     (transfer_pb2, "ERROR_CODE_STEP_UP_UNAVAILABLE"),
+    (transfer_pb2, "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE"),
 ]
 # The generic codes a service can still answer after it forwarded a write:
 # outcome unknown on any call. Every other typed code answered unavailable is

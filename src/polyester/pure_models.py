@@ -107,6 +107,7 @@ def polyester_models(
     leaves_qty: _Quantity | None = None
     display_qty: _Quantity | None = None
     hidden_qty: _Quantity | None = None
+    stp_reduced_quantity: _Quantity | None = None
     price: _Price | None = None
     avg_px: _Price | None = None
     created_ts_ns: str = ""
@@ -374,11 +375,8 @@ def polyester_models(
     return None if origin == OrderOrigin() else origin
 
   def _order(data, market=None):
-    """The SDK's ``Order`` of a proto-JSON ``orders.v1.Order``.
-
-    ``market`` is the order's pair (a ``GetSpotConfig`` pair dict or ``polyester.market(pair)``),
-    to bind its prices and quantities to; ``None`` leaves them unbound, as the SDK without
-    its catalogs. An order that names no pair is never bound.
+    """The SDK's ``Order`` of a proto-JSON ``orders.v1.Order``, bound to ``market``, its pair (a
+    ``GetSpotConfig`` pair dict or ``polyester.market(pair)``); ``None``, or no pair, leaves it unbound.
     """
     spec = _bind(data, market, "order")
     symbol = spec.symbol if spec else None
@@ -410,7 +408,6 @@ def polyester_models(
         amount, bool(total.get("isRebate", False)), qty(total.get("qtyScaled", 0), "OrderFeeTotal.qty_scaled")
       )
 
-    # Read in the SDK's order, so a refusal names the same first bad value.
     return Order(
       order_id=_id(data.get("orderId", 0)),
       symbol_id=symbol_id or None,
@@ -425,6 +422,9 @@ def polyester_models(
       leaves_qty=quantity("leavesQtyScaled", "Order.leaves_qty_scaled"),
       display_qty=quantity("displayQtyScaled", "Order.display_qty_scaled"),
       hidden_qty=quantity("hiddenQtyScaled", "Order.hidden_qty_scaled"),
+      stp_reduced_quantity=quantity("stpReducedQuantity", "Order.stp_reduced_quantity")
+      if "stpReducedQuantity" in data
+      else None,
       price=_price(data, "priceTicks", symbol),
       avg_px=_price(data, "avgPriceTicks", symbol),
       created_ts_ns=_ts_ns(data, "createdTsNs"),

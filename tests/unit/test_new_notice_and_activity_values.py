@@ -156,3 +156,30 @@ def test_whitelist_auto_withdraw_and_bridge_deposit_events_read_their_details() 
     )
     assert (bridge.entity_kind, bridge.event_action) == ("bridge_deposits", "enabled")
     assert bridge.details == {"bridgeDeposits": {"chain": {"transactionHash": _TX}}}
+
+
+def test_an_activity_flag_change_keeps_a_false_value_and_leaves_out_an_unknown_one() -> None:
+    # A flag's before and after values are optional: false is shown, and a
+    # value the event does not record is absent.
+    event = subaccount_activity_event_from_proto(
+        sa.ActivityEvent(
+            entity_kind=sa.ACTIVITY_ENTITY_AUTO_WITHDRAW_RULE,
+            event_action=sa.ACTIVITY_ACTION_DISABLED,
+            details=sa.ActivityDetails(
+                auto_withdraw_rule=sa.ActivityAutoWithdrawRuleDetails(
+                    enabled=sa.ActivityBoolChange(**{"from": True, "to": False})
+                )
+            ),
+        )
+    )
+    assert event.details == {"autoWithdrawRule": {"enabled": {"from": True, "to": False}}}
+    created = subaccount_activity_event_from_proto(
+        sa.ActivityEvent(
+            entity_kind=sa.ACTIVITY_ENTITY_WITHDRAW_WHITELIST,
+            event_action=sa.ACTIVITY_ACTION_ADDED,
+            details=sa.ActivityDetails(
+                whitelist=sa.ActivityWhitelistDetails(required=sa.ActivityBoolChange(to=False))
+            ),
+        )
+    )
+    assert created.details == {"whitelist": {"required": {"to": False}}}

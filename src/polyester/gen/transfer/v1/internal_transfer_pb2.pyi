@@ -55,6 +55,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_BATCH_TOO_MANY_SOURCES: _ClassVar[ErrorCode]
     ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED: _ClassVar[ErrorCode]
     ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH: _ClassVar[ErrorCode]
+    ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
 
 class InternalTransferStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -117,6 +119,8 @@ ERROR_CODE_DUST_CONVERSION_FAILED: ErrorCode
 ERROR_CODE_BATCH_TOO_MANY_SOURCES: ErrorCode
 ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED: ErrorCode
 ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH: ErrorCode
+ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE: ErrorCode
+ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
 INTERNAL_TRANSFER_STATUS_UNSPECIFIED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_ACCEPTED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_REJECTED: InternalTransferStatus

@@ -37,6 +37,7 @@ from polyester.realtime.client import AsyncSubscription
 from polyester.realtime.private_orders import (
     PRIVATE_WS_SUBPROTOCOL,
     PrivateOrderStream,
+    private_orders_channel,
     private_ws_url,
 )
 from polyester.services.orders import AsyncOrdersService
@@ -1096,7 +1097,7 @@ async def test_failure_in_a_connection_helper_task_is_supervised_too(
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
 
 
-async def test_cancelled_subscribe_during_recovery_stays_a_cancellation(
+async def test_a_consumer_that_joins_during_recovery_and_leaves_is_gone_before_the_resume(
     server: FakePrivateWsServer, stream: PrivateOrderStream, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sub, first = await open_stream(server, stream)
@@ -1106,11 +1107,10 @@ async def test_cancelled_subscribe_during_recovery_stays_a_cancellation(
     await first.send("s1", 4, unit=pb.Unit(prev_cursor="c1", next_cursor="c2"))
     await expect_internal_failure(sub)
 
-    joining = asyncio.create_task(stream.subscribe(ACCOUNT_B58))
-    await settle()
-    joining.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await joining
+    # Joining a confirmed subscription returns at once, even during recovery.
+    joining = await asyncio.wait_for(stream.subscribe(ACCOUNT_B58), EVENT_TIMEOUT)
+    assert len(stream._subs[CHANNEL].consumers) == 2
+    await joining.aclose()
     assert len(stream._subs[CHANNEL].consumers) == 1
 
     await reconnect(server, "s2")
@@ -1120,6 +1120,36 @@ async def test_cancelled_subscribe_during_recovery_stays_a_cancellation(
         await next_event(sub)
     assert sub.error is None
     assert not sub.is_alive
+
+
+async def test_a_cancelled_subscribe_still_waiting_for_its_confirmation_stays_a_cancellation(
+    server: FakePrivateWsServer, stream: PrivateOrderStream
+) -> None:
+    sub, conn = await open_stream(server, stream)
+    # A new account, while connected: subscribe waits for the server's confirmation.
+    pending = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    request = await conn.expect("subscribe")
+    assert request.account == ACCOUNT_B
+    channel_b = private_orders_channel(ACCOUNT_B)
+    assert not pending.done()
+    assert len(stream._subs[channel_b].consumers) == 1
+
+    pending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+    # Its consumer and its subscription are gone, with no request left for it.
+    assert channel_b not in stream._subs
+    assert not any(p.subscription.channel == channel_b for p in stream._pending.values())
+
+    # The server's late confirmation is unsubscribed, never delivered.
+    await conn.send("s2", subscribed=pb.Subscribed(id=request.id, account=ACCOUNT_B))
+    assert (await conn.expect("unsubscribe")).sub == "s2"
+    assert channel_b not in stream._subs
+    assert "s2" not in stream._by_sub
+    # The other account is untouched.
+    assert list(stream._subs) == [CHANNEL]
+    assert len(stream._subs[CHANNEL].consumers) == 1
+    assert sub.is_alive
 
 
 async def test_close_during_recovery_ends_consumers_without_an_error(
@@ -1396,16 +1426,18 @@ async def test_a_joiner_waiting_through_a_failed_replay_still_gets_the_view(
         return decode_orders(orders, scales=scales, symbols=symbols)
 
     monkeypatch.setattr(private_orders, "private_orders_from_proto", fails_once)
+    # Joining a confirmed subscription returns at once; its join completes on the resume.
+    late = await asyncio.wait_for(joining, EVENT_TIMEOUT)
     await reconnect(server, "s2")
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
     error = await expect_internal_failure(sub)
     assert isinstance(error.__cause__, RuntimeError)
-    assert not joining.done()
+    # The failed replay left the join pending: the joiner heard nothing.
+    assert late._queue.empty()
 
     # A quiet resume: no snapshot from the server, yet the joiner gets the view.
     third, request = await reconnect(server, "s3")
     assert request.cursor == "c1"
-    late = await asyncio.wait_for(joining, EVENT_TIMEOUT)
     await third.send("s3", 1, ready=pb.Ready())
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
     assert isinstance(await next_event(sub), PrivateOrdersReady)

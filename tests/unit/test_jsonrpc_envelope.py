@@ -32,11 +32,17 @@ class _Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def jsonrpc_server():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
     thread.start()
     host, port = server.server_address
-    yield f"http://{host}:{port}"
-    server.shutdown()
+    try:
+        yield f"http://{host}:{port}"
+    finally:
+        server.shutdown()
+        thread.join(timeout=5.0)
+        server.server_close()
 
 
 def _ok(result, *, req_id: int = 1) -> bytes:

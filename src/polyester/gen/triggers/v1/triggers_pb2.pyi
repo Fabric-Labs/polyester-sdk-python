@@ -48,6 +48,7 @@ class TriggerEventType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EVENT_ACTIVATED: _ClassVar[TriggerEventType]
     EVENT_ARMED: _ClassVar[TriggerEventType]
     EVENT_FIRE_REFUSED: _ClassVar[TriggerEventType]
+    EVENT_EXIT_MODIFIED: _ClassVar[TriggerEventType]
 
 class TriggerCancelReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -168,6 +169,7 @@ class TriggerFailureReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TRIGGER_FAILURE_REASON_TRIGGER_STOPPING: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_POV_RATE_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_POV_DURATION_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_MISSING_REASON_CODE: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_INTERNAL_ERROR: _ClassVar[TriggerFailureReason]
 
@@ -207,6 +209,7 @@ EVENT_FAILED: TriggerEventType
 EVENT_ACTIVATED: TriggerEventType
 EVENT_ARMED: TriggerEventType
 EVENT_FIRE_REFUSED: TriggerEventType
+EVENT_EXIT_MODIFIED: TriggerEventType
 TRIGGER_CANCEL_REASON_UNSPECIFIED: TriggerCancelReason
 TRIGGER_CANCEL_REASON_USER_REQUEST: TriggerCancelReason
 TRIGGER_CANCEL_REASON_OCO: TriggerCancelReason
@@ -321,6 +324,7 @@ TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_TRIGGER_STOPPING: TriggerFailureReason
 TRIGGER_FAILURE_REASON_POV_RATE_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_POV_DURATION_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT: TriggerFailureReason
 TRIGGER_FAILURE_REASON_MISSING_REASON_CODE: TriggerFailureReason
 TRIGGER_FAILURE_REASON_INTERNAL_ERROR: TriggerFailureReason
 LADDER_DISTRIBUTION_UNSPECIFIED: LadderDistribution

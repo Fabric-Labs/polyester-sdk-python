@@ -33,6 +33,9 @@ class StatementExportService(Protocol):
     async def list_statement_exports(self, request: ledger_dot_read_dot_v1_dot_statement__export__pb2.ListStatementExportsRequest, ctx: RequestContext) -> ledger_dot_read_dot_v1_dot_statement__export__pb2.ListStatementExportsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def get_statement_history(self, request: ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest, ctx: RequestContext) -> ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class StatementExportServiceASGIApplication(ConnectASGIApplication[StatementExportService]):
     def __init__(self, service: StatementExportService | AsyncGenerator[StatementExportService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
@@ -88,6 +91,16 @@ class StatementExportServiceASGIApplication(ConnectASGIApplication[StatementExpo
                         idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=svc.list_statement_exports,
+                ),
+                "/ledger.read.v1.StatementExportService/GetStatementHistory": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetStatementHistory",
+                        service_name="ledger.read.v1.StatementExportService",
+                        input=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest,
+                        output=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.get_statement_history,
                 ),
             },
             interceptors=interceptors,
@@ -209,6 +222,28 @@ class StatementExportServiceClient(ConnectClient):
             use_get=use_get,
         )
 
+    async def get_statement_history(
+        self,
+        request: ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStatementHistory",
+                service_name="ledger.read.v1.StatementExportService",
+                input=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest,
+                output=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
 
 
 
@@ -223,6 +258,8 @@ class StatementExportServiceSync(Protocol):
     def cancel_statement_export(self, request: ledger_dot_read_dot_v1_dot_statement__export__pb2.CancelStatementExportRequest, ctx: RequestContext) -> ledger_dot_read_dot_v1_dot_statement__export__pb2.CancelStatementExportResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_statement_exports(self, request: ledger_dot_read_dot_v1_dot_statement__export__pb2.ListStatementExportsRequest, ctx: RequestContext) -> ledger_dot_read_dot_v1_dot_statement__export__pb2.ListStatementExportsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_statement_history(self, request: ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest, ctx: RequestContext) -> ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -279,6 +316,16 @@ class StatementExportServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=service.list_statement_exports,
+                ),
+                "/ledger.read.v1.StatementExportService/GetStatementHistory": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetStatementHistory",
+                        service_name="ledger.read.v1.StatementExportService",
+                        input=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest,
+                        output=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.get_statement_history,
                 ),
             },
             interceptors=interceptors,
@@ -393,6 +440,28 @@ class StatementExportServiceClientSync(ConnectClientSync):
                 service_name="ledger.read.v1.StatementExportService",
                 input=ledger_dot_read_dot_v1_dot_statement__export__pb2.ListStatementExportsRequest,
                 output=ledger_dot_read_dot_v1_dot_statement__export__pb2.ListStatementExportsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def get_statement_history(
+        self,
+        request: ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStatementHistory",
+                service_name="ledger.read.v1.StatementExportService",
+                input=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryRequest,
+                output=ledger_dot_read_dot_v1_dot_statement__export__pb2.GetStatementHistoryResponse,
                 idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
             ),
             headers=headers,

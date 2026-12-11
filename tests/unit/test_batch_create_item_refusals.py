@@ -7,8 +7,7 @@ same way, as ``orders.batch_replace`` names an item: one that names a field
 keeps its message and has ``items[i].`` in place of ``order.`` in each
 violation's ``field_path``; one that names no field reads
 ``items[i]: <message>``, with the Go SDK's separator. The item's own class and
-code are kept. A refusal of the whole request names no item; a repeated
-``client_order_id`` names its second item.
+code are kept. A refusal of the whole request names no item.
 """
 
 from __future__ import annotations
@@ -102,12 +101,6 @@ async def _refused(items: list[Any], **kwargs: Any) -> PolyesterValidationError:
             ["items[1].attached_risk.take_profit.trigger_price_ticks"],
         ),
         (
-            {"price": "0"},
-            "price must be positive",
-            "ERROR_CODE_BAD_PRICE",
-            ["items[1].limit_gtc.price_ticks"],
-        ),
-        (
             {"order_type": "market", "price": None, "market_client_ref_price": "-1"},
             "items[1]: market_client_ref_price must be positive",
             "ERROR_CODE_BAD_PRICE",
@@ -156,7 +149,7 @@ class _Refusal(PolyesterValidationError):
 @pytest.mark.asyncio
 async def test_the_item_refusal_keeps_its_class_and_code() -> None:
     own = _Refusal("qty is refused", code="ERROR_CODE_BAD_QTY")
-    with patch("polyester.services.orders.normalize_create_order_request", side_effect=own):
+    with patch("polyester.services.orders.normalize_batch_create_item", side_effect=own):
         refused = await _refused([{**GOOD}])
     assert type(refused) is _Refusal
     assert (str(refused), refused.code, refused.__cause__) == (

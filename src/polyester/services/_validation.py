@@ -8,6 +8,14 @@ from polyester.codecs.contract_limits import contract_uint32_range
 from polyester.codecs.orderbook import exact_int
 from polyester.codecs.scalars import UINT64_MAX, exact_integer
 from polyester.errors import PolyesterValidationError
+from polyester.models import OrderFieldViolation
+
+# The longest time range one history list reads (order history, user trades,
+# transfers and flows), both bounds inclusive: a longer one is refused with
+# TIME_RANGE_TOO_LONG. Without a start, the server reads the 7 days before
+# the end.
+HISTORY_MAX_RANGE_S = 31 * 24 * 60 * 60
+TIME_RANGE_TOO_LONG = "ERROR_CODE_TIME_RANGE_TOO_LONG"
 
 
 @overload
@@ -72,7 +80,11 @@ def validate_time_range(
     Each bound is ``None`` (not sent) or an exact uint64 integer; an explicit
     ``0`` is kept, and an ``end_ts_ns`` of 0 returns an empty page. As the
     contract's ``ordered_time_range`` rule requires, a ``start_ts_ns`` after a
-    non-zero ``end_ts_ns`` is refused before sending.
+    non-zero ``end_ts_ns`` is refused before sending. Both set (and not 0) and
+    more than 31 days apart, the range is refused with
+    ``ERROR_CODE_TIME_RANGE_TOO_LONG`` naming ``start_ts_ns``, as the order
+    read answers it; a bound alone is the server's to resolve against its
+    own clock, and a bound past ``2**63 - 1`` its to refuse first.
     """
     start = (
         None
@@ -87,5 +99,18 @@ def validate_time_range(
     if start is not None and end is not None and end != 0 and start > end:
         raise PolyesterValidationError(
             f"{label} start_ts_ns ({start}) must be <= end_ts_ns ({end}) when both are set"
+        )
+    # A bound past 2**63 - 1 nanoseconds the server refuses first, with its
+    # own code, before it resolves the range.
+    if start and end and max(start, end) < 2**63 and end - start > HISTORY_MAX_RANGE_S * 10**9:
+        detail = "start_ts_ns is more than 31 days before end_ts_ns"
+        raise PolyesterValidationError(
+            f"{label} {detail}; ask for at most 31 days per call",
+            code=TIME_RANGE_TOO_LONG,
+            violations=[
+                OrderFieldViolation(
+                    field_path="start_ts_ns", rule_id="TIME_RANGE_TOO_LONG", message=detail
+                )
+            ],
         )
     return start, end

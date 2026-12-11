@@ -69,7 +69,9 @@ class AsyncChainAnalyticsService(BaseService):
         no record at or before it is ``0``.
         """
         request = analytics_read_pb2.GetZippedAssetSupplyRequest(
-            zipped_asset_id=zipped_asset_id,
+            zipped_asset_id=exact_integer(
+                zipped_asset_id, "zipped_asset_id", min_value=0, max_value=UINT32_MAX
+            ),
             range=_analytics_range(range),
             bucket=bucket,
             start_ts_sec=_ts_sec(start_ts_sec, "start_ts_sec"),
@@ -146,6 +148,8 @@ class AsyncChainAnalyticsService(BaseService):
         """
         if asset_id <= 0:
             raise PolyesterValidationError("asset_id must be positive")
+        if asset_id > UINT32_MAX:
+            raise PolyesterValidationError("asset_id must be at most 2**32 - 1")
         request = analytics_read_pb2.GetUnifiedAssetBalancesRequest(
             asset_id=asset_id,
             range=_analytics_range(range),

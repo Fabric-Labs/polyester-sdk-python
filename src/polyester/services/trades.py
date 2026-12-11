@@ -10,7 +10,7 @@ from polyester.codecs.orders import (
     parse_optional_subaccount_id,
 )
 from polyester.codecs.realtime_decode import decode_user_trade_batch_bytes
-from polyester.codecs.scalars import UINT64_MAX, ascii_int, id_to_int
+from polyester.codecs.scalars import UINT32_MAX, UINT64_MAX, ascii_int, id_to_int
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1.orders_read_connect import OrdersReadServiceClient
 from polyester.gen.orders.v1.orders_read_pb2 import GetUserTradesRequest
@@ -110,9 +110,9 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
                 raise PolyesterValidationError(
                     "trades.list through_generation must be a positive integer"
                 )
-            if through_generation <= 0:
+            if not 0 < through_generation <= UINT32_MAX:
                 raise PolyesterValidationError(
-                    "trades.list through_generation must be a positive integer"
+                    "trades.list through_generation must be a positive integer up to 2**32 - 1"
                 )
         validated_limit = validate_limit(limit, GetUserTradesRequest)
         request = GetUserTradesRequest(limit=validated_limit)

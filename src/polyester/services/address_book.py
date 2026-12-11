@@ -24,7 +24,7 @@ from polyester.codecs.decode.address_book import (
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.realtime_decode import decode_address_book_invalidation_bytes
-from polyester.codecs.scalars import id_to_int
+from polyester.codecs.scalars import UINT64_MAX, exact_integer, id_to_int
 from polyester.gen.auth.v1.address_book_connect import AddressBookServiceClient
 from polyester.gen.auth.v1.address_book_pb2 import (
     CreateAddressBookTagRequest,
@@ -241,7 +241,12 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
         if minimum_view_revision:
-            request.minimum_view_revision = int(minimum_view_revision)
+            request.minimum_view_revision = exact_integer(
+                int(minimum_view_revision),
+                "minimum_view_revision",
+                min_value=0,
+                max_value=UINT64_MAX,
+            )
         return await unary_auth_decoded(
             self._transport,
             AddressBookServiceClient,

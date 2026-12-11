@@ -361,8 +361,10 @@ and any other value raises `PolyesterValidationError` before anything is sent. `
 sends no header, and the server applies 5000. A request that arrives after its window raises the
 retryable `PolyesterTimestampSkewError`; one that waited past it before admission raises
 `PolyesterApiError` with `code` `REQUEST_DEADLINE_EXCEEDED`, also retryable. Both changed nothing,
-and a retry signs again with a fresh timestamp. Realtime token requests always use the default
-window. `polyester.auth.sign_request` and `canonical_signing_string` take the same
+and a retry signs again with a fresh timestamp, which makes it a new request. Neither says anything
+of an earlier attempt: if one has an unknown outcome, reconcile it (read the order back by its
+client order ID) instead of sending the write again, since a create without a client order ID can
+place a second order. Realtime token requests always use the default window. `polyester.auth.sign_request` and `canonical_signing_string` take the same
 `recv_window_ms` for requests you sign yourself; the window's line follows the timestamp line.
 
 Recognized retry-later Connect `resource_exhausted` and REST admission-limit responses raise `PolyesterRateLimitError`. When the
@@ -4273,18 +4275,19 @@ the answer has always raised.
    too.
 10. An authentication answer: a refusal. A timestamp skew is retryable.
 11. Field violations with a recognised code: a refusal, retryable only for
-    `AUTH_TEMPORARILY_UNAVAILABLE`, for `ACCOUNT_REPAIRING` and
-    `REQUEST_DEADLINE_EXCEEDED` from the orders or triggers service, and for
-    `DUST_BUSY` from the internal transfer service.
+    `AUTH_TEMPORARILY_UNAVAILABLE`, for `ACCOUNT_REPAIRING`,
+    `REQUEST_DEADLINE_EXCEEDED` and `REQUEST_TIMESTAMP_AHEAD` from the orders
+    or triggers service, and for `DUST_BUSY` from the internal transfer
+    service.
 12. A code answered ConnectRPC `aborted` or HTTP 409: a refusal, not
     retryable, of any service. Re-read, then decide. The exceptions are the
     steps above and the codes the contract marks retryable: claims
     `CONFLICT` (only answered `aborted` or 409, not `already_exists`), and
-    `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED` and `DUST_BUSY`, each only
-    from its own service.
+    `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`, `REQUEST_TIMESTAMP_AHEAD`
+    and `DUST_BUSY`, each only from its own service.
 13. A recognised code at HTTP 501: not implemented.
-14. Any other code: a refusal. `ACCOUNT_REPAIRING` and
-    `REQUEST_DEADLINE_EXCEEDED` from the orders or triggers service and
+14. Any other code: a refusal. `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`
+    and `REQUEST_TIMESTAMP_AHEAD` from the orders or triggers service and
     `DUST_BUSY` from the internal transfer service stay retryable there; from
     another service they are refusals that are not retryable. A REST 4xx
     other than 401 and 403 whose code has the contract's form is a refusal

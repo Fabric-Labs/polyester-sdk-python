@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Iterable, Mapping, Sequence
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from polyester.catalogs import CatalogManager
@@ -26,7 +26,7 @@ from polyester.codecs.orders import (
 )
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.realtime_decode import decode_trigger_bytes, decode_trigger_event_batch_bytes
-from polyester.codecs.refusal_codes import held_before, validation_order
+from polyester.codecs.refusal_codes import held_before, schema_before_market, validation_order
 from polyester.codecs.scalars import format_id, id_to_int
 from polyester.codecs.triggers import (
     batch_cancel_subaccount_id,
@@ -133,6 +133,36 @@ def _refuse_zero_batch_cancel_subaccount(sub_account_id: object, account: object
     except PolyesterValidationError as exc:
         if exc.code is not None:
             raise
+
+
+# The pair a trigger's request is built with to find the mistakes its request
+# validation refuses when the market lookup fails: the quantity's own market
+# ID when it is bound to one, else any listed ID, and a scale at which the
+# quantity given is exact, so the stand-in refuses nothing of its own.
+_STAND_IN_SYMBOL_ID = 1
+_MAX_STAND_IN_SCALE = 18
+
+
+def _stand_in_symbol_id(qty: object) -> int:
+    """The market ID ``qty`` is bound to, when it is, so the stand-in pair
+    never refuses it as bound to another market."""
+    own = getattr(qty, "symbol_id", None)
+    return own if isinstance(own, int) and not isinstance(own, bool) else _STAND_IN_SYMBOL_ID
+
+
+def _stand_in_scale(qty: object) -> int:
+    """A quantity scale at which ``qty`` is exact: its own when it carries one,
+    else the decimal places it is written with (0 when it is no decimal)."""
+    own = getattr(qty, "scale", None)
+    if isinstance(own, int):
+        return own
+    try:
+        exponent = Decimal(str(qty)).as_tuple().exponent
+    except (InvalidOperation, ValueError):
+        return 0
+    if not isinstance(exponent, int):
+        return 0
+    return min(max(-exponent, 0), _MAX_STAND_IN_SCALE)
 
 
 class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
@@ -450,28 +480,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`` before sending.
         """
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
-        with held_before(held_scope):
-            await self._ensure_catalogs()
-            symbol_id: int | None = None
-            if self._wait_for_catalogs is not None:
-                # The catalogs are loaded: an unknown symbol is refused as unknown,
-                # not for its scale. Without hydration the scale is checked first.
-                symbol_id = resolve_symbol_id(
-                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
-                )
-            scale = resolve_quantity_scale(self._catalogs, symbol, qty)
-            if symbol_id is None:
-                symbol_id = resolve_symbol_id(
-                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
-                )
-        with validation_order(held_scope):
-            request = create_trigger_to_proto(
+
+        def build(pair_id: int, pair_scale: int) -> Any:
+            return create_trigger_to_proto(
                 symbol=symbol,
-                symbol_id=symbol_id,
+                symbol_id=pair_id,
                 trigger_type=trigger_type,
                 trigger_price=trigger_price,
                 side=side,
@@ -498,8 +515,30 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                 ladder_distribution=ladder_distribution,
                 pov_participation_rate_bps=pov_participation_rate_bps,
                 pov_duration_ms=pov_duration_ms,
-                quantity_scale=scale,
+                quantity_scale=pair_scale,
             )
+
+        # A mistake request validation refuses needs no pair: it comes before
+        # the sub-account and the market lookup.
+        with (
+            schema_before_market(lambda: build(_stand_in_symbol_id(qty), _stand_in_scale(qty))),
+            held_before(held_scope),
+        ):
+            await self._ensure_catalogs()
+            symbol_id: int | None = None
+            if self._wait_for_catalogs is not None:
+                # The catalogs are loaded: an unknown symbol is refused as unknown,
+                # not for its scale. Without hydration the scale is checked first.
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
+                )
+            scale = resolve_quantity_scale(self._catalogs, symbol, qty)
+            if symbol_id is None:
+                symbol_id = resolve_symbol_id(
+                    self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create"
+                )
+        with validation_order(held_scope):
+            request = build(symbol_id, scale)
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -607,11 +646,31 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         other characters) raises ``PolyesterValidationError`` before sending.
         """
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
-        with held_before(held_scope):
+
+        def build(pair_id: int, pair_scale: int) -> Any:
+            return create_oco_to_proto(
+                symbol=symbol,
+                symbol_id=pair_id,
+                side=side,
+                qty=qty,
+                take_profit=take_profit,
+                stop_loss=stop_loss,
+                quantity_scale=pair_scale,
+                client_list_id=client_list_id,
+                self_trade_prevention_mode=self_trade_prevention_mode,
+                sub_account_id=scope,
+            )
+
+        # A mistake request validation refuses needs no pair: it comes before
+        # the sub-account and the market lookup.
+        with (
+            schema_before_market(lambda: build(_stand_in_symbol_id(qty), _stand_in_scale(qty))),
+            held_before(held_scope),
+        ):
             await self._ensure_catalogs()
             symbol_id: int | None = None
             if self._wait_for_catalogs is not None:
@@ -626,18 +685,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                     self._catalogs, symbol=symbol, symbol_id=None, label="triggers.create_oco"
                 )
         with validation_order(held_scope):
-            request = create_oco_to_proto(
-                symbol=symbol,
-                symbol_id=symbol_id,
-                side=side,
-                qty=qty,
-                take_profit=take_profit,
-                stop_loss=stop_loss,
-                quantity_scale=scale,
-                client_list_id=client_list_id,
-                self_trade_prevention_mode=self_trade_prevention_mode,
-                sub_account_id=scope,
-            )
+            request = build(symbol_id, scale)
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -883,9 +931,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         # awaited and before the market is checked.
         trigger_id_to_int(trigger_id)
         # The handler authorises the sub-account first, then looks the market
-        # up. The catalogs are awaited either way: a failed load, like a market
-        # they do not list, gives way to a refused sub-account, and request
-        # validation's refusals of a known market still come before it.
+        # up: a market the catalogs do not list gives way to a refused
+        # sub-account, and request validation's refusals of a known market
+        # still come before it. A catalog load that fails is raised as it is.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with held_before(held_scope):
             resolved_symbol_id = await self._optional_control_symbol_id(

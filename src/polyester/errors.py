@@ -1127,7 +1127,7 @@ def is_retryable_error(err: BaseException) -> bool:
       capacity;
     - a code whose own contract status is unavailable, answered ConnectRPC
       ``unavailable`` or HTTP 503 by the orders, triggers, withdraw, internal
-      transfer, ledger or alerts service, such as
+      transfer or ledger service, such as
       ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or
       ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
       ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
@@ -1165,7 +1165,8 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       status: orders ``ERROR_CODE_UPSTREAM_ERROR`` and ``ERROR_CODE_UNAVAILABLE``
       (on trigger calls too); ``ERROR_CODE_INTERNAL_ERROR`` from orders,
       triggers, withdraw, internal transfers and claims; ``SERVICE_UNAVAILABLE``
-      from withdraw, internal transfers, Swap, the assistant and Strategies.
+      from withdraw, internal transfers, Swap, the assistant, Strategies and
+      price alerts.
       It is read before anything else the answer carries, so a rate-limit
       hint, field violations or an HTTP 401, 403 or 501 does not change it.
       Send the same request or idempotency key again, or read the mutation

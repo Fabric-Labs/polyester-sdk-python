@@ -2035,10 +2035,12 @@ trigger's is `"canceled"`); a triggered alert has `triggered_at` and
 `triggered_price`. Pass the same `idempotency_key` when you send a create or
 update again after a lost answer: it applies at most once. Refusals keep the
 contract code: a typed `PRICE_UNAVAILABLE` detail raises a retryable
-`PolyesterServerError` (nothing changed), and so does `SERVICE_UNAVAILABLE`
-answered ConnectRPC `unavailable` or HTTP 503 (retry the same request);
-answered with any other status `SERVICE_UNAVAILABLE` is a
-`PolyesterServerError` whose outcome is unknown, as is a REST problem
+`PolyesterServerError` (nothing changed); `SERVICE_UNAVAILABLE`, which the
+service can answer after its write committed, leaves the outcome unknown
+under every status, ConnectRPC `unavailable` and HTTP 503 included, whichever
+error class it raises: `mutation_outcome_unknown` is true and
+`is_retryable_error` false (send it again only with the same
+`idempotency_key`, or read the alerts back), as for a REST problem
 `PRICE_UNAVAILABLE` at 503;
 `REVISION_CONFLICT` means the alert changed since you
 read it (read it again); `IDEMPOTENCY_CONFLICT` means the key was used for
@@ -4227,8 +4229,8 @@ the answer has always raised.
 3. The generic codes a service can answer after it forwarded a write, from
    that service: orders `UNAVAILABLE`, `UPSTREAM_ERROR` and `INTERNAL_ERROR` (on
    trigger calls too); withdrawal and internal transfer `SERVICE_UNAVAILABLE`
-   and `INTERNAL_ERROR`; claims `INTERNAL_ERROR`; and Swap, assistant and
-   Strategies `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
+   and `INTERNAL_ERROR`; claims `INTERNAL_ERROR`; and Swap, assistant,
+   Strategies and price alert `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
    code and HTTP status, never retryable: send the write again only with the
    same request or idempotency key, or read it back first. A read wrote
    nothing, so retrying a read is safe. Another service's code of the same
@@ -4256,7 +4258,7 @@ the answer has always raised.
    kept).
 9. A code whose own contract status is unavailable, answered ConnectRPC
    `unavailable` or HTTP 503 by the orders, triggers, withdrawal, internal
-   transfer, ledger or price alert service, means the request changed nothing
+   transfer or ledger service, means the request changed nothing
    and may succeed later: retryable. These are the orders codes
    `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE`,
    `RATE_LIMIT_POLICY_UNAVAILABLE`, `PAIR_BACKLOGGED`, `SETTLEMENT_BACKLOGGED`,
@@ -4269,8 +4271,7 @@ the answer has always raised.
    `FEE_UNAVAILABLE`, `STEP_UP_UNAVAILABLE` and `SUPPLY_UNAVAILABLE`; the
    internal transfer codes `ACCOUNT_SHARD_UNAVAILABLE`,
    `CAPITAL_VIEW_UNAVAILABLE` and `STEP_UP_UNAVAILABLE`; ledger
-   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`; and price alert
-   `SERVICE_UNAVAILABLE`. Any other code answered unavailable or 503 proves no
+   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`. Any other code answered unavailable or 503 proves no
    refusal: outcome unknown (a price alert's other refusals and
    authentication codes keep their own reading). That includes the market
    overview, Swap and Quick Swap codes, whose status the contract's code

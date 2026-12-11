@@ -182,6 +182,8 @@ GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
     "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    # The price alert service can answer it after its write committed.
+    "alerts.v1": frozenset({"SERVICE_UNAVAILABLE"}),
 }
 
 # The codes whose own contract status is unavailable (HTTP 503), without
@@ -221,9 +223,9 @@ UNAVAILABLE_STATUS_CODES = frozenset(
 # The services whose code, answered with its own unavailable status, is a
 # refusal that changed nothing: those whose codes the contract's code table
 # gives a status (orders and triggers, withdraw, internal transfers,
-# ledger, and market data's REST-only price band codes), and alerts.
+# ledger, and market data's REST-only price band codes).
 UNAVAILABLE_REFUSAL_SERVICES = frozenset(
-    {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "alerts.v1", "marketdata.v1"}
+    {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "marketdata.v1"}
 )
 
 # Refusals that changed nothing and may be retried, read so only from the

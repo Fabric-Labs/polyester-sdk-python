@@ -102,10 +102,11 @@ class AsyncAlertsService(BaseService):
     :class:`~polyester.types.money.Price`. Refusals carry the
     ``alerts.v1.ErrorCode`` name as ``code``. ``PRICE_UNAVAILABLE`` raises a
     retryable :class:`~polyester.errors.PolyesterServerError`: nothing
-    changed. ``SERVICE_UNAVAILABLE`` raises a ``PolyesterServerError`` whose
-    outcome is unknown for a create, update or cancel
-    (:func:`~polyester.errors.mutation_outcome_unknown`): send a create or
-    update again with the same ``idempotency_key``, cancel again (it is
+    changed. ``SERVICE_UNAVAILABLE`` leaves the outcome of a create, update
+    or cancel unknown under every status: whichever error class it raises,
+    :func:`~polyester.errors.mutation_outcome_unknown` is true and
+    :func:`~polyester.errors.is_retryable_error` false. Send a create or
+    update again only with the same ``idempotency_key``, cancel again (it is
     idempotent), or read the alerts back. ``REVISION_CONFLICT``
     means the alert changed since you read it (read it again);
     ``IDEMPOTENCY_CONFLICT`` means the key was used for another request (the

@@ -96,14 +96,16 @@ class AckResponse(_message.Message):
     def __init__(self, create_order: _Optional[_Union[_orders_pb2.CreateOrderResponse, _Mapping]] = ..., cancel_order: _Optional[_Union[_orders_pb2.CancelOrderResponse, _Mapping]] = ..., modify_order: _Optional[_Union[_orders_pb2.ModifyOrderResponse, _Mapping]] = ..., cancel_all_orders: _Optional[_Union[_orders_pb2.CancelAllOrdersResponse, _Mapping]] = ..., batch_create_orders: _Optional[_Union[_orders_pb2.BatchCreateOrdersResponse, _Mapping]] = ..., batch_replace_orders: _Optional[_Union[_orders_pb2.BatchReplaceOrdersResponse, _Mapping]] = ..., batch_cancel_orders: _Optional[_Union[_orders_pb2.BatchCancelOrdersResponse, _Mapping]] = ..., cancel_all_after: _Optional[_Union[_orders_pb2.CancelAllAfterResponse, _Mapping]] = ..., create_oco: _Optional[_Union[_triggers_pb2.CreateOcoResponse, _Mapping]] = ..., cancel_oco: _Optional[_Union[_triggers_pb2.CancelOcoResponse, _Mapping]] = ...) -> None: ...
 
 class CommandReject(_message.Message):
-    __slots__ = ("code", "detail", "error")
+    __slots__ = ("code", "detail", "error", "ts_ns")
     CODE_FIELD_NUMBER: _ClassVar[int]
     DETAIL_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
+    TS_NS_FIELD_NUMBER: _ClassVar[int]
     code: str
     detail: str
     error: _orders_pb2.ErrorDetail
-    def __init__(self, code: _Optional[str] = ..., detail: _Optional[str] = ..., error: _Optional[_Union[_orders_pb2.ErrorDetail, _Mapping]] = ...) -> None: ...
+    ts_ns: int
+    def __init__(self, code: _Optional[str] = ..., detail: _Optional[str] = ..., error: _Optional[_Union[_orders_pb2.ErrorDetail, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
 
 class OverloadResponse(_message.Message):
     __slots__ = ("code", "detail")

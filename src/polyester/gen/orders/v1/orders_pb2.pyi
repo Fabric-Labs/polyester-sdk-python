@@ -280,6 +280,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH: _ClassVar[ErrorCode]
     ERROR_CODE_INTEGRATOR_FEE_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED: _ClassVar[ErrorCode]
+    ERROR_CODE_REQUEST_TIMESTAMP_AHEAD: _ClassVar[ErrorCode]
     ERROR_CODE_LEG_CHILD_LIMIT: _ClassVar[ErrorCode]
     ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY: _ClassVar[ErrorCode]
 
@@ -566,6 +567,7 @@ ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH: ErrorCode
 ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH: ErrorCode
 ERROR_CODE_INTEGRATOR_FEE_INVALID: ErrorCode
 ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED: ErrorCode
+ERROR_CODE_REQUEST_TIMESTAMP_AHEAD: ErrorCode
 ERROR_CODE_LEG_CHILD_LIMIT: ErrorCode
 ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY: ErrorCode
 TRIGGER_PRICE_SOURCE_UNSPECIFIED: TriggerPriceSource
@@ -781,7 +783,7 @@ class FieldViolation(_message.Message):
     def __init__(self, field_path: _Optional[str] = ..., rule_id: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "violations", "rate_limit", "existing_order_id", "cause_code", "level_index", "price_band_limit_ticks")
+    __slots__ = ("code", "violations", "rate_limit", "existing_order_id", "cause_code", "level_index", "price_band_limit_ticks", "deadline_horizon")
     CODE_FIELD_NUMBER: _ClassVar[int]
     VIOLATIONS_FIELD_NUMBER: _ClassVar[int]
     RATE_LIMIT_FIELD_NUMBER: _ClassVar[int]
@@ -789,6 +791,7 @@ class ErrorDetail(_message.Message):
     CAUSE_CODE_FIELD_NUMBER: _ClassVar[int]
     LEVEL_INDEX_FIELD_NUMBER: _ClassVar[int]
     PRICE_BAND_LIMIT_TICKS_FIELD_NUMBER: _ClassVar[int]
+    DEADLINE_HORIZON_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     violations: _containers.RepeatedCompositeFieldContainer[FieldViolation]
     rate_limit: _types_pb2.RateLimitDetail
@@ -796,7 +799,18 @@ class ErrorDetail(_message.Message):
     cause_code: ErrorCode
     level_index: int
     price_band_limit_ticks: int
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., violations: _Optional[_Iterable[_Union[FieldViolation, _Mapping]]] = ..., rate_limit: _Optional[_Union[_types_pb2.RateLimitDetail, _Mapping]] = ..., existing_order_id: _Optional[int] = ..., cause_code: _Optional[_Union[ErrorCode, str]] = ..., level_index: _Optional[int] = ..., price_band_limit_ticks: _Optional[int] = ...) -> None: ...
+    deadline_horizon: DeadlineHorizon
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., violations: _Optional[_Iterable[_Union[FieldViolation, _Mapping]]] = ..., rate_limit: _Optional[_Union[_types_pb2.RateLimitDetail, _Mapping]] = ..., existing_order_id: _Optional[int] = ..., cause_code: _Optional[_Union[ErrorCode, str]] = ..., level_index: _Optional[int] = ..., price_band_limit_ticks: _Optional[int] = ..., deadline_horizon: _Optional[_Union[DeadlineHorizon, _Mapping]] = ...) -> None: ...
+
+class DeadlineHorizon(_message.Message):
+    __slots__ = ("server_time_ms", "deadline_ms", "max_deadline_ahead_ms")
+    SERVER_TIME_MS_FIELD_NUMBER: _ClassVar[int]
+    DEADLINE_MS_FIELD_NUMBER: _ClassVar[int]
+    MAX_DEADLINE_AHEAD_MS_FIELD_NUMBER: _ClassVar[int]
+    server_time_ms: int
+    deadline_ms: int
+    max_deadline_ahead_ms: int
+    def __init__(self, server_time_ms: _Optional[int] = ..., deadline_ms: _Optional[int] = ..., max_deadline_ahead_ms: _Optional[int] = ...) -> None: ...
 
 class RiskMarketIoc(_message.Message):
     __slots__ = ()

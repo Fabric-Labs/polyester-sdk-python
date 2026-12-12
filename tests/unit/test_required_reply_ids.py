@@ -613,6 +613,27 @@ READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int | str, int | str]] = {
 }
 
 
+# A trigger ID is a uint64: zero is no ID whether JSON carries it as the
+# number 0 or the string "0", checked before the number is converted.
+JSON_TRIGGER_ID_DECODERS: dict[str, Callable[[Any], Any]] = {
+    "ListTriggers": lambda v: decode_triggers_list({"triggers": [{"triggerId": v}]}),
+    "TriggerMutation": lambda v: decode_trigger_mutation(
+        {"triggerId": v, "status": "STATUS_CANCELED"}
+    ),
+    "ListTriggerEvents": lambda v: decode_trigger_events_list({"events": [{"triggerId": v}]}),
+}
+
+
+@pytest.mark.parametrize("zero", [0, "0"], ids=["number", "string"])
+@pytest.mark.parametrize("operation", sorted(JSON_TRIGGER_ID_DECODERS))
+def test_a_json_trigger_id_of_zero_is_refused(operation: str, zero: Any) -> None:
+    decode = JSON_TRIGGER_ID_DECODERS[operation]
+    with pytest.raises(PolyesterResponseContractError, match=f"{operation}: missing trigger_id"):
+        decode(zero)
+    decode(7)
+    decode(format_id(7))
+
+
 @pytest.mark.parametrize("name", sorted(READ_REPLIES))
 def test_read_reply_without_required_id_is_refused(name: str) -> None:
     decode, missing, _real = READ_REPLIES[name]

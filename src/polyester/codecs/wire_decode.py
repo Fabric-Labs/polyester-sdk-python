@@ -161,6 +161,18 @@ def _require_json_id(operation: str, field: str, value: str) -> None:
     require_id(operation, field, "" if value.strip() in ("", "0") else value)
 
 
+def _require_json_uint64_id(operation: str, field: str, raw: Any) -> None:
+    """``require_id`` for a uint64 ID as JSON carries it, read before it is
+    converted (``_id_str`` turns the number 0 into the base58 ``"1"``):
+    absent, the number 0 and the string ``"0"`` are all zero, which the
+    binary path refuses."""
+    if isinstance(raw, str):
+        zero = raw.strip() in ("", "0")
+    else:
+        zero = raw is None or isinstance(raw, bool) or raw == 0
+    require_id(operation, field, "" if zero else _id_str(raw))
+
+
 def decode_order(
     data: dict[str, Any],
     *,
@@ -868,13 +880,12 @@ def decode_trigger(data: dict[str, Any]) -> Trigger:
 
 
 def decode_triggers_list(data: dict[str, Any]) -> TriggersList:
-    triggers = [
-        decode_trigger(item)
-        for item in _field(data, "triggers", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    for trigger in triggers:
-        _require_json_id("ListTriggers", "trigger_id", trigger.trigger_id)
+    items = [item for item in _field(data, "triggers", default=[]) or [] if isinstance(item, dict)]
+    for item in items:
+        _require_json_uint64_id(
+            "ListTriggers", "trigger_id", _field(item, "triggerId", "trigger_id")
+        )
+    triggers = [decode_trigger(item) for item in items]
     return TriggersList(
         triggers=triggers,
         total=int(_field(data, "total", default=0) or 0),
@@ -883,10 +894,10 @@ def decode_triggers_list(data: dict[str, Any]) -> TriggersList:
 
 
 def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
-    trigger_id = _id_str(_field(data, "triggerId", "trigger_id"))
-    _require_json_id("TriggerMutation", "trigger_id", trigger_id)
+    raw_id = _field(data, "triggerId", "trigger_id")
+    _require_json_uint64_id("TriggerMutation", "trigger_id", raw_id)
     return TriggerMutationResult(
-        trigger_id=trigger_id,
+        trigger_id=_id_str(raw_id),
         status=_enum_name(_field(data, "status")).lower(),
     )
 
@@ -1037,13 +1048,12 @@ def decode_trigger_event(data: dict[str, Any]) -> TriggerEvent:
 
 
 def decode_trigger_events_list(data: dict[str, Any]) -> TriggerEventsList:
-    events = [
-        decode_trigger_event(item)
-        for item in _field(data, "events", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    for event in events:
-        _require_json_id("ListTriggerEvents", "trigger_id", event.trigger_id)
+    items = [item for item in _field(data, "events", default=[]) or [] if isinstance(item, dict)]
+    for item in items:
+        _require_json_uint64_id(
+            "ListTriggerEvents", "trigger_id", _field(item, "triggerId", "trigger_id")
+        )
+    events = [decode_trigger_event(item) for item in items]
     return TriggerEventsList(
         events=events,
         next_page_token=str(_field(data, "nextPageToken", "next_page_token", default="") or ""),

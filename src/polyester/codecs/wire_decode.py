@@ -23,7 +23,7 @@ from polyester.codecs.decode.lifecycle import (
     flow_summary_from_proto,
 )
 from polyester.codecs.decode.market_data import _decode_price_field, _decode_volume_field
-from polyester.codecs.scalars import format_id
+from polyester.codecs.scalars import TRANSFER_REF_PREFIX, format_id, parse_transfer_ref
 from polyester.errors import PolyesterResponseContractError, PolyesterTransportError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.ledger.v1 import catalog_pb2
@@ -905,8 +905,10 @@ def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
 def _decode_transfer_side(data: Any) -> TransferSide | None:
     if not isinstance(data, dict):
         return None
-    kind = str(_field(data, "kind", default="") or "")
-    account_id = str(_field(data, "accountId", "account_id", default="") or "")
+    kind = str(_field(data, "kind", default="") or "").lower()
+    if kind in ("unspecified", "transfer_side_kind_unspecified"):
+        kind = ""
+    account_id = str(_field(data, "accountId", "account_id", default="") or "").removeprefix("acc_")
     address = str(_field(data, "address", default="") or "")
     raw_chain = _field(data, "chainId", "chain_id")
     chain_id = int(raw_chain) if raw_chain not in (None, "") else None
@@ -926,29 +928,98 @@ def _transfer_code(value: Any) -> int:
         return 0
     if isinstance(value, int):
         return value
-    text = str(value).strip()
+    text = str(value).strip().removeprefix("xfer_code:")
     if not text:
         return 0
     if text.isdigit():
         return int(text)
+    if text.lower() in _REST_TRANSFER_CODES:
+        return _REST_TRANSFER_CODES[text.lower()]
     try:
         return int(catalog_pb2.TransferCode.Value(text.upper()))
     except ValueError:
         return 0
 
 
+_LEDGER_DECIMAL = re.compile(r"([0-9]+)(?:\.([0-9]{1,18}))?")
+
+# Transfer codes the REST view names from the ledger catalog that
+# ledger.v1.TransferCode does not.
+_REST_TRANSFER_CODES = {
+    "referral_share": 1043,
+    "settlement_refusal_fence": 1071,
+    "settlement_owner_fence": 1076,
+    "internal_batch_fence": 1079,
+}
+
+
+def _ledger_e18(value: Any) -> str | None:
+    """An exact amount at the 18-decimal ledger scale, as the binary row's
+    U128 reads: from a REST decimal in whole units (``"0.5"``) or a U128
+    object. None when absent."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, dict):
+        return _u128_str(value)
+    # Split, never through a Decimal context, which would round past its
+    # precision (28 digits by default).
+    match = _LEDGER_DECIMAL.fullmatch(str(value))
+    if match is None:
+        raise PolyesterResponseContractError(
+            "ListTransfers", f"amount {value!r} is not a ledger amount of at most 18 decimals"
+        )
+    whole, fraction = match.group(1), match.group(2) or ""
+    return str(int(whole) * 10**18 + int(fraction.ljust(18, "0")))
+
+
+def _transfer_id(value: Any) -> str:
+    """The transfer ID as the binary row carries it (decimal), from the REST
+    view's ``xfr_<base58>`` or the decimal itself."""
+    text = str(value or "")
+    if text.startswith(TRANSFER_REF_PREFIX):
+        return parse_transfer_ref(text)
+    return text
+
+
+def _account_code(value: Any) -> int:
+    """A ``ledger.v1.AccountCode`` number from its number, its REST name
+    (``funding``) or the REST view's ``acct_code:<number>``."""
+    if value is None or isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    text = str(value).strip().removeprefix("acct_code:")
+    if text.isdigit():
+        return int(text)
+    try:
+        return int(catalog_pb2.AccountCode.Value(text.upper()))
+    except ValueError:
+        return 0
+
+
 def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
+    """Decode a transfer row as ``GET /v1/transfers`` answers it, exactly as
+    ``ledger_transfer_from_proto`` decodes the binary row. The REST view
+    names the asset by symbol (``asset``), which carries no asset ID, so
+    ``asset_id`` is read only from ``assetId``. Earlier names (``txId``,
+    ``accountCode``, a U128 ``amount``) are read too."""
+    link_id = _field(data, "linkId", "link_id")
     return LedgerTransfer(
         asset_id=int(_field(data, "assetId", "asset_id", default=0) or 0),
-        amount=_u128_str(_field(data, "amount")),
+        amount=_ledger_e18(_field(data, "amount", "amountE18", "amount_e18")) or "0",
         transfer_type=_transfer_code(_field(data, "transferCode", "transfer_code", "type")),
-        account_code=int(_field(data, "accountCode", "account_code", default=0) or 0),
-        timestamp=int(_field(data, "timestamp", default=0) or 0),
+        account_code=_account_code(_field(data, "account", "accountCode", "account_code")),
+        timestamp=int(_field(data, "timestamp", "tsUs", "ts_us", default=0) or 0),
         pending=bool(_field(data, "pending", default=False)),
-        tx_id=str(_field(data, "txId", "tx_id", default="") or ""),
+        tx_id=str(_field(data, "flowId", "flow_id", "txId", "tx_id", default="") or ""),
         is_debit=bool(_field(data, "isDebit", "is_debit", default=False)),
         source=_decode_transfer_side(_field(data, "source")),
         destination=_decode_transfer_side(_field(data, "destination")),
+        transfer_id=_transfer_id(_field(data, "transferId", "transfer_id", default="")),
+        balance_after=_ledger_e18(
+            _field(data, "balanceAfter", "balanceAfterE18", "balance_after_e18")
+        ),
+        link_id=str(link_id) if link_id not in (None, "", 0, "0") else "",
         ts_ns=int(_field(data, "tsNs", "ts_ns", default=0) or 0),
     )
 

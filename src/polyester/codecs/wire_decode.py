@@ -13,6 +13,7 @@ from polyester.codecs.decode.lifecycle import (
     FLOW_ENUM_LABELS,
     flow_summary_from_proto,
 )
+from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.codecs.scalars import TRANSFER_REF_PREFIX, format_id, parse_transfer_ref
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
@@ -676,19 +677,14 @@ def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
 
 
 def _transfer_account_id(value: Any) -> str:
-    """A transfer side's account as the binary row's public ID (base58): from
-    the REST view's ``acc_<base58>``, or from the account number, sent as a
-    number or a decimal string."""
-    if value is None or isinstance(value, bool) or value == "":
-        return ""
-    if isinstance(value, int):
-        return format_id(value)
-    text = str(value)
-    if text.startswith("acc_"):
-        return text.removeprefix("acc_")
-    if text.isascii() and text.isdigit():
-        return format_id(int(text))
-    return text
+    """A transfer side's account as the binary row's public ID (base58). A
+    JSON number is the account number. Text is the REST view's
+    ``acc_<base58>``, without its prefix, or else kept as given: an all-digit
+    string such as ``"23"`` is also a bare public ID, never read as a
+    number."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return format_uint64_id(value)
+    return str(value or "").removeprefix("acc_")
 
 
 def _decode_transfer_side(data: Any) -> TransferSide | None:

@@ -266,18 +266,31 @@ def test_a_market_overview_keeps_its_price_band_and_base_volume() -> None:
     assert market.symbol == SYMBOL
 
 
-@pytest.mark.parametrize(
-    "account_id", [12345, "12345", "acc_" + format_id(12345)], ids=["number", "decimal", "rest"]
-)
-def test_a_transfer_side_reads_its_account_as_the_public_id(account_id: Any) -> None:
+def _transfer_source(account_id: Any) -> Any:
     transfer = wire_decode.decode_ledger_transfer(
         {"transferId": "9", "source": {"kind": "FUNDING_ACCOUNT", "accountId": account_id}}
     )
+    return transfer.source
+
+
+@pytest.mark.parametrize("account_id", [23, "acc_" + format_id(23)], ids=["number", "rest"])
+def test_a_transfer_side_reads_its_account_as_the_public_id(account_id: Any) -> None:
     binary = transfers_decode.transfer_side_from_proto(
-        ledger_read_pb2.TransferSide(kind=ledger_read_pb2.FUNDING_ACCOUNT, account_id=12345)
+        ledger_read_pb2.TransferSide(kind=ledger_read_pb2.FUNDING_ACCOUNT, account_id=23)
     )
-    assert transfer.source == binary
-    assert transfer.source is not None and transfer.source.account_id == format_id(12345)
+    source = _transfer_source(account_id)
+    assert source == binary
+    assert source is not None and source.account_id == format_id(23) == "Q"
+
+
+def test_a_transfer_side_keeps_an_all_digit_account_string_as_given() -> None:
+    # "23" is the bare public ID of account 60, never the account number 23.
+    assert format_id(60) == "23"
+    source = _transfer_source("23")
+    assert source is not None and source.account_id == "23"
+    assert source == transfers_decode.transfer_side_from_proto(
+        ledger_read_pb2.TransferSide(kind=ledger_read_pb2.FUNDING_ACCOUNT, account_id=60)
+    )
 
 
 def test_a_parse_error_is_the_contract_error_naming_the_operation() -> None:

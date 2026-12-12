@@ -135,6 +135,7 @@ def test_equity_history_from_proto_portfolio_account() -> None:
         quote_asset="USDT",
         points=2,
         series=[named, remaining],
+        btc_prices_q=[1, 2],
     )
     result = equity_history_from_proto(msg)
     assert result.series[0].portfolio_account_id == format_uint64_id(42)

@@ -39,7 +39,9 @@ def test_transfer_token_is_opaque(token, json_wire):
     assert decode_transfers_list(MessageToDict(raw)).next_page_token == token
 
 
-@pytest.mark.parametrize("prices", [[60000000000001, 61000000000009], []])
+# One price per point; a history without them is refused
+# (test_proto_decode_balances).
+@pytest.mark.parametrize("prices", [[60000000000001, 61000000000009]])
 @pytest.mark.parametrize("json_wire", [False, True])
 def test_equity_btc_prices_preserved(prices, json_wire):
     raw = ledger.GetEquityHistorySeriesResponse(

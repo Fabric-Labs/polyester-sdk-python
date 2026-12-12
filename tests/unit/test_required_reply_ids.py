@@ -65,7 +65,6 @@ from polyester.codecs.wire_decode import (
     decode_api_keys_list,
     decode_internal_transfer_result,
     decode_lifecycle_flows_list,
-    decode_transfers_list,
     decode_trigger_events_list,
     decode_trigger_mutation,
     decode_triggers_list,
@@ -597,11 +596,6 @@ READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int | str, int | str]] = {
         lambda v: decode_trigger_events_list({"events": [{"triggerId": v}]}),
         "",
         "7",
-    ),
-    "ListTransfers transfer_id (JSON)": (
-        lambda v: decode_transfers_list({"transfers": [{"transferId": v}]}),
-        "",
-        "tr-1",
     ),
     "ListApiKeys key_id (JSON)": (
         lambda v: decode_api_keys_list({"apiKeys": [{"keyId": v}]}),

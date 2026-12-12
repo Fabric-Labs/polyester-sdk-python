@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import msgspec
 from google.protobuf.message import Message
 
-from polyester.codecs.decode.balances import ledger_amount
+from polyester.codecs.decode.balances import (
+    ledger_amount,
+    require_equity_values_per_point,
+    require_history_window,
+)
+from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.invariants import (
     qty_scaled_from_response,
     ts_ns_string_from_response,
@@ -148,6 +153,12 @@ def _id_str(value: Any) -> str:
         return format_id(int(value))
     except (TypeError, ValueError):
         return str(value)
+
+
+def _require_json_id(operation: str, field: str, value: str) -> None:
+    """``require_id`` for an ID read from JSON, where a uint64 ID's absent
+    value can also arrive as ``"0"``."""
+    require_id(operation, field, "" if value.strip() in ("", "0") else value)
 
 
 def decode_order(
@@ -742,6 +753,8 @@ def decode_lifecycle_flows_list(data: dict[str, Any]) -> LifecycleFlowsList:
         for item in _field(data, "flows", default=[]) or []
         if isinstance(item, dict)
     ]
+    for flow in flows:
+        _require_json_id("ListFlows", "flow_id", flow.intent_id)
     return LifecycleFlowsList(
         flows=flows,
         next_page_token=str(_field(data, "nextPageToken", "next_page_token", default="") or ""),
@@ -860,6 +873,8 @@ def decode_triggers_list(data: dict[str, Any]) -> TriggersList:
         for item in _field(data, "triggers", default=[]) or []
         if isinstance(item, dict)
     ]
+    for trigger in triggers:
+        _require_json_id("ListTriggers", "trigger_id", trigger.trigger_id)
     return TriggersList(
         triggers=triggers,
         total=int(_field(data, "total", default=0) or 0),
@@ -868,8 +883,10 @@ def decode_triggers_list(data: dict[str, Any]) -> TriggersList:
 
 
 def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
+    trigger_id = _id_str(_field(data, "triggerId", "trigger_id"))
+    _require_json_id("TriggerMutation", "trigger_id", trigger_id)
     return TriggerMutationResult(
-        trigger_id=_id_str(_field(data, "triggerId", "trigger_id")),
+        trigger_id=trigger_id,
         status=_enum_name(_field(data, "status")).lower(),
     )
 
@@ -945,9 +962,15 @@ def decode_internal_transfer_result(data: dict[str, Any]) -> InternalTransferRes
         data, "quantityScaled", "quantity_scaled", "qtyScaled", "qty_scaled", default=0
     )
     scaled = int(qty_raw or 0)
+    request_id = str(_field(data, "requestId", "request_id", default="") or "")
+    transfer_id = str(_field(data, "transferId", "transfer_id", default="") or "")
+    if not request_id.strip() or not transfer_id.strip():
+        raise PolyesterResponseContractError(
+            "CreateInternalTransfer", "missing request_id or transfer_id"
+        )
     return InternalTransferResult(
-        request_id=str(_field(data, "requestId", "request_id", default="") or ""),
-        transfer_id=str(_field(data, "transferId", "transfer_id", default="") or ""),
+        request_id=request_id,
+        transfer_id=transfer_id,
         asset_id=asset_id,
         asset_code=str(_field(data, "assetCode", "asset_code", default="") or ""),
         quantity=AssetAmount.from_scaled(scaled, domain=QuantityDomain.ASSET, asset_id=asset_id)
@@ -957,10 +980,15 @@ def decode_internal_transfer_result(data: dict[str, Any]) -> InternalTransferRes
     )
 
 
-def decode_deposit_address(data: dict[str, Any]) -> DepositAddress:
+def decode_deposit_address(
+    data: dict[str, Any], operation: str = "ListDepositAddresses"
+) -> DepositAddress:
+    address = str(_field(data, "depositAddress", "deposit_address", default="") or "")
+    if not address.strip():
+        raise PolyesterTransportError(f"invalid {operation} response: empty deposit address")
     return DepositAddress(
         chain_id=int(_field(data, "chainId", "chain_id", default=0) or 0),
-        deposit_address=str(_field(data, "depositAddress", "deposit_address", default="") or ""),
+        deposit_address=address,
     )
 
 
@@ -1014,6 +1042,8 @@ def decode_trigger_events_list(data: dict[str, Any]) -> TriggerEventsList:
         for item in _field(data, "events", default=[]) or []
         if isinstance(item, dict)
     ]
+    for event in events:
+        _require_json_id("ListTriggerEvents", "trigger_id", event.trigger_id)
     return TriggerEventsList(
         events=events,
         next_page_token=str(_field(data, "nextPageToken", "next_page_token", default="") or ""),
@@ -1069,6 +1099,9 @@ def decode_balance_history(data: dict[str, Any]) -> BalanceHistory:
         for item in _field(data, "series", default=[]) or []
         if isinstance(item, dict)
     ]
+    start_ts_sec = int(_field(data, "startTsSec", "start_ts_sec", default=0) or 0)
+    end_ts_sec = int(_field(data, "endTsSec", "end_ts_sec", default=0) or 0)
+    require_history_window("GetBalanceHistory", start_ts_sec, end_ts_sec)
     points = int(_field(data, "points", default=0) or 0)
     for item in series:
         if len(item.balance) != points:
@@ -1080,8 +1113,8 @@ def decode_balance_history(data: dict[str, Any]) -> BalanceHistory:
     return BalanceHistory(
         range=_balance_range_label(_field(data, "range")),
         bucket=str(_field(data, "bucket", default="") or ""),
-        start_ts_sec=int(_field(data, "startTsSec", "start_ts_sec", default=0) or 0),
-        end_ts_sec=int(_field(data, "endTsSec", "end_ts_sec", default=0) or 0),
+        start_ts_sec=start_ts_sec,
+        end_ts_sec=end_ts_sec,
         points=points,
         series=series,
     )
@@ -1126,15 +1159,21 @@ def decode_equity_history(data: dict[str, Any]) -> EquityHistory:
         for item in _field(data, "series", default=[]) or []
         if isinstance(item, dict)
     ]
+    start_ts_sec = int(_field(data, "startTsSec", "start_ts_sec", default=0) or 0)
+    end_ts_sec = int(_field(data, "endTsSec", "end_ts_sec", default=0) or 0)
+    require_history_window("GetEquityHistorySeries", start_ts_sec, end_ts_sec)
+    points = int(_field(data, "points", default=0) or 0)
+    btc_prices_q = [int(v) for v in _field(data, "btcPricesQ", "btc_prices_q", default=[]) or []]
+    require_equity_values_per_point(series, btc_prices_q, points)
     return EquityHistory(
         range=_balance_range_label(_field(data, "range")),
         bucket=str(_field(data, "bucket", default="") or ""),
-        start_ts_sec=int(_field(data, "startTsSec", "start_ts_sec", default=0) or 0),
-        end_ts_sec=int(_field(data, "endTsSec", "end_ts_sec", default=0) or 0),
+        start_ts_sec=start_ts_sec,
+        end_ts_sec=end_ts_sec,
         quote_asset=str(_field(data, "quoteAsset", "quote_asset", default="") or ""),
-        points=int(_field(data, "points", default=0) or 0),
+        points=points,
         series=series,
-        btc_prices_q=[int(v) for v in _field(data, "btcPricesQ", "btc_prices_q", default=[]) or []],
+        btc_prices_q=btc_prices_q,
     )
 
 
@@ -1184,6 +1223,8 @@ def decode_api_keys_list(data: dict[str, Any]) -> ApiKeysList:
         for item in _field(data, "apiKeys", "api_keys", default=[]) or []
         if isinstance(item, dict)
     ]
+    for key in keys:
+        _require_json_id("ListApiKeys", "key_id", key.key_id)
     return ApiKeysList(api_keys=keys)
 
 

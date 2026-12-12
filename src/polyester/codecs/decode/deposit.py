@@ -6,7 +6,11 @@ from polyester.gen.chain.deposit.v1 import deposit_pb2
 from polyester.models import DepositAddress, DepositAddressesList
 
 
-def deposit_address_from_proto(msg: deposit_pb2.DepositAddress) -> DepositAddress:
+def deposit_address_from_proto(
+    msg: deposit_pb2.DepositAddress, operation: str = "ListDepositAddresses"
+) -> DepositAddress:
+    if not msg.deposit_address.strip():
+        raise PolyesterTransportError(f"invalid {operation} response: empty deposit address")
     return DepositAddress(
         chain_id=int(msg.chain_id),
         deposit_address=msg.deposit_address,
@@ -25,12 +29,5 @@ def create_deposit_address_from_proto(
     msg: deposit_pb2.CreateDepositAddressResponse,
 ) -> DepositAddress:
     if has_field(msg, "deposit_address"):
-        result = deposit_address_from_proto(msg.deposit_address)
-        if not result.deposit_address.strip():
-            raise PolyesterTransportError(
-                "invalid CreateDepositAddress response: empty deposit address"
-            )
-        return result
-    raise PolyesterTransportError(
-        "invalid CreateDepositAddress response: missing deposit_address"
-    )
+        return deposit_address_from_proto(msg.deposit_address, "CreateDepositAddress")
+    raise PolyesterTransportError("invalid CreateDepositAddress response: missing deposit_address")

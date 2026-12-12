@@ -4,6 +4,7 @@ from datetime import UTC
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.proto_helpers import has_field
+from polyester.errors import PolyesterResponseContractError
 from polyester.gen.fees.v1 import fees_pb2
 from polyester.models.fees import (
     SpotFeeDiscount,
@@ -13,18 +14,31 @@ from polyester.models.fees import (
     SpotFeeRatesList,
 )
 
+_REQUIRED_RATES = (
+    "maker_fee_rate_percent",
+    "taker_fee_rate_percent",
+    "reserve_fee_rate_percent",
+    "post_only_reserve_fee_rate_percent",
+)
+
 
 def spot_fee_rate_from_proto(
     msg: fees_pb2.SpotFeeRate,
     catalogs: CatalogManager | None = None,
 ) -> SpotFeeRate:
     symbol_id = int(msg.symbol_id)
+    for field in _REQUIRED_RATES:
+        # Every rate is required (min_len 1): "" is a broken answer, not a rate.
+        if not getattr(msg, field):
+            raise PolyesterResponseContractError(
+                "GetSpotFeeRates", f"fee rate of market {symbol_id} has no {field}"
+            )
     symbol = catalogs.symbol_for_symbol_id(symbol_id) if catalogs is not None else None
     return SpotFeeRate(
         symbol_id=symbol_id,
         symbol=symbol or "",
-        maker_fee_rate_percent=msg.maker_fee_rate_percent or "",
-        taker_fee_rate_percent=msg.taker_fee_rate_percent or "",
+        maker_fee_rate_percent=msg.maker_fee_rate_percent,
+        taker_fee_rate_percent=msg.taker_fee_rate_percent,
         vip_tier=int(msg.vip_tier),
         reserve_fee_rate_percent=msg.reserve_fee_rate_percent,
         post_only_reserve_fee_rate_percent=msg.post_only_reserve_fee_rate_percent,

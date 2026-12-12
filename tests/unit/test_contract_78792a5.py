@@ -1063,6 +1063,25 @@ def test_create_oco_keeps_accepted_time_to_the_nanosecond() -> None:
     )
 
 
+def test_create_trigger_keeps_accepted_time_as_an_oco_does() -> None:
+    from polyester.codecs.decode.triggers import trigger_mutation_from_proto
+
+    exact = trigger_mutation_from_proto(
+        triggers_pb2.CreateTriggerResponse(
+            trigger_id=7, accepted_at_ts_ns=_EXACT_NS, accepted_at=_stamp()
+        )
+    )
+    fallback = trigger_mutation_from_proto(
+        triggers_pb2.CreateTriggerResponse(trigger_id=7, accepted_at=_stamp())
+    )
+    unset = trigger_mutation_from_proto(triggers_pb2.CreateTriggerResponse(trigger_id=7))
+    assert (exact.accepted_ts_ns, fallback.accepted_ts_ns, unset.accepted_ts_ns) == (
+        _EXACT_NS,
+        _STAMP_NS,
+        None,
+    )
+
+
 def test_cancel_oco_keeps_its_time_to_the_nanosecond() -> None:
     from polyester.codecs.decode.triggers import cancel_oco_from_proto
 

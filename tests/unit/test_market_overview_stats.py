@@ -126,9 +126,7 @@ def test_json_decoder_keeps_the_stats(names: str) -> None:
         marketoverview_pb2.ListMarketOverviewResponse(markets=[_with_stats(), _without_stats()]),
         preserving_proto_field_name=names == "proto",
     )
-    for market in payload["markets"]:
-        market["symbol"] = SYMBOL
-    page = decode_market_overview_list(payload)
+    page = decode_market_overview_list(payload, _catalogs())
     assert _stats(page.markets[0]) == _expected(SYMBOL)
     assert _stats(page.markets[1]) == NO_STATS
 

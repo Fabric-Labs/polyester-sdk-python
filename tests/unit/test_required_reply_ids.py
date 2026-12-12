@@ -587,7 +587,7 @@ READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int | str, int | str]] = {
         "0",
         "7",
     ),
-    "TriggerMutation trigger_id (JSON)": (
+    "CancelTrigger trigger_id (JSON)": (
         lambda v: decode_trigger_mutation({"triggerId": v, "status": "STATUS_CANCELED"}),
         "",
         "7",
@@ -617,7 +617,7 @@ READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int | str, int | str]] = {
 # number 0 or the string "0", checked before the number is converted.
 JSON_TRIGGER_ID_DECODERS: dict[str, Callable[[Any], Any]] = {
     "ListTriggers": lambda v: decode_triggers_list({"triggers": [{"triggerId": v}]}),
-    "TriggerMutation": lambda v: decode_trigger_mutation(
+    "CancelTrigger": lambda v: decode_trigger_mutation(
         {"triggerId": v, "status": "STATUS_CANCELED"}
     ),
     "ListTriggerEvents": lambda v: decode_trigger_events_list({"events": [{"triggerId": v}]}),

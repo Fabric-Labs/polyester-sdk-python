@@ -1035,6 +1035,10 @@ class TriggerMutationResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     # epoch, as CreateOcoResult.accepted_ts_ns; None when the server sent no
     # time, and for a cancel, modify, pause or resume.
     accepted_ts_ns: int | None = None
+    # The server time of a cancel, modify, pause or resume, in nanoseconds
+    # since the Unix epoch, as CancelAllTriggersResult.ts_ns; None when the
+    # server sent no time, and for a create.
+    ts_ns: int | None = None
 
 
 class CreateOcoResult(msgspec.Struct, kw_only=True, omit_defaults=True):

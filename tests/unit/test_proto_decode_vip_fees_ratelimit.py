@@ -102,6 +102,125 @@ def test_vip_status_surfaces_next_tier_and_metrics() -> None:
     assert status.metrics_as_of == datetime.fromtimestamp(40, tz=UTC)
 
 
+def _catalog(**edits: object) -> vip_pb2.ListVIPTiersResponse:
+    """A catalog that keeps the contract: VIP0 without an AOP threshold, VIP1
+    to VIP10 with one."""
+    msg = vip_pb2.ListVIPTiersResponse(
+        policy_version=1,
+        effective_from=_ts(1_700_000_000),
+        retention_threshold_bp=8000,
+        tiers=[
+            vip_pb2.VIPTier(
+                tier=tier,
+                volume_threshold_usd=str(tier * 100_000),
+                maker_fee_rate_percent="0.02",
+                taker_fee_rate_percent="0.05",
+                **({"aop_threshold_usd": f"{tier * 10_000}.5"} if tier else {}),
+            )
+            for tier in range(11)
+        ],
+    )
+    for path, value in edits.items():
+        target: object = msg
+        *parents, field = path.split(".")
+        for parent in parents:
+            target = msg.tiers[int(parent)] if parent.isdigit() else getattr(target, parent)
+        if value is None:
+            target.ClearField(field)  # type: ignore[attr-defined]
+        else:
+            setattr(target, field, value)
+    return msg
+
+
+# The contract's rules on the tier catalog that the TypeScript SDK enforces
+# too, and the AOP threshold's own pattern: each breach is refused as a
+# response contract violation, never returned.
+VIP_TIER_BREACHES = {
+    "retention 0": ({"retention_threshold_bp": 0}, "retention_threshold_bp"),
+    "retention above 10000": ({"retention_threshold_bp": 10_001}, "retention_threshold_bp"),
+    "empty AOP": ({"1.aop_threshold_usd": ""}, "aop_threshold_usd"),
+    "AOP over 40 characters": (
+        {"1.aop_threshold_usd": "1" * 21 + "." + "1" * 19},
+        "aop_threshold_usd",
+    ),
+    "AOP of 0": ({"1.aop_threshold_usd": "0"}, "aop_threshold_usd"),
+    "AOP with a sign": ({"1.aop_threshold_usd": "-5"}, "aop_threshold_usd"),
+    "VIP1 without AOP": ({"1.aop_threshold_usd": None}, "aop_threshold_usd"),
+    "VIP10 without AOP": ({"10.aop_threshold_usd": None}, "aop_threshold_usd"),
+    "blank volume": ({"2.volume_threshold_usd": " "}, "volume_threshold_usd"),
+    "blank maker rate": ({"2.maker_fee_rate_percent": ""}, "maker_fee_rate_percent"),
+    "blank taker rate": ({"2.taker_fee_rate_percent": ""}, "taker_fee_rate_percent"),
+    "no effective_from": ({"effective_from": None}, "effective_from"),
+}
+
+
+def test_vip_tier_catalog_control_decodes() -> None:
+    result = vip_tiers_list_from_proto(_catalog())
+    assert [t.aop_threshold_usd for t in result.tiers][:2] == [None, "10000.5"]
+    assert len(result.tiers) == 11
+
+
+@pytest.mark.parametrize(
+    ("edits", "field"), VIP_TIER_BREACHES.values(), ids=VIP_TIER_BREACHES.keys()
+)
+def test_vip_tier_catalog_breaking_the_contract_is_refused(edits: dict, field: str) -> None:
+    with pytest.raises(PolyesterResponseContractError, match=f"ListVIPTiers: .*{field}"):
+        vip_tiers_list_from_proto(_catalog(**edits))
+
+
+def _status(**edits: object) -> vip_pb2.GetVIPStatusResponse:
+    msg = vip_pb2.GetVIPStatusResponse(
+        tier=1,
+        volume_tier=1,
+        aop_tier=1,
+        settled_volume_30d_usd="100",
+        average_aop_30d_usd="50",
+        policy_version=1,
+        policy_effective_from=_ts(10),
+        next_tier_thresholds=vip_pb2.NextVIPTierThresholds(
+            tier=2, volume_threshold_usd="500000", aop_threshold_usd="150000"
+        ),
+    )
+    for path, value in edits.items():
+        target: object = msg
+        *parents, field = path.split(".")
+        for parent in parents:
+            target = getattr(target, parent)
+        if value is None:
+            target.ClearField(field)  # type: ignore[attr-defined]
+        else:
+            setattr(target, field, value)
+    return msg
+
+
+VIP_STATUS_BREACHES = {
+    "no policy_effective_from": ({"policy_effective_from": None}, "policy_effective_from"),
+    "blank settled volume": ({"settled_volume_30d_usd": " "}, "settled_volume_30d_usd"),
+    "blank average AOP": ({"average_aop_30d_usd": ""}, "average_aop_30d_usd"),
+    "next tier 0": ({"next_tier_thresholds.tier": 0}, "next_tier_thresholds.tier"),
+    "next tier blank volume": (
+        {"next_tier_thresholds.volume_threshold_usd": ""},
+        "next_tier_thresholds.volume_threshold_usd",
+    ),
+    "next tier blank AOP": (
+        {"next_tier_thresholds.aop_threshold_usd": " "},
+        "next_tier_thresholds.aop_threshold_usd",
+    ),
+}
+
+
+def test_vip_status_control_decodes() -> None:
+    assert vip_status_from_proto(_status()).next_tier_thresholds is not None
+
+
+@pytest.mark.parametrize(
+    ("edits", "field"), VIP_STATUS_BREACHES.values(), ids=VIP_STATUS_BREACHES.keys()
+)
+def test_vip_status_breaking_the_contract_is_refused(edits: dict, field: str) -> None:
+    with pytest.raises(PolyesterResponseContractError, match=f"GetVIPStatus: .*{field}"):
+        vip_status_from_proto(_status(**edits))
+
+
 def test_spot_fee_rates_decode_rows() -> None:
     msg = fees_pb2.GetSpotFeeRatesResponse(
         fee_rates=[

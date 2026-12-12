@@ -74,7 +74,34 @@ def balance_history_series_from_proto(msg: ledger_read_pb2.BalanceSeries) -> Bal
     )
 
 
+def require_history_window(operation: str, start_ts_sec: int, end_ts_sec: int) -> None:
+    """Refuse a history whose first point comes after its last."""
+    if start_ts_sec > end_ts_sec:
+        raise PolyesterResponseContractError(
+            operation, f"start_ts_sec {start_ts_sec} is after end_ts_sec {end_ts_sec}"
+        )
+
+
+def require_equity_values_per_point(
+    series: list[EquityHistorySeries], btc_prices_q: list[int], points: int
+) -> None:
+    """Refuse an equity history whose equity or BTC price series does not
+    hold one value per point, as a balance history's balances must."""
+    for index, item in enumerate(series):
+        if len(item.equity_q) != points:
+            raise PolyesterResponseContractError(
+                "GetEquityHistorySeries",
+                f"series {index} has {len(item.equity_q)} values for {points} points",
+            )
+    if len(btc_prices_q) != points:
+        raise PolyesterResponseContractError(
+            "GetEquityHistorySeries",
+            f"btc_prices_q has {len(btc_prices_q)} values for {points} points",
+        )
+
+
 def balance_history_from_proto(msg: ledger_read_pb2.GetBalanceHistoryResponse) -> BalanceHistory:
+    require_history_window("GetBalanceHistory", int(msg.start_ts_sec), int(msg.end_ts_sec))
     points = int(msg.points)
     series = [balance_history_series_from_proto(item) for item in msg.series]
     for item in series:
@@ -129,6 +156,10 @@ def equity_history_series_from_proto(msg: ledger_read_pb2.EquitySeries) -> Equit
 def equity_history_from_proto(
     msg: ledger_read_pb2.GetEquityHistorySeriesResponse,
 ) -> EquityHistory:
+    require_history_window("GetEquityHistorySeries", int(msg.start_ts_sec), int(msg.end_ts_sec))
+    series = [equity_history_series_from_proto(item) for item in msg.series]
+    btc_prices_q = [int(v) for v in msg.btc_prices_q]
+    require_equity_values_per_point(series, btc_prices_q, int(msg.points))
     return EquityHistory(
         range=_balance_range_label(msg.range),
         bucket=msg.bucket,
@@ -136,6 +167,6 @@ def equity_history_from_proto(
         end_ts_sec=int(msg.end_ts_sec),
         quote_asset=msg.quote_asset,
         points=int(msg.points),
-        series=[equity_history_series_from_proto(item) for item in msg.series],
-        btc_prices_q=[int(v) for v in msg.btc_prices_q],
+        series=series,
+        btc_prices_q=btc_prices_q,
     )

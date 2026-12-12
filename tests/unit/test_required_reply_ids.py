@@ -61,6 +61,14 @@ from polyester.codecs.decode.triggers import (
     triggers_list_from_proto,
 )
 from polyester.codecs.scalars import format_id
+from polyester.codecs.wire_decode import (
+    decode_api_keys_list,
+    decode_internal_transfer_result,
+    decode_lifecycle_flows_list,
+    decode_trigger_events_list,
+    decode_trigger_mutation,
+    decode_triggers_list,
+)
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts
 from polyester.gen.auth.v1 import address_book_pb2 as ab
@@ -563,6 +571,37 @@ READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int | str, int | str]] = {
         "",
         "tr-1",
     ),
+    # The JSON decoders refuse what their binary siblings refuse.
+    "ListFlows flow_id (JSON)": (
+        lambda v: decode_lifecycle_flows_list({"flows": [{"flowId": v}]}),
+        "",
+        "flow-1",
+    ),
+    "CreateInternalTransfer transfer_id (JSON)": (
+        lambda v: decode_internal_transfer_result({"requestId": "req-1", "transferId": v}),
+        "",
+        "tr-1",
+    ),
+    "ListTriggers trigger_id (JSON)": (
+        lambda v: decode_triggers_list({"triggers": [{"triggerId": v}]}),
+        "0",
+        "7",
+    ),
+    "TriggerMutation trigger_id (JSON)": (
+        lambda v: decode_trigger_mutation({"triggerId": v, "status": "STATUS_CANCELED"}),
+        "",
+        "7",
+    ),
+    "ListTriggerEvents trigger_id (JSON)": (
+        lambda v: decode_trigger_events_list({"events": [{"triggerId": v}]}),
+        "",
+        "7",
+    ),
+    "ListApiKeys key_id (JSON)": (
+        lambda v: decode_api_keys_list({"apiKeys": [{"keyId": v}]}),
+        "",
+        "ak_1",
+    ),
     # W
     "ListStatusEvents id": (
         lambda v: status_events_page_from_proto(
@@ -572,6 +611,27 @@ READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int | str, int | str]] = {
         7,
     ),
 }
+
+
+# A trigger ID is a uint64: zero is no ID whether JSON carries it as the
+# number 0 or the string "0", checked before the number is converted.
+JSON_TRIGGER_ID_DECODERS: dict[str, Callable[[Any], Any]] = {
+    "ListTriggers": lambda v: decode_triggers_list({"triggers": [{"triggerId": v}]}),
+    "TriggerMutation": lambda v: decode_trigger_mutation(
+        {"triggerId": v, "status": "STATUS_CANCELED"}
+    ),
+    "ListTriggerEvents": lambda v: decode_trigger_events_list({"events": [{"triggerId": v}]}),
+}
+
+
+@pytest.mark.parametrize("zero", [0, "0"], ids=["number", "string"])
+@pytest.mark.parametrize("operation", sorted(JSON_TRIGGER_ID_DECODERS))
+def test_a_json_trigger_id_of_zero_is_refused(operation: str, zero: Any) -> None:
+    decode = JSON_TRIGGER_ID_DECODERS[operation]
+    with pytest.raises(PolyesterResponseContractError, match=f"{operation}: missing trigger_id"):
+        decode(zero)
+    decode(7)
+    decode(format_id(7))
 
 
 @pytest.mark.parametrize("name", sorted(READ_REPLIES))

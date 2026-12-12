@@ -9,6 +9,8 @@ from polyester.gen.fees.v1.fees_pb2 import SpotFeeRate
 def test_fee_reserves_breakdown_and_proto_defaults():
     msg = ParseDict(
         {
+            "makerFeeRatePercent": "0.01",
+            "takerFeeRatePercent": "0.04",
             "reserveFeeRatePercent": "0.09",
             "postOnlyReserveFeeRatePercent": "0.08",
             "nextChangeAt": "2026-11-06T00:00:00Z",
@@ -40,6 +42,14 @@ def test_fee_reserves_breakdown_and_proto_defaults():
     assert row.breakdown.referral_discount.taker_discount_percent == "10"
     assert row.breakdown.referral_discount.all_markets is False
     assert row.breakdown.referral_discount.effective_to is None
-    empty = spot_fee_rate_from_proto(SpotFeeRate())
+    # Every rate is required; breakdown and next_change_at absent read as None.
+    empty = spot_fee_rate_from_proto(
+        SpotFeeRate(
+            maker_fee_rate_percent="0.01",
+            taker_fee_rate_percent="0.04",
+            reserve_fee_rate_percent="0.09",
+            post_only_reserve_fee_rate_percent="0.08",
+        )
+    )
     assert empty.breakdown is None
     assert empty.next_change_at is None

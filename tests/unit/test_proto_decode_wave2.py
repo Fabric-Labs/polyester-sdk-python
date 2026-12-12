@@ -69,6 +69,38 @@ def test_create_deposit_address_missing_entity_fails_closed() -> None:
         create_deposit_address_from_proto(deposit_pb2.CreateDepositAddressResponse())
 
 
+# As a create refuses an answer whose address is empty or blank, so does
+# each listed address, binary and JSON.
+EMPTY_LISTED = "ListDepositAddresses.*empty deposit address"
+
+
+@pytest.mark.parametrize("address", ["", "   "], ids=["empty", "blank"])
+def test_listed_deposit_addresses_refuse_an_empty_address(address: str) -> None:
+    from polyester.codecs.decode.deposit import deposit_addresses_list_from_proto
+    from polyester.codecs.wire_decode import decode_deposit_addresses_list
+
+    listed = deposit_pb2.ListDepositAddressesResponse(
+        deposit_addresses=[
+            deposit_pb2.DepositAddress(chain_id=1, deposit_address="0xabc"),
+            deposit_pb2.DepositAddress(chain_id=2, deposit_address=address),
+        ]
+    )
+    with pytest.raises(
+        PolyesterTransportError, match="ListDepositAddresses.*empty deposit address"
+    ):
+        deposit_addresses_list_from_proto(listed)
+    with pytest.raises(
+        PolyesterTransportError, match="ListDepositAddresses.*empty deposit address"
+    ):
+        deposit_address_from_proto(listed.deposit_addresses[1])
+    with pytest.raises(
+        PolyesterTransportError, match="ListDepositAddresses.*empty deposit address"
+    ):
+        decode_deposit_addresses_list(
+            {"depositAddresses": [{"chainId": 2, "depositAddress": address}]}
+        )
+
+
 def test_withdraw_intent_from_proto() -> None:
     msg = withdraw_pb2.CreateTradingWithdrawResponse(intent_id="intent-1")
     result = withdraw_intent_from_proto(msg)

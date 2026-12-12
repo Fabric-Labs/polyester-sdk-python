@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from polyester.codecs.decode.fees import spot_fee_rates_list_from_proto
@@ -8,6 +9,7 @@ from polyester.codecs.decode.trading_rate_limits import (
     trading_rate_limits_from_proto,
 )
 from polyester.codecs.decode.vip import vip_status_from_proto, vip_tiers_list_from_proto
+from polyester.errors import PolyesterResponseContractError
 from polyester.gen.fees.v1 import fees_pb2
 from polyester.gen.fees.v1.fees_connect import FeeServiceClient
 from polyester.gen.ratelimit.v1 import ratelimit_pb2
@@ -50,9 +52,7 @@ def test_vip_tiers_preserve_optional_aop_and_timestamps() -> None:
     result = vip_tiers_list_from_proto(msg)
     assert result.policy_version == 7
     assert result.retention_threshold_bp == 9500
-    assert result.effective_from == datetime.fromtimestamp(
-        1_700_000_000.25, tz=UTC
-    )
+    assert result.effective_from == datetime.fromtimestamp(1_700_000_000.25, tz=UTC)
     assert result.tiers[0].aop_threshold_usd is None
     assert result.tiers[1].aop_threshold_usd == "50000.5"
     assert result.tiers[1].volume_threshold_usd == "100000"
@@ -74,9 +74,7 @@ def test_vip_status_omits_unset_qualification_fields() -> None:
     assert status.evaluated_at is None
     assert status.metrics_as_of is None
     assert status.next_tier_thresholds is None
-    assert status.policy_effective_from == datetime.fromtimestamp(
-        1_700_000_100, tz=UTC
-    )
+    assert status.policy_effective_from == datetime.fromtimestamp(1_700_000_100, tz=UTC)
 
 
 def test_vip_status_surfaces_next_tier_and_metrics() -> None:
@@ -111,6 +109,8 @@ def test_spot_fee_rates_decode_rows() -> None:
                 symbol_id=7,
                 maker_fee_rate_percent="0.01",
                 taker_fee_rate_percent="0.04",
+                reserve_fee_rate_percent="0.1",
+                post_only_reserve_fee_rate_percent="0.08",
                 vip_tier=2,
             )
         ]
@@ -121,6 +121,30 @@ def test_spot_fee_rates_decode_rows() -> None:
     assert row.symbol_id == 7
     assert row.symbol == ""
     assert row.vip_tier == 2
+
+
+# Every rate is required (min_len 1 in the contract): a row without one is
+# refused, never read as "".
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "maker_fee_rate_percent",
+        "taker_fee_rate_percent",
+        "reserve_fee_rate_percent",
+        "post_only_reserve_fee_rate_percent",
+    ],
+)
+def test_spot_fee_rates_refuse_a_row_without_a_rate(missing: str) -> None:
+    rates = {
+        "maker_fee_rate_percent": "0.01",
+        "taker_fee_rate_percent": "0.04",
+        "reserve_fee_rate_percent": "0.1",
+        "post_only_reserve_fee_rate_percent": "0.08",
+    }
+    del rates[missing]
+    msg = fees_pb2.GetSpotFeeRatesResponse(fee_rates=[fees_pb2.SpotFeeRate(symbol_id=7, **rates)])
+    with pytest.raises(PolyesterResponseContractError, match=f"GetSpotFeeRates: .*{missing}"):
+        spot_fee_rates_list_from_proto(msg)
 
 
 def test_rate_limit_config_uses_full_policy_class_names() -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import decimal
 import math
 import re
 from collections.abc import Sequence
@@ -877,7 +878,9 @@ def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
 def _decode_transfer_side(data: Any) -> TransferSide | None:
     if not isinstance(data, dict):
         return None
-    kind = str(_field(data, "kind", default="") or "")
+    kind = str(_field(data, "kind", default="") or "").lower()
+    if kind == "transfer_side_kind_unspecified":
+        kind = ""
     account_id = str(_field(data, "accountId", "account_id", default="") or "")
     address = str(_field(data, "address", default="") or "")
     raw_chain = _field(data, "chainId", "chain_id")
@@ -898,7 +901,7 @@ def _transfer_code(value: Any) -> int:
         return 0
     if isinstance(value, int):
         return value
-    text = str(value).strip()
+    text = str(value).strip().removeprefix("xfer_code:")
     if not text:
         return 0
     if text.isdigit():
@@ -909,18 +912,64 @@ def _transfer_code(value: Any) -> int:
         return 0
 
 
+def _ledger_e18(value: Any) -> str | None:
+    """An exact amount at the 18-decimal ledger scale, as the binary row's
+    U128 reads: from a REST decimal in whole units (``"0.5"``) or a U128
+    object. None when absent."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, dict):
+        return _u128_str(value)
+    try:
+        scaled = decimal.Decimal(str(value)).scaleb(18)
+    except decimal.InvalidOperation:
+        scaled = decimal.Decimal("NaN")
+    if not scaled.is_finite() or scaled != scaled.to_integral_value() or scaled < 0:
+        raise PolyesterResponseContractError(
+            "ListTransfers", f"amount {value!r} is not a ledger amount of at most 18 decimals"
+        )
+    return str(int(scaled))
+
+
+def _account_code(value: Any) -> int:
+    """A ``ledger.v1.AccountCode`` number from its number, its REST name
+    (``funding``) or the REST view's ``acct_code:<number>``."""
+    if value is None or isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    text = str(value).strip().removeprefix("acct_code:")
+    if text.isdigit():
+        return int(text)
+    try:
+        return int(catalog_pb2.AccountCode.Value(text.upper()))
+    except ValueError:
+        return 0
+
+
 def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
+    """Decode a transfer row as ``GET /v1/transfers`` answers it, exactly as
+    ``ledger_transfer_from_proto`` decodes the binary row. The REST view
+    names the asset by symbol (``asset``), which carries no asset ID, so
+    ``asset_id`` is read only from ``assetId``. Earlier names (``txId``,
+    ``accountCode``, a U128 ``amount``) are read too."""
+    link_id = _field(data, "linkId", "link_id")
     return LedgerTransfer(
         asset_id=int(_field(data, "assetId", "asset_id", default=0) or 0),
-        amount=_u128_str(_field(data, "amount")),
+        amount=_ledger_e18(_field(data, "amount", "amountE18", "amount_e18")) or "0",
         transfer_type=_transfer_code(_field(data, "transferCode", "transfer_code", "type")),
-        account_code=int(_field(data, "accountCode", "account_code", default=0) or 0),
-        timestamp=int(_field(data, "timestamp", default=0) or 0),
+        account_code=_account_code(_field(data, "account", "accountCode", "account_code")),
+        timestamp=int(_field(data, "timestamp", "tsUs", "ts_us", default=0) or 0),
         pending=bool(_field(data, "pending", default=False)),
-        tx_id=str(_field(data, "txId", "tx_id", default="") or ""),
+        tx_id=str(_field(data, "flowId", "flow_id", "txId", "tx_id", default="") or ""),
         is_debit=bool(_field(data, "isDebit", "is_debit", default=False)),
         source=_decode_transfer_side(_field(data, "source")),
         destination=_decode_transfer_side(_field(data, "destination")),
+        transfer_id=str(_field(data, "transferId", "transfer_id", default="") or ""),
+        balance_after=_ledger_e18(
+            _field(data, "balanceAfter", "balanceAfterE18", "balance_after_e18")
+        ),
+        link_id=str(link_id) if link_id not in (None, "", 0, "0") else "",
         ts_ns=int(_field(data, "tsNs", "ts_ns", default=0) or 0),
     )
 

@@ -61,6 +61,15 @@ from polyester.codecs.decode.triggers import (
     triggers_list_from_proto,
 )
 from polyester.codecs.scalars import format_id
+from polyester.codecs.wire_decode import (
+    decode_api_keys_list,
+    decode_internal_transfer_result,
+    decode_lifecycle_flows_list,
+    decode_transfers_list,
+    decode_trigger_events_list,
+    decode_trigger_mutation,
+    decode_triggers_list,
+)
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts
 from polyester.gen.auth.v1 import address_book_pb2 as ab
@@ -562,6 +571,42 @@ READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int | str, int | str]] = {
         ),
         "",
         "tr-1",
+    ),
+    # The JSON decoders refuse what their binary siblings refuse.
+    "ListFlows flow_id (JSON)": (
+        lambda v: decode_lifecycle_flows_list({"flows": [{"flowId": v}]}),
+        "",
+        "flow-1",
+    ),
+    "CreateInternalTransfer transfer_id (JSON)": (
+        lambda v: decode_internal_transfer_result({"requestId": "req-1", "transferId": v}),
+        "",
+        "tr-1",
+    ),
+    "ListTriggers trigger_id (JSON)": (
+        lambda v: decode_triggers_list({"triggers": [{"triggerId": v}]}),
+        "0",
+        "7",
+    ),
+    "TriggerMutation trigger_id (JSON)": (
+        lambda v: decode_trigger_mutation({"triggerId": v, "status": "STATUS_CANCELED"}),
+        "",
+        "7",
+    ),
+    "ListTriggerEvents trigger_id (JSON)": (
+        lambda v: decode_trigger_events_list({"events": [{"triggerId": v}]}),
+        "",
+        "7",
+    ),
+    "ListTransfers transfer_id (JSON)": (
+        lambda v: decode_transfers_list({"transfers": [{"transferId": v}]}),
+        "",
+        "tr-1",
+    ),
+    "ListApiKeys key_id (JSON)": (
+        lambda v: decode_api_keys_list({"apiKeys": [{"keyId": v}]}),
+        "",
+        "ak_1",
     ),
     # W
     "ListStatusEvents id": (

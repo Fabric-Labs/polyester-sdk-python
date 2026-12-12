@@ -1,3 +1,5 @@
+import pytest
+
 from polyester.codecs.decode.balances import (
     asset_balance_from_proto,
     balance_history_from_proto,
@@ -5,7 +7,12 @@ from polyester.codecs.decode.balances import (
 )
 from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.codecs.scalars import format_id
-from polyester.codecs.wire_decode import decode_equity_history_series
+from polyester.codecs.wire_decode import (
+    decode_balance_history,
+    decode_equity_history,
+    decode_equity_history_series,
+)
+from polyester.errors import PolyesterResponseContractError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2
 
@@ -54,6 +61,7 @@ def test_equity_history_from_proto() -> None:
                 equity_q=[999],
             )
         ],
+        btc_prices_q=[1],
     )
     result = equity_history_from_proto(msg)
     assert result.range == "30d"
@@ -62,6 +70,59 @@ def test_equity_history_from_proto() -> None:
     assert result.series[0].account_name == "Trading"
     assert result.series[0].portfolio_account_id == ""
     assert result.series[0].portfolio_remaining is False
+
+
+def _equity(**fields: object) -> ledger_read_pb2.GetEquityHistorySeriesResponse:
+    base: dict[str, object] = {
+        "start_ts_sec": 100,
+        "end_ts_sec": 200,
+        "points": 2,
+        "series": [ledger_read_pb2.EquitySeries(equity_q=[1, 2])],
+        "btc_prices_q": [10, 20],
+    }
+    return ledger_read_pb2.GetEquityHistorySeriesResponse(**{**base, **fields})
+
+
+def _json(msg: object) -> dict:
+    from google.protobuf.json_format import MessageToDict
+
+    return MessageToDict(msg)  # type: ignore[arg-type]
+
+
+# As a balance history refuses a series without one balance per point, an
+# equity history refuses an equity or BTC price series without one value per
+# point; both refuse a window that ends before it starts. Proto and JSON alike.
+@pytest.mark.parametrize(
+    ("case", "msg", "match"),
+    [
+        (
+            "short equity series",
+            _equity(series=[ledger_read_pb2.EquitySeries(equity_q=[1])]),
+            "has 1 values for 2 points",
+        ),
+        ("short btc prices", _equity(btc_prices_q=[10]), "btc_prices_q has 1 values for 2 points"),
+        ("start after end", _equity(start_ts_sec=300), "start_ts_sec 300 is after end_ts_sec 200"),
+    ],
+    ids=lambda v: v if isinstance(v, str) else "",
+)
+def test_equity_history_refuses_a_malformed_answer(case: str, msg: object, match: str) -> None:
+    with pytest.raises(PolyesterResponseContractError, match=f"GetEquityHistorySeries: .*{match}"):
+        equity_history_from_proto(msg)  # type: ignore[arg-type]
+    with pytest.raises(PolyesterResponseContractError, match=f"GetEquityHistorySeries: .*{match}"):
+        decode_equity_history(_json(msg))
+    assert equity_history_from_proto(_equity()).points == 2
+
+
+def test_balance_history_refuses_a_window_that_ends_before_it_starts() -> None:
+    msg = ledger_read_pb2.GetBalanceHistoryResponse(start_ts_sec=300, end_ts_sec=200)
+    with pytest.raises(
+        PolyesterResponseContractError, match="GetBalanceHistory: .*after end_ts_sec"
+    ):
+        balance_history_from_proto(msg)
+    with pytest.raises(
+        PolyesterResponseContractError, match="GetBalanceHistory: .*after end_ts_sec"
+    ):
+        decode_balance_history(_json(msg))
 
 
 def test_equity_history_from_proto_portfolio_account() -> None:

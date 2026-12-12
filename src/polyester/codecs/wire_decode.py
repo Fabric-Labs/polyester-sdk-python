@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import decimal
 import math
 import re
 from collections.abc import Sequence
@@ -19,7 +18,7 @@ from polyester.codecs.decode.lifecycle import (
     flow_summary_from_proto,
 )
 from polyester.codecs.decode.market_data import _decode_price_field, _decode_volume_field
-from polyester.codecs.scalars import format_id
+from polyester.codecs.scalars import TRANSFER_REF_PREFIX, format_id, parse_transfer_ref
 from polyester.errors import PolyesterResponseContractError, PolyesterTransportError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.ledger.v1 import catalog_pb2
@@ -879,9 +878,9 @@ def _decode_transfer_side(data: Any) -> TransferSide | None:
     if not isinstance(data, dict):
         return None
     kind = str(_field(data, "kind", default="") or "").lower()
-    if kind == "transfer_side_kind_unspecified":
+    if kind in ("unspecified", "transfer_side_kind_unspecified"):
         kind = ""
-    account_id = str(_field(data, "accountId", "account_id", default="") or "")
+    account_id = str(_field(data, "accountId", "account_id", default="") or "").removeprefix("acc_")
     address = str(_field(data, "address", default="") or "")
     raw_chain = _field(data, "chainId", "chain_id")
     chain_id = int(raw_chain) if raw_chain not in (None, "") else None
@@ -906,10 +905,24 @@ def _transfer_code(value: Any) -> int:
         return 0
     if text.isdigit():
         return int(text)
+    if text.lower() in _REST_TRANSFER_CODES:
+        return _REST_TRANSFER_CODES[text.lower()]
     try:
         return int(catalog_pb2.TransferCode.Value(text.upper()))
     except ValueError:
         return 0
+
+
+_LEDGER_DECIMAL = re.compile(r"([0-9]+)(?:\.([0-9]{1,18}))?")
+
+# Transfer codes the REST view names from the ledger catalog that
+# ledger.v1.TransferCode does not.
+_REST_TRANSFER_CODES = {
+    "referral_share": 1043,
+    "settlement_refusal_fence": 1071,
+    "settlement_owner_fence": 1076,
+    "internal_batch_fence": 1079,
+}
 
 
 def _ledger_e18(value: Any) -> str | None:
@@ -920,15 +933,24 @@ def _ledger_e18(value: Any) -> str | None:
         return None
     if isinstance(value, dict):
         return _u128_str(value)
-    try:
-        scaled = decimal.Decimal(str(value)).scaleb(18)
-    except decimal.InvalidOperation:
-        scaled = decimal.Decimal("NaN")
-    if not scaled.is_finite() or scaled != scaled.to_integral_value() or scaled < 0:
+    # Split, never through a Decimal context, which would round past its
+    # precision (28 digits by default).
+    match = _LEDGER_DECIMAL.fullmatch(str(value))
+    if match is None:
         raise PolyesterResponseContractError(
             "ListTransfers", f"amount {value!r} is not a ledger amount of at most 18 decimals"
         )
-    return str(int(scaled))
+    whole, fraction = match.group(1), match.group(2) or ""
+    return str(int(whole) * 10**18 + int(fraction.ljust(18, "0")))
+
+
+def _transfer_id(value: Any) -> str:
+    """The transfer ID as the binary row carries it (decimal), from the REST
+    view's ``xfr_<base58>`` or the decimal itself."""
+    text = str(value or "")
+    if text.startswith(TRANSFER_REF_PREFIX):
+        return parse_transfer_ref(text)
+    return text
 
 
 def _account_code(value: Any) -> int:
@@ -965,7 +987,7 @@ def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
         is_debit=bool(_field(data, "isDebit", "is_debit", default=False)),
         source=_decode_transfer_side(_field(data, "source")),
         destination=_decode_transfer_side(_field(data, "destination")),
-        transfer_id=str(_field(data, "transferId", "transfer_id", default="") or ""),
+        transfer_id=_transfer_id(_field(data, "transferId", "transfer_id", default="")),
         balance_after=_ledger_e18(
             _field(data, "balanceAfter", "balanceAfterE18", "balance_after_e18")
         ),

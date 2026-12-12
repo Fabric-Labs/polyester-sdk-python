@@ -109,7 +109,7 @@ def test_changelog_times_are_exact(nanos: int, expected: datetime) -> None:
 
 @pytest.mark.parametrize(("nanos", "expected"), DATETIME_CASES)
 def test_vip_times_are_exact(nanos: int, expected: datetime) -> None:
-    msg = vip_pb2.ListVIPTiersResponse()
+    msg = vip_pb2.ListVIPTiersResponse(retention_threshold_bp=8000)
     msg.effective_from.seconds = SECONDS
     msg.effective_from.nanos = nanos
     assert vip_tiers_list_from_proto(_roundtrip(msg)).effective_from == expected

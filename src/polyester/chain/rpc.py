@@ -17,6 +17,7 @@ from polyester._redact import (
     url_without_userinfo,
     userinfo_authorization,
 )
+from polyester._tls import tls_transport_settings
 from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
 
 # Reject oversized JSON-RPC bodies before decode (DoS / memory).
@@ -75,9 +76,9 @@ def _request(url: str, payload: dict[str, Any]) -> tuple[str, dict[str, str], by
     return url_without_userinfo(url), headers, body.encode("utf-8")
 
 
-# The settings of a JSON-RPC call's transport. A redirect is never followed.
+# The settings of a JSON-RPC call's transport, with the TLS settings of
+# tls_transport_settings. A redirect is never followed.
 _TRANSPORT_SETTINGS: dict[str, Any] = {
-    "tls_include_system_certs": True,
     "connect_timeout": 30.0,
     "pool_idle_timeout": 90.0,
     "tcp_keepalive_interval": 30.0,
@@ -87,6 +88,8 @@ _TRANSPORT_SETTINGS: dict[str, Any] = {
 
 class JsonRpcClient:
     def __init__(self, url: str, *, timeout: float = 60.0) -> None:
+        # SSL_CERT_FILE is read here, so a file that can't serve is refused now.
+        self._transport_settings = {**tls_transport_settings(), **_TRANSPORT_SETTINGS}
         self._url = url
         self._timeout = timeout
         # itertools.count next() is atomic under the CPython GIL (thread-safe enough
@@ -121,7 +124,7 @@ class JsonRpcClient:
         # reads the proxy and certificate settings the environment has now.
         try:
             with (
-                pyqwest.SyncHTTPTransport(**_TRANSPORT_SETTINGS) as transport,
+                pyqwest.SyncHTTPTransport(**self._transport_settings) as transport,
                 pyqwest.SyncClient(transport).stream(
                     "POST", url, headers=headers, content=body, timeout=budget
                 ) as response,
@@ -152,7 +155,7 @@ class JsonRpcClient:
         try:
             async with (
                 asyncio.timeout(self._timeout),
-                pyqwest.HTTPTransport(**_TRANSPORT_SETTINGS) as transport,
+                pyqwest.HTTPTransport(**self._transport_settings) as transport,
                 pyqwest.Client(transport).stream(
                     "POST", url, headers=headers, content=body
                 ) as response,

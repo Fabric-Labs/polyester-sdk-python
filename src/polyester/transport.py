@@ -40,6 +40,7 @@ from polyester._redact import (
     url_without_userinfo,
 )
 from polyester._redirects import carries_api_key, redirect_refusal
+from polyester._tls import tls_transport_settings
 from polyester.auth import ApiKeyCredentials, validate_recv_window_ms
 from polyester.auth_interceptor import ApiKeyAuthUnaryInterceptor, UserAgentUnaryInterceptor
 from polyester.errors import (
@@ -616,13 +617,16 @@ class SignedRedirectRefused(ConnectError):
         self.refusal = refusal
 
 
-_no_redirect_transport: pyqwest.HTTPTransport | None = None
+# The process-wide transports, one per redirect policy and SSL_CERT_FILE
+# bundle, as pyqwest's default transport is one per process.
+_shared_transports: dict[tuple[bool, bytes | None], pyqwest.HTTPTransport] = {}
 
 
 def _new_http_transport(*, follow_redirects: bool = True) -> pyqwest.HTTPTransport:
-    """A transport with pyqwest's default settings and a connection pool of its own."""
+    """A transport with pyqwest's default settings and a connection pool of its
+    own, trusting SSL_CERT_FILE's certificates as well as the system's."""
     return pyqwest.HTTPTransport(
-        tls_include_system_certs=True,
+        **tls_transport_settings(),
         connect_timeout=30.0,
         pool_idle_timeout=90.0,
         tcp_keepalive_interval=30.0,
@@ -630,15 +634,29 @@ def _new_http_transport(*, follow_redirects: bool = True) -> pyqwest.HTTPTranspo
     )
 
 
+def _shared_transport(*, follow_redirects: bool) -> pyqwest.HTTPTransport:
+    """The process-wide transport for ``follow_redirects`` and the current
+    SSL_CERT_FILE bundle, built on first use. SSL_CERT_FILE is read each
+    time, so a file that can no longer be read is refused."""
+    settings = tls_transport_settings()
+    key = (follow_redirects, settings.get("tls_ca_cert"))
+    if key not in _shared_transports:
+        _shared_transports[key] = pyqwest.HTTPTransport(
+            **settings,
+            connect_timeout=30.0,
+            pool_idle_timeout=90.0,
+            tcp_keepalive_interval=30.0,
+            follow_redirects=follow_redirects,
+        )
+    return _shared_transports[key]
+
+
 def _signed_transport() -> pyqwest.HTTPTransport:
     """pyqwest's default transport settings, but never following a redirect.
 
     One per process, as pyqwest's default transport is.
     """
-    global _no_redirect_transport
-    if _no_redirect_transport is None:
-        _no_redirect_transport = _new_http_transport(follow_redirects=False)
-    return _no_redirect_transport
+    return _shared_transport(follow_redirects=False)
 
 
 # Response headers that name a response at the edge, most specific first.
@@ -688,7 +706,9 @@ class _ConnectHTTPClient:
     def __init__(
         self, inner: pyqwest.Client | None = None, *, signed: pyqwest.Client | None = None
     ) -> None:
-        self._inner = inner or pyqwest.Client()
+        # Not pyqwest's default client, whose transport ignores SSL_CERT_FILE on
+        # macOS.
+        self._inner = inner or pyqwest.Client(_shared_transport(follow_redirects=True))
         self._signed = signed or pyqwest.Client(_signed_transport())
 
     async def post(self, url: str, headers=None, content=None, **kwargs) -> pyqwest.FullResponse:

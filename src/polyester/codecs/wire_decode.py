@@ -899,7 +899,30 @@ def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
     return TriggerMutationResult(
         trigger_id=_id_str(raw_id),
         status=_enum_name(_field(data, "status")).lower(),
+        ts_ns=_json_paired_ts_ns(data),
     )
+
+
+def _json_paired_ts_ns(data: dict[str, Any]) -> int | None:
+    """``paired_ts_ns`` for protobuf JSON: ``tsNs``, else ``ts`` (an RFC 3339
+    time) in nanoseconds, else None."""
+    exact = int(_field(data, "tsNs", "ts_ns", default=0) or 0)
+    if exact:
+        return exact
+    raw = _field(data, "ts")
+    if not raw:
+        return None
+    from google.protobuf.timestamp_pb2 import Timestamp
+
+    stamp = Timestamp()
+    try:
+        stamp.FromJsonString(str(raw))
+    except ValueError as exc:
+        raise PolyesterResponseContractError(
+            "TriggerMutation", f"ts {raw!r} is not a time"
+        ) from exc
+    nanos = int(stamp.seconds) * 1_000_000_000 + int(stamp.nanos)
+    return nanos if nanos > 0 else None
 
 
 def _decode_transfer_side(data: Any) -> TransferSide | None:

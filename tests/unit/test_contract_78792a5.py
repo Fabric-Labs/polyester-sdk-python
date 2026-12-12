@@ -1082,6 +1082,49 @@ def test_create_trigger_keeps_accepted_time_as_an_oco_does() -> None:
     )
 
 
+_TRIGGER_MUTATIONS = {
+    "CancelTrigger": triggers_pb2.CancelTriggerResponse,
+    "PauseTrigger": triggers_pb2.PauseTriggerResponse,
+    "ResumeTrigger": triggers_pb2.ResumeTriggerResponse,
+    "ModifyTrigger": triggers_pb2.ModifyTriggerResponse,
+}
+
+
+# A cancel, pause, resume or modify keeps the server's time to the nanosecond,
+# as a batch cancel and an OCO cancel do: ts_ns when sent, else its paired ts,
+# else None. Its accepted_ts_ns stays None (admission is a create's). The
+# protobuf JSON form reads the same.
+@pytest.mark.parametrize("name", sorted(_TRIGGER_MUTATIONS))
+def test_a_trigger_mutation_keeps_its_time_to_the_nanosecond(name: str) -> None:
+    from google.protobuf.json_format import MessageToDict
+
+    from polyester.codecs.decode.triggers import trigger_mutation_from_proto
+    from polyester.codecs.wire_decode import decode_trigger_mutation
+
+    response = _TRIGGER_MUTATIONS[name]
+    status = triggers_pb2.TriggerStatus.Value("STATUS_CANCELED")
+    for fields, want in (
+        ({"ts_ns": _EXACT_NS, "ts": _stamp()}, _EXACT_NS),
+        ({"ts": _stamp()}, _STAMP_NS),
+        ({}, None),
+    ):
+        msg = response(trigger_id=7, status=status, **fields)
+        decoded = trigger_mutation_from_proto(msg)
+        assert (decoded.ts_ns, decoded.accepted_ts_ns) == (want, None), (name, fields)
+        assert decode_trigger_mutation(MessageToDict(msg)).ts_ns == want, (name, fields)
+
+
+def test_a_trigger_create_keeps_its_admission_time_and_no_mutation_time() -> None:
+    from polyester.codecs.decode.triggers import trigger_mutation_from_proto
+
+    created = trigger_mutation_from_proto(
+        triggers_pb2.CreateTriggerResponse(
+            trigger_id=7, accepted_at_ts_ns=_EXACT_NS, accepted_at=_stamp()
+        )
+    )
+    assert (created.accepted_ts_ns, created.ts_ns) == (_EXACT_NS, None)
+
+
 def test_cancel_oco_keeps_its_time_to_the_nanosecond() -> None:
     from polyester.codecs.decode.triggers import cancel_oco_from_proto
 

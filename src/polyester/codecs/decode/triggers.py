@@ -562,6 +562,11 @@ def trigger_mutation_from_proto(
             if isinstance(msg, triggers_pb2.CreateTriggerResponse)
             else None
         ),
+        ts_ns=(
+            None
+            if isinstance(msg, triggers_pb2.CreateTriggerResponse)
+            else paired_ts_ns(msg, "ts_ns", "ts")
+        ),
     )
 
 

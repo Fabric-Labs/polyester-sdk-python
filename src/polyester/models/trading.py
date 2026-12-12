@@ -1031,6 +1031,10 @@ class TriggersList(msgspec.Struct, kw_only=True, omit_defaults=True):
 class TriggerMutationResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     trigger_id: str = ""
     status: str = ""
+    # When a create's admission completed, in nanoseconds since the Unix
+    # epoch, as CreateOcoResult.accepted_ts_ns; None when the server sent no
+    # time, and for a cancel, modify, pause or resume.
+    accepted_ts_ns: int | None = None
 
 
 class CreateOcoResult(msgspec.Struct, kw_only=True, omit_defaults=True):

@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from google.protobuf.timestamp_pb2 import Timestamp
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.vip import vip_status_from_proto
@@ -196,9 +197,14 @@ async def test_trigger_control_still_resolves_a_supplied_symbol(method: str) -> 
 # --- VIP metric quality -----------------------------------------------------
 
 
+# The contract requires a status's policy_effective_from.
+_POLICY_FROM = Timestamp(seconds=10)
+
+
 def test_vip_status_exposes_metric_quality() -> None:
     status = vip_status_from_proto(
         vip_pb2.GetVIPStatusResponse(
+            policy_effective_from=_POLICY_FROM,
             tier=2,
             settled_volume_quality=vip_pb2.VIPMetricQuality(
                 status=vip_pb2.PRICE_UNAVAILABLE, incomplete_hours=3
@@ -220,11 +226,12 @@ def test_vip_status_exposes_metric_quality() -> None:
 def test_vip_status_complete_and_absent_quality() -> None:
     complete = vip_status_from_proto(
         vip_pb2.GetVIPStatusResponse(
-            settled_volume_quality=vip_pb2.VIPMetricQuality(status=vip_pb2.COMPLETE)
+            policy_effective_from=_POLICY_FROM,
+            settled_volume_quality=vip_pb2.VIPMetricQuality(status=vip_pb2.COMPLETE),
         )
     )
     assert complete.settled_volume_quality == VIPMetricQuality(status="complete")
     assert complete.average_aop_quality is None
-    assert vip_status_from_proto(vip_pb2.GetVIPStatusResponse(tier=0)).settled_volume_quality is (
-        None
-    )
+    assert vip_status_from_proto(
+        vip_pb2.GetVIPStatusResponse(policy_effective_from=_POLICY_FROM, tier=0)
+    ).settled_volume_quality is (None)

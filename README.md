@@ -2203,6 +2203,10 @@ await client.triggers.create(
 )
 ```
 
+A create's result carries `accepted_ts_ns`, when admission completed, in
+nanoseconds since the Unix epoch, as `create_oco`'s does (`None` when the
+server sent no time, and for a cancel, modify, pause or resume).
+
 A standalone trailing stop may sell or buy. A buy trailing stop tracks the
 lowest price and fires when the price rises the trailing distance from it.
 It requires `limit_price`, its maximum price: the most its child pays per

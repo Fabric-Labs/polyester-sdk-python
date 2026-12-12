@@ -557,6 +557,11 @@ def trigger_mutation_from_proto(
     return TriggerMutationResult(
         trigger_id=format_uint64_id(msg.trigger_id),
         status=status,
+        accepted_ts_ns=(
+            paired_ts_ns(msg, "accepted_at_ts_ns", "accepted_at")
+            if isinstance(msg, triggers_pb2.CreateTriggerResponse)
+            else None
+        ),
     )
 
 

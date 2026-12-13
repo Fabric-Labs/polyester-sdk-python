@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from google.protobuf.message import DecodeError, Message
 
+from polyester.codecs.proto_helpers import UNPUBLISHED_ORDER_CODES
 from polyester.gen.ai.v1 import assistant_pb2
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts_pb2
 from polyester.gen.auth.v1 import auth_pb2, profile_pb2
@@ -77,7 +78,7 @@ _ENUM_CODES = frozenset(
         *(code_enum(d) for d in SERVICE_ERROR_DETAILS),
     )
     for name in enum.values_by_name
-)
+) | frozenset(UNPUBLISHED_ORDER_CODES.values())
 
 # Contract REST codes that no generated error enum names.
 _REST_ONLY_CODES = frozenset(
@@ -170,6 +171,7 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
     # carries them.
     "marketdata.v1": frozenset({"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}),
 }
+_PACKAGE_CODES[_ORDERS] |= frozenset(UNPUBLISHED_ORDER_CODES.values())
 
 # The generic set: generic codes with which a service can answer a write it
 # may already have applied. From its own service such a code leaves the
@@ -194,6 +196,7 @@ UNAVAILABLE_STATUS_CODES = frozenset(
         "ACCOUNT_SHARD_UNAVAILABLE",
         "BATCH_OUTCOME_UNAVAILABLE",
         "CAPITAL_VIEW_UNAVAILABLE",
+        "CELL_BOOK_FULL",
         "CHAIN_METADATA_UNAVAILABLE",
         "DESTINATION_VALIDATION_UNAVAILABLE",
         "FEE_SCHEDULE_UNAVAILABLE",
@@ -266,6 +269,7 @@ SPECIFIC_ADMISSION_REFUSALS = frozenset(
         "POLICY_UNAVAILABLE",
         "RATE_LIMIT_POLICY_UNAVAILABLE",
         "PAIR_BACKLOGGED",
+        "CELL_BOOK_FULL",
         "SETTLEMENT_BACKLOGGED",
         "ORDER_MODIFY_IN_PROGRESS",
         "ORDER_PLACEMENT_PENDING",
@@ -415,6 +419,8 @@ def is_contract_rest_code(code: str) -> bool:
     for name in (code, "ERROR_CODE_" + code):
         if any(name in enum.values_by_name for enum in _CONTRACT_REST_ENUMS):
             return True
+        if name in UNPUBLISHED_ORDER_CODES.values():
+            return True
     return any(
         name in auth_pb2.AuthErrorCode.DESCRIPTOR.values_by_name for name in (code, "AUTH_" + code)
     )
@@ -450,12 +456,18 @@ def has_future_code(detail: Message) -> bool:
     if detail.DESCRIPTOR.full_name not in _CODED_DETAILS or field is None:
         return False
     code = detail_code(detail)
+    if detail.DESCRIPTOR.full_name == "orders.v1.ErrorDetail" and code in UNPUBLISHED_ORDER_CODES:
+        return False
     return code != 0 and code not in code_enum(detail).values_by_number
 
 
 def future_code_label(detail: Message) -> str:
-    """The label a code from :func:`has_future_code` is reported under."""
-    return f"UNKNOWN_ERROR_CODE({detail_code(detail)})"
+    """The label a code from :func:`has_future_code` is reported under; an
+    orders code of :data:`UNPUBLISHED_ORDER_CODES` under its name."""
+    code = detail_code(detail)
+    if detail.DESCRIPTOR.full_name == "orders.v1.ErrorDetail" and code in UNPUBLISHED_ORDER_CODES:
+        return UNPUBLISHED_ORDER_CODES[code]
+    return f"UNKNOWN_ERROR_CODE({code})"
 
 
 def decode_coded_detail(detail_type: str, value: bytes) -> Message | None:

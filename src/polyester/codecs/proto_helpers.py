@@ -86,12 +86,27 @@ def error_code_name(enum_type: EnumTypeWrapper, value: int) -> str:
         return f"UNKNOWN_ERROR_CODE({value})"
 
 
+# ``orders.v1.ErrorCode`` values the contract defines that this SDK's
+# generated ``orders.v1`` does not name yet, by number. The next generation
+# from the published protos names them; until then this table reads them.
+UNPUBLISHED_ORDER_CODES: dict[int, str] = {338: "ERROR_CODE_CELL_BOOK_FULL"}
+
+# ``triggers.v1.TriggerFailureReason`` values the contract defines that this
+# SDK's generated ``triggers.v1`` does not name yet, by number, as their
+# labels.
+UNPUBLISHED_TRIGGER_FAILURE_REASONS: dict[int, str] = {322: "cell_book_full"}
+
+
 def order_error_code(raw_code: int) -> str:
     """An Orders API refusal as every order path names it, and as
     ``PolyesterApiError.code`` does: the full ``orders.v1.ErrorCode`` name
-    (``ERROR_CODE_MIN_QTY``). A number this SDK does not know reads
+    (``ERROR_CODE_MIN_QTY``), from the generated enum or
+    :data:`UNPUBLISHED_ORDER_CODES`. A number this SDK does not know reads
     ``UNKNOWN_ERROR_CODE(n)``."""
-    return error_code_name(orders_pb2.ErrorCode, raw_code)
+    name = error_code_name(orders_pb2.ErrorCode, raw_code)
+    if name.startswith("UNKNOWN_ERROR_CODE("):
+        return UNPUBLISHED_ORDER_CODES.get(int(raw_code), name)
+    return name
 
 
 def order_error_code_from_name(name: str) -> str:
@@ -103,6 +118,8 @@ def order_error_code_from_name(name: str) -> str:
         return ""
     prefixed = name if name.startswith("ERROR_CODE_") else f"ERROR_CODE_{name}"
     value = orders_pb2.ErrorCode.DESCRIPTOR.values_by_name.get(prefixed)
+    if value is None and prefixed in UNPUBLISHED_ORDER_CODES.values():
+        return prefixed
     return order_error_code(value.number) if value is not None else name
 
 

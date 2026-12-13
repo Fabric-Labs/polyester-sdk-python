@@ -766,6 +766,132 @@ class LifecycleFlowTimelineItem(msgspec.Struct, kw_only=True, omit_defaults=True
     expected_duration_ms: int = 0
 
 
+class LifecycleFlowStepActivity(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """One activity under an observed lifecycle step: the on-chain or ledger
+    evidence that advanced it, such as one validator's vote or one credit.
+
+    ``sequence`` is the activity's one-based position within its step; it
+    starts again at 1 in each step.
+    ``tx_ref`` is its transaction reference, opaque as
+    :attr:`LifecycleFlowStep.milestone_tx_ref` is, and ``tx_chain_id`` the
+    chain that holds it, as :attr:`LifecycleFlowStep.milestone_tx_chain_id`
+    names one (0 when ``tx_ref`` is empty or not a chain transaction).
+    ``occurred_at`` is when it happened (aware UTC; None when the server sends
+    none). ``lifecycle_source`` names what observed it, as
+    :attr:`LifecycleFlowStep.lifecycle_source` does, and ``lifecycle_reason``
+    and ``zipper_reason`` read as on :class:`LifecycleFlowSummary`. The counts
+    read as on :class:`LifecycleFlowStep`. ``kind`` groups it for display:
+    ``"minted"`` (the zToken was minted on Polyester Chain), ``"funding"`` or
+    ``"trading"`` (that balance was credited); ``"unspecified"`` when the
+    server sends none, and ``"unknown_activity_kind_<n>"`` for a kind newer
+    than this SDK. ``amount`` is the amount the movement posted, exact, at the
+    18-decimal ledger scale in units of its step's ``unified_asset_id``; it
+    may be net of a fee, and is None when the server sends none.
+    ``ledger_transfer_id`` is the ledger transfer of a ledger settlement, as
+    ``transfers.list`` and :attr:`LedgerTransfer.transfer_id` name it (an
+    unsigned 128-bit integer as decimal text; ``format_transfer_ref`` in
+    ``polyester.codecs.scalars`` spells it as statement files do); empty for
+    other activities.
+    """
+
+    sequence: int = 0
+    tx_ref: str = ""
+    tx_chain_id: int = 0
+    occurred_at: datetime | None = None
+    lifecycle_source: str = "unspecified"
+    lifecycle_reason: str = "unspecified"
+    zipper_reason: ZipperReasonDetails | None = None
+    current_confirmations: int = 0
+    required_confirmations: int = 0
+    approve_count: int = 0
+    reject_count: int = 0
+    validator_count: int = 0
+    kind: str = "unspecified"
+    required_approvals: int = 0
+    required_rejections: int = 0
+    amount: AssetAmount | None = None
+    ledger_transfer_id: str = ""
+
+
+class LifecycleFlowStep(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """One step a lifecycle flow was observed to take, as a flow detail read
+    returns it in :attr:`LifecycleFlowDetail.observed_steps`.
+
+    ``sequence`` is its one-based position among the observed steps, and
+    ``step`` names it as :attr:`LifecycleFlowSummary.latest_step` does.
+    ``zipped_asset_id``, ``unified_asset_id`` and ``polyester_chain_id`` read
+    as on :class:`LifecycleFlowSummary`. ``amount`` is the amount the step
+    represents, exact, at the 18-decimal ledger scale in units of
+    ``unified_asset_id``; a step after the fee was taken may carry the net
+    amount, and the step that pays out a deposit Zipper's compliance screening
+    rejected carries none (None), because Zipper does not report what it paid.
+    ``request_fee`` is the request's fee when one applies to the step.
+
+    ``milestone_tx_ref`` is the transaction most relevant to the step, opaque:
+    a chain transaction hash or another reference, such as a ledger transfer's
+    decimal ID. ``milestone_tx_chain_id`` is the chain that holds it, as the
+    ``chain_id`` of a chain ``zipper.get_deposit_withdraw_config`` returns (link it with that
+    chain's explorer); 0 when it is empty or not a chain transaction.
+
+    ``lifecycle_source`` names what observed the step: ``"relayer"``,
+    ``"polyester_chain"``, ``"executor"``, ``"ledger"`` or ``"lifecycle"``;
+    ``"unspecified"`` when the server sends none, and
+    ``"unknown_source_<n>"`` for a source newer than this SDK.
+    ``lifecycle_reason`` and ``zipper_reason`` say why a step failed, was
+    dropped or is otherwise notable, as on :class:`LifecycleFlowSummary`.
+
+    The counts are 0 where they do not apply, as on
+    :class:`LifecycleFlowProgress`: source-chain confirmations, and the
+    validation step's votes, validator set size and the approvals and
+    rejections that decide it. ``occurred_at`` is when the step happened
+    (aware UTC; None when the server sends none), and
+    ``block_time_moving_average_ms`` the source chain's recent average block
+    time in milliseconds (0 when not known). ``activities`` are the
+    evidence under the step, in order.
+
+    ``refund_address`` is set only on the ``"refunded"`` step of a
+    withdrawal: Zipper rejected it and returned ``amount``, net of the request
+    fee it kept, as zTokens to this Polyester Chain smart account, which sent
+    it. The zTokens stay there; nothing moves them back to Funding or Trading.
+    """
+
+    sequence: int = 0
+    step: str = "unspecified"
+    zipped_asset_id: int = 0
+    unified_asset_id: int = 0
+    polyester_chain_id: int = 0
+    amount: AssetAmount | None = None
+    request_fee: LifecycleRequestFee | None = None
+    milestone_tx_ref: str = ""
+    milestone_tx_chain_id: int = 0
+    lifecycle_source: str = "unspecified"
+    lifecycle_reason: str = "unspecified"
+    zipper_reason: ZipperReasonDetails | None = None
+    current_confirmations: int = 0
+    required_confirmations: int = 0
+    approve_count: int = 0
+    reject_count: int = 0
+    validator_count: int = 0
+    required_approvals: int = 0
+    required_rejections: int = 0
+    occurred_at: datetime | None = None
+    block_time_moving_average_ms: int = 0
+    activities: list[LifecycleFlowStepActivity] = []
+    refund_address: str = ""
+
+
+class LifecycleFlowDetail(LifecycleFlowSummary, kw_only=True, omit_defaults=True):
+    """A lifecycle flow as ``lifecycle.get_flow``, ``get_account_flow`` and
+    the flow detail stream return it: its summary (every
+    :class:`LifecycleFlowSummary` field) and ``observed_steps``, the steps the
+    flow was observed to take, ordered by ``sequence``. An open flow's
+    ``latest_step`` may be ahead of its last observed step;
+    ``progress_timeline`` is the expected path, and the observed steps what
+    happened, with their amounts, fees, transactions and activities."""
+
+    observed_steps: list[LifecycleFlowStep] = []
+
+
 class LifecycleFlowsList(msgspec.Struct, kw_only=True, omit_defaults=True):
     flows: list[LifecycleFlowSummary]
     next_page_token: str = ""

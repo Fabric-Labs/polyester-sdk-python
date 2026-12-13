@@ -3896,6 +3896,31 @@ text (an unsigned decimal; `"0"` is request zero), on every read and update, a
 transaction lookup included; `None` before the request is observed and for a
 flow without one.
 
+`get_flow`, `get_account_flow` and `subscribe_flow_detail` return a
+`LifecycleFlowDetail`: every summary field and `observed_steps`, the steps the
+flow was observed to take, in order. Each `LifecycleFlowStep` carries its
+`step`, `amount` (exact, as on the summary; it may be net of the fee), its
+`request_fee`, `milestone_tx_ref` and `milestone_tx_chain_id`, `occurred_at`,
+reason, confirmation and vote counts, and `activities`, the on-chain and
+ledger evidence under it (each a `LifecycleFlowStepActivity` with its
+transaction, `kind`, `amount` and `ledger_transfer_id`). A withdrawal Zipper
+rejected ends with a `refunded` step whose `amount` is what was returned, net
+of the fee it kept, and whose `refund_address` is the smart account that
+received it as zTokens. The list reads return summaries only.
+
+<!-- readme-setup
+flow_id = "flow_UZBpp6Kx7uX"
+-->
+```python
+flow = await client.lifecycle.get_flow(flow_id=flow_id)
+for step in flow.observed_steps:
+    print(step.sequence, step.step, step.amount, step.milestone_tx_ref)
+    for activity in step.activities:
+        print("  ", activity.sequence, activity.kind, activity.tx_ref)
+    if step.step == "refunded":
+        print("refunded to", step.refund_address, "because", step.lifecycle_reason)
+```
+
 A deposit whose destination did not accept the credit, for example because
 deposits into it were paused, ends delivered as zTokens to the account's own
 Polyester Chain wallet (`smart_account_address`) instead: a completed flow with

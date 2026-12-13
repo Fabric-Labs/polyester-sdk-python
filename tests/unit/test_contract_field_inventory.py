@@ -55,6 +55,11 @@ MESSAGES = [
     "chain.lifecycle.v1.RequestFee",
     "chain.lifecycle.v1.FlowSummaryProgressView",
     "chain.lifecycle.v1.FlowTimelineItemView",
+    # The lifecycle flow detail views get_flow, get_account_flow and the flow
+    # detail stream decode.
+    "chain.lifecycle.v1.FlowDetailView",
+    "chain.lifecycle.v1.FlowStepView",
+    "chain.lifecycle.v1.FlowStepActivityView",
     "ledger.read.v1.BalanceSeries",
     "ledger.read.v1.GetBalanceHistoryResponse",
     "ledger.read.v1.CreateStatementExportRequest",

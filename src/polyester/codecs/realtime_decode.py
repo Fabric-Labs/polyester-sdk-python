@@ -32,7 +32,13 @@ from polyester.models.market import Candle, MarketOverviewList, MarketTrade
 from polyester.models.policies import ApiPolicy, SubaccountPolicy
 from polyester.models.realtime import AddressBookViewInvalidation, OrderBookDeltaUpdate
 from polyester.models.sub_accounts import SubAccount
-from polyester.models.trading import ApiKeySummary, LifecycleFlowSummary, Trigger, TriggerEvent
+from polyester.models.trading import (
+    ApiKeySummary,
+    LifecycleFlowDetail,
+    LifecycleFlowSummary,
+    Trigger,
+    TriggerEvent,
+)
 
 T = TypeVar("T")
 MAX_REALTIME_MESSAGE_BYTES = 4 * 1024 * 1024
@@ -188,7 +194,7 @@ def decode_flow_summary_bytes(payload: bytes) -> LifecycleFlowSummary:
     return flow_summary_from_proto(_parse_proto(payload, FlowSummaryView))
 
 
-def decode_flow_detail_bytes(payload: bytes) -> LifecycleFlowSummary:
+def decode_flow_detail_bytes(payload: bytes) -> LifecycleFlowDetail:
     from polyester.gen.chain.lifecycle.v1.lifecycle_read_pb2 import FlowDetailView
 
     return flow_detail_from_proto(_parse_proto(payload, FlowDetailView))

@@ -32,7 +32,7 @@ from polyester.gen.chain.lifecycle.v1.lifecycle_read_pb2 import (
     ListFlowsByTxRequest,
     ListFlowsRequest,
 )
-from polyester.models import LifecycleFlowsList, LifecycleFlowSummary
+from polyester.models import LifecycleFlowDetail, LifecycleFlowsList, LifecycleFlowSummary
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
 from polyester.realtime.events import SubscriptionEvent
 from polyester.services._base import BaseService
@@ -494,12 +494,13 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         flow_id: str,
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
-    ) -> LifecycleFlowSummary:
+    ) -> LifecycleFlowDetail:
         """One flow the signed-in account owns or receives, including one no
         chain transaction started; its ``participation`` says which. A flow
         the account takes no part in is not found. Signed; an API key needs
         ``READ_FUNDING_FLOWS``. The account resolves as for
-        :meth:`list_account_flows`."""
+        :meth:`list_account_flows`. Returns the flow's summary and its
+        observed steps (:class:`~polyester.models.LifecycleFlowDetail`)."""
         request = GetAccountFlowRequest(flow_id=_flow_id(flow_id, "flow_id"))
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
@@ -525,7 +526,9 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         *,
         intent_id: str | None = None,
         flow_id: str | None = None,
-    ) -> LifecycleFlowSummary:
+    ) -> LifecycleFlowDetail:
+        """One flow a chain transaction started, by its ID: its summary and its
+        observed steps (:class:`~polyester.models.LifecycleFlowDetail`)."""
         # A supplied flow_id is used or refused, never replaced by intent_id.
         if flow_id is not None:
             resolved_flow_id = _flow_id(flow_id, "flow_id")
@@ -617,7 +620,9 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         self,
         *,
         flow_id: str,
-    ) -> AsyncSubscription[SubscriptionEvent[LifecycleFlowSummary]]:
+    ) -> AsyncSubscription[SubscriptionEvent[LifecycleFlowDetail]]:
+        """Updates of one flow, each its summary and its observed steps
+        (:class:`~polyester.models.LifecycleFlowDetail`)."""
         channel = f"public:chain:lifecycle:flow:{_flow_id(flow_id, 'flow_id')}:proto"
         return await subscribe_public_proto(
             self._realtime,

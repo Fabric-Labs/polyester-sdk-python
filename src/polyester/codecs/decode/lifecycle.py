@@ -11,8 +11,11 @@ from polyester.errors import PolyesterResponseContractError, PolyesterTransportE
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2, types_pb2
 from polyester.gen.chain.zipper.v1 import reason_pb2
 from polyester.models import (
+    LifecycleFlowDetail,
     LifecycleFlowProgress,
     LifecycleFlowsList,
+    LifecycleFlowStep,
+    LifecycleFlowStepActivity,
     LifecycleFlowSummary,
     LifecycleFlowTimelineItem,
     LifecycleRequestFee,
@@ -22,6 +25,8 @@ from polyester.services._scope import lifecycle_account_fields
 from polyester.types.money import AssetAmount
 
 FlowDetailView = lifecycle_read_pb2.FlowDetailView
+FlowStepActivityView = lifecycle_read_pb2.FlowStepActivityView
+FlowStepView = lifecycle_read_pb2.FlowStepView
 FlowSummaryView = lifecycle_read_pb2.FlowSummaryView
 FlowTxMatchView = lifecycle_read_pb2.FlowTxMatchView
 
@@ -121,6 +126,22 @@ _REQUEST_FEE_STATUS_LABELS = {
     int(types_pb2.REQUEST_FEE_STATUS_KEPT): "kept",
 }
 
+_LIFECYCLE_SOURCE_LABELS = {
+    int(types_pb2.SOURCE_UNSPECIFIED): "unspecified",
+    int(types_pb2.SOURCE_RELAYER): "relayer",
+    int(types_pb2.SOURCE_POLYESTER_CHAIN): "polyester_chain",
+    int(types_pb2.SOURCE_EXECUTOR): "executor",
+    int(types_pb2.SOURCE_LEDGER): "ledger",
+    int(types_pb2.SOURCE_LIFECYCLE): "lifecycle",
+}
+
+_ACTIVITY_KIND_LABELS = {
+    int(lifecycle_read_pb2.ACTIVITY_UNSPECIFIED): "unspecified",
+    int(lifecycle_read_pb2.ACTIVITY_MINTED): "minted",
+    int(lifecycle_read_pb2.ACTIVITY_FUNDING): "funding",
+    int(lifecycle_read_pb2.ACTIVITY_TRADING): "trading",
+}
+
 _TIMELINE_STATUS_LABELS = {
     int(lifecycle_read_pb2.TIMELINE_STATUS_UNSPECIFIED): "unspecified",
     int(lifecycle_read_pb2.TIMELINE_STATUS_COMPLETED): "completed",
@@ -143,6 +164,14 @@ def _timeline_status_label(code: int) -> str:
     return _TIMELINE_STATUS_LABELS.get(int(code), f"unknown_timeline_status_{int(code)}")
 
 
+def _lifecycle_source_label(code: int) -> str:
+    return _LIFECYCLE_SOURCE_LABELS.get(int(code), f"unknown_source_{int(code)}")
+
+
+def _activity_kind_label(code: int) -> str:
+    return _ACTIVITY_KIND_LABELS.get(int(code), f"unknown_activity_kind_{int(code)}")
+
+
 def _optional_ledger_amount(msg, asset_id: int) -> AssetAmount | None:
     """The message's ``amount_e18``, exact ((hi << 64) | lo, never a float), in
     units of ``asset_id``; None when the server sends none."""
@@ -152,7 +181,7 @@ def _optional_ledger_amount(msg, asset_id: int) -> AssetAmount | None:
     return ledger_amount((int(value.hi) << 64) | int(value.lo), asset_id or None)
 
 
-def _request_fee(msg: lifecycle_read_pb2.FlowSummaryView) -> LifecycleRequestFee | None:
+def _request_fee(msg: FlowSummaryView | FlowStepView) -> LifecycleRequestFee | None:
     if not has_field(msg, "request_fee"):
         return None
     fee = msg.request_fee
@@ -244,12 +273,15 @@ FLOW_ENUM_LABELS: dict[str, Callable[[int], str]] = {
     types_pb2.FlowDomain.DESCRIPTOR.full_name: flow_domain_label,
     types_pb2.RequestFeeStatus.DESCRIPTOR.full_name: _request_fee_status_label,
     lifecycle_read_pb2.FlowTimelineStatus.DESCRIPTOR.full_name: _timeline_status_label,
+    types_pb2.LifecycleSource.DESCRIPTOR.full_name: _lifecycle_source_label,
+    lifecycle_read_pb2.FlowStepActivityKind.DESCRIPTOR.full_name: _activity_kind_label,
 }
 
 
-def flow_summary_from_proto(msg: lifecycle_read_pb2.FlowSummaryView) -> LifecycleFlowSummary:
+def _flow_summary_fields(msg: FlowSummaryView) -> dict[str, Any]:
+    """Every ``LifecycleFlowSummary`` field of a ``FlowSummaryView``."""
     account_fields = lifecycle_account_fields(msg)
-    return LifecycleFlowSummary(
+    return dict(
         intent_id=msg.flow_id,
         flow_kind=_flow_kind_label(msg.flow_kind),
         latest_step=_flow_step_label(msg.current_step),
@@ -263,6 +295,67 @@ def flow_summary_from_proto(msg: lifecycle_read_pb2.FlowSummaryView) -> Lifecycl
         source_address=str(msg.source_address or ""),
         destination_address=str(msg.destination_address or ""),
         **_flow_summary_detail_fields(msg),
+    )
+
+
+def flow_summary_from_proto(msg: lifecycle_read_pb2.FlowSummaryView) -> LifecycleFlowSummary:
+    return LifecycleFlowSummary(**_flow_summary_fields(msg))
+
+
+def _flow_step_activity_from_proto(
+    msg: FlowStepActivityView, unified_asset_id: int
+) -> LifecycleFlowStepActivity:
+    """An activity of a step; its amount is in units of the step's asset."""
+    return LifecycleFlowStepActivity(
+        sequence=int(msg.sequence),
+        tx_ref=str(msg.tx_ref or ""),
+        tx_chain_id=int(msg.tx_chain_id),
+        occurred_at=unix_ms_to_datetime(msg.occurred_at_unix_ms),
+        lifecycle_source=_lifecycle_source_label(msg.lifecycle_source),
+        lifecycle_reason=lifecycle_reason_from_code(int(msg.lifecycle_reason)),
+        zipper_reason=_zipper_reason_if_present(msg),
+        current_confirmations=int(msg.current_confirmations),
+        required_confirmations=int(msg.required_confirmations),
+        approve_count=int(msg.approve_count),
+        reject_count=int(msg.reject_count),
+        validator_count=int(msg.validator_count),
+        kind=_activity_kind_label(msg.kind),
+        required_approvals=int(msg.required_approvals),
+        required_rejections=int(msg.required_rejections),
+        amount=_optional_ledger_amount(msg, unified_asset_id),
+        ledger_transfer_id=str(msg.ledger_transfer_id or ""),
+    )
+
+
+def _flow_step_from_proto(msg: FlowStepView) -> LifecycleFlowStep:
+    unified_asset_id = int(msg.asset_ids.unified_asset_id)
+    return LifecycleFlowStep(
+        sequence=int(msg.sequence),
+        step=_flow_step_label(msg.step),
+        zipped_asset_id=int(msg.asset_ids.zipped_asset_id),
+        unified_asset_id=unified_asset_id,
+        polyester_chain_id=int(msg.polyester_chain_id),
+        amount=_optional_ledger_amount(msg, unified_asset_id),
+        request_fee=_request_fee(msg),
+        milestone_tx_ref=str(msg.milestone_tx_ref or ""),
+        milestone_tx_chain_id=int(msg.milestone_tx_chain_id),
+        lifecycle_source=_lifecycle_source_label(msg.lifecycle_source),
+        lifecycle_reason=lifecycle_reason_from_code(int(msg.lifecycle_reason)),
+        zipper_reason=_zipper_reason_if_present(msg),
+        current_confirmations=int(msg.current_confirmations),
+        required_confirmations=int(msg.required_confirmations),
+        approve_count=int(msg.approve_count),
+        reject_count=int(msg.reject_count),
+        validator_count=int(msg.validator_count),
+        required_approvals=int(msg.required_approvals),
+        required_rejections=int(msg.required_rejections),
+        occurred_at=unix_ms_to_datetime(msg.occurred_at_unix_ms),
+        block_time_moving_average_ms=int(msg.block_time_moving_average_ms),
+        activities=[
+            _flow_step_activity_from_proto(activity, unified_asset_id)
+            for activity in msg.activities
+        ],
+        refund_address=str(msg.refund_address or ""),
     )
 
 
@@ -284,8 +377,13 @@ def flow_tx_match_from_proto(msg: FlowTxMatchView) -> LifecycleFlowSummary:
     )
 
 
-def flow_detail_from_proto(msg: lifecycle_read_pb2.FlowDetailView) -> LifecycleFlowSummary:
-    return flow_summary_from_proto(_summary_from_detail(msg))
+def flow_detail_from_proto(msg: lifecycle_read_pb2.FlowDetailView) -> LifecycleFlowDetail:
+    """A flow detail: its summary and its observed steps. ``from_live_state``
+    (server provenance) is not modelled."""
+    return LifecycleFlowDetail(
+        **_flow_summary_fields(_summary_from_detail(msg)),
+        observed_steps=[_flow_step_from_proto(step) for step in msg.observed_steps],
+    )
 
 
 def flows_list_from_proto(msg: lifecycle_read_pb2.ListFlowsResponse) -> LifecycleFlowsList:
@@ -308,7 +406,7 @@ def flows_by_tx_list_from_proto(
     )
 
 
-def flow_from_get_response(msg: lifecycle_read_pb2.GetFlowResponse) -> LifecycleFlowSummary:
+def flow_from_get_response(msg: lifecycle_read_pb2.GetFlowResponse) -> LifecycleFlowDetail:
     # The flow detail decoder is shared with the flow stream: check here.
     if not msg.HasField("flow"):
         raise PolyesterResponseContractError("GetFlowById", "missing flow")
@@ -342,7 +440,7 @@ def account_flows_list_from_proto(
 
 def flow_from_get_account_flow_response(
     msg: lifecycle_read_pb2.GetAccountFlowResponse,
-) -> LifecycleFlowSummary:
+) -> LifecycleFlowDetail:
     if not msg.HasField("flow"):
         raise PolyesterResponseContractError("GetAccountFlow", "missing flow")
     if not msg.flow.HasField("summary"):

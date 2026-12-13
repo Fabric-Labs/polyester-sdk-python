@@ -82,9 +82,9 @@ def _idempotency_key(key: str | None) -> str:
 class AsyncAlertsService(BaseService):
     """Price alerts (``alerts.v1.PriceAlertService``).
 
-    Available on devnet; not yet routed on testnet. Alerts belong to the main
-    (root) account: a session or an API key of the main account manages them,
-    and an API key scoped to a sub-account is refused with
+    Alerts belong to the main (root) account: a session or an API key of the
+    main account manages them, and an API key scoped to a sub-account is
+    refused with
     :class:`~polyester.errors.PolyesterAuthError` (``SUBACCOUNT_KEY_REFUSED``,
     HTTP 403). An API key also needs its policy to grant the call's
     permission: ``READ_PRICE_ALERTS`` to list alerts, ``MANAGE_PRICE_ALERTS``

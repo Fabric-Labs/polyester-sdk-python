@@ -37,7 +37,7 @@ Requires **Python 3.11+**.
 | Daily rewards (status + claim) | Yes |
 | Product changelog (posts + changes) | Yes |
 | Server build version | Yes |
-| Price alerts (devnet) | Yes |
+| Price alerts | Yes |
 | Balances and equity history | Yes |
 | Orders (create, cancel, modify, batch, cancel-all) | Yes |
 | User trades | Yes |
@@ -1988,12 +1988,12 @@ statement as a PDF (another type with `"pdf"` raises `PolyesterValidationError`
 before sending); save the download under the download URL's `filename`, which
 ends `.csv` or `.pdf`.
 
-## Price alerts (devnet)
+## Price alerts
 
-`client.alerts` manages durable price alerts. Available on devnet; not yet
-routed on testnet. Alerts belong to the main account: a session or an API key
-of the main account manages them, and a key scoped to a sub-account is refused
-with `PolyesterAuthError` (`code` `SUBACCOUNT_KEY_REFUSED`, HTTP 403). An API
+`client.alerts` manages durable price alerts. Alerts belong to the main
+account: a session or an API key of the main account manages them, and a key
+scoped to a sub-account is refused with `PolyesterAuthError` (`code`
+`SUBACCOUNT_KEY_REFUSED`, HTTP 403). An API
 key also needs its policy to grant `READ_PRICE_ALERTS` to list alerts and
 `MANAGE_PRICE_ALERTS` to create, update or cancel them; without it the call
 raises `PolyesterApiError` whose `auth_error_code(err)` is

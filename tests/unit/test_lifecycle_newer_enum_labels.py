@@ -143,3 +143,12 @@ def test_text_that_is_no_name_number_or_label_is_still_refused(enum, text) -> No
         decode_lifecycle_flow(item)
     with pytest.raises(PolyesterResponseContractError):
         decode_lifecycle_flows_list({"flows": [item]})
+
+
+@pytest.mark.parametrize("name", ["UNKNOWN_REASON_5", "UNKNOWN_DOMAIN_" + "9" * 20])
+def test_a_newer_name_with_no_label_of_its_own_is_refused(name) -> None:
+    # Its label would be a fallback label, which reads back as a number.
+    item = _summary_json()
+    item["lifecycleReason"] = name
+    with pytest.raises(PolyesterResponseContractError):
+        decode_lifecycle_flow(item)

@@ -393,6 +393,8 @@ _FLOW_ENUM_ATTRS = {"current_step": "latest_step"}
 # returns for a number this SDK does not name; both at most int32.
 _ENUM_NUMBER = re.compile(r"-?[0-9]+")
 _UNKNOWN_LABEL = re.compile(r"unknown_[a-z_]+?_(-?[0-9]{1,10})")
+# Text shaped like such a label, whatever its number: never a newer name's label.
+_UNKNOWN_LABEL_SHAPE = re.compile(r"unknown_[a-z0-9_]*_-?[0-9]+")
 _INT32_MIN, _INT32_MAX = -(2**31), 2**31 - 1
 _ENUM_VALUE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -407,8 +409,9 @@ def _flow_enum_json(
     """A flow enum value as the contract parser takes it: its name or int32
     number as sent, or the number of the ``LifecycleFlowSummary`` label (such
     as ``"withdraw"``, ``"-1"`` or ``"unknown_reason_-1"``) or prefixed name it
-    is. A name newer than this SDK parses as 0 and records its label, the name
-    without the enum's prefix, lowercased; any other text is refused."""
+    is. A name newer than this SDK parses as 0 and records its label (see
+    ``_newer_enum_label``), and that label reads back as itself; any other
+    text is refused."""
     if value is None:
         return None
     if not isinstance(value, str):
@@ -439,15 +442,49 @@ def _flow_enum_json(
         if _INT32_MIN <= number <= _INT32_MAX and label_of(number) == text:
             return number
         raise _not_an_enum_value(field, value)
-    prefix = enum_type.values_by_number[0].name.removesuffix("UNSPECIFIED")
+    prefix = _enum_prefix(enum_type)
     labels = {_enum_name(text), text.lower(), text.removeprefix(prefix).lower()}
     for candidate in enum_type.values:
         if label_of(candidate.number) in labels:
             return candidate.number
     if _ENUM_VALUE_NAME.match(text):
-        newer[path] = text.removeprefix(prefix).lower()
+        label = _newer_enum_label(enum_type, text)
+        if label is None:
+            raise _not_an_enum_value(field, value)
+        newer[path] = label
+        return 0
+    # The label of a newer name, read back: the name it was made from, with
+    # or without the enum's prefix, labels to exactly this text.
+    if any(
+        _newer_enum_label(enum_type, name) == text for name in (prefix + text.upper(), text.upper())
+    ):
+        newer[path] = text
         return 0
     raise _not_an_enum_value(field, value)
+
+
+def _enum_prefix(enum_type: Any) -> str:
+    """The prefix an enum's value names share, from its zero value's name
+    (``FLOW_STEP_`` of ``FLOW_STEP_UNSPECIFIED``)."""
+    return enum_type.values_by_number[0].name.removesuffix("UNSPECIFIED")
+
+
+def _newer_enum_label(enum_type: Any, name: str) -> str | None:
+    """The label of ``name``, a value name of ``enum_type`` newer than this
+    SDK: the name without the enum's prefix, lowercased, or the whole name
+    lowercased where that would read back as no label or as a number or a
+    fallback label (``unknown_<...>_<n>``). None for text that is not such a
+    name."""
+    if not _ENUM_VALUE_NAME.match(name) or name in enum_type.values_by_name:
+        return None
+    for label in (name.removeprefix(_enum_prefix(enum_type)).lower(), name.lower()):
+        if (
+            label
+            and not _ENUM_NUMBER.fullmatch(label)
+            and not _UNKNOWN_LABEL_SHAPE.fullmatch(label)
+        ):
+            return label
+    return None
 
 
 def _enum_number_json(field: Any, value: Any) -> int:

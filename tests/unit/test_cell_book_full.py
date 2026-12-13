@@ -7,9 +7,9 @@ PAIR_BACKLOGGED is."""
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
+import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
@@ -27,6 +27,7 @@ from polyester.codecs.proto_helpers import (
 from polyester.codecs.wire_decode import decode_get_order, decode_trigger_event
 from polyester.errors import (
     PolyesterApiError,
+    PolyesterError,
     PolyesterServerError,
     is_retryable_error,
     mutation_outcome_unknown,
@@ -106,30 +107,41 @@ def test_a_fire_refused_for_a_full_book_reads_cell_book_full() -> None:
     assert event.fire_refusal_reason == "cell_book_full"
 
 
-def test_json_names_in_enum_fields_become_numbers() -> None:
-    body = json.dumps(
-        {
-            "order": {"rejectReason": NAME, "clientOrderId": NAME},
-            "events": [
-                {
-                    "failureReason": FAILURE,
-                    "fireRefusalReason": FAILURE,
-                    "rejectReason": "ERROR_CODE_MIN_QTY",
-                }
-            ],
-        }
-    ).encode()
-    assert json.loads(json_with_enum_numbers(body) or b"") == {
-        "order": {"rejectReason": 338, "clientOrderId": NAME},
-        "events": [
-            {"failureReason": 322, "fireRefusalReason": 322, "rejectReason": "ERROR_CODE_MIN_QTY"}
-        ],
-    }
-    # A name in another enum's field stays; a body naming none is read as sent.
-    assert json.loads(
-        json_with_enum_numbers(b'{"rejectReason":"' + FAILURE.encode() + b'"}') or b""
-    ) == {"rejectReason": FAILURE}
-    assert json_with_enum_numbers(b'{"rejectReason":"ERROR_CODE_MIN_QTY"}') is None
+def test_json_names_in_enum_fields_are_spliced_as_numbers() -> None:
+    body = (
+        '{ "order" : {"rejectReason":"ERROR_CODE_CELL_BOOK_FULL", "clientOrderId":'
+        '"ERROR_CODE_CELL_BOOK_FULL","big":12345678901234567890,"note":"caf\u00e9 \\"q\\""},'
+        '"events":[{"failureReason" :"TRIGGER_FAILURE_REASON_CELL_BOOK_FULL",'
+        '"fireRefusalReason":"TRIGGER_FAILURE_REASON_CELL_BOOK_FULL","rejectReason":'
+        '"ERROR_CODE_MIN_QTY","nested":{"reject_reason":"ERROR_CODE_CELL_BOOK_FULL"}}]}'
+    )
+    want = (
+        '{ "order" : {"rejectReason":338, "clientOrderId":'
+        '"ERROR_CODE_CELL_BOOK_FULL","big":12345678901234567890,"note":"caf\u00e9 \\"q\\""},'
+        '"events":[{"failureReason" :322,'
+        '"fireRefusalReason":322,"rejectReason":'
+        '"ERROR_CODE_MIN_QTY","nested":{"reject_reason":338}}]}'
+    )
+    assert json_with_enum_numbers(body.encode()) == want.encode()
+    # Every other byte is the body's own: trailing data and a repeated field
+    # stay for the parse to refuse.
+    assert json_with_enum_numbers(b'{"order":{"rejectReason":"' + NAME.encode() + b'"}}{}') == (
+        b'{"order":{"rejectReason":338}}{}'
+    )
+    assert json_with_enum_numbers(
+        b'{"order":{"orderId":"41","orderId":"42","rejectReason":"' + NAME.encode() + b'"}}'
+    ) == (b'{"order":{"orderId":"41","orderId":"42","rejectReason":338}}')
+    for unchanged in (
+        # A name in another enum's field, or a key, is left alone.
+        b'{"rejectReason":"' + FAILURE.encode() + b'"}',
+        b'{"' + NAME.encode() + b'":"x"}',
+        b'{"rejectReason":"ERROR_CODE_MIN_QTY"}',
+        # A body the walk can't read is parsed as sent.
+        b'{"rejectReason":"' + NAME.encode() + b'"',
+        b'{"rejectReason":"' + NAME.encode() + b'"]',
+        b'{"rejectReason":"' + NAME.encode(),
+    ):
+        assert json_with_enum_numbers(unchanged) is None, unchanged
 
 
 ORDER_JSON = {"order": {"orderId": "42", "status": "ORDER_STATUS_REJECTED", "rejectReason": NAME}}
@@ -163,6 +175,34 @@ async def test_json_answers_keep_the_names() -> None:
         events = await client.triggers.list_events(trigger_id=format_uint64_id(7))
         assert [e.failure_reason for e in events.events][0] == "cell_book_full"
         assert events.events[1].fire_refusal_reason == "cell_book_full"
+    finally:
+        await client.aclose()
+        await http.aclose()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"order":{"orderId":"41","orderId":"42","status":"ORDER_STATUS_REJECTED",'
+        b'"rejectReason":"ERROR_CODE_CELL_BOOK_FULL"}}',
+        b'{"order":{"orderId":"42","status":"ORDER_STATUS_REJECTED",'
+        b'"rejectReason":"ERROR_CODE_CELL_BOOK_FULL"}}{}',
+    ],
+    ids=["repeated field", "trailing data"],
+)
+async def test_json_answers_naming_the_names_stay_strict(body: bytes) -> None:
+    http = await MockHttpServer.spawn(lambda _req: HttpScript.json(200, body))
+    creds = make_test_credentials()
+    client = AsyncPolyester(
+        api_url=http.base_url,
+        api_key_id=creds.key_id,
+        api_private_key=creds.private_key,
+        hydrate_catalogs=False,
+        wire_format="json",
+    )
+    try:
+        with pytest.raises(PolyesterError):
+            await client.orders.get(key=OrderId(format_uint64_id(42)))
     finally:
         await client.aclose()
         await http.aclose()

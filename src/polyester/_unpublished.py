@@ -5,7 +5,7 @@ then the tables, and this module, go."""
 
 from __future__ import annotations
 
-import json
+from json.decoder import scanstring  # type: ignore[attr-defined]
 from typing import Any
 
 # ``orders.v1.ErrorCode`` values, by number, as their full names.
@@ -25,23 +25,91 @@ _JSON_FIELDS: tuple[tuple[frozenset[str], dict[int, str]], ...] = (
     ),
 )
 _NAMES = tuple(name.encode() for _, table in _JSON_FIELDS for name in table.values())
+_SCALAR_END = frozenset(",}] \t\n\r")
 
 
 def json_with_enum_numbers(data: bytes) -> bytes | None:
-    """A ProtoJSON body with every name of these tables, in a field that
-    carries its enum, as the number; ``None`` when it names none of them, or
-    is no JSON, so the body is read as sent."""
+    """A ProtoJSON body with every name of these tables, as the string value
+    of a field that carries its enum, replaced by the number; every other byte
+    is the body's own. ``None`` when the body names none of them, or can't be
+    walked, so it is parsed as sent and the parse's own errors (trailing data,
+    a repeated field, bad syntax) surface exactly as they would without this
+    table."""
     if not any(name in data for name in _NAMES):
         return None
     try:
-        value = json.loads(data)
-    except ValueError:
+        text = data.decode("utf-8")
+        spans = _enum_name_spans(text)
+    except (UnicodeDecodeError, ValueError):
         return None
-    return json.dumps(with_enum_numbers(value), separators=(",", ":"), ensure_ascii=False).encode()
+    if not spans:
+        return None
+    out: list[str] = []
+    last = 0
+    for start, end, number in spans:
+        out.append(text[last:start])
+        out.append(str(number))
+        last = end
+    out.append(text[last:])
+    return "".join(out).encode("utf-8")
+
+
+def _enum_name_spans(text: str) -> list[tuple[int, int, int]]:
+    """The spans, quotes included, of the string values that name a table's
+    value in a field that carries its enum, in order. Raises ``ValueError``
+    for a body that is not one closed JSON value or sequence of them."""
+    # Each open container: [is an object, a key comes next, the last key].
+    stack: list[list[Any]] = []
+    spans: list[tuple[int, int, int]] = []
+    i, n = 0, len(text)
+    while i < n:
+        char = text[i]
+        top = stack[-1] if stack else None
+        if char in "{[":
+            if top is not None and top[0]:
+                top[1] = True
+            stack.append([char == "{", char == "{", None])
+            i += 1
+        elif char in "}]":
+            if top is None or top[0] != (char == "}"):
+                raise ValueError("unbalanced")
+            stack.pop()
+            i += 1
+        elif char in ",: \t\n\r":
+            i += 1
+        elif char == '"':
+            value, end = scanstring(text, i + 1)
+            if top is not None and top[0] and top[1]:
+                top[2], top[1] = value, False
+            else:
+                if top is not None and top[0]:
+                    number = _enum_number(top[2], value)
+                    if number is not None:
+                        spans.append((i, end, number))
+                    top[1] = True
+            i = end
+        else:
+            while i < n and text[i] not in _SCALAR_END:
+                i += 1
+            if top is not None and top[0]:
+                top[1] = True
+    if stack:
+        raise ValueError("unclosed")
+    return spans
+
+
+def _enum_number(key: str | None, name: str) -> int | None:
+    for keys, table in _JSON_FIELDS:
+        if key in keys:
+            for number, known in table.items():
+                if known == name:
+                    return number
+    return None
 
 
 def with_enum_numbers(value: Any) -> Any:
-    """A parsed ProtoJSON value with every name of these tables, in a field
+    """A ProtoJSON value already parsed into dicts and lists (which hold no
+    repeated key or trailing data) with every name of these tables, in a field
     that carries its enum, as the number; the value itself is not changed."""
     return _replace(value)
 

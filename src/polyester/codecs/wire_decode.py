@@ -8,23 +8,14 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import msgspec
 from google.protobuf.message import Message
 
-from polyester.codecs.decode.balances import (
-    ledger_amount,
-    require_equity_values_per_point,
-    require_history_window,
-)
 from polyester.codecs.decode.common import require_id
-from polyester.codecs.decode.invariants import (
-    qty_scaled_from_response,
-    ts_ns_string_from_response,
-)
 from polyester.codecs.decode.lifecycle import (
     FLOW_ENUM_LABELS,
     flow_summary_from_proto,
 )
-from polyester.codecs.decode.market_data import _decode_price_field, _decode_volume_field
+from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.codecs.scalars import TRANSFER_REF_PREFIX, format_id, parse_transfer_ref
-from polyester.errors import PolyesterResponseContractError, PolyesterTransportError
+from polyester.errors import PolyesterResponseContractError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.ledger.v1 import catalog_pb2
 from polyester.models.market import (
@@ -32,9 +23,7 @@ from polyester.models.market import (
     CandlesResult,
     MarketOverviewEntry,
     MarketOverviewList,
-    MarketOverviewSparkline,
     MarketTrade,
-    RollingWindowStats,
 )
 from polyester.models.trading import (
     ApiKeysList,
@@ -80,6 +69,7 @@ from polyester.models.trading import (
 )
 
 if TYPE_CHECKING:
+    from polyester.catalogs import CatalogManager
     from polyester.codecs.decode.orders import OrderMarket, OrderScales, PairSymbols
 
 _M = TypeVar("_M", bound=Message)
@@ -106,13 +96,6 @@ def _contract_message(data: Any, message: _M, context: str) -> _M:
     except ParseError as exc:
         raise PolyesterResponseContractError(context, f"response is not valid: {exc}") from exc
     return message
-
-
-def _optional_scaled_field(data: dict[str, Any], *keys: str) -> str | None:
-    for key in keys:
-        if key in data and data[key] is not None and data[key] != "":
-            return str(data[key])
-    return None
 
 
 _WIRE_ENUM_PREFIXES = (
@@ -159,18 +142,6 @@ def _require_json_id(operation: str, field: str, value: str) -> None:
     """``require_id`` for an ID read from JSON, where a uint64 ID's absent
     value can also arrive as ``"0"``."""
     require_id(operation, field, "" if value.strip() in ("", "0") else value)
-
-
-def _require_json_uint64_id(operation: str, field: str, raw: Any) -> None:
-    """``require_id`` for a uint64 ID as JSON carries it, read before it is
-    converted (``_id_str`` turns the number 0 into the base58 ``"1"``):
-    absent, the number 0 and the string ``"0"`` are all zero, which the
-    binary path refuses."""
-    if isinstance(raw, str):
-        zero = raw.strip() in ("", "0")
-    else:
-        zero = raw is None or isinstance(raw, bool) or raw == 0
-    require_id(operation, field, "" if zero else _id_str(raw))
 
 
 def decode_order(
@@ -271,252 +242,99 @@ def decode_user_trades_list(
 def decode_market_trade(
     data: dict[str, Any], *, quantity_scale: int, symbol: str | None = None
 ) -> MarketTrade:
-    """Decode a public trade; its price and quantity are bound to ``symbol``,
-    the pair's name, when given."""
-    from polyester.types.money import Price, Quantity
+    """Decode a ``marketdata.v1.MarketTrade`` in its protobuf JSON form,
+    exactly as ``market_trade_from_proto`` decodes the binary message; its
+    price and quantity are bound to ``symbol``, the pair's name, when given."""
+    from polyester.codecs.decode.market_data import market_trade_from_proto
+    from polyester.gen.marketdata.v1 import marketdata_pb2
 
-    symbol = symbol or None
-    symbol_id = int(_field(data, "symbolId", "symbol_id", default=0) or 0)
-    qty_raw = _field(data, "qtyScaled", "qty_scaled", default=0) or 0
-    price_raw = _field(data, "priceTicks", "price_ticks", default=0) or 0
-    return MarketTrade(
-        symbol_id=symbol_id,
-        match_id=str(_field(data, "matchId", "match_id", default="") or ""),
-        is_buy=bool(_field(data, "isBuy", "is_buy", default=False)),
-        price=Price.from_ticks(int(price_raw), symbol=symbol) if int(price_raw) else None,
-        qty=Quantity.from_scaled(
-            qty_scaled_from_response(qty_raw, field="MarketTrade.qty_scaled"),
-            scale=quantity_scale,
-            symbol=symbol,
-            symbol_id=symbol_id,
-        ),
-        ts_ns=ts_ns_string_from_response(
-            _field(data, "tsNs", "ts_ns", default=0) or 0,
-            context="MarketTrade",
-            empty_when_zero=True,
-        ),
-    )
+    message = _contract_message(data, marketdata_pb2.MarketTrade(), "MarketTrade")
+    return market_trade_from_proto(message, quantity_scale=quantity_scale, symbol=symbol)
 
 
-def decode_candle(data: dict[str, Any], *, volume_scale: int) -> Candle:
-    return Candle(
-        ts_sec=int(_field(data, "tsSec", "ts_sec", default=0) or 0),
-        open=_decode_price_field(_field(data, "open", default="") or ""),
-        high=_decode_price_field(_field(data, "high", default="") or ""),
-        low=_decode_price_field(_field(data, "low", default="") or ""),
-        close=_decode_price_field(_field(data, "close", default="") or ""),
-        volume=_decode_volume_field(
-            _field(data, "volume", default="") or "",
-            scale=volume_scale,
-        ),
-        quote_volume=str(_field(data, "quoteVolume", "quote_volume", default="") or ""),
-        is_closed=bool(_field(data, "isClosed", "is_closed", default=False)),
-    )
+def decode_candle(
+    data: dict[str, Any], *, volume_scale: int, price_scale: int | None = None
+) -> Candle:
+    """Decode a ``marketdata.v1.CandlePoint`` in its protobuf JSON form,
+    exactly as ``candle_point_from_proto`` decodes the binary message."""
+    from polyester.codecs.decode.market_data import candle_point_from_proto
+    from polyester.gen.marketdata.v1 import marketdata_pb2
+
+    message = _contract_message(data, marketdata_pb2.CandlePoint(), "CandlePoint")
+    return candle_point_from_proto(message, volume_scale=volume_scale, price_scale=price_scale)
+
+
+def _json_names(descriptor: Any) -> set[str]:
+    """Every key protobuf JSON can name a field of ``descriptor`` by."""
+    return {key for field in descriptor.fields for key in (field.name, field.json_name)}
 
 
 def decode_candles_list(
     data: dict[str, Any],
     *,
     volume_scale: int,
+    reference_price_scale: int | None = None,
     include_incomplete: bool = False,
     page_token: str = "",
 ) -> CandlesResult:
-    """Decode a JSON candles page, row-oriented or columnar.
-
-    Rows keep their ``isClosed``. Columnar rows read the ``isClosed`` column,
-    as in :func:`~polyester.codecs.decode.market_data.candles_columns_from_proto`;
-    without it (a server that predates it) every columnar row reads closed
-    except the newest row of a first page (no ``page_token``) asked with
-    ``include_incomplete``, which reads ``False`` (not known to be closed).
+    """Decode a candles page in its protobuf JSON form, row-oriented
+    (``GetCandlesResponse``) or columnar (``GetCandlesColumnsResponse``),
+    exactly as ``candles_from_proto`` or ``candles_columns_from_proto``
+    decodes the binary response. A page with a field only the columnar
+    response has is columnar; ``include_incomplete`` and ``page_token``, the
+    request the page answers, are read as the columnar decoder reads them.
     """
-    candles = [
-        decode_candle(item, volume_scale=volume_scale)
-        for item in _field(data, "candles", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    if not candles:
-        candles = _decode_columnar_candles(
-            data,
+    from polyester.codecs.decode.market_data import (
+        candles_columns_from_proto,
+        candles_from_proto,
+    )
+    from polyester.gen.marketdata.v1 import marketdata_pb2
+
+    columnar_keys = _json_names(marketdata_pb2.GetCandlesColumnsResponse.DESCRIPTOR) - _json_names(
+        marketdata_pb2.GetCandlesResponse.DESCRIPTOR
+    )
+    if isinstance(data, dict) and not columnar_keys.isdisjoint(data):
+        columns = _contract_message(
+            data, marketdata_pb2.GetCandlesColumnsResponse(), "GetCandlesColumns"
+        )
+        return candles_columns_from_proto(
+            columns,
             volume_scale=volume_scale,
-            tip_may_be_open=include_incomplete and not page_token,
+            reference_price_scale=reference_price_scale,
+            include_incomplete=include_incomplete,
+            page_token=page_token,
         )
-    return CandlesResult(
-        next_page_token=str(_field(data, "nextPageToken", "next_page_token", default="") or ""),
-        symbol_id=int(_field(data, "symbolId", "symbol_id", default=0) or 0),
-        timeframe=str(_field(data, "timeframe", default="") or ""),
-        candles=candles,
+    rows = _contract_message(data, marketdata_pb2.GetCandlesResponse(), "GetCandles")
+    return candles_from_proto(
+        rows, volume_scale=volume_scale, reference_price_scale=reference_price_scale
     )
 
 
-def _decode_columnar_candles(
-    data: dict[str, Any], *, volume_scale: int, tip_may_be_open: bool
-) -> list[Candle]:
-    ts_list = _field(data, "tsSec", "ts_sec", default=[]) or []
-    open_index = (
-        max(range(len(ts_list)), key=lambda index: int(ts_list[index]))
-        if tip_may_be_open and ts_list
-        else None
-    )
-    opens = _field(data, "open", default=[]) or []
-    highs = _field(data, "high", default=[]) or []
-    lows = _field(data, "low", default=[]) or []
-    closes = _field(data, "close", default=[]) or []
-    volumes = _field(data, "volume", default=[]) or []
-    quote_volumes = _field(data, "quoteVolume", "quote_volume", default=[]) or []
-    closed_flags = _field(data, "isClosed", "is_closed", default=[]) or []
-    if closed_flags and len(closed_flags) != len(ts_list):
-        raise PolyesterTransportError(
-            f"invalid GetCandlesColumns response lengths: ts_sec={len(ts_list)}, "
-            f"is_closed={len(closed_flags)}"
-        )
-    candles: list[Candle] = []
-    for index, ts in enumerate(ts_list):
-        candles.append(
-            Candle(
-                ts_sec=int(ts),
-                open=_decode_price_field(opens[index]) if index < len(opens) else "",
-                high=_decode_price_field(highs[index]) if index < len(highs) else "",
-                low=_decode_price_field(lows[index]) if index < len(lows) else "",
-                close=_decode_price_field(closes[index]) if index < len(closes) else "",
-                volume=_decode_volume_field(
-                    volumes[index] if index < len(volumes) else "",
-                    scale=volume_scale,
-                ),
-                quote_volume=str(quote_volumes[index]) if index < len(quote_volumes) else "",
-                is_closed=bool(closed_flags[index]) if closed_flags else index != open_index,
-            )
-        )
-    return candles
-
-
-def decode_market_overview_entry(data: dict[str, Any]) -> MarketOverviewEntry:
-    from polyester.types.money import Price, Quantity
-
-    ticks = _field(data, "lastPriceTicks", "last_price_ticks", default=0) or 0
-    index_ticks = _field(data, "indexPriceTicks", "index_price_ticks", default=0) or 0
-    symbol = str(_field(data, "symbol", default="") or "")
-    symbol_id = int(_field(data, "symbolId", "symbol_id", default=0) or 0)
-
-    def price(*keys: str) -> Price | None:
-        value = int(_field(data, *keys, default=0) or 0)
-        return Price.from_ticks(value, symbol=symbol or None) if value else None
-
-    def book_side(side: str) -> tuple[Price | None, Quantity | None]:
-        # An empty side sends neither its price nor its quantity. A negative
-        # quantity is refused whether or not the side has a price.
-        scaled = qty_scaled_from_response(
-            _field(data, f"best{side.title()}QtyScaled", f"best_{side}_qty_scaled", default=0) or 0,
-            field=f"MarketOverview.best_{side}_qty_scaled",
-        )
-        best = price(f"best{side.title()}Ticks", f"best_{side}_ticks")
-        if best is None:
-            return None, None
-        return best, Quantity.from_scaled(scaled, symbol=symbol or None, symbol_id=symbol_id)
-
-    def ts_ns(*keys: str) -> str:
-        return ts_ns_string_from_response(
-            _field(data, *keys, default=0) or 0,
-            context="MarketOverview",
-            field_name=keys[-1],
-            empty_when_zero=True,
-        )
-
-    def window(*keys: str) -> RollingWindowStats | None:
-        # Absent while the window's open is unavailable.
-        stats = _field(data, *keys, default=None)
-        if not isinstance(stats, dict):
-            return None
-
-        def window_price(*names: str) -> Price | None:
-            value = int(_field(stats, *names, default=0) or 0)
-            return Price.from_ticks(value, symbol=symbol or None) if value else None
-
-        return RollingWindowStats(
-            open=window_price("openTicks", "open_ticks"),
-            high=window_price("highTicks", "high_ticks"),
-            low=window_price("lowTicks", "low_ticks"),
-            change_bps=int(_field(stats, "changeBps", "change_bps", default=0) or 0),
-        )
-
-    # The VWAP is an optional field: sent, even as 0, it is a price.
-    vwap_ticks = _field(data, "vwap24hTicks", "vwap_24h_ticks", default=None)
-    vwap_24h = (
-        Price.from_ticks(int(vwap_ticks), symbol=symbol or None) if vwap_ticks is not None else None
-    )
-    best_bid, best_bid_qty = book_side("bid")
-    best_ask, best_ask_qty = book_side("ask")
-    return MarketOverviewEntry(
-        symbol_id=symbol_id,
-        symbol=symbol,
-        last_price=Price.from_ticks(int(ticks), symbol=symbol or None) if int(ticks) else None,
-        index_price=Price.from_ticks(int(index_ticks), symbol=symbol or None)
-        if int(index_ticks)
-        else None,
-        change_24h_bp=str(
-            _field(
-                data, "change24hBps", "change_24h_bps", "change24hBp", "change_24h_bp", default=0
-            )
-            or 0
-        ),
-        volume_24h_base_scaled=_optional_scaled_field(
-            data, "volume24hBaseScaled", "volume_24h_base_scaled"
-        ),
-        volume_24h_quote_scaled=_optional_scaled_field(
-            data, "volume24hQuoteScaled", "volume_24h_quote_scaled"
-        ),
-        volume_24h_usd_scaled=_optional_scaled_field(
-            data, "volume24hUsdScaled", "volume_24h_usd_scaled"
-        ),
-        sparklines=[
-            _decode_market_overview_sparkline(item, symbol or None)
-            for item in _field(data, "sparklines", default=[]) or []
-            if isinstance(item, dict)
-        ],
-        high_24h=price("high24hTicks", "high_24h_ticks"),
-        low_24h=price("low24hTicks", "low_24h_ticks"),
-        open_24h=price("open24hTicks", "open_24h_ticks"),
-        trade_count_24h=int(_field(data, "tradeCount24h", "trade_count_24h", default=0) or 0),
-        vwap_24h=vwap_24h,
-        open_utc_day=price("openUtcDayTicks", "open_utc_day_ticks"),
-        stats_1h=window("stats1h", "stats_1h"),
-        stats_4h=window("stats4h", "stats_4h"),
-        stats_7d=window("stats7d", "stats_7d"),
-        best_bid=best_bid,
-        best_bid_qty=best_bid_qty,
-        best_ask=best_ask,
-        best_ask_qty=best_ask_qty,
-        last_trade_ts_ns=ts_ns("lastTradeTsNs", "last_trade_ts_ns"),
-        listed_ts_ns=ts_ns("listedTsNs", "listed_ts_ns"),
-    )
-
-
-def _decode_market_overview_sparkline(
-    data: dict[str, Any], symbol: str | None
-) -> MarketOverviewSparkline:
+def decode_market_overview_entry(
+    data: dict[str, Any], catalogs: CatalogManager | None = None
+) -> MarketOverviewEntry:
+    """Decode a ``marketoverview.v1.MarketOverview`` in its protobuf JSON
+    form, exactly as ``market_overview_entry_from_proto`` decodes the binary
+    message; ``catalogs`` name the pair and scale its base quantities."""
+    from polyester.codecs.decode.market_overview import market_overview_entry_from_proto
     from polyester.gen.marketoverview.v1 import marketoverview_pb2
-    from polyester.types.money import Price
 
-    interval = _field(data, "interval", default=0) or 0
-    if isinstance(interval, int) and interval in marketoverview_pb2.SparklineInterval.values():
-        interval = marketoverview_pb2.SparklineInterval.Name(interval)
-    ticks = _field(data, "closeTicks", "close_ticks", default=[]) or []
-    return MarketOverviewSparkline(
-        interval=str(interval),
-        close_prices=[Price.from_ticks(int(tick), symbol=symbol) for tick in ticks],
+    message = _contract_message(data, marketoverview_pb2.MarketOverview(), "MarketOverview")
+    return market_overview_entry_from_proto(message, catalogs)
+
+
+def decode_market_overview_list(
+    data: dict[str, Any], catalogs: CatalogManager | None = None
+) -> MarketOverviewList:
+    """Decode a market overview page in its protobuf JSON form, exactly as
+    ``market_overview_list_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.market_overview import market_overview_list_from_proto
+    from polyester.gen.marketoverview.v1 import marketoverview_pb2
+
+    message = _contract_message(
+        data, marketoverview_pb2.ListMarketOverviewResponse(), "ListMarketOverview"
     )
-
-
-def decode_market_overview_list(data: dict[str, Any]) -> MarketOverviewList:
-    markets = [
-        decode_market_overview_entry(item)
-        for item in _field(data, "markets", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    return MarketOverviewList(
-        markets=markets,
-        next_page_token=str(_field(data, "nextPageToken", "next_page_token", default="") or ""),
-        total=len(markets),
-    )
+    return market_overview_list_from_proto(message, catalogs)
 
 
 def _u128_str(data: dict[str, Any] | None) -> str:
@@ -528,37 +346,23 @@ def _u128_str(data: dict[str, Any] | None) -> str:
 
 
 def decode_asset_balance(data: dict[str, Any]) -> AssetBalance:
-    return AssetBalance(
-        asset_id=int(_field(data, "assetId", "asset_id", default=0) or 0),
-        trading=_u128_str(_field(data, "trading")),
-        funding=_u128_str(_field(data, "funding")),
-        reserved=_u128_str(_field(data, "reserved")),
-        available=_u128_str(_field(data, "available")),
-        funding_revision=int(_field(data, "fundingRevision", "funding_revision", default=0) or 0),
-    )
+    """Decode a ``ledger.read.v1.AssetBalance`` in its protobuf JSON form,
+    exactly as ``asset_balance_from_proto`` decodes the binary message."""
+    from polyester.codecs.decode.balances import asset_balance_from_proto
+    from polyester.gen.ledger.read.v1 import ledger_read_pb2
+
+    message = _contract_message(data, ledger_read_pb2.AssetBalance(), "AssetBalance")
+    return asset_balance_from_proto(message)
 
 
 def decode_balances_list(data: dict[str, Any]) -> BalancesList:
-    balances = [
-        decode_asset_balance(item)
-        for item in _field(data, "balances", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    # Unsigned 64-bit positions: decimal strings in protobuf JSON.
-    return BalancesList(
-        balances=balances,
-        trading_epoch=int(_field(data, "tradingEpoch", "trading_epoch", default=0) or 0),
-        trading_sequence=int(_field(data, "tradingSequence", "trading_sequence", default=0) or 0),
-        trading_applied_through_ts_ns=int(
-            _field(
-                data,
-                "tradingAppliedThroughTsNs",
-                "trading_applied_through_ts_ns",
-                default=0,
-            )
-            or 0
-        ),
-    )
+    """Decode a balances read in its protobuf JSON form, exactly as
+    ``balances_list_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.balances import balances_list_from_proto
+    from polyester.gen.ledger.read.v1 import ledger_read_pb2
+
+    message = _contract_message(data, ledger_read_pb2.GetBalancesResponse(), "GetBalances")
+    return balances_list_from_proto(message)
 
 
 def _lifecycle_flow_payload(data: dict[str, Any]) -> dict[str, Any]:
@@ -826,103 +630,61 @@ def decode_batch_cancel_result(data: dict[str, Any]) -> BatchCancelOrdersResult:
     return batch_cancel_from_proto(message)
 
 
-def decode_trigger(data: dict[str, Any]) -> Trigger:
-    from polyester.types.money import Price, Quantity
+def decode_trigger(
+    data: dict[str, Any], *, quantity_scale: int | None = None, symbol: str = ""
+) -> Trigger:
+    """Decode a ``triggers.v1.Trigger`` in its protobuf JSON form, exactly as
+    ``trigger_from_proto`` decodes the binary message: its side, type, order
+    type and prices from its configuration (``stopLoss``, ``takeProfit``,
+    ``trailingStop``, ``twap``, ``ladder``, ``pov``), and its times from
+    ``createdAt``, ``updatedAt``, ``armedAt`` and ``completedAt``."""
+    from polyester.codecs.decode.triggers import trigger_from_proto
+    from polyester.gen.triggers.v1 import triggers_pb2
 
-    stop = _field(data, "stop")
-    trigger_price_ticks = 0
-    if isinstance(stop, dict):
-        trigger_price_ticks = int(
-            _field(stop, "triggerPriceTicks", "trigger_price_ticks", default=0) or 0
-        )
-    if not trigger_price_ticks:
-        trigger_price_ticks = int(
-            _field(data, "triggerPriceTicks", "trigger_price_ticks", default=0) or 0
-        )
-    symbol = str(_field(data, "symbol", default="") or "")
-    symbol_id = int(_field(data, "symbolId", "symbol_id", default=0) or 0)
-    # This read carries no runtime details, but a negative executed quantity
-    # in them breaks the contract all the same: refuse it as the protobuf
-    # decode does, which reads them before the trigger's own quantity.
-    for camel, snake in (
-        ("twapState", "twap_state"),
-        ("ladderState", "ladder_state"),
-        ("povState", "pov_state"),
-    ):
-        state = _field(data, camel, snake)
-        if isinstance(state, dict):
-            qty_scaled_from_response(
-                _field(state, "executedQtyScaled", "executed_qty_scaled", default=0) or 0,
-                field=f"Trigger.{snake}.executed_qty_scaled",
-            )
-    qty_raw = qty_scaled_from_response(
-        _field(data, "qtyScaled", "qty_scaled", default=0) or 0, field="Trigger.qty_scaled"
-    )
-    return Trigger(
-        trigger_id=_id_str(_field(data, "triggerId", "trigger_id")),
-        symbol_id=symbol_id,
-        symbol=symbol,
-        trigger_type=_enum_name(_field(data, "triggerType", "trigger_type")).lower(),
-        status=_enum_name(_field(data, "status")).lower(),
-        side=_enum_name(_field(data, "side")).lower(),
-        qty=Quantity.from_scaled(qty_raw, symbol=symbol or None, symbol_id=symbol_id),
-        trigger_price=Price.from_ticks(trigger_price_ticks, symbol=symbol or None)
-        if trigger_price_ticks
-        else None,
-        client_trigger_id=str(
-            _field(data, "clientTriggerId", "client_trigger_id", default="") or ""
-        ),
-        order_list_id=_id_str(_field(data, "orderListId", "order_list_id")),
-        client_list_id=str(_field(data, "clientListId", "client_list_id", default="") or ""),
-        cancel_reason=str(_field(data, "cancelReason", "cancel_reason", default="") or ""),
-        failure_reason=str(_field(data, "failureReason", "failure_reason", default="") or ""),
-    )
+    message = _contract_message(data, triggers_pb2.Trigger(), "Trigger")
+    return trigger_from_proto(message, quantity_scale=quantity_scale, symbol=symbol)
 
 
-def decode_triggers_list(data: dict[str, Any]) -> TriggersList:
-    items = [item for item in _field(data, "triggers", default=[]) or [] if isinstance(item, dict)]
-    for item in items:
-        _require_json_uint64_id(
-            "ListTriggers", "trigger_id", _field(item, "triggerId", "trigger_id")
-        )
-    triggers = [decode_trigger(item) for item in items]
-    return TriggersList(
-        triggers=triggers,
-        total=int(_field(data, "total", default=0) or 0),
-        next_page_token=str(_field(data, "nextPageToken", "next_page_token", default="") or ""),
-    )
+def decode_triggers_list(
+    data: dict[str, Any],
+    *,
+    scales: OrderScales | None = None,
+    symbols: PairSymbols | None = None,
+) -> TriggersList:
+    """Decode a triggers page in its protobuf JSON form, exactly as
+    ``triggers_list_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.triggers import triggers_list_from_proto
+    from polyester.gen.triggers.v1 import triggers_pb2
+
+    message = _contract_message(data, triggers_pb2.ListTriggersResponse(), "ListTriggers")
+    return triggers_list_from_proto(message, scales=scales, symbols=symbols)
 
 
 def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
-    raw_id = _field(data, "triggerId", "trigger_id")
-    _require_json_uint64_id("TriggerMutation", "trigger_id", raw_id)
-    return TriggerMutationResult(
-        trigger_id=_id_str(raw_id),
-        status=_enum_name(_field(data, "status")).lower(),
-        ts_ns=_json_paired_ts_ns(data),
-    )
+    """Decode a trigger write answer in its protobuf JSON form, exactly as
+    ``trigger_mutation_from_proto`` decodes the binary response. A cancel,
+    modify, pause or resume answer carries ``status``, ``ts`` or ``tsNs``
+    (the four share one shape); a create answer carries none of them."""
+    from polyester.codecs.decode.triggers import trigger_mutation_from_proto
+    from polyester.gen.triggers.v1 import triggers_pb2
+
+    message: triggers_pb2.CreateTriggerResponse | triggers_pb2.CancelTriggerResponse
+    if isinstance(data, dict) and not {"status", "ts", "tsNs", "ts_ns"}.isdisjoint(data):
+        message = _contract_message(data, triggers_pb2.CancelTriggerResponse(), "CancelTrigger")
+    else:
+        message = _contract_message(data, triggers_pb2.CreateTriggerResponse(), "CreateTrigger")
+    return trigger_mutation_from_proto(message)
 
 
-def _json_paired_ts_ns(data: dict[str, Any]) -> int | None:
-    """``paired_ts_ns`` for protobuf JSON: ``tsNs``, else ``ts`` (an RFC 3339
-    time) in nanoseconds, else None."""
-    exact = int(_field(data, "tsNs", "ts_ns", default=0) or 0)
-    if exact:
-        return exact
-    raw = _field(data, "ts")
-    if not raw:
-        return None
-    from google.protobuf.timestamp_pb2 import Timestamp
-
-    stamp = Timestamp()
-    try:
-        stamp.FromJsonString(str(raw))
-    except ValueError as exc:
-        raise PolyesterResponseContractError(
-            "TriggerMutation", f"ts {raw!r} is not a time"
-        ) from exc
-    nanos = int(stamp.seconds) * 1_000_000_000 + int(stamp.nanos)
-    return nanos if nanos > 0 else None
+def _transfer_account_id(value: Any) -> str:
+    """A transfer side's account as the binary row's public ID (base58). A
+    JSON number is the account number. Text is the REST view's
+    ``acc_<base58>``, without its prefix, or else kept as given: an all-digit
+    string such as ``"23"`` is also a bare public ID, never read as a
+    number."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return format_uint64_id(value)
+    return str(value or "").removeprefix("acc_")
 
 
 def _decode_transfer_side(data: Any) -> TransferSide | None:
@@ -931,7 +693,7 @@ def _decode_transfer_side(data: Any) -> TransferSide | None:
     kind = str(_field(data, "kind", default="") or "").lower()
     if kind in ("unspecified", "transfer_side_kind_unspecified"):
         kind = ""
-    account_id = str(_field(data, "accountId", "account_id", default="") or "").removeprefix("acc_")
+    account_id = _transfer_account_id(_field(data, "accountId", "account_id"))
     address = str(_field(data, "address", default="") or "")
     raw_chain = _field(data, "chainId", "chain_id")
     chain_id = int(raw_chain) if raw_chain not in (None, "") else None
@@ -1060,225 +822,109 @@ def decode_transfers_list(data: dict[str, Any]) -> TransfersList:
 
 
 def decode_internal_transfer_result(data: dict[str, Any]) -> InternalTransferResult:
-    from polyester.types.money import AssetAmount, QuantityDomain
+    """Decode an internal transfer answer in its protobuf JSON form, exactly
+    as ``internal_transfer_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.internal_transfers import internal_transfer_from_proto
+    from polyester.gen.transfer.v1 import internal_transfer_pb2
 
-    asset_id = int(_field(data, "assetId", "asset_id", default=0) or 0)
-    qty_raw = _field(
-        data, "quantityScaled", "quantity_scaled", "qtyScaled", "qty_scaled", default=0
+    message = _contract_message(
+        data, internal_transfer_pb2.CreateInternalTransferResponse(), "CreateInternalTransfer"
     )
-    scaled = int(qty_raw or 0)
-    request_id = str(_field(data, "requestId", "request_id", default="") or "")
-    transfer_id = str(_field(data, "transferId", "transfer_id", default="") or "")
-    if not request_id.strip() or not transfer_id.strip():
-        raise PolyesterResponseContractError(
-            "CreateInternalTransfer", "missing request_id or transfer_id"
-        )
-    return InternalTransferResult(
-        request_id=request_id,
-        transfer_id=transfer_id,
-        asset_id=asset_id,
-        asset_code=str(_field(data, "assetCode", "asset_code", default="") or ""),
-        quantity=AssetAmount.from_scaled(scaled, domain=QuantityDomain.ASSET, asset_id=asset_id)
-        if scaled
-        else None,
-        flow_id=str(_field(data, "flowId", "flow_id", default="") or ""),
-    )
+    return internal_transfer_from_proto(message)
 
 
 def decode_deposit_address(
     data: dict[str, Any], operation: str = "ListDepositAddresses"
 ) -> DepositAddress:
-    address = str(_field(data, "depositAddress", "deposit_address", default="") or "")
-    if not address.strip():
-        raise PolyesterTransportError(f"invalid {operation} response: empty deposit address")
-    return DepositAddress(
-        chain_id=int(_field(data, "chainId", "chain_id", default=0) or 0),
-        deposit_address=address,
-    )
+    """Decode a ``chain.deposit.v1.DepositAddress`` in its protobuf JSON form,
+    exactly as ``deposit_address_from_proto`` decodes the binary message."""
+    from polyester.codecs.decode.deposit import deposit_address_from_proto
+    from polyester.gen.chain.deposit.v1 import deposit_pb2
+
+    message = _contract_message(data, deposit_pb2.DepositAddress(), operation)
+    return deposit_address_from_proto(message, operation)
 
 
 def decode_deposit_addresses_list(data: dict[str, Any]) -> DepositAddressesList:
-    addresses = [
-        decode_deposit_address(item)
-        for item in _field(data, "depositAddresses", "deposit_addresses", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    return DepositAddressesList(addresses=addresses)
+    """Decode a deposit address list in its protobuf JSON form, exactly as
+    ``deposit_addresses_list_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.deposit import deposit_addresses_list_from_proto
+    from polyester.gen.chain.deposit.v1 import deposit_pb2
 
-
-def decode_trigger_event(data: dict[str, Any]) -> TriggerEvent:
-    from polyester.types.money import Price
-
-    fire_raw = (
-        _field(
-            data, "firePriceTicks", "fire_price_ticks", "firePxTicks", "fire_px_ticks", default=0
-        )
-        or 0
+    message = _contract_message(
+        data, deposit_pb2.ListDepositAddressesResponse(), "ListDepositAddresses"
     )
-    child_order_raw = _field(data, "childOrderId", "child_order_id", default=0) or 0
-    return TriggerEvent(
-        trigger_id=_id_str(_field(data, "triggerId", "trigger_id")),
-        subaccount_id=_id_str(_field(data, "subaccountId", "subaccount_id")),
-        symbol_id=int(_field(data, "symbolId", "symbol_id", default=0) or 0),
-        trigger_type=_enum_name(_field(data, "triggerType", "trigger_type")).lower(),
-        event_type=_enum_name(_field(data, "eventType", "event_type")).lower(),
-        ts_ns=ts_ns_string_from_response(
-            _field(data, "tsNs", "ts_ns", default=0) or 0,
-            context="TriggerEvent",
-            empty_when_zero=True,
-        ),
-        child_seq=int(_field(data, "childSeq", "child_seq", default=0) or 0),
-        child_order_id=_id_str(child_order_raw) if int(child_order_raw) else "",
-        fire_price=Price.from_ticks(int(fire_raw)) if int(fire_raw) else None,
-        cancel_reason=str(_field(data, "cancelReason", "cancel_reason", default="") or ""),
-        failure_reason=str(_field(data, "failureReason", "failure_reason", default="") or ""),
-        # ConnectRPC JSON names the reason in full, REST without its prefix.
-        fire_refusal_reason=str(
-            _field(data, "fireRefusalReason", "fire_refusal_reason", default="") or ""
-        )
-        .removeprefix("TRIGGER_FAILURE_REASON_")
-        .lower(),
-    )
+    return deposit_addresses_list_from_proto(message)
 
 
-def decode_trigger_events_list(data: dict[str, Any]) -> TriggerEventsList:
-    items = [item for item in _field(data, "events", default=[]) or [] if isinstance(item, dict)]
-    for item in items:
-        _require_json_uint64_id(
-            "ListTriggerEvents", "trigger_id", _field(item, "triggerId", "trigger_id")
-        )
-    events = [decode_trigger_event(item) for item in items]
-    return TriggerEventsList(
-        events=events,
-        next_page_token=str(_field(data, "nextPageToken", "next_page_token", default="") or ""),
-    )
+def decode_trigger_event(
+    data: dict[str, Any], *, symbols: PairSymbols | None = None
+) -> TriggerEvent:
+    """Decode a ``triggers.v1.TriggerEvent`` in its protobuf JSON form,
+    exactly as ``trigger_event_from_proto`` decodes the binary message."""
+    from polyester.codecs.decode.triggers import trigger_event_from_proto
+    from polyester.gen.triggers.v1 import triggers_pb2
+
+    message = _contract_message(data, triggers_pb2.TriggerEvent(), "TriggerEvent")
+    return trigger_event_from_proto(message, symbols=symbols)
 
 
-def _balance_range_label(value: Any) -> str:
-    name = _enum_name(value).upper()
-    mapping = {
-        "DAY_1": "1d",
-        "DAY_7": "7d",
-        "DAY_30": "30d",
-        "DAY_90": "90d",
-        "DAY_180": "180d",
-        "DAY_365": "365d",
-    }
-    return mapping.get(name, name.lower() or "")
+def decode_trigger_events_list(
+    data: dict[str, Any], *, symbols: PairSymbols | None = None
+) -> TriggerEventsList:
+    """Decode a trigger events page in its protobuf JSON form, exactly as
+    ``trigger_events_list_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.triggers import trigger_events_list_from_proto
+    from polyester.gen.triggers.v1 import triggers_pb2
+
+    message = _contract_message(data, triggers_pb2.ListTriggerEventsResponse(), "ListTriggerEvents")
+    return trigger_events_list_from_proto(message, symbols=symbols)
 
 
 def decode_balance_history_series(data: dict[str, Any]) -> BalanceHistorySeries:
-    asset_id = int(_field(data, "assetId", "asset_id", default=0) or 0)
-    balances = _field(data, "balance", default=[]) or []
-    return BalanceHistorySeries(
-        asset_id=asset_id,
-        account_code=int(_field(data, "accountCode", "account_code", default=0) or 0),
-        balance=[ledger_amount(_u128_json(item), asset_id) for item in balances],
-    )
+    """Decode a ``ledger.read.v1.BalanceSeries`` in its protobuf JSON form,
+    exactly as ``balance_history_series_from_proto`` decodes the binary
+    message."""
+    from polyester.codecs.decode.balances import balance_history_series_from_proto
+    from polyester.gen.ledger.read.v1 import ledger_read_pb2
 
-
-def _u128_json(value: Any) -> int:
-    """A ``polyester.type.v1.U128`` in proto JSON (``{"hi": "..", "lo": ".."}``,
-    zero halves omitted), as the exact integer it encodes."""
-    if not isinstance(value, dict):
-        raise PolyesterResponseContractError("U128", "expected an object with hi and lo")
-    halves = []
-    for key in ("hi", "lo"):
-        raw = value.get(key, 0)
-        if isinstance(raw, bool) or not isinstance(raw, int | str):
-            raise PolyesterResponseContractError("U128", f"{key} is not an integer")
-        text = str(raw)
-        if not text.isascii() or not text.isdigit():
-            raise PolyesterResponseContractError("U128", f"{key} is not an unsigned integer")
-        half = int(text)
-        if half >= 1 << 64:
-            raise PolyesterResponseContractError("U128", f"{key} exceeds 64 bits")
-        halves.append(half)
-    return (halves[0] << 64) | halves[1]
+    message = _contract_message(data, ledger_read_pb2.BalanceSeries(), "BalanceSeries")
+    return balance_history_series_from_proto(message)
 
 
 def decode_balance_history(data: dict[str, Any]) -> BalanceHistory:
-    series = [
-        decode_balance_history_series(item)
-        for item in _field(data, "series", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    start_ts_sec = int(_field(data, "startTsSec", "start_ts_sec", default=0) or 0)
-    end_ts_sec = int(_field(data, "endTsSec", "end_ts_sec", default=0) or 0)
-    require_history_window("GetBalanceHistory", start_ts_sec, end_ts_sec)
-    points = int(_field(data, "points", default=0) or 0)
-    for item in series:
-        if len(item.balance) != points:
-            raise PolyesterResponseContractError(
-                "GetBalanceHistory",
-                f"series of asset {item.asset_id} has {len(item.balance)} balances "
-                f"for {points} points",
-            )
-    return BalanceHistory(
-        range=_balance_range_label(_field(data, "range")),
-        bucket=str(_field(data, "bucket", default="") or ""),
-        start_ts_sec=start_ts_sec,
-        end_ts_sec=end_ts_sec,
-        points=points,
-        series=series,
+    """Decode a balance history in its protobuf JSON form, exactly as
+    ``balance_history_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.balances import balance_history_from_proto
+    from polyester.gen.ledger.read.v1 import ledger_read_pb2
+
+    message = _contract_message(
+        data, ledger_read_pb2.GetBalanceHistoryResponse(), "GetBalanceHistory"
     )
+    return balance_history_from_proto(message)
 
 
 def decode_equity_history_series(data: dict[str, Any]) -> EquityHistorySeries:
-    account = _field(data, "account")
-    asset = _field(data, "asset")
-    portfolio = _field(data, "portfolioAccount", "portfolio_account")
-    account_code = 0
-    account_name = ""
-    asset_id = 0
-    asset_symbol = ""
-    portfolio_account_id = ""
-    portfolio_remaining = False
-    if isinstance(account, dict):
-        account_code = int(_field(account, "code", default=0) or 0)
-        account_name = str(_field(account, "name", default="") or "")
-    elif isinstance(asset, dict):
-        asset_id = int(_field(asset, "id", default=0) or 0)
-        asset_symbol = str(_field(asset, "symbol", default="") or "")
-    elif isinstance(portfolio, dict):
-        raw_account_id = _field(portfolio, "accountId", "account_id")
-        if raw_account_id not in (None, ""):
-            portfolio_account_id = _id_str(raw_account_id)
-        portfolio_remaining = bool(_field(portfolio, "remaining", default=False))
-    equity_q = _field(data, "equityQ", "equity_q", default=[]) or []
-    return EquityHistorySeries(
-        account_code=account_code,
-        account_name=account_name,
-        asset_id=asset_id,
-        asset_symbol=asset_symbol,
-        portfolio_account_id=portfolio_account_id,
-        portfolio_remaining=portfolio_remaining,
-        equity_q=[int(v) for v in equity_q],
-    )
+    """Decode a ``ledger.read.v1.EquitySeries`` in its protobuf JSON form,
+    exactly as ``equity_history_series_from_proto`` decodes the binary
+    message."""
+    from polyester.codecs.decode.balances import equity_history_series_from_proto
+    from polyester.gen.ledger.read.v1 import ledger_read_pb2
+
+    message = _contract_message(data, ledger_read_pb2.EquitySeries(), "EquitySeries")
+    return equity_history_series_from_proto(message)
 
 
 def decode_equity_history(data: dict[str, Any]) -> EquityHistory:
-    series = [
-        decode_equity_history_series(item)
-        for item in _field(data, "series", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    start_ts_sec = int(_field(data, "startTsSec", "start_ts_sec", default=0) or 0)
-    end_ts_sec = int(_field(data, "endTsSec", "end_ts_sec", default=0) or 0)
-    require_history_window("GetEquityHistorySeries", start_ts_sec, end_ts_sec)
-    points = int(_field(data, "points", default=0) or 0)
-    btc_prices_q = [int(v) for v in _field(data, "btcPricesQ", "btc_prices_q", default=[]) or []]
-    require_equity_values_per_point(series, btc_prices_q, points)
-    return EquityHistory(
-        range=_balance_range_label(_field(data, "range")),
-        bucket=str(_field(data, "bucket", default="") or ""),
-        start_ts_sec=start_ts_sec,
-        end_ts_sec=end_ts_sec,
-        quote_asset=str(_field(data, "quoteAsset", "quote_asset", default="") or ""),
-        points=points,
-        series=series,
-        btc_prices_q=btc_prices_q,
+    """Decode an equity history in its protobuf JSON form, exactly as
+    ``equity_history_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.balances import equity_history_from_proto
+    from polyester.gen.ledger.read.v1 import ledger_read_pb2
+
+    message = _contract_message(
+        data, ledger_read_pb2.GetEquityHistorySeriesResponse(), "GetEquityHistorySeries"
     )
+    return equity_history_from_proto(message)
 
 
 def decode_bucket_transfer_result(data: dict[str, Any]) -> BucketTransferResult:
@@ -1291,14 +937,12 @@ def decode_bucket_transfer_result(data: dict[str, Any]) -> BucketTransferResult:
 def decode_market_trade_bytes(
     payload: bytes, *, quantity_scale: int, symbol: str | None = None
 ) -> MarketTrade:
-    from polyester._wire import protobuf_to_public_dict
+    from polyester.codecs.decode.market_data import market_trade_from_proto
     from polyester.gen.marketdata.v1.marketdata_pb2 import MarketTrade as MarketTradePb
 
     message = MarketTradePb()
     message.ParseFromString(payload)
-    return decode_market_trade(
-        protobuf_to_public_dict(message), quantity_scale=quantity_scale, symbol=symbol
-    )
+    return market_trade_from_proto(message, quantity_scale=quantity_scale, symbol=symbol)
 
 
 def decode_api_key(data: dict[str, Any]) -> ApiKeySummary:
@@ -1322,35 +966,33 @@ def decode_api_key(data: dict[str, Any]) -> ApiKeySummary:
 
 
 def decode_api_keys_list(data: dict[str, Any]) -> ApiKeysList:
-    keys = [
-        decode_api_key(item)
-        for item in _field(data, "apiKeys", "api_keys", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    for key in keys:
-        _require_json_id("ListApiKeys", "key_id", key.key_id)
-    return ApiKeysList(api_keys=keys)
+    """Decode an API key list in its protobuf JSON form, exactly as
+    ``api_keys_list_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.api_keys import api_keys_list_from_proto
+    from polyester.gen.auth.v1 import api_keys_pb2
+
+    message = _contract_message(data, api_keys_pb2.ListApiKeysResponse(), "ListApiKeys")
+    return api_keys_list_from_proto(message)
 
 
 def decode_resolved_account(data: dict[str, Any]) -> ResolvedAccount:
-    return ResolvedAccount(
-        smart_account_address=str(
-            _field(data, "smartAccountAddress", "smart_account_address", default="") or ""
-        ),
-        kind=str(_field(data, "kind", default="") or ""),
-        root_username=str(_field(data, "rootUsername", "root_username", default="") or ""),
-        subaccount_label=str(_field(data, "subaccountLabel", "subaccount_label", default="") or ""),
-        account_id=_id_str(_field(data, "accountId", "account_id")),
-    )
+    """Decode an ``auth.v1.ResolvedAccount`` in its protobuf JSON form,
+    exactly as ``resolved_account_from_proto`` decodes the binary message."""
+    from polyester.codecs.decode.resolve import resolved_account_from_proto
+    from polyester.gen.auth.v1 import resolve_pb2
+
+    message = _contract_message(data, resolve_pb2.ResolvedAccount(), "ResolvedAccount")
+    return resolved_account_from_proto(message)
 
 
 def decode_resolved_accounts(data: dict[str, Any]) -> ResolvedAccountsList:
-    matches = [
-        decode_resolved_account(item)
-        for item in _field(data, "matches", default=[]) or []
-        if isinstance(item, dict)
-    ]
-    return ResolvedAccountsList(matches=matches)
+    """Decode an account resolution in its protobuf JSON form, exactly as
+    ``resolved_accounts_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.resolve import resolved_accounts_from_proto
+    from polyester.gen.auth.v1 import resolve_pb2
+
+    message = _contract_message(data, resolve_pb2.ResolveAccountResponse(), "ResolveAccount")
+    return resolved_accounts_from_proto(message)
 
 
 def decode_transfer_destination(data: dict[str, Any]) -> TransferDestination:
@@ -1396,6 +1038,12 @@ def decode_batch_replace_status(data: dict[str, Any]) -> BatchReplaceStatusResul
 
 
 def decode_withdraw_intent(data: dict[str, Any]) -> WithdrawIntentResult:
-    return WithdrawIntentResult(
-        intent_id=str(_field(data, "intentId", "intent_id", default="") or "")
+    """Decode a withdrawal answer in its protobuf JSON form, exactly as
+    ``withdraw_intent_from_proto`` decodes the binary response."""
+    from polyester.codecs.decode.withdraw import withdraw_intent_from_proto
+    from polyester.gen.chain.withdraw.v1 import withdraw_pb2
+
+    message = _contract_message(
+        data, withdraw_pb2.CreateTradingWithdrawResponse(), "CreateTradingWithdraw"
     )
+    return withdraw_intent_from_proto(message)

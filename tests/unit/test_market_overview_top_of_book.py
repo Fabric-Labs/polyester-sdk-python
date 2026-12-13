@@ -129,10 +129,9 @@ def test_json_decoder_keeps_range_top_of_book_and_times(names: str) -> None:
         marketoverview_pb2.ListMarketOverviewResponse(markets=[_row()]),
         preserving_proto_field_name=names == "proto",
     )
-    payload["markets"][0]["symbol"] = SYMBOL
-    page = decode_market_overview_list(payload)
+    page = decode_market_overview_list(payload, _catalogs())
     row = page.markets[0]
-    assert _new_fields(row) == _expected(SYMBOL, None, SYMBOL_ID)
+    assert _new_fields(row) == _expected(SYMBOL, BASE_SCALE, SYMBOL_ID)
     _assert_existing_fields(row, SYMBOL)
 
 

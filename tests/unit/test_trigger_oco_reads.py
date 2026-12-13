@@ -11,6 +11,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+from google.protobuf.json_format import MessageToDict
 
 from polyester.codecs.decode.triggers import trigger_from_proto
 from polyester.codecs.realtime_decode import decode_trigger_bytes
@@ -89,12 +90,5 @@ def test_trigger_stream_reads_the_oco() -> None:
 
 
 def test_json_dict_decoder_reads_the_oco() -> None:
-    leg = decode_trigger(
-        {
-            "triggerId": format_id(23),
-            "orderListId": format_id(LIST_ID),
-            "clientListId": CLIENT_LIST_ID,
-        }
-    )
-    _assert_leg(leg)
-    _assert_not_a_leg(decode_trigger({"triggerId": format_id(23)}))
+    _assert_leg(decode_trigger(MessageToDict(_leg())))
+    _assert_not_a_leg(decode_trigger(MessageToDict(_stop("stop_loss"))))

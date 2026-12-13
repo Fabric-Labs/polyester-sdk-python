@@ -82,11 +82,15 @@ def test_stream_and_json_decode_the_refused_fire() -> None:
     [event] = trigger_events_list_from_proto(decoded).events
     assert (event.event_type, event.fire_refusal_reason) == ("fire_refused", "account_repairing")
 
-    rest = decode_trigger_event(
-        {"triggerId": "9", "eventType": "FIRE_REFUSED", "childSeq": 1,
-         "fireRefusalReason": "RATE_LIMITED"}
+    event = decode_trigger_event(
+        {
+            "triggerId": "9",
+            "eventType": "EVENT_FIRE_REFUSED",
+            "childSeq": 1,
+            "fireRefusalReason": "TRIGGER_FAILURE_REASON_RATE_LIMITED",
+        }
     )
-    assert rest.fire_refusal_reason == "rate_limited"
+    assert (event.event_type, event.fire_refusal_reason) == ("fire_refused", "rate_limited")
 
 
 def test_unknown_event_type_and_reason_numbers_decode() -> None:

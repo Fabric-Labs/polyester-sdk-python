@@ -553,8 +553,11 @@ async with AsyncPolyester(
         side="buy",
         order_type="limit",
         tif="gtc",  # gtc, ioc, fok, or gtd (gtd requires expires_at)
-        qty="0.01",
-        price="100",
+        # A post-only buy priced far below the market, so it rests and does not
+        # trade. qty × price (here 30 USDT) must clear the pair's minimum
+        # notional, or the order is rejected with MIN_NOTIONAL.
+        qty="0.001",
+        price="30000",
         post_only=True,
         client_order_id="my-bot-001",
     )
@@ -789,12 +792,12 @@ result = await client.orders.create(
     side="buy",
     order_type="limit",
     tif="gtc",
-    qty="0.01",
-    price="100",
+    qty="0.001",  # qty × price must clear the pair's minimum notional
+    price="30000",
     post_only=True,
     attached_risk={
-        "take_profit": {"trigger_price": "140", "order_type": "market"},
-        "stop_loss": {"trigger_price": "80", "order_type": "market"},
+        "take_profit": {"trigger_price": "42000", "order_type": "market"},
+        "stop_loss": {"trigger_price": "24000", "order_type": "market"},
         "oco": True,
     },
 )

@@ -29,8 +29,10 @@ async def main() -> None:
         #     side="buy",
         #     order_type="limit",
         #     tif="gtc",
+        #     # Post-only, priced far below the market so it rests. qty × price
+        #     # (here 30 USDT) must clear the pair's minimum notional.
         #     qty="0.001",
-        #     price="100",
+        #     price="30000",
         #     post_only=True,
         # )
         # print("Created", created.status, created.order_id)

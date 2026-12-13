@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 import ssl
 from typing import Any
 
 from polyester.errors import PolyesterTransportError
+
+_PEM_BEGIN = re.compile(rb"-----BEGIN ([^\r\n]*?)-----")
 
 
 def tls_transport_settings() -> dict[str, Any]:
@@ -18,7 +21,8 @@ def tls_transport_settings() -> dict[str, Any]:
     trusted. pyqwest's native root loader reads the variable on Linux but not
     on macOS, so the file is read here, at each transport build, and a bundle
     replaced at the same path takes effect on the next one. A file that can't
-    be read, or holds no certificate that parses, raises
+    be read, holds a PEM block labelled other than ``CERTIFICATE``, or holds
+    no certificate that parses, raises
     :class:`~polyester.errors.PolyesterTransportError` naming the variable.
     """
     path = os.environ.get("SSL_CERT_FILE")
@@ -31,6 +35,16 @@ def tls_transport_settings() -> dict[str, Any]:
         raise PolyesterTransportError(
             f"SSL_CERT_FILE {path!r} can't be read: {exc.strerror or exc}"
         ) from exc
+    # OpenSSL reads "X509 CERTIFICATE" and "TRUSTED CERTIFICATE" blocks, but
+    # pyqwest refuses the first and drops the second, so only CERTIFICATE
+    # passes: a file is trusted whole or refused, never in part.
+    for match in _PEM_BEGIN.finditer(pem):
+        if match.group(1) != b"CERTIFICATE":
+            label = match.group(1).decode("ascii", errors="replace")
+            raise PolyesterTransportError(
+                f"SSL_CERT_FILE {path!r} holds a PEM block labelled {label!r}; "
+                'it must hold plain "CERTIFICATE" PEM blocks'
+            )
     try:
         # OpenSSL parses it, as it reads the file elsewhere. cadata takes
         # ASCII only, so a byte outside it, in the text around the PEM blocks

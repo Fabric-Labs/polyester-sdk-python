@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import ipaddress
 import socket
 import ssl
 from collections.abc import Callable, Iterator
@@ -89,6 +90,34 @@ def test_a_file_that_cannot_serve_is_refused_when_the_client_is_built(
     with pytest.raises(PolyesterTransportError, match="SSL_CERT_FILE"):
         AsyncPolyester(api_url="https://127.0.0.1:1", hydrate_catalogs=False)
     with pytest.raises(PolyesterTransportError, match="SSL_CERT_FILE"):
+        Polyester(api_url="https://127.0.0.1:1", hydrate_catalogs=False)
+
+
+def _labelled(pem: bytes, label: bytes) -> bytes:
+    return pem.replace(b"CERTIFICATE-----", label + b"-----")
+
+
+# OpenSSL reads both legacy labels; pyqwest refuses the first and drops the
+# second, so the SDK refuses any label but CERTIFICATE.
+@pytest.mark.parametrize("label", [b"X509 CERTIFICATE", b"TRUSTED CERTIFICATE"])
+@pytest.mark.parametrize("bundled", [False, True], ids=["alone", "in a bundle"])
+def test_a_block_labelled_other_than_certificate_is_refused_when_the_client_is_built(
+    monkeypatch: pytest.MonkeyPatch,
+    certificate: tuple[Path, Path, Path],
+    tmp_path: Path,
+    label: bytes,
+    bundled: bool,
+) -> None:
+    legacy = _labelled(_another_ca(tmp_path / "other.pem").read_bytes(), label)
+    path = tmp_path / "bundle.pem"
+    path.write_bytes(certificate[0].read_bytes() + legacy if bundled else legacy)
+    monkeypatch.setenv("SSL_CERT_FILE", str(path))
+    pattern = f"SSL_CERT_FILE .*'{label.decode()}'.*plain \"CERTIFICATE\" PEM blocks"
+    with pytest.raises(PolyesterTransportError, match=pattern):
+        JsonRpcClient("https://127.0.0.1:1")
+    with pytest.raises(PolyesterTransportError, match=pattern):
+        AsyncPolyester(api_url="https://127.0.0.1:1", hydrate_catalogs=False)
+    with pytest.raises(PolyesterTransportError, match=pattern):
         Polyester(api_url="https://127.0.0.1:1", hydrate_catalogs=False)
 
 
@@ -178,6 +207,51 @@ def _another_ca(path: Path) -> Path:
     )
     path.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
     return path
+
+
+def test_a_pinned_self_signed_server_certificate_connects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A self-signed leaf (CA=false) named alone by SSL_CERT_FILE is trusted,
+    as curl and OpenSSL trust it: nothing filters it out."""
+    now = datetime.datetime.now(datetime.UTC)
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    leaf = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_path, key_path = tmp_path / "leaf.pem", tmp_path / "leaf.key"
+    cert_path.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_tls.load_cert_chain(cert_path, key_path)
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+    for name_ in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name_, raising=False)
+    server = _Server(_answer, tls=server_tls)
+    try:
+        client = JsonRpcClient(f"https://127.0.0.1:{server.port}", timeout=5.0)
+        assert client.request("eth_chainId", []) == "0x1"
+    finally:
+        server.close()
 
 
 def _refused_for_its_certificate(call: Callable[[], Any]) -> None:

@@ -557,7 +557,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         """Cancel a trigger (a TWAP's, ladder's or POV's open child orders with it).
 
         A trigger that has ended (completed, canceled or failed) is refused
-        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 60
+        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 90
         seconds after it ends; after that the server may answer
         ``ERROR_CODE_TRIGGER_NOT_FOUND`` instead. That includes a repeat of
         a cancel that succeeded: it no longer returns the canceled trigger.
@@ -915,7 +915,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_TRAILING_DISTANCE_INVALID`` for its 10000.
 
         A trigger that has ended (completed, canceled or failed) is refused
-        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 60
+        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 90
         seconds after it ends; after that the server may answer
         ``ERROR_CODE_TRIGGER_NOT_FOUND`` instead.
         For a trigger you know you created, both mean "already ended": read
@@ -984,7 +984,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         """Pause a live trigger.
 
         A trigger that has ended (completed, canceled or failed) is refused
-        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 60
+        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 90
         seconds after it ends; after that the server may answer
         ``ERROR_CODE_TRIGGER_NOT_FOUND`` instead.
         For a trigger you know you created, both mean "already ended": read
@@ -1019,7 +1019,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         """Resume a paused trigger; ``symbol`` is optional as for :meth:`modify`.
 
         A trigger that has ended (completed, canceled or failed) is refused
-        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 60
+        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` (HTTP 400) for at least 90
         seconds after it ends; after that the server may answer
         ``ERROR_CODE_TRIGGER_NOT_FOUND`` instead.
         For a trigger you know you created, both mean "already ended": read

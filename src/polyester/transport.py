@@ -624,7 +624,8 @@ _shared_transports: dict[tuple[bool, bytes | None], pyqwest.HTTPTransport] = {}
 
 def _new_http_transport(*, follow_redirects: bool = True) -> pyqwest.HTTPTransport:
     """A transport with pyqwest's default settings and a connection pool of its
-    own, trusting SSL_CERT_FILE's certificates as well as the system's."""
+    own, trusting the system's certificates, or SSL_CERT_FILE's in their
+    place."""
     return pyqwest.HTTPTransport(
         **tls_transport_settings(),
         connect_timeout=30.0,

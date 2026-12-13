@@ -76,8 +76,8 @@ def _request(url: str, payload: dict[str, Any]) -> tuple[str, dict[str, str], by
     return url_without_userinfo(url), headers, body.encode("utf-8")
 
 
-# The settings of a JSON-RPC call's transport, with the TLS settings of
-# tls_transport_settings. A redirect is never followed.
+# The settings of a JSON-RPC call's transport, beside the TLS settings
+# tls_transport_settings reads for each call. A redirect is never followed.
 _TRANSPORT_SETTINGS: dict[str, Any] = {
     "connect_timeout": 30.0,
     "pool_idle_timeout": 90.0,
@@ -86,10 +86,15 @@ _TRANSPORT_SETTINGS: dict[str, Any] = {
 }
 
 
+def _transport_settings() -> dict[str, Any]:
+    return {**tls_transport_settings(), **_TRANSPORT_SETTINGS}
+
+
 class JsonRpcClient:
     def __init__(self, url: str, *, timeout: float = 60.0) -> None:
-        # SSL_CERT_FILE is read here, so a file that can't serve is refused now.
-        self._transport_settings = {**tls_transport_settings(), **_TRANSPORT_SETTINGS}
+        # A file named by SSL_CERT_FILE that can't serve is refused now; each
+        # call reads it again, so a bundle replaced at that path takes effect.
+        tls_transport_settings()
         self._url = url
         self._timeout = timeout
         # itertools.count next() is atomic under the CPython GIL (thread-safe enough
@@ -124,7 +129,7 @@ class JsonRpcClient:
         # reads the proxy and certificate settings the environment has now.
         try:
             with (
-                pyqwest.SyncHTTPTransport(**self._transport_settings) as transport,
+                pyqwest.SyncHTTPTransport(**_transport_settings()) as transport,
                 pyqwest.SyncClient(transport).stream(
                     "POST", url, headers=headers, content=body, timeout=budget
                 ) as response,
@@ -155,7 +160,7 @@ class JsonRpcClient:
         try:
             async with (
                 asyncio.timeout(self._timeout),
-                pyqwest.HTTPTransport(**self._transport_settings) as transport,
+                pyqwest.HTTPTransport(**_transport_settings()) as transport,
                 pyqwest.Client(transport).stream(
                     "POST", url, headers=headers, content=body
                 ) as response,

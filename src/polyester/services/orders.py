@@ -1206,7 +1206,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         Returns the first status whose items are all ``working``, ``rejected``
         or ``terminal``. A ``rejected`` item changed nothing: its order keeps
         ``old_order_id`` and its previous price and quantity, and
-        ``error_code`` names the refusal as a single modify would raise it
+        ``code`` names the refusal as a single modify would raise it
         (for example ``ERROR_CODE_POST_ONLY_CROSS``).
 
         Polls start 50 ms apart and back off to 500 ms. ``unavailable``, other

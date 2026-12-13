@@ -14,7 +14,11 @@ from google.protobuf import json_format
 from google.protobuf.message import Message
 
 from polyester import AsyncPolyester
-from polyester.codecs.decode.lifecycle import flow_summary_from_proto, lifecycle_reason_from_code
+from polyester.codecs.decode.lifecycle import (
+    flow_detail_from_proto,
+    flow_summary_from_proto,
+    lifecycle_reason_from_code,
+)
 from polyester.codecs.realtime_decode import decode_flow_detail_bytes, decode_flow_summary_bytes
 from polyester.codecs.wire_decode import decode_lifecycle_flow, decode_lifecycle_flows_list
 from polyester.errors import PolyesterResponseContractError
@@ -402,9 +406,13 @@ def test_json_flow_matches_the_binary_decoder_field_for_field(encoding) -> None:
     item = json_format.MessageToDict(view, **encoding)
     detail = json_format.MessageToDict(lr.FlowDetailView(summary=view), **encoding)
     listed = decode_lifecycle_flows_list({"flows": [item]}).flows[0]
-    for flow in (decode_lifecycle_flow(item), decode_lifecycle_flow(detail), listed):
+    for flow in (decode_lifecycle_flow(item), listed):
         _check_delayed_withdraw(flow)
         assert flow == binary
+    # A detail view reads as the binary detail decoder reads it.
+    from_detail = decode_lifecycle_flow(detail)
+    _check_delayed_withdraw(from_detail)
+    assert from_detail == flow_detail_from_proto(lr.FlowDetailView(summary=view))
 
 
 def test_json_flow_reads_an_empty_summary_as_the_binary_decoder_does() -> None:

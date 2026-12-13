@@ -69,6 +69,7 @@ if TYPE_CHECKING:
         CreateOrderParams,
         CreateOrderRequest,
         LedgerTransfer,
+        LifecycleFlowDetail,
         LifecycleFlowSummary,
         MarketOverviewEntry,
         OrderbookData,
@@ -469,7 +470,7 @@ class SyncLifecycleService(_SyncSubscribeService):
     def subscribe_flow_detail_sync(
         self,
         *,
-        on_event: Callable[[SubscriptionEvent[LifecycleFlowSummary]], object],
+        on_event: Callable[[SubscriptionEvent[LifecycleFlowDetail]], object],
         on_error: Callable[[Exception], object] | None = None,
         flow_id: str,
     ) -> SyncSubscription:

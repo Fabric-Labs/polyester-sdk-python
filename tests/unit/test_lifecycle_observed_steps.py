@@ -40,7 +40,7 @@ from tests.hardening_support import (
 )
 
 _CREDS = make_test_credentials()
-_FLOW_ID = "flow_StepsTest01"
+_FLOW_ID = "flow_StepsTestAb"
 
 # A refunded withdrawal in the shape of the API's JSON answer. Its first step
 # sets every FlowStepView field and its activity every FlowStepActivityView
@@ -48,7 +48,7 @@ _FLOW_ID = "flow_StepsTest01"
 # the refund transaction, the smart account refunded and Zipper's reason.
 DETAIL_JSON = """{
  "summary": {
-  "flowId": "flow_StepsTest01",
+  "flowId": "flow_StepsTestAb",
   "flowKind": "KIND_WITHDRAW",
   "currentStep": "FLOW_STEP_REFUNDED",
   "isTerminal": true,
@@ -441,7 +441,8 @@ def test_a_newer_step_enum_name_reads_as_its_label_and_back(enum) -> None:
     put(detail, name)
     first = decode_lifecycle_flow(detail)
     assert isinstance(first, LifecycleFlowDetail)
-    assert get(first) == "synthetic_future"
+    # A reason name carries no prefix to drop.
+    assert get(first) == ("zipper_synthetic_future" if "reason" in enum else "synthetic_future")
     put(detail, get(first))
     again = decode_lifecycle_flow(copy.deepcopy(detail))
     assert again == first

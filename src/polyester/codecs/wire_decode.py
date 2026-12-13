@@ -11,6 +11,7 @@ from google.protobuf.message import Message
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.lifecycle import (
     FLOW_ENUM_LABELS,
+    flow_detail_from_proto,
     flow_summary_from_proto,
 )
 from polyester.codecs.proto_helpers import format_uint64_id
@@ -369,15 +370,9 @@ def decode_balances_list(data: dict[str, Any]) -> BalancesList:
     return balances_list_from_proto(message)
 
 
-def _lifecycle_flow_payload(data: dict[str, Any]) -> dict[str, Any]:
-    """Normalize list items (FlowSummaryView) and detail views (FlowDetailView.summary)."""
-    summary = _field(data, "summary")
-    if isinstance(summary, dict):
-        return summary
-    return data
-
-
 _FLOW_SUMMARY = lifecycle_read_pb2.FlowSummaryView.DESCRIPTOR
+_FLOW_DETAIL = lifecycle_read_pb2.FlowDetailView.DESCRIPTOR
+_F = TypeVar("_F", bound=LifecycleFlowSummary)
 # Names earlier answers used for a contract field; the contract name wins.
 _LEGACY_FLOW_KEYS = {
     "intentId": "flow_id",
@@ -387,7 +382,7 @@ _LEGACY_FLOW_KEYS = {
     "reasonCode": "lifecycle_reason",
     "reason_code": "lifecycle_reason",
 }
-# The LifecycleFlowSummary attribute of each FlowSummaryView enum field.
+# The model attribute of each flow view enum field whose name differs.
 _FLOW_ENUM_ATTRS = {"current_step": "latest_step"}
 # An enum number as text, and the "unknown_<...>_<n>" label a binary decoder
 # returns for a number this SDK does not name; both at most int32.
@@ -560,53 +555,84 @@ def _flow_json_enums(
     return out
 
 
-def _with_newer_labels(flow: LifecycleFlowSummary, newer: _NewerLabels) -> LifecycleFlowSummary:
-    """``flow`` with the labels of enum values newer than this SDK."""
-    changes: dict[str, Any] = {}
-    timeline = list(flow.progress_timeline)
+def _with_newer_labels(flow: _F, newer: _NewerLabels) -> _F:
+    """``flow`` with the labels of enum values newer than this SDK, each at its
+    path in the view (a detail's ``summary`` is the flow itself)."""
     for path, label in newer.items():
-        if len(path) == 1:
-            name = str(path[0])
-            changes[_FLOW_ENUM_ATTRS.get(name, name)] = label
-        elif path[0] == "request_fee" and flow.request_fee is not None:
-            fee = changes.get("request_fee", flow.request_fee)
-            changes["request_fee"] = msgspec.structs.replace(fee, **{str(path[1]): label})
-        elif path[0] == "progress_timeline" and isinstance(path[1], int):
-            index = path[1]
-            timeline[index] = msgspec.structs.replace(timeline[index], **{str(path[2]): label})
-            changes["progress_timeline"] = timeline
-    return msgspec.structs.replace(flow, **changes) if changes else flow
+        flow = _with_label(flow, path[1:] if path[:1] == ("summary",) else path, label)
+    return flow
 
 
-def decode_lifecycle_flow(data: dict[str, Any]) -> LifecycleFlowSummary:
-    """Decode a flow summary (a list item, or a detail view's ``summary``) in
-    its protobuf JSON form exactly as ``flow_summary_from_proto`` decodes the
-    binary one. Earlier names (``intentId``, ``latestStep``, ``reasonCode``)
-    and the labels this SDK returns (``"withdraw"``, ``"validation"``) are
-    read too. An enum name newer than this SDK reads as the name without its
-    prefix, lowercased. A value that breaks the contract raises
-    ``PolyesterResponseContractError``."""
-    payload = _lifecycle_flow_payload(data)
+def _with_label(node: Any, path: tuple[str | int, ...], label: str) -> Any:
+    """``node`` (a model, or a list of them) with ``label`` at ``path``."""
+    head, rest = path[0], path[1:]
+    if isinstance(head, int):
+        items = list(node)
+        items[head] = _with_label(items[head], rest, label) if rest else label
+        return items
+    name = _FLOW_ENUM_ATTRS.get(head, head)
+    value = _with_label(getattr(node, name), rest, label) if rest else label
+    return msgspec.structs.replace(node, **{name: value})
+
+
+def _flow_summary_contract(payload: dict[str, Any]) -> dict[str, Any]:
+    """A flow summary's JSON with its earlier names (``intentId``,
+    ``latestStep``, ``reasonCode``) as the contract's, and without the server
+    provenance the SDK does not model, which is never refused."""
     contract = dict(payload)
     for key, name in _LEGACY_FLOW_KEYS.items():
         field = _FLOW_SUMMARY.fields_by_name[name]
         if key in payload and name not in payload and field.json_name not in payload:
             contract[name] = contract.pop(key)
-    # Server provenance, not modelled: never refused.
     for key in ("latest_lifecycle_source", "latestLifecycleSource"):
         contract.pop(key, None)
+    return contract
+
+
+def _decode_flow_summary(payload: dict[str, Any]) -> LifecycleFlowSummary:
     newer: _NewerLabels = {}
     view = _contract_message(
-        _flow_json_enums(_FLOW_SUMMARY, contract, (), newer),
+        _flow_json_enums(_FLOW_SUMMARY, _flow_summary_contract(payload), (), newer),
         lifecycle_read_pb2.FlowSummaryView(),
         "FlowSummaryView",
     )
     return _with_newer_labels(flow_summary_from_proto(view), newer)
 
 
+def decode_lifecycle_flow(data: dict[str, Any]) -> LifecycleFlowSummary:
+    """Decode a flow in its protobuf JSON form exactly as the binary decoders
+    do: a detail view (``FlowDetailView``, with its ``summary``) as
+    ``flow_detail_from_proto`` decodes it, into a
+    :class:`~polyester.models.LifecycleFlowDetail` with its observed steps,
+    and a summary (a list item) as ``flow_summary_from_proto`` decodes it.
+    Earlier names (``intentId``, ``latestStep``, ``reasonCode``) and every
+    label this SDK returns (``"withdraw"``, ``"validation"``) are read too.
+    An enum name newer than this SDK reads as the name without its prefix,
+    lowercased, and that label reads back as itself. A value that breaks the
+    contract raises ``PolyesterResponseContractError``."""
+    summary = _field(data, "summary")
+    if not isinstance(summary, dict):
+        return _decode_flow_summary(data)
+    detail = {**data, "summary": _flow_summary_contract(summary)}
+    newer: _NewerLabels = {}
+    view = _contract_message(
+        _flow_json_enums(_FLOW_DETAIL, detail, (), newer),
+        lifecycle_read_pb2.FlowDetailView(),
+        "FlowDetailView",
+    )
+    return _with_newer_labels(flow_detail_from_proto(view), newer)
+
+
+def _list_row_summary(item: dict[str, Any]) -> dict[str, Any]:
+    summary = _field(item, "summary")
+    return summary if isinstance(summary, dict) else item
+
+
 def decode_lifecycle_flows_list(data: dict[str, Any]) -> LifecycleFlowsList:
+    # A list carries summaries: a row in a detail view's shape reads as its
+    # summary.
     flows = [
-        decode_lifecycle_flow(item)
+        _decode_flow_summary(_list_row_summary(item))
         for item in _field(data, "flows", default=[]) or []
         if isinstance(item, dict)
     ]

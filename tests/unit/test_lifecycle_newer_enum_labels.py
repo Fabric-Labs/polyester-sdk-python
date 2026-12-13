@@ -123,11 +123,19 @@ def test_every_label_of_a_newer_name_reads_back_as_the_same_label(enum, suffix) 
     put(item, label)
     for again in (
         decode_lifecycle_flow(item),
-        decode_lifecycle_flow({"summary": item}),
         decode_lifecycle_flows_list({"flows": [item]}).flows[0],
     ):
         assert get(again) == label
         assert again == first
+    # A detail view's summary reads the same.
+    detail = decode_lifecycle_flow({"summary": item})
+    assert get(detail) == label
+    assert _summary_of(detail) == first
+
+
+def _summary_of(flow: LifecycleFlowSummary) -> LifecycleFlowSummary:
+    fields = LifecycleFlowSummary.__struct_fields__
+    return LifecycleFlowSummary(**{name: getattr(flow, name) for name in fields})
 
 
 @pytest.mark.parametrize(

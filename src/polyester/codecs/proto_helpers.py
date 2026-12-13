@@ -7,6 +7,7 @@ from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import _unpublished
 from polyester.codecs.scalars import (
     aware_datetime,
     datetime_to_timestamp_dict,
@@ -87,14 +88,16 @@ def error_code_name(enum_type: EnumTypeWrapper, value: int) -> str:
 
 
 # ``orders.v1.ErrorCode`` values the contract defines that this SDK's
-# generated ``orders.v1`` does not name yet, by number. The next generation
-# from the published protos names them; until then this table reads them.
-UNPUBLISHED_ORDER_CODES: dict[int, str] = {338: "ERROR_CODE_CELL_BOOK_FULL"}
+# generated ``orders.v1`` does not name yet, by number (see
+# :mod:`polyester._unpublished`).
+UNPUBLISHED_ORDER_CODES: dict[int, str] = _unpublished.ORDER_CODES
 
-# ``triggers.v1.TriggerFailureReason`` values the contract defines that this
-# SDK's generated ``triggers.v1`` does not name yet, by number, as their
-# labels.
-UNPUBLISHED_TRIGGER_FAILURE_REASONS: dict[int, str] = {322: "cell_book_full"}
+# ``triggers.v1.TriggerFailureReason`` values the generated ``triggers.v1``
+# does not name yet, by number, as their labels.
+UNPUBLISHED_TRIGGER_FAILURE_REASONS: dict[int, str] = {
+    number: name.removeprefix("TRIGGER_FAILURE_REASON_").lower()
+    for number, name in _unpublished.TRIGGER_FAILURE_REASONS.items()
+}
 
 
 def order_error_code(raw_code: int) -> str:

@@ -3908,6 +3908,19 @@ rejected ends with a `refunded` step whose `amount` is what was returned, net
 of the fee it kept, and whose `refund_address` is the smart account that
 received it as zTokens. The list reads return summaries only.
 
+<!-- readme-setup
+flow_id = "flow_UZBpp6Kx7uX"
+-->
+```python
+flow = await client.lifecycle.get_flow(flow_id=flow_id)
+for step in flow.observed_steps:
+    print(step.sequence, step.step, step.amount, step.milestone_tx_ref)
+    for activity in step.activities:
+        print("  ", activity.sequence, activity.kind, activity.tx_ref)
+    if step.step == "refunded":
+        print("refunded to", step.refund_address, "because", step.lifecycle_reason)
+```
+
 A deposit whose destination did not accept the credit, for example because
 deposits into it were paused, ends delivered as zTokens to the account's own
 Polyester Chain wallet (`smart_account_address`) instead: a completed flow with

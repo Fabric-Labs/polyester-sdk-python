@@ -770,7 +770,8 @@ class LifecycleFlowStepActivity(msgspec.Struct, kw_only=True, omit_defaults=True
     """One activity under an observed lifecycle step: the on-chain or ledger
     evidence that advanced it, such as one validator's vote or one credit.
 
-    ``sequence`` is the activity's position among the flow's activities.
+    ``sequence`` is the activity's one-based position within its step; it
+    starts again at 1 in each step.
     ``tx_ref`` is its transaction reference, opaque as
     :attr:`LifecycleFlowStep.milestone_tx_ref` is, and ``tx_chain_id`` the
     chain that holds it, as :attr:`LifecycleFlowStep.milestone_tx_chain_id`

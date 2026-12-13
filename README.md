@@ -37,7 +37,7 @@ Requires **Python 3.11+**.
 | Daily rewards (status + claim) | Yes |
 | Product changelog (posts + changes) | Yes |
 | Server build version | Yes |
-| Price alerts (devnet) | Yes |
+| Price alerts | Yes |
 | Balances and equity history | Yes |
 | Orders (create, cancel, modify, batch, cancel-all) | Yes |
 | User trades | Yes |
@@ -1988,7 +1988,7 @@ statement as a PDF (another type with `"pdf"` raises `PolyesterValidationError`
 before sending); save the download under the download URL's `filename`, which
 ends `.csv` or `.pdf`.
 
-## Price alerts (devnet)
+## Price alerts
 
 `client.alerts` manages durable price alerts. Alerts belong to the main
 account: a session or an API key of the main account manages them, and a key

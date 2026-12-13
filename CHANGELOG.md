@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documentation: removed the note that price alerts are not routed on testnet; they are.
 - Documentation: the README's "Create and cancel orders" example bought 0.01 BTC at 100 USDT, a 1 USDT notional, so a pair with a higher minimum notional rejected it with `MIN_NOTIONAL` before the cancel. It now buys 0.001 BTC at 30000 USDT (30 USDT), and says the post-only price is far from the market and that quantity × price must clear the pair's minimum notional. The README's attached take-profit / stop-loss example and the commented order in `examples/basic_bot.py` use the same values.
 - `ERROR_CODE_CELL_BOOK_FULL` (338): an order that cannot rest because the market's order book holds its maximum number of resting orders. Nothing changed and nothing stays reserved. The maximum depends on the market and is lower than before for most markets; orders that never rest (immediate-or-cancel, fill-or-kill, market) are not refused for it.
   - An admitted order ends `REJECTED` with it: an order's or order event's `reject_reason` reads `cell_book_full`, and `PolyesterApiError.code` names it `ERROR_CODE_CELL_BOOK_FULL`. A trigger whose placed orders met a full book may end failed with the failure reason `cell_book_full` (`TRIGGER_FAILURE_REASON_CELL_BOOK_FULL`, 322).

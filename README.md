@@ -1990,10 +1990,10 @@ ends `.csv` or `.pdf`.
 
 ## Price alerts (devnet)
 
-`client.alerts` manages durable price alerts. Available on devnet; not yet
-routed on testnet. Alerts belong to the main account: a session or an API key
-of the main account manages them, and a key scoped to a sub-account is refused
-with `PolyesterAuthError` (`code` `SUBACCOUNT_KEY_REFUSED`, HTTP 403). An API
+`client.alerts` manages durable price alerts. Alerts belong to the main
+account: a session or an API key of the main account manages them, and a key
+scoped to a sub-account is refused with `PolyesterAuthError` (`code`
+`SUBACCOUNT_KEY_REFUSED`, HTTP 403). An API
 key also needs its policy to grant `READ_PRICE_ALERTS` to list alerts and
 `MANAGE_PRICE_ALERTS` to create, update or cancel them; without it the call
 raises `PolyesterApiError` whose `auth_error_code(err)` is

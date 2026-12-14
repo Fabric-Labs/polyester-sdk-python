@@ -70,7 +70,9 @@ def _price_ticks(price: str | Decimal | Price, symbol: str | None) -> int:
 
 
 def _idempotency_key(key: str | None) -> str:
-    if key is None or key == "":
+    # Only None sends no key. An empty one is refused: a key generated empty
+    # by mistake would otherwise leave a resend free to create a second alert.
+    if key is None:
         return ""
     if not isinstance(key, str) or not _IDEMPOTENCY_KEY.fullmatch(key):
         raise PolyesterValidationError(
@@ -110,8 +112,12 @@ class AsyncAlertsService(BaseService):
     idempotent), or read the alerts back. ``REVISION_CONFLICT``
     means the alert changed since you read it (read it again);
     ``IDEMPOTENCY_CONFLICT`` means the key was used for another request (the
-    original stands). Pass an ``idempotency_key`` to make a create or update
-    safe to send again after a lost answer.
+    original stands). Pass an ``idempotency_key`` (1 to 128 of ``A-Z``,
+    ``a-z``, ``0-9``, ``.``, ``_``, ``:`` or ``-``) to make a create or update
+    safe to send again after a lost answer. ``None``, the default, sends no
+    key; any other value outside that pattern, an empty one included, is
+    refused with :class:`~polyester.errors.PolyesterValidationError` before
+    sending.
     """
 
     def __init__(
@@ -147,7 +153,10 @@ class AsyncAlertsService(BaseService):
         alert's ``reference_price``; an alert whose condition already holds
         there starts unarmed and fires only after the price moves back and
         crosses again. The same ``idempotency_key`` and request return the
-        alert created first. A :class:`~polyester.types.Price` bound to a
+        alert created first; ``None`` sends no key, and an empty or malformed
+        key is refused with
+        :class:`~polyester.errors.PolyesterValidationError` before sending. A
+        :class:`~polyester.types.Price` bound to a
         market must be bound to this one, as the catalogs name it: a bound
         price is refused with
         :class:`~polyester.errors.PolyesterValidationError` before sending
@@ -305,7 +314,9 @@ class AsyncAlertsService(BaseService):
         a stale one is refused ``REVISION_CONFLICT``. The same
         ``idempotency_key`` and changes (``expected_revision`` aside) apply at
         most once: a repeat returns the alert as it is now with ``outcome``
-        ``"replayed"``. A cancelled alert can no longer change. A response
+        ``"replayed"``. ``None`` sends no key, and an empty or malformed key is
+        refused with :class:`~polyester.errors.PolyesterValidationError` before
+        sending. A cancelled alert can no longer change. A response
         without the alert raises
         :class:`~polyester.errors.PolyesterResponseContractError` whatever its
         ``outcome``: the update may have applied, so read the alert back.

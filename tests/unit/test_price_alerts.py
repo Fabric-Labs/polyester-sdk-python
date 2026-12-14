@@ -12,6 +12,7 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import Polyester
 from polyester._wire import map_connect_error
 from polyester.catalogs import CatalogManager
 from polyester.codecs.scalars import format_id
@@ -27,6 +28,7 @@ from polyester.errors import (
 from polyester.gen.alerts.v1 import price_alerts_pb2 as pb
 from polyester.services.alerts import AsyncAlertsService
 from polyester.types.money import Price
+from tests.hardening_support import make_test_credentials
 from tests.unit.support import CaptureUnary
 
 ALERT_ID = 9_000_000_000_000_123
@@ -743,3 +745,87 @@ def test_sync_client_declares_the_alerts_view() -> None:
 
     declared = set(vars(SyncAlertsService))
     assert {"create", "list", "iter_alerts", "update", "cancel"} <= declared
+
+
+# --- Idempotency keys ----------------------------------------------------------
+
+EMPTY_KEY_REFUSAL = "idempotency_key must be 1 to 128 characters"
+
+
+def _create_args(**overrides: Any) -> dict[str, Any]:
+    args: dict[str, Any] = {
+        "symbol_id": 1,
+        "direction": "below",
+        "price": "90000",
+        "channels": ["in_app"],
+    }
+    args.update(overrides)
+    return args
+
+
+async def test_create_refuses_an_empty_idempotency_key_before_sending() -> None:
+    # An empty key is a mistake, not "no key": sent as none, a resend would
+    # create a second alert.
+    capture = CaptureUnary(pb.CreateAlertResponse(alert=_alert()))
+    with (
+        patch("polyester.services.alerts.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError, match=EMPTY_KEY_REFUSAL),
+    ):
+        await _service().create(**_create_args(idempotency_key=""))
+    assert capture.calls == 0
+
+
+async def test_update_refuses_an_empty_idempotency_key_before_sending() -> None:
+    capture = CaptureUnary(pb.UpdateAlertResponse(alert=_alert(), outcome=pb.APPLIED))
+    with (
+        patch("polyester.services.alerts.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError, match=EMPTY_KEY_REFUSAL),
+    ):
+        await _service().update(
+            alert_id=ALERT_ID, expected_revision=1, price="91000", idempotency_key=""
+        )
+    assert capture.calls == 0
+
+
+def test_sync_create_and_update_refuse_an_empty_idempotency_key_before_sending() -> None:
+    creds = make_test_credentials()
+    capture = CaptureUnary(pb.CreateAlertResponse(alert=_alert()))
+    with (
+        patch("polyester.services.alerts.unary_auth_decoded", capture),
+        Polyester(
+            api_url="http://127.0.0.1:9",
+            api_key_id=creds.key_id,
+            api_private_key=creds.private_key,
+            hydrate_catalogs=False,
+        ) as client,
+    ):
+        with pytest.raises(PolyesterValidationError, match=EMPTY_KEY_REFUSAL):
+            client.alerts.create(**_create_args(idempotency_key=""))
+        with pytest.raises(PolyesterValidationError, match=EMPTY_KEY_REFUSAL):
+            client.alerts.update(alert_id=ALERT_ID, expected_revision=1, idempotency_key="")
+    assert capture.calls == 0
+
+
+async def test_create_and_update_without_an_idempotency_key_send_none() -> None:
+    capture = CaptureUnary(pb.CreateAlertResponse(alert=_alert()))
+    with patch("polyester.services.alerts.unary_auth_decoded", capture):
+        await _service().create(**_create_args())
+    assert capture.calls == 1
+    assert capture.request.idempotency_key == ""
+    capture = CaptureUnary(pb.UpdateAlertResponse(alert=_alert(), outcome=pb.APPLIED))
+    with patch("polyester.services.alerts.unary_auth_decoded", capture):
+        await _service().update(alert_id=ALERT_ID, expected_revision=1, price="91000")
+    assert capture.calls == 1
+    assert capture.request.idempotency_key == ""
+
+
+@pytest.mark.parametrize("key", ["k", "run-7:tool-2", "A.b_c:d-e", "k" * 128])
+async def test_create_and_update_send_a_valid_idempotency_key_as_given(key: str) -> None:
+    capture = CaptureUnary(pb.CreateAlertResponse(alert=_alert()))
+    with patch("polyester.services.alerts.unary_auth_decoded", capture):
+        await _service().create(**_create_args(idempotency_key=key))
+    assert capture.request.idempotency_key == key
+    capture = CaptureUnary(pb.UpdateAlertResponse(alert=_alert(), outcome=pb.APPLIED))
+    with patch("polyester.services.alerts.unary_auth_decoded", capture):
+        await _service().update(alert_id=ALERT_ID, expected_revision=1, idempotency_key=key)
+    assert capture.request.idempotency_key == key

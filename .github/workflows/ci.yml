@@ -85,6 +85,12 @@ jobs:
       - name: Public disclosure (README / CHANGELOG)
         run: python scripts/check_public_disclosure.py
 
+      # The minimum SDK version each environment accepts, which the backend
+      # reads from main. Offline unless a minimum is set, which must then be
+      # released.
+      - name: Environments file
+        run: python scripts/check_environments.py
+
       # CI never commits. Regenerate the capability artifacts and fail if the
       # committed copies are stale; run the same command locally and commit.
       - name: Capability artifacts up to date

@@ -212,6 +212,18 @@ AUTH_SOCIAL_CHANGE_LIMIT_REACHED = "AUTH_SOCIAL_CHANGE_LIMIT_REACHED"
 _OUTCOME_UNKNOWN_SUFFIX = "_OUTCOME_UNKNOWN"
 
 
+class PolyesterOutdatedSDKWarning(UserWarning):
+    """This SDK is older than the latest release the environment offers.
+
+    Issued once per process, through :mod:`warnings`, on the first answer whose
+    ``Polyester-SDK-Latest`` header names a newer version. Filter it like any
+    warning (``warnings.filterwarnings("ignore",
+    category=PolyesterOutdatedSDKWarning)``), or turn it off with
+    ``update_warning=False`` on the client or the environment variable
+    ``POLYESTER_SDK_NO_UPDATE_WARNING=1``.
+    """
+
+
 class PolyesterError(Exception):
     """Base class for all SDK-raised errors.
 

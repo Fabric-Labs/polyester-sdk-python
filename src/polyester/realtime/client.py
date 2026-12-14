@@ -14,6 +14,7 @@ from websockets.asyncio.client import ClientConnection
 from websockets.typing import Subprotocol
 
 from polyester._answer import refused_upgrade
+from polyester._update_warning import note_response
 from polyester._wire import reconnect_delay
 from polyester.auth import ApiKeyCredentials
 from polyester.errors import (
@@ -53,6 +54,7 @@ from polyester.realtime.resubscribe import (
     SubaccountAccess,
 )
 from polyester.transport import _new_http_transport
+from polyester.user_agent import SDK_HEADER, SDK_HEADER_VALUE
 
 if TYPE_CHECKING:
     from polyester.codecs.decode.orders import OrderScales, PairSymbols
@@ -362,8 +364,12 @@ class AsyncRealtimeClient:
         credentials: ApiKeyCredentials | None = None,
         timeout: float | None = None,
         max_queue_size: int = 1000,
+        update_warning: bool = True,
     ) -> None:
         self._ws_url = normalize_ws_url(ws_url)
+        # Whether an answer naming a newer SDK may issue the process's one
+        # PolyesterOutdatedSDKWarning.
+        self._update_warning = update_warning
         self._api_url = api_url
         self._credentials = credentials
         self._timeout = token_timeout(timeout)
@@ -791,8 +797,13 @@ class AsyncRealtimeClient:
                 open_timeout=10,
                 max_size=WS_MAX_MESSAGE_BYTES,
                 subprotocols=[CENTRIFUGO_PROTOBUF_SUBPROTOCOL],
+                additional_headers={SDK_HEADER: SDK_HEADER_VALUE},
                 logger=WS_CLIENT_LOGGER,
             ) as ws:
+                # The handshake answer may say a newer SDK is out.
+                handshake = getattr(ws, "response", None)
+                if handshake is not None:
+                    note_response(handshake.headers, enabled=self._update_warning)
                 if ws.subprotocol != CENTRIFUGO_PROTOBUF_SUBPROTOCOL:
                     raise PolyesterRealtimeError(
                         "server did not negotiate centrifuge-protobuf websocket subprotocol"
@@ -1067,7 +1078,11 @@ class AsyncRealtimeClient:
         """The client signed token requests go through, built on first use."""
         if self._http is None:
             self._http_transport = _new_http_transport(follow_redirects=False)
-            self._http = TokenHTTP(pyqwest.Client(self._http_transport), self._timeout)
+            self._http = TokenHTTP(
+                pyqwest.Client(self._http_transport),
+                self._timeout,
+                update_warning=self._update_warning,
+            )
         return self._http
 
     async def _centrifugo_connect(

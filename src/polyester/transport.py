@@ -42,6 +42,7 @@ from polyester._redact import (
 from polyester._redirects import carries_api_key, redirect_refusal
 from polyester._tls import tls_transport_settings
 from polyester._unpublished import json_with_enum_numbers
+from polyester._update_warning import note_response
 from polyester.auth import ApiKeyCredentials, validate_recv_window_ms
 from polyester.auth_interceptor import ApiKeyAuthUnaryInterceptor, UserAgentUnaryInterceptor
 from polyester.errors import (
@@ -709,12 +710,17 @@ class _ConnectHTTPClient:
     """
 
     def __init__(
-        self, inner: pyqwest.Client | None = None, *, signed: pyqwest.Client | None = None
+        self,
+        inner: pyqwest.Client | None = None,
+        *,
+        signed: pyqwest.Client | None = None,
+        update_warning: bool = True,
     ) -> None:
         # Not pyqwest's default client, whose transport ignores SSL_CERT_FILE on
         # macOS.
         self._inner = inner or pyqwest.Client(_shared_transport(follow_redirects=True))
         self._signed = signed or pyqwest.Client(_signed_transport())
+        self._update_warning = update_warning
 
     async def post(self, url: str, headers=None, content=None, **kwargs) -> pyqwest.FullResponse:
         return await self._send("POST", url, headers, content, **kwargs)
@@ -729,6 +735,8 @@ class _ConnectHTTPClient:
         signed = carries_api_key(headers)
         client = self._signed if signed else self._inner
         async with client.stream(method, target, headers, content, **kwargs) as response:
+            # Any answer, a refusal included, may say a newer SDK is out.
+            note_response(response.headers, enabled=self._update_warning)
             return await _full_answer(response, target, signed=signed)
 
 
@@ -887,6 +895,9 @@ class TransportConfig:
     # 60000), sent as the signed X-API-RECV-WINDOW header. None sends none, and
     # the server applies 5000.
     recv_window_ms: int | None = None
+    # Whether an answer naming a newer SDK (Polyester-SDK-Latest) may issue the
+    # process's one PolyesterOutdatedSDKWarning.
+    update_warning: bool = True
 
     def __post_init__(self) -> None:
         validate_recv_window_ms(self.recv_window_ms)
@@ -918,7 +929,7 @@ class TransportFactory:
             secrets += [credentials.private_key.hex(), credentials.private_key[:32].hex()]
         self._release_secrets = register(*secrets)
         self._codec = codec_for_config(config)
-        self._connect_http = _ConnectHTTPClient()
+        self._connect_http = _ConnectHTTPClient(update_warning=config.update_warning)
         # Builds the transport of a fresh connection; see fresh_public_client.
         self._new_http_transport: Callable[[], pyqwest.HTTPTransport] = _new_http_transport
         # The closed guard first, so a call on a closed client is neither signed
@@ -975,7 +986,12 @@ class TransportFactory:
             yield client_cls(
                 self.config.api_url,
                 interceptors=self._public_interceptors,
-                **{**self._client_kwargs(), "http_client": _ConnectHTTPClient(http, signed=http)},
+                **{
+                    **self._client_kwargs(),
+                    "http_client": _ConnectHTTPClient(
+                        http, signed=http, update_warning=self.config.update_warning
+                    ),
+                },
             )
         finally:
             await transport.aclose()

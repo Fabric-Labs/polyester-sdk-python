@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import quote
 
 import pyqwest
@@ -16,6 +16,7 @@ from polyester._redact import (
     userinfo_authorization,
 )
 from polyester._redirects import redirect_refusal
+from polyester._update_warning import note_response
 from polyester.auth import ApiKeyCredentials, _sign_request_async
 from polyester.codecs.timestamp_window import timestamp_window_from_json
 from polyester.errors import (
@@ -28,8 +29,7 @@ from polyester.errors import (
     PolyesterTransportError,
 )
 from polyester.user_agent import (
-    USER_AGENT,
-    USER_AGENT_HEADER,
+    SDK_REQUEST_HEADERS,
     cloudflare_1010_message,
     is_cloudflare_browser_ban,
 )
@@ -57,6 +57,9 @@ class TokenHTTP:
 
     client: pyqwest.Client
     timeout: float
+    # Whether an answer naming a newer SDK may issue the process's one
+    # PolyesterOutdatedSDKWarning.
+    update_warning: bool = field(default=True, kw_only=True)
 
 
 def token_timeout(timeout: float | None) -> float:
@@ -199,7 +202,7 @@ async def signed_get(
     if time_left() <= 0:
         # Out of time once signed: never sent.
         raise PolyesterRealtimeError(f"{label}: timed out")
-    headers = {USER_AGENT_HEADER: USER_AGENT, **signed}
+    headers = {**SDK_REQUEST_HEADERS, **signed}
     authorization = userinfo_authorization(url) if target != url else None
     if authorization is not None:
         headers["Authorization"] = authorization
@@ -213,6 +216,7 @@ async def signed_get(
             # would carry the signed headers to the redirect target.
             async with http.client.stream("GET", target, headers=headers) as response:
                 answer = response
+                note_response(response.headers, enabled=http.update_warning)
                 try:
                     return await _read_signed_answer(
                         response, url=url, target=target, label=label, max_bytes=max_bytes

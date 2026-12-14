@@ -101,6 +101,9 @@ _REST_ONLY_CODES = frozenset(
         "PRICE_BAND_UNKNOWN",
         "REQUEST_TOO_LARGE",
         "ROLE_SPOT_TRADE_DENY",
+        # Any service, before anything else: this SDK version is older than
+        # the environment accepts. The message says which to install.
+        "SDK_VERSION_UNSUPPORTED",
         "SERVER_ERROR",
         "TRAILING_STOP_ORDER_TYPE_UNSUPPORTED",
         "TRIGGER_ID_REQUIRED",
@@ -306,6 +309,9 @@ _CONTRACT_REST_ONLY_CODES = frozenset(
         "REQUEST_TOO_LARGE",
         "ROLE_ACTION_DENY",
         "ROLE_SPOT_TRADE_DENY",
+        # Any service, before anything else: this SDK version is older than
+        # the environment accepts. The message says which to install.
+        "SDK_VERSION_UNSUPPORTED",
         "SERVER_ERROR",
         "SUBACCOUNT_POLICY_DENY",
         "TRAILING_STOP_ORDER_TYPE_UNSUPPORTED",

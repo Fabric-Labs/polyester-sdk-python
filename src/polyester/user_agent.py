@@ -13,6 +13,13 @@ from polyester._version import __version__
 USER_AGENT = f"polyester-sdk-python/{__version__}"
 USER_AGENT_HEADER = "User-Agent"
 
+# Every request also names this SDK and its version for the server, which may
+# refuse a version it no longer supports or answer that a newer one is out.
+SDK_HEADER = "Polyester-SDK"
+SDK_HEADER_VALUE = f"python/{__version__}"
+# The headers every outbound HTTP request carries.
+SDK_REQUEST_HEADERS = {USER_AGENT_HEADER: USER_AGENT, SDK_HEADER: SDK_HEADER_VALUE}
+
 # Cloudflare "browser signature banned" HTML / challenge pages.
 _CLOUDFLARE_1010_MARKERS = (
     "error code: 1010",

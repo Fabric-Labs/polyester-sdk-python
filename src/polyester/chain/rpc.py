@@ -18,11 +18,11 @@ from polyester._redact import (
     userinfo_authorization,
 )
 from polyester._tls import tls_transport_settings
-from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
+from polyester.user_agent import SDK_REQUEST_HEADERS
 
 # Reject oversized JSON-RPC bodies before decode (DoS / memory).
 MAX_JSONRPC_RESPONSE_BYTES = 1 * 1024 * 1024
-_HTTP_HEADERS = {USER_AGENT_HEADER: USER_AGENT, "Content-Type": "application/json"}
+_HTTP_HEADERS = {**SDK_REQUEST_HEADERS, "Content-Type": "application/json"}
 # What pyqwest raises for a request that got no full answer, a timeout apart:
 # a connection refused or reset, or a body cut short or broken.
 _TRANSPORT_ERRORS = (

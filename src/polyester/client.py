@@ -201,6 +201,7 @@ class AsyncPolyester:
         hydrate_catalogs: bool = True,
         recv_window_ms: int | None = None,
         catalog_timeout: float | None = None,
+        update_warning: bool = True,
     ) -> None:
         """``default_sub_account_id`` scopes every call that takes a sub-account
         and names none: a base58 public ID string, bare or with the ``acc_``
@@ -228,6 +229,14 @@ class AsyncPolyester:
         within ``catalog_timeout`` seconds of creating the client (by default
         twice ``timeout``). See :meth:`wait_for_catalogs` and
         :meth:`wait_for_funding_catalog`.
+
+        Every request names this SDK and its version in the ``Polyester-SDK``
+        header. When an answer says a newer release is out
+        (``Polyester-SDK-Latest``), the process issues one
+        :class:`~polyester.errors.PolyesterOutdatedSDKWarning`, once.
+        ``update_warning=False`` keeps this client from issuing it, as the
+        environment variable ``POLYESTER_SDK_NO_UPDATE_WARNING=1`` does for the
+        whole process; the answer is the same either way.
         """
         startup_timeout = _catalog_timeout(catalog_timeout, timeout)
         default_sub_account_id = default_sub_account_scope(default_sub_account_id)
@@ -257,6 +266,7 @@ class AsyncPolyester:
                 timeout=timeout,
                 wire_format=wire_format,
                 recv_window_ms=recv_window_ms,
+                update_warning=update_warning,
             ),
             credentials=credentials,
         )
@@ -265,6 +275,7 @@ class AsyncPolyester:
             api_url=self.api_url,
             credentials=credentials,
             timeout=timeout,
+            update_warning=update_warning,
         )
         self.auth = AsyncAuthService(self._transport, realtime=self.realtime)
         self.chain_analytics = AsyncChainAnalyticsService(self._transport)
@@ -676,6 +687,7 @@ class Polyester:
         hydrate_catalogs: bool = True,
         recv_window_ms: int | None = None,
         catalog_timeout: float | None = None,
+        update_warning: bool = True,
     ) -> None:
         self._loop = asyncio.new_event_loop()
         self._shutdown_task: asyncio.Task[None] | None = None
@@ -710,6 +722,7 @@ class Polyester:
                 hydrate_catalogs=hydrate_catalogs,
                 recv_window_ms=recv_window_ms,
                 catalog_timeout=catalog_timeout,
+                update_warning=update_warning,
             )
             if hydrate_catalogs:
                 await client.wait_for_catalogs()

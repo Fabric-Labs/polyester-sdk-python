@@ -11,7 +11,7 @@ from connectrpc.interceptor import UnaryInterceptor
 from connectrpc.request import RequestContext
 
 from polyester.auth import ApiKeyCredentials, _sign_request_async
-from polyester.user_agent import USER_AGENT, USER_AGENT_HEADER
+from polyester.user_agent import SDK_HEADER, SDK_HEADER_VALUE, USER_AGENT, USER_AGENT_HEADER
 
 # The request deadline the Connect protocol sends the server, in milliseconds.
 _CONNECT_TIMEOUT_HEADER = "connect-timeout-ms"
@@ -33,7 +33,8 @@ def _deadline_exceeded() -> ConnectError:
 
 
 class UserAgentUnaryInterceptor(UnaryInterceptor):
-    """Attach the Polyester SDK User-Agent on every Connect unary call."""
+    """Attach the Polyester SDK User-Agent and ``Polyester-SDK`` on every
+    Connect unary call."""
 
     async def intercept_unary(
         self,
@@ -41,7 +42,9 @@ class UserAgentUnaryInterceptor(UnaryInterceptor):
         request: REQ,
         ctx: RequestContext,
     ) -> RES:
-        ctx.request_headers()[USER_AGENT_HEADER] = USER_AGENT
+        headers = ctx.request_headers()
+        headers[USER_AGENT_HEADER] = USER_AGENT
+        headers[SDK_HEADER] = SDK_HEADER_VALUE
         return await call_next(request, ctx)
 
 

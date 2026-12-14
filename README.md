@@ -3977,6 +3977,39 @@ while page.next_page_token:
 `get_flow_by_tx(...)` also returns the complete first page. Use
 `list_flows_by_tx(...)` when following pagination.
 
+## Update warnings
+
+Every request this SDK sends names it and its version in a `Polyester-SDK`
+header (`python/<version>`), next to its `User-Agent`: ConnectRPC calls, the
+signed realtime token requests, chain RPC calls and the realtime WebSocket
+handshake.
+
+When an answer says a newer release is out (a `Polyester-SDK-Latest` header),
+the process issues one `PolyesterOutdatedSDKWarning`, a `UserWarning`, the first
+time and never again:
+
+```text
+polyester-sdk 0.34.0 is outdated: 0.35.0 is available. Update with: pip install -U polyester-sdk
+```
+
+The answer itself is never changed. To turn the warning off, pass
+`update_warning=False` to `AsyncPolyester` or `Polyester` (that client then
+neither warns nor uses up the warning), set `POLYESTER_SDK_NO_UPDATE_WARNING=1`
+for the whole process, or filter it:
+
+```python
+import warnings
+
+from polyester import PolyesterOutdatedSDKWarning
+
+warnings.filterwarnings("ignore", category=PolyesterOutdatedSDKWarning)
+```
+
+An environment can also stop accepting versions older than a minimum. A call
+from such a version raises `PolyesterApiError` with `code`
+`SDK_VERSION_UNSUPPORTED` (HTTP 400, or ConnectRPC `failed_precondition`), and
+its message, the server's, says which version to install.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).

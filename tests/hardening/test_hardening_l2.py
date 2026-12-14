@@ -1320,12 +1320,13 @@ async def test_l2_wait_for_order_trades_complete_via_get_order_sequence() -> Non
                     orders_read_pb2.UserTrade(
                         symbol_id=1,
                         order_id=1,
+                        match_id=1,
                         qty_scaled=40,
                         fee_amount_e18=u128_pb2.U128(hi=0, lo=1),
                         fee_asset=orders_pb2.BASE,
                         referral_share_amount_e18=u128_pb2.U128(hi=0, lo=1),
                     ),
-                    orders_read_pb2.UserTrade(symbol_id=1, order_id=1, qty_scaled=60),
+                    orders_read_pb2.UserTrade(symbol_id=1, order_id=1, match_id=2, qty_scaled=60),
                 ],
             ).SerializeToString()
         return connect_proto_response(body)

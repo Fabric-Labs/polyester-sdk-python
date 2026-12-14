@@ -252,5 +252,9 @@ def get_subaccount_from_proto(msg: subaccounts_pb2.GetSubaccountResponse) -> Get
         members=[subaccount_member_from_proto(item) for item in msg.members],
         invites=[subaccount_invite_from_proto(item) for item in msg.invites],
         policy=policy,
-        balances=balances_list_from_proto(msg.balances) if has_field(msg, "balances") else None,
+        balances=(
+            balances_list_from_proto(msg.balances, "GetSubaccount")
+            if has_field(msg, "balances")
+            else None
+        ),
     )

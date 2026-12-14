@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from google.protobuf.message import Message
 
+from polyester.codecs.decode.common import require_id
 from polyester.codecs.ledger_amounts import LEDGER_SCALE
 from polyester.codecs.proto_helpers import format_uint64_id, has_field, proto_enum_name, u128_to_str
 from polyester.errors import PolyesterResponseContractError
@@ -48,7 +49,11 @@ def asset_balance_from_proto(msg: ledger_read_pb2.AssetBalance) -> AssetBalance:
     )
 
 
-def balances_list_from_proto(msg: ledger_read_pb2.GetBalancesResponse) -> BalancesList:
+def balances_list_from_proto(
+    msg: ledger_read_pb2.GetBalancesResponse, operation: str = "GetBalances"
+) -> BalancesList:
+    for item in msg.balances:
+        require_id(operation, "asset_id", item.asset_id)
     return BalancesList(
         balances=[asset_balance_from_proto(item) for item in msg.balances],
         trading_epoch=int(msg.trading_epoch),
@@ -103,6 +108,8 @@ def require_equity_values_per_point(
 def balance_history_from_proto(msg: ledger_read_pb2.GetBalanceHistoryResponse) -> BalanceHistory:
     require_history_window("GetBalanceHistory", int(msg.start_ts_sec), int(msg.end_ts_sec))
     points = int(msg.points)
+    for row in msg.series:
+        require_id("GetBalanceHistory", "asset_id", row.asset_id)
     series = [balance_history_series_from_proto(item) for item in msg.series]
     for item in series:
         # Each series holds one balance per point. A server on an older

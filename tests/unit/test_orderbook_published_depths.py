@@ -64,6 +64,7 @@ class TierMarket:
         self.bids = {BEST_BID - i * UNIT: 5 for i in range(levels)}
         self.asks = {BEST_ASK + i * UNIT: 5 for i in range(levels)}
         self.seq = 100
+        self.epoch = 2
         self.available = True
         self.snapshot_requests: list[int] = []
         self.delivered: dict[str, int] = {}
@@ -85,7 +86,7 @@ class TierMarket:
         response = orderbook_pb2.GetOrderBookResponse(
             symbol_id=1,
             book_seq=self.seq,
-            book_epoch=2 if self.available else 0,
+            book_epoch=self.epoch if self.available else 0,
             available=self.available,
             depth=depth_tier_value(levels),
         )

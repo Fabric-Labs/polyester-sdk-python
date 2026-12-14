@@ -268,7 +268,7 @@ def test_state_only_trailing_is_preserved_with_stop_loss() -> None:
     assert state.child_order_id == format_id(204)
 
 
-def test_stale_reset_does_not_rewind_newer_snapshot() -> None:
+def test_stale_buffered_reset_does_not_rewind_newer_snapshot() -> None:
     bids = {100: 5}
     asks = {200: 3}
 
@@ -282,6 +282,7 @@ def test_stale_reset_does_not_rewind_newer_snapshot() -> None:
             book_seq_end="96",
             bids=[("50", "1")],
         ),
+        buffered=True,
     )
 
     assert refresh is False
@@ -294,7 +295,10 @@ def test_stale_reset_does_not_rewind_newer_snapshot() -> None:
     ("seq_start", "seq_end", "expected_seq"),
     [("100", "100", 100), ("99", "101", 101), ("101", "102", 102)],
 )
-def test_reset_sequence_boundary_semantics(seq_start: str, seq_end: str, expected_seq: int) -> None:
+@pytest.mark.parametrize("buffered", [True, False], ids=["buffered", "live"])
+def test_reset_sequence_boundary_semantics(
+    seq_start: str, seq_end: str, expected_seq: int, buffered: bool
+) -> None:
     bids = {100: 5}
     asks = {200: 3}
 
@@ -308,11 +312,14 @@ def test_reset_sequence_boundary_semantics(seq_start: str, seq_end: str, expecte
             book_seq_end=seq_end,
             bids=[("50", "1")],
         ),
+        buffered=buffered,
     )
 
     assert refresh is False
     assert seq == expected_seq
-    if expected_seq == 100:
+    # A buffered reset the book already holds may predate its snapshot; a live
+    # one replaces the book whatever its sequence.
+    if buffered and expected_seq == 100:
         assert bids == {100: 5}
         assert asks == {200: 3}
     else:

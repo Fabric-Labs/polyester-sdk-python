@@ -314,7 +314,18 @@ def parse_account_id(value: str | int, label: str) -> int:
     account ID of 0 names no account. So ``"1"`` (``format_id(0)``), ``"11"``
     or ``0`` would address another account than the one named. Omit a
     sub-account ID to address the main account.
+
+    A string is taken bare or as the API writes it (``GET /v1/auth/me``
+    returns ``accountId`` so): ``acc_`` and the base58 public ID. Only that
+    exact lower-case prefix is taken, once; any other spelling is refused.
     """
+    if value == REST_ACCOUNT_ID_PREFIX:
+        raise PolyesterValidationError(
+            f"{label} must be a base58 public ID: {REST_ACCOUNT_ID_PREFIX} names no account "
+            "without one"
+        )
+    if isinstance(value, str):
+        value = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
     return id_to_int(value, label)
 
 

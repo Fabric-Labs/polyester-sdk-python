@@ -499,6 +499,13 @@ def _require_order_ids(operation: str, msg: Order) -> None:
     _require_lineage_id(operation, msg)
 
 
+def _require_trade_ids(operation: str, msg: UserTrade) -> None:
+    require_id(operation, "match_id", msg.match_id)
+    require_id(operation, "order_id", msg.order_id)
+    require_id(operation, "symbol_id", msg.symbol_id)
+    _require_lineage_id(operation, msg)
+
+
 def orders_list_from_proto(
     msg: GetOpenOrdersResponse | GetOrderHistoryResponse,
     *,
@@ -581,7 +588,7 @@ def user_trades_list_from_proto(
     msg, *, scales: OrderScales | None = None, symbols: PairSymbols | None = None
 ) -> UserTradesList:
     for item in msg.trades:
-        _require_lineage_id("GetUserTrades", item)
+        _require_trade_ids("GetUserTrades", item)
     return UserTradesList(
         trades=[scaled_user_trade_from_proto(item, scales, symbols) for item in msg.trades],
         transfers=[order_transfer_from_proto(item) for item in getattr(msg, "transfers", [])],
@@ -599,7 +606,7 @@ def get_order_from_proto(
         raise PolyesterResponseContractError("GetOrder", "missing order")
     _require_order_ids("GetOrder", msg.order)
     for item in msg.trades:
-        _require_lineage_id("GetOrder", item)
+        _require_trade_ids("GetOrder", item)
     order = scaled_order_from_proto(msg.order, scales, symbols) if msg.HasField("order") else None
     trades = [scaled_user_trade_from_proto(item, scales, symbols) for item in msg.trades]
     transfers = [order_transfer_from_proto(item) for item in getattr(msg, "transfers", [])]

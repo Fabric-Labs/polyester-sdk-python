@@ -8,7 +8,7 @@ from tests.unit.test_trigger_read_retry import _service
 
 async def test_execution_pages_pin_the_returned_generation(httpserver: HTTPServer):
     path = "/orders.v1.OrdersReadService/GetOrder"
-    for token, qty in [("older-executions", 40), ("", 60)]:
+    for match_id, token, qty in [(1, "older-executions", 40), (2, "", 60)]:
         body = orders_read_pb2.GetOrderResponse(
             order=orders_read_pb2.Order(
                 order_id=9,
@@ -16,7 +16,11 @@ async def test_execution_pages_pin_the_returned_generation(httpserver: HTTPServe
                 cum_qty_scaled=100,
                 inherited_cum_qty_scaled=40,
             ),
-            trades=[orders_read_pb2.UserTrade(order_id=9, qty_scaled=qty)],
+            trades=[
+                orders_read_pb2.UserTrade(
+                    match_id=match_id, order_id=9, symbol_id=1, qty_scaled=qty
+                )
+            ],
             next_page_token=token,
         ).SerializeToString()
         httpserver.expect_oneshot_request(path, method="POST").respond_with_data(

@@ -2037,7 +2037,9 @@ Prices are exact `Price` values (quote units, 1e9 ticks). `status` is
 `"active"`, `"triggered"` or `"cancelled"`, the contract's spelling (a
 trigger's is `"canceled"`); a triggered alert has `triggered_at` and
 `triggered_price`. Pass the same `idempotency_key` when you send a create or
-update again after a lost answer: it applies at most once. Refusals keep the
+update again after a lost answer: it applies at most once. Leaving it out
+(`None`) sends no key; an empty `""` raises `PolyesterValidationError` before
+sending, as a malformed key does, rather than going out as no key. Refusals keep the
 contract code: a typed `PRICE_UNAVAILABLE` detail raises a retryable
 `PolyesterServerError` (nothing changed); `SERVICE_UNAVAILABLE`, which the
 service can answer after its write committed, leaves the outcome unknown

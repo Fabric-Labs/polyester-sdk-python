@@ -82,7 +82,6 @@ from polyester.gen.polyester.api.v1 import request_error_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
 from polyester.gen.transfer.v1 import dust_conversion_pb2 as dust_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
-from polyester.models.dust import DustIneligibleSource
 from polyester.models.trading import OrderFieldViolation
 from polyester.transport import (
     AMBIGUOUS_CONNECT_CODES,
@@ -176,12 +175,9 @@ def _market_data_reason(exc: ConnectError) -> str | None:
     return None
 
 
-def _dust_not_eligible(exc: ConnectError) -> list[DustIneligibleSource] | None:
-    """The refused balances of the ``transfer.v1.DustNotEligibleDetail``
-    ``exc`` carries, raw or packed in an ``Any``; ``None`` without one."""
-    # Imported here: polyester.codecs.decode imports this module.
-    from polyester.codecs.decode.dust import dust_not_eligible_from_proto
-
+def _dust_not_eligible(exc: ConnectError) -> dust_pb2.DustNotEligibleDetail | None:
+    """The ``transfer.v1.DustNotEligibleDetail`` ``exc`` carries, raw or
+    packed in an ``Any``; ``None`` without one."""
     for detail in exc.details:
         if isinstance(detail, AnyMessage) or detail.DESCRIPTOR.full_name == "google.protobuf.Any":
             packed = cast(AnyMessage, detail)
@@ -192,9 +188,9 @@ def _dust_not_eligible(exc: ConnectError) -> list[DustIneligibleSource] | None:
                 packed.Unpack(unpacked)
             except DecodeError:
                 continue
-            return dust_not_eligible_from_proto(unpacked)
+            return unpacked
         if detail.DESCRIPTOR.full_name == "transfer.v1.DustNotEligibleDetail":
-            return dust_not_eligible_from_proto(cast(dust_pb2.DustNotEligibleDetail, detail))
+            return cast(dust_pb2.DustNotEligibleDetail, detail)
     return None
 
 
@@ -526,7 +522,13 @@ def map_connect_error(exc: ConnectError):
         mapped._verdict = _verdict(exc)
     if isinstance(mapped, PolyesterApiError):
         mapped.reason = _market_data_reason(exc)
-        mapped.dust_not_eligible = _dust_not_eligible(exc)
+        dust_detail = _dust_not_eligible(exc)
+        if dust_detail is not None:
+            # Imported here: polyester.codecs.decode imports this module.
+            from polyester.codecs.decode.dust import dust_not_eligible_from_proto
+
+            mapped.dust_not_eligible = dust_not_eligible_from_proto(dust_detail)
+            mapped.dust_payout_rounds_to_zero = dust_detail.payout_rounds_to_zero
     if isinstance(exc, GatewayProblemError):
         mapped.problem = exc.problem
     # The mapped error holds what it decoded from the answer too, such as a

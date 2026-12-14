@@ -627,11 +627,17 @@ class PolyesterApiError(PolyesterError):
     # does not convert (``DustIneligibleSource``: ``asset_id`` and its
     # ``eligibility`` label, as ``DustBalance.eligibility`` reads), from the
     # ``transfer.v1.DustNotEligibleDetail`` of a ConnectRPC refusal, in
-    # ascending asset ID order. ``[]`` when the detail names no balance (the
-    # payout rounds down to zero). ``None`` for every other error, and for a
-    # REST refusal, which carries no such detail: its message names the
-    # refused asset IDs.
+    # ascending asset ID order. ``[]`` when the detail names no balance:
+    # ``dust_payout_rounds_to_zero`` is then true. ``None`` for every other
+    # error, and for a REST refusal, which carries no such detail: its
+    # message names the refused asset IDs.
     dust_not_eligible: list[DustIneligibleSource] | None = None
+    # With ``ERROR_CODE_DUST_NOT_ELIGIBLE``, from the same detail: ``True``
+    # when every quoted balance still converts but their payout, less the
+    # fee, rounds down to zero in the target asset, ``False`` when the
+    # refusal names refused balances instead. Never true for a quote.
+    # ``None`` whenever ``dust_not_eligible`` is.
+    dust_payout_rounds_to_zero: bool | None = None
 
     def __init__(
         self,

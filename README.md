@@ -2812,8 +2812,10 @@ asset ID; a selected asset the account does not hold reads `"no_balance"`.
 The error's `dust_not_eligible` lists each refused balance as a
 `DustIneligibleSource`: its `asset_id` and its `eligibility`, labelled as
 `DustBalance.eligibility` is (`"UNKNOWN(n)"` for a value this SDK does not
-know). It is `None` for every other error and over REST, whose refusal names
-the refused IDs only in its message.
+know). When every balance still converts but the payout, less the fee, rounds
+down to zero, the list is empty and `dust_payout_rounds_to_zero` is `True`
+(`False` when balances are refused). Both are `None` for every other error and
+over REST, whose refusal names the refused IDs only in its message.
 Amounts are exact `AssetAmount`s, and USD values and prices exact `Decimal`s.
 Listing needs `READ_BALANCES`; the rest needs `CONVERT_DUST`, which an API key's
 policy (and a sub-account's) must grant explicitly.

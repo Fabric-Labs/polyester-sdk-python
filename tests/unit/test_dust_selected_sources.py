@@ -259,3 +259,33 @@ async def test_a_rest_problem_carries_no_refused_balance() -> None:
     assert err.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
     assert message in str(err)
     assert err.dust_not_eligible is None
+
+
+async def test_a_payout_that_rounds_to_zero_reads_as_such_with_no_balance() -> None:
+    err = await _quote_refusal(
+        _refusal(_DUST_NOT_ELIGIBLE, dust_pb2.DustNotEligibleDetail(payout_rounds_to_zero=True))
+    )
+    assert err.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
+    assert err.dust_payout_rounds_to_zero is True
+    assert err.dust_not_eligible == []
+
+
+async def test_refused_balances_do_not_read_as_a_payout_rounding_to_zero() -> None:
+    err = await _quote_refusal(
+        _refusal(_DUST_NOT_ELIGIBLE, _not_eligible((12, dust_pb2.DUST_ASSET_ELIGIBILITY_TRADABLE)))
+    )
+    assert err.dust_payout_rounds_to_zero is False
+    assert [s.asset_id for s in err.dust_not_eligible or []] == [12]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _refusal(_DUST_NOT_ELIGIBLE),
+        _refusal(transfer_pb2.ErrorDetail(code=transfer_pb2.ERROR_CODE_DUST_QUOTE_EXPIRED)),
+    ],
+    ids=["dust-not-eligible-without-detail", "another-refusal"],
+)
+async def test_no_detail_names_no_payout_rounding_to_zero(answer: Answer) -> None:
+    err = await _quote_refusal(answer)
+    assert err.dust_payout_rounds_to_zero is None

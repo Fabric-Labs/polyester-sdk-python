@@ -109,7 +109,9 @@ class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
     ``ERROR_CODE_DUST_CONVERSION_FAILED`` mean quote again. With
     ``ERROR_CODE_DUST_NOT_ELIGIBLE``,
     :attr:`~polyester.errors.PolyesterApiError.dust_not_eligible` names each
-    balance that does not convert and why.
+    balance that does not convert and why, and
+    :attr:`~polyester.errors.PolyesterApiError.dust_payout_rounds_to_zero`
+    whether the payout rounds down to zero instead.
     """
 
     def __init__(self, transport, default_sub_account_id: str | None) -> None:

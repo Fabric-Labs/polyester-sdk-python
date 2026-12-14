@@ -97,6 +97,8 @@ _FLOW_STATE_LABELS = (
     "'failed' or 'dropped'"
 )
 _ORDER_BY_LABELS = "'last_activity' or 'started_at'"
+# A transaction lookup's kinds, exactly as documented: never another spelling.
+_TX_LOOKUP_KINDS = {"source": lifecycle_read_pb2.TX_SOURCE, "any": lifecycle_read_pb2.TX_ANY}
 
 
 def _enum_label(label: str | None, enum: object, prefix: str, field: str, allowed: str) -> int:
@@ -561,6 +563,7 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
 
         A chain transaction can contain multiple bundled lifecycle flows.
         Use ``list_flows_by_tx`` directly when following pagination tokens.
+        ``lookup_kind`` is ``"any"`` or ``"source"``, as there.
         """
         return await self.list_flows_by_tx(
             tx_hash=tx_hash,
@@ -576,13 +579,17 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         limit: int = 50,
         page_token: str | None = None,
     ) -> LifecycleFlowsList:
-        kind_name = lookup_kind.upper()
-        if not kind_name.startswith("TX_"):
-            kind_name = f"TX_{kind_name}"
-        lookup_enum = getattr(lifecycle_read_pb2, kind_name, lifecycle_read_pb2.TX_ANY)
+        """Flows a chain transaction references, one page at a time.
+
+        ``lookup_kind`` is ``"any"`` (the default: any transaction of a flow)
+        or ``"source"`` (only the transaction that started it). Any other
+        value raises :class:`~polyester.errors.PolyesterValidationError`
+        before anything is sent."""
+        if not isinstance(lookup_kind, str) or lookup_kind not in _TX_LOOKUP_KINDS:
+            raise PolyesterValidationError("lookup_kind must be 'source' or 'any'")
         request = ListFlowsByTxRequest(
             tx_hash=tx_hash,
-            lookup_kind=lookup_enum,
+            lookup_kind=_TX_LOOKUP_KINDS[lookup_kind],
             limit=validate_limit(limit, ListFlowsByTxRequest),
         )
         if page_token:

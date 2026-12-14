@@ -216,10 +216,11 @@ REST_ACCOUNT_ID_PREFIX = "acc_"
 
 
 def rest_account_id(value: str | int, label: str = "account_id") -> str:
-    """The account ``value`` names (a base58 public ID or an ``int``, as
-    :func:`id_to_int` reads it) as REST and private channel names spell it:
-    ``acc_`` and its base58 public ID."""
-    return REST_ACCOUNT_ID_PREFIX + format_id(id_to_int(value, label))
+    """The account ``value`` names (a base58 public ID, bare or with its
+    ``acc_`` prefix, or an ``int``, as :func:`parse_account_id` reads it) as
+    REST and private channel names spell it: ``acc_`` and its base58 public
+    ID, with one ``acc_``."""
+    return REST_ACCOUNT_ID_PREFIX + format_id(parse_account_id(value, label))
 
 
 def parse_rest_account_id(value: object, label: str = "account_id") -> int:
@@ -314,7 +315,18 @@ def parse_account_id(value: str | int, label: str) -> int:
     account ID of 0 names no account. So ``"1"`` (``format_id(0)``), ``"11"``
     or ``0`` would address another account than the one named. Omit a
     sub-account ID to address the main account.
+
+    A string is taken bare or as the API writes it (``GET /v1/auth/me``
+    returns ``accountId`` so): ``acc_`` and the base58 public ID. Only that
+    exact lower-case prefix is taken, once; any other spelling is refused.
     """
+    if value == REST_ACCOUNT_ID_PREFIX:
+        raise PolyesterValidationError(
+            f"{label} must be a base58 public ID: {REST_ACCOUNT_ID_PREFIX} names no account "
+            "without one"
+        )
+    if isinstance(value, str):
+        value = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
     return id_to_int(value, label)
 
 

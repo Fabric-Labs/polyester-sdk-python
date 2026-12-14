@@ -4,7 +4,12 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from polyester.codecs.refusal_codes import handler_refusal
-from polyester.codecs.scalars import _parse_id, format_id, parse_account_id
+from polyester.codecs.scalars import (
+    REST_ACCOUNT_ID_PREFIX,
+    _parse_id,
+    format_id,
+    parse_account_id,
+)
 from polyester.errors import PolyesterValidationError
 
 # The account a call acts on:
@@ -12,7 +17,8 @@ from polyester.errors import PolyesterValidationError
 # - ``None`` (unset) or ``"active"``: the client's ``default_sub_account_id``,
 #   or the main account when none is configured;
 # - ``"main"``: always the main account, whatever the default is;
-# - any other string: that sub-account's base58 public ID;
+# - any other string: that sub-account's base58 public ID, bare or with the
+#   ``acc_`` prefix the API writes before it;
 # - a dict naming the sub-account under ``"subaccountId"`` or
 #   ``"sub_account_id"``, as a base58 public ID string or the numeric ID. A
 #   dict with both must name one sub-account under them (compared as decoded
@@ -32,10 +38,11 @@ def _public_id(value: str | int, label: str) -> str:
 
     An ``int`` is the numeric ID, returned as its canonical base58 string:
     downstream parsing reads every string as base58, so ``str(42)`` would
-    address ID 175. A string must be a base58 public ID, as
-    :func:`parse_account_id` reads it, and is returned as given; ``""`` and
-    whitespace are refused. An ID that decodes to 0, which the wire reads as
-    unset (the main account), is refused, as is ``bool``.
+    address ID 175. A string must be a base58 public ID, bare or with its
+    ``acc_`` prefix, as :func:`parse_account_id` reads it, and is returned as
+    the bare ID; ``""`` and whitespace are refused. An ID that decodes to 0,
+    which the wire reads as unset (the main account), is refused, as is
+    ``bool``.
     """
     if isinstance(value, bool):
         raise PolyesterValidationError(f"{label} must be a base58 string or an integer ID")
@@ -47,7 +54,7 @@ def _public_id(value: str | int, label: str) -> str:
         except PolyesterValidationError as exc:
             raise PolyesterValidationError(f"{label} must be a uint64") from exc
     parse_account_id(value, label)
-    return value
+    return value.removeprefix(REST_ACCOUNT_ID_PREFIX)
 
 
 def _held_public_id(value: str | int, label: str) -> str:
@@ -67,7 +74,8 @@ def _id_fault(value: object) -> Literal["zero", "malformed", "unsendable"]:
     as unset; it is a string that is no public ID; or it can't be sent at all
     (another type, or an ``int`` outside uint64)."""
     if isinstance(value, str):
-        return "zero" if value and not value.strip("1") else "malformed"
+        digits = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
+        return "zero" if digits and not digits.strip("1") else "malformed"
     if isinstance(value, int) and not isinstance(value, bool) and value == 0:
         return "zero"
     return "unsendable"
@@ -89,10 +97,11 @@ def default_sub_account_scope(value: str | int | None) -> str | None:
     """Check a client's ``default_sub_account_id`` and return it as a string.
 
     ``None`` means no default. A string must be a sub-account's base58 public
-    ID and is kept as given; an ``int`` is the numeric ID, as its canonical
-    public string. ``""``, whitespace, an ID that decodes to 0 (the main
-    account on the wire) and any other type, ``bool`` included, are refused,
-    so a default that is not an ID can't silently address the main account.
+    ID, bare or with its ``acc_`` prefix, and is kept as the bare ID; an
+    ``int`` is the numeric ID, as its canonical public string. ``""``,
+    whitespace, an ID that decodes to 0 (the main account on the wire) and
+    any other type, ``bool`` included, are refused, so a default that is not
+    an ID can't silently address the main account.
     """
     if value is None:
         return None
@@ -128,9 +137,11 @@ DICT_ALIAS_CONFLICT = (
 
 def _alias_key(value: object) -> object:
     """What a dict key names, for comparing its two aliases: the decoded ID,
-    so a base58 string and its numeric ID agree, or the value itself when it
-    is no ID."""
+    so a base58 string, the same ID with its ``acc_`` prefix and its numeric
+    ID agree, or the value itself when it is no ID."""
     if isinstance(value, (str, int)) and not isinstance(value, bool):
+        if isinstance(value, str):
+            value = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
         try:
             return ("id", _parse_id(value, "sub_account_id"))
         except PolyesterValidationError:
@@ -184,8 +195,9 @@ def resolve_sub_account_from_scope(
 
 
 def resolve_account_id(value: str | int | None, default: str | int | None) -> str:
-    """Resolve the public account ID from ``value``, or, when it is ``None``,
-    from ``default``.
+    """Resolve the bare base58 public account ID from ``value``, or, when it
+    is ``None``, from ``default``. Either may carry the ``acc_`` prefix the API
+    writes before an account ID.
 
     A supplied ID is used or refused, never replaced by the default: ``""``,
     whitespace and an ID that decodes to 0, such as ``"1"``, are refused (0

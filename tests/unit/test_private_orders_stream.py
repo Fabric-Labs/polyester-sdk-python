@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import threading
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -786,6 +787,72 @@ async def test_orders_subscribe_routes_through_the_private_socket(
     await realtime.aclose()
     with pytest.raises(StopAsyncIteration):
         await next_event(sub)
+
+
+# The channel the subscription token is asked for when the account is given as
+# the API writes it, ``acc_`` and the base58 ID: one ``acc_``, never two.
+PREFIXED_TOKEN_PATHS = [
+    "/v1/rt/token",
+    f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3Aacc_{ACCOUNT_B58}",
+]
+
+
+async def test_realtime_subscribe_private_orders_takes_a_prefixed_account(
+    server: FakePrivateWsServer,
+) -> None:
+    from polyester.realtime.client import AsyncRealtimeClient
+
+    realtime = AsyncRealtimeClient(
+        "ws://127.0.0.1:1",
+        api_url=server.api_url,
+        credentials=make_test_credentials(),
+        timeout=5.0,
+    )
+    task = asyncio.create_task(realtime.subscribe_private_orders(f"acc_{ACCOUNT_B58}"))
+    conn = await server.next_connection()
+    await conn.expect("auth")
+    request = await conn.confirm()
+    assert request.account == ACCOUNT
+    sub = await asyncio.wait_for(task, EVENT_TIMEOUT)
+    assert isinstance(await next_event(sub), PrivateOrdersConnected)
+    assert server.http_paths == PREFIXED_TOKEN_PATHS
+    await realtime.aclose()
+
+
+def test_sync_realtime_subscribe_private_orders_takes_a_prefixed_account() -> None:
+    from polyester import Polyester
+
+    # The fake server runs on its own loop, as the sync client runs on its own.
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    fake = FakePrivateWsServer()
+    asyncio.run_coroutine_threadsafe(fake.start(), loop).result(EVENT_TIMEOUT)
+
+    async def handshake() -> pb.Subscribe:
+        conn = await fake.next_connection()
+        await conn.expect("auth")
+        return await conn.confirm()
+
+    confirmed = asyncio.run_coroutine_threadsafe(handshake(), loop)
+    credentials = make_test_credentials()
+    client = Polyester(
+        api_url=fake.api_url,
+        ws_url="ws://127.0.0.1:1",
+        api_key_id=credentials.key_id,
+        api_private_key=credentials.private_key,
+        hydrate_catalogs=False,
+    )
+    try:
+        client.realtime.subscribe_private_orders(f"acc_{ACCOUNT_B58}")
+        assert confirmed.result(EVENT_TIMEOUT).account == ACCOUNT
+        assert fake.http_paths == PREFIXED_TOKEN_PATHS
+    finally:
+        client.close()
+        asyncio.run_coroutine_threadsafe(fake.aclose(), loop).result(EVENT_TIMEOUT)
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(EVENT_TIMEOUT)
+        loop.close()
 
 
 async def test_unanswered_resubscribe_on_a_confirmed_stream_retries_and_recovers(

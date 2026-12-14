@@ -2,9 +2,10 @@
 
 From devnet 0.94.2 the ID in a private channel name is exactly the account ID
 REST returns: ``acc_`` and the base58 public ID. A channel with a bare ID is
-refused when its subscription token is minted. Callers still pass the bare
-base58 ID (or an ``int``); the SDK builds ``private:...:acc_<id>`` itself, on
-``AsyncPolyester`` and ``Polyester`` alike.
+refused when its subscription token is minted. Callers pass the bare base58
+ID, the same ID with its ``acc_`` prefix, or an ``int``; the SDK builds
+``private:...:acc_<id>`` itself, with one ``acc_``, on ``AsyncPolyester`` and
+``Polyester`` alike.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ def channels(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return seen
 
 
-@pytest.mark.parametrize("account", [B58, ACCOUNT], ids=["base58", "int"])
+@pytest.mark.parametrize("account", [B58, ACCOUNT, f"acc_{B58}"], ids=["base58", "int", "acc"])
 @pytest.mark.parametrize("name", CHANNELS)
 async def test_service_subscribe_names_the_rest_account_id(
     channels: list[str], name: str, account: str | int
@@ -130,8 +131,10 @@ def test_sync_subscribe_names_the_rest_account_id(channels: list[str]) -> None:
     ]
 
 
-@pytest.mark.parametrize("account", [f"acc_{B58}", "acc_", "", "1"], ids=repr)
-async def test_an_account_that_is_not_a_bare_public_id_is_refused(
+@pytest.mark.parametrize(
+    "account", ["acc_", f"acc_acc_{B58}", f"ACC_{B58}", "", "1", "acc_1"], ids=repr
+)
+async def test_an_account_that_is_no_public_id_is_refused(
     channels: list[str], account: str
 ) -> None:
     client = AsyncPolyester(hydrate_catalogs=False)

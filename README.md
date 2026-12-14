@@ -323,7 +323,8 @@ argument you pass to `from_env()` takes precedence over its variable.
 or raw 32-byte key material.
 
 `default_account_id` is the **Account ID** string from your Profile page: its
-base58 public ID, without the `acc_` prefix REST shows before it. Do not use an
+base58 public ID, bare or with the `acc_` prefix the API writes before it (as
+`GET /v1/auth/me` returns `accountId`); both name the same account. Do not use an
 internal numeric id. The SDK adds `acc_` itself where REST and private realtime
 channel names need it.
 An account username is optional; Account-ID-based authentication and private
@@ -3317,9 +3318,11 @@ the list; a root key cannot subscribe to a sub-account's channels.
 - A private channel names its account or sub-account by its full REST ID,
   `acc_` and the base58 public ID, as in
   `private:ledger:balances:acc_6MSXSqCnTag:proto`; a channel with a bare ID is
-  refused when its token is minted. Pass `account_id` as the bare base58 ID (or
-  an `int`): every service `subscribe` and the live order stream build the
-  `acc_` channel for you. A private channel you subscribe to yourself with
+  refused when its token is minted. Pass `account_id` as the bare base58 ID,
+  the same ID with its `acc_` prefix, or an `int`: every service `subscribe`
+  and the live order stream build the channel for you, with one `acc_`. Any
+  other prefix, such as `ACC_` or a doubled `acc_acc_`, is refused before
+  subscribing. A private channel you subscribe to yourself with
   `realtime.subscribe_proto(...)` needs the `acc_` spelling too.
 - Market trade, user fill (`trades.subscribe`), ledger transfer
   (`transfers.subscribe`) and trigger event (`triggers.subscribe_events`)

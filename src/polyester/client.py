@@ -203,8 +203,10 @@ class AsyncPolyester:
         catalog_timeout: float | None = None,
     ) -> None:
         """``default_sub_account_id`` scopes every call that takes a sub-account
-        and names none: a base58 public ID string, or the numeric ID as an
-        ``int``. ``None`` means the main account. An empty or blank string, any
+        and names none: a base58 public ID string, bare or with the ``acc_``
+        prefix the API writes before it, or the numeric ID as an ``int``.
+        ``None`` means the main account. ``default_account_id`` takes an
+        account ID the same ways. An empty or blank string, any
         other string that is not a public ID, 0, ``False`` and any other type
         raise :class:`PolyesterValidationError` here.
 

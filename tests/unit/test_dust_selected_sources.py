@@ -4,6 +4,7 @@ and a refused selection names each balance that does not convert."""
 from __future__ import annotations
 
 import base64
+import json
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 
@@ -161,3 +162,130 @@ async def test_a_dust_not_eligible_refusal_with_its_new_detail_keeps_its_code() 
             await client.dust_conversions.quote(target_asset_id=1, source_asset_ids=[1, 12])
     assert raised.value.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
     assert message in str(raised.value)
+
+
+def _refusal(*details: Message, code: str = "failed_precondition") -> Answer:
+    """A ConnectRPC refusal carrying ``details``, as the API answers one."""
+    body = {
+        "code": code,
+        "message": "selected balances do not convert as dust: asset ids 1, 12",
+        "details": [
+            {
+                "type": detail.DESCRIPTOR.full_name,
+                "value": base64.b64encode(detail.SerializeToString()).decode(),
+            }
+            for detail in details
+        ],
+    }
+    return lambda _req: HttpScript.json(400, body)
+
+
+def _not_eligible(*sources: tuple[int, int]) -> dust_pb2.DustNotEligibleDetail:
+    return dust_pb2.DustNotEligibleDetail(
+        sources=[
+            dust_pb2.DustIneligibleSource(asset_id=asset_id, eligibility=eligibility)
+            for asset_id, eligibility in sources
+        ]
+    )
+
+
+_DUST_NOT_ELIGIBLE = transfer_pb2.ErrorDetail(code=transfer_pb2.ERROR_CODE_DUST_NOT_ELIGIBLE)
+
+
+async def _quote_refusal(answer: Answer) -> PolyesterApiError:
+    async with _client(answer) as (client, _requests):
+        with pytest.raises(PolyesterApiError) as raised:
+            await client.dust_conversions.quote(target_asset_id=1, source_asset_ids=[1, 12])
+    return raised.value
+
+
+async def test_a_dust_not_eligible_refusal_names_each_refused_balance_and_why() -> None:
+    from polyester.models import DustIneligibleSource
+
+    err = await _quote_refusal(
+        _refusal(
+            _DUST_NOT_ELIGIBLE,
+            _not_eligible(
+                (1, dust_pb2.DUST_ASSET_ELIGIBILITY_TARGET_ASSET),
+                (12, dust_pb2.DUST_ASSET_ELIGIBILITY_TRADABLE),
+            ),
+        )
+    )
+    assert err.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
+    assert err.dust_not_eligible == [
+        DustIneligibleSource(asset_id=1, eligibility="target_asset"),
+        DustIneligibleSource(asset_id=12, eligibility="tradable"),
+    ]
+
+
+async def test_a_refused_balance_with_an_eligibility_this_sdk_does_not_know_still_reads() -> None:
+    err = await _quote_refusal(
+        _refusal(
+            _DUST_NOT_ELIGIBLE,
+            _not_eligible((1, dust_pb2.DUST_ASSET_ELIGIBILITY_TRADABLE), (12, 99)),
+        )
+    )
+    assert err.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
+    assert [(s.asset_id, s.eligibility) for s in err.dust_not_eligible or []] == [
+        (1, "tradable"),
+        (12, "UNKNOWN(99)"),
+    ]
+
+
+async def test_a_dust_not_eligible_refusal_without_its_detail_names_no_balance() -> None:
+    err = await _quote_refusal(_refusal(_DUST_NOT_ELIGIBLE))
+    assert err.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
+    assert err.dust_not_eligible is None
+
+
+async def test_another_refusal_names_no_refused_balance() -> None:
+    err = await _quote_refusal(
+        _refusal(transfer_pb2.ErrorDetail(code=transfer_pb2.ERROR_CODE_DUST_QUOTE_EXPIRED))
+    )
+    assert err.code == "ERROR_CODE_DUST_QUOTE_EXPIRED"
+    assert err.dust_not_eligible is None
+
+
+async def test_a_rest_problem_carries_no_refused_balance() -> None:
+    # The REST problem carries no DustNotEligibleDetail: the message names
+    # the refused IDs.
+    message = "selected balances do not convert as dust: asset ids 1, 12"
+    problem = json.dumps({"status": 400, "code": "DUST_NOT_ELIGIBLE", "detail": message}).encode()
+    err = await _quote_refusal(
+        lambda _req: HttpScript.raw(
+            400, headers=[("Content-Type", "application/problem+json")], body=problem
+        )
+    )
+    assert err.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
+    assert message in str(err)
+    assert err.dust_not_eligible is None
+
+
+async def test_a_payout_that_rounds_to_zero_reads_as_such_with_no_balance() -> None:
+    err = await _quote_refusal(
+        _refusal(_DUST_NOT_ELIGIBLE, dust_pb2.DustNotEligibleDetail(payout_rounds_to_zero=True))
+    )
+    assert err.code == "ERROR_CODE_DUST_NOT_ELIGIBLE"
+    assert err.dust_payout_rounds_to_zero is True
+    assert err.dust_not_eligible == []
+
+
+async def test_refused_balances_do_not_read_as_a_payout_rounding_to_zero() -> None:
+    err = await _quote_refusal(
+        _refusal(_DUST_NOT_ELIGIBLE, _not_eligible((12, dust_pb2.DUST_ASSET_ELIGIBILITY_TRADABLE)))
+    )
+    assert err.dust_payout_rounds_to_zero is False
+    assert [s.asset_id for s in err.dust_not_eligible or []] == [12]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _refusal(_DUST_NOT_ELIGIBLE),
+        _refusal(transfer_pb2.ErrorDetail(code=transfer_pb2.ERROR_CODE_DUST_QUOTE_EXPIRED)),
+    ],
+    ids=["dust-not-eligible-without-detail", "another-refusal"],
+)
+async def test_no_detail_names_no_payout_rounding_to_zero(answer: Answer) -> None:
+    err = await _quote_refusal(answer)
+    assert err.dust_payout_rounds_to_zero is None

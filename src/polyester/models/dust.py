@@ -104,6 +104,19 @@ class DustQuote(msgspec.Struct, kw_only=True, omit_defaults=True):
     prices: list[DustAssetPrice] = []
 
 
+class DustIneligibleSource(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """One balance an ``ERROR_CODE_DUST_NOT_ELIGIBLE`` refusal names
+    (:attr:`PolyesterApiError.dust_not_eligible
+    <polyester.errors.PolyesterApiError.dust_not_eligible>`): its
+    ``asset_id`` and why it does not convert, ``eligibility``, labelled as
+    :attr:`DustBalance.eligibility` is (``"target_asset"``, ``"tradable"``,
+    ``"no_balance"``, ...; ``"UNKNOWN(n)"`` for a value this SDK does not
+    know)."""
+
+    asset_id: int = 0
+    eligibility: str = ""
+
+
 class DustSource(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One balance a conversion moves: the whole quoted balance."""
 

@@ -106,7 +106,12 @@ class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
     :class:`~polyester.errors.PolyesterRateLimitError`;
     ``ERROR_CODE_DUST_QUOTE_EXPIRED``, ``ERROR_CODE_DUST_PRICE_MOVED``,
     ``ERROR_CODE_DUST_BALANCE_CHANGED``, ``ERROR_CODE_DUST_NOT_ELIGIBLE`` and
-    ``ERROR_CODE_DUST_CONVERSION_FAILED`` mean quote again.
+    ``ERROR_CODE_DUST_CONVERSION_FAILED`` mean quote again. With
+    ``ERROR_CODE_DUST_NOT_ELIGIBLE``,
+    :attr:`~polyester.errors.PolyesterApiError.dust_not_eligible` names each
+    balance that does not convert and why, and
+    :attr:`~polyester.errors.PolyesterApiError.dust_payout_rounds_to_zero`
+    whether the payout rounds down to zero instead.
     """
 
     def __init__(self, transport, default_sub_account_id: str | None) -> None:
@@ -166,9 +171,11 @@ class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
         quote then lists, prices and pays only the selected balances. When
         any selected balance does not convert, the whole quote is refused
         with ``ERROR_CODE_DUST_NOT_ELIGIBLE``, and the error message names
-        every refused asset ID. The per-balance reasons
-        (``transfer.v1.DustNotEligibleDetail``) are not exposed on the SDK's
-        API error; read the refused IDs from the message.
+        every refused asset ID. The error's
+        :attr:`~polyester.errors.PolyesterApiError.dust_not_eligible` lists
+        each refused balance with its ``asset_id`` and ``eligibility`` (such
+        as ``"target_asset"`` or ``"tradable"``); it is ``None`` over REST,
+        whose refusal names the IDs only in its message.
         """
         request = dust_pb2.QuoteDustConversionRequest(
             target_asset_id=exact_integer(

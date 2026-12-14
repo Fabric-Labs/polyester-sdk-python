@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from polyester._problem import HTTPProblem
 
 if TYPE_CHECKING:
+    from polyester.models.dust import DustIneligibleSource
     from polyester.models.system import DeadlineHorizon, ServerTime
     from polyester.models.trading import OrderFieldViolation, StopAllTradingResult
 
@@ -622,6 +623,21 @@ class PolyesterApiError(PolyesterError):
     # ``orders.v1.ErrorDetail.deadline_horizon`` (REST ``deadlineHorizon``).
     # ``None`` for every other error, and when the answer names none.
     deadline_horizon: DeadlineHorizon | None = None
+    # With ``ERROR_CODE_DUST_NOT_ELIGIBLE``: each refused balance and why it
+    # does not convert (``DustIneligibleSource``: ``asset_id`` and its
+    # ``eligibility`` label, as ``DustBalance.eligibility`` reads), from the
+    # ``transfer.v1.DustNotEligibleDetail`` of a ConnectRPC refusal, in
+    # ascending asset ID order. ``[]`` when the detail names no balance:
+    # ``dust_payout_rounds_to_zero`` is then true. ``None`` for every other
+    # error, and for a REST refusal, which carries no such detail: its
+    # message names the refused asset IDs.
+    dust_not_eligible: list[DustIneligibleSource] | None = None
+    # With ``ERROR_CODE_DUST_NOT_ELIGIBLE``, from the same detail: ``True``
+    # when every quoted balance still converts but their payout, less the
+    # fee, rounds down to zero in the target asset, ``False`` when the
+    # refusal names refused balances instead. Never true for a quote.
+    # ``None`` whenever ``dust_not_eligible`` is.
+    dust_payout_rounds_to_zero: bool | None = None
 
     def __init__(
         self,

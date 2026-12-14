@@ -137,9 +137,11 @@ DICT_ALIAS_CONFLICT = (
 
 def _alias_key(value: object) -> object:
     """What a dict key names, for comparing its two aliases: the decoded ID,
-    so a base58 string and its numeric ID agree, or the value itself when it
-    is no ID."""
+    so a base58 string, the same ID with its ``acc_`` prefix and its numeric
+    ID agree, or the value itself when it is no ID."""
     if isinstance(value, (str, int)) and not isinstance(value, bool):
+        if isinstance(value, str):
+            value = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
         try:
             return ("id", _parse_id(value, "sub_account_id"))
         except PolyesterValidationError:

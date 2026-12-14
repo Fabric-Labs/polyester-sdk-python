@@ -268,3 +268,24 @@ async def test_non_account_ids_take_no_prefix() -> None:
     alerts = AsyncAlertsService(MagicMock())
     with pytest.raises(PolyesterValidationError, match="alert_id"):
         await alerts.cancel(alert_id=PREFIXED)
+
+
+async def test_an_account_dict_names_one_sub_account_in_either_form() -> None:
+    capture = CaptureUnary(ledger_read_pb2.GetBalancesResponse())
+    balances = AsyncBalancesService(MagicMock())
+    with patch("polyester.services.balances.unary_auth_decoded_retry_unavailable", capture):
+        for other in (format_id(42), 42, f"acc_{format_id(42)}"):
+            await balances.list(
+                account={"subaccountId": f"acc_{format_id(42)}", "sub_account_id": other}
+            )
+            assert capture.request.subaccount_id == 42
+            await balances.list(
+                account={"subaccountId": other, "sub_account_id": f"acc_{format_id(42)}"}
+            )
+            assert capture.request.subaccount_id == 42
+        calls = capture.calls
+        with pytest.raises(PolyesterValidationError, match="different sub-accounts"):
+            await balances.list(
+                account={"subaccountId": f"acc_{format_id(42)}", "sub_account_id": format_id(43)}
+            )
+    assert capture.calls == calls

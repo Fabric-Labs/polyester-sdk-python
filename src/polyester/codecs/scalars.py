@@ -216,10 +216,11 @@ REST_ACCOUNT_ID_PREFIX = "acc_"
 
 
 def rest_account_id(value: str | int, label: str = "account_id") -> str:
-    """The account ``value`` names (a base58 public ID or an ``int``, as
-    :func:`id_to_int` reads it) as REST and private channel names spell it:
-    ``acc_`` and its base58 public ID."""
-    return REST_ACCOUNT_ID_PREFIX + format_id(id_to_int(value, label))
+    """The account ``value`` names (a base58 public ID, bare or with its
+    ``acc_`` prefix, or an ``int``, as :func:`parse_account_id` reads it) as
+    REST and private channel names spell it: ``acc_`` and its base58 public
+    ID, with one ``acc_``."""
+    return REST_ACCOUNT_ID_PREFIX + format_id(parse_account_id(value, label))
 
 
 def parse_rest_account_id(value: object, label: str = "account_id") -> int:

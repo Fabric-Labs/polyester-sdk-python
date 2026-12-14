@@ -18,6 +18,7 @@ from polyester.codecs.refusal_codes import (
 )
 from polyester.codecs.scalars import (
     INT64_MAX,
+    REST_ACCOUNT_ID_PREFIX,
     market_ids,
     parse_account_id,
 )
@@ -346,9 +347,12 @@ def trigger_id_to_int(value: str | int, label: str = "trigger_id") -> int:
 
 
 def batch_cancel_subaccount_id(value: str | int) -> int:
-    """A batch trigger cancel's sub-account ID. One that decodes to 0 (``0``,
-    ``"1"``) names no account there and is refused with
-    ``ERROR_CODE_INVALID_ARGUMENT``; any other refusal is the usual one."""
+    """A batch trigger cancel's sub-account ID, bare or with its ``acc_``
+    prefix. One that decodes to 0 (``0``, ``"1"``, ``"acc_1"``) names no
+    account there and is refused with ``ERROR_CODE_INVALID_ARGUMENT``; any
+    other refusal is the usual one."""
+    if isinstance(value, str):
+        value = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
     return call(pure._batch_cancel_subaccount_id, value)
 
 

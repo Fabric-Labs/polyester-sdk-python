@@ -2867,6 +2867,21 @@ async def test_the_client_leaves_an_unknown_symbol_uncoded_without_catalogs(
             "sub_account_id must be a non-zero ID, not 0",
         ),
         (
+            lambda c: c.triggers.batch_cancel(trigger_ids=[1], sub_account_id="acc_1"),
+            "ERROR_CODE_INVALID_ARGUMENT",
+            "sub_account_id must be a non-zero ID, not 0",
+        ),
+        (
+            lambda c: c.triggers.batch_cancel(trigger_ids=["2"], account="acc_11"),
+            "ERROR_CODE_INVALID_ARGUMENT",
+            "sub_account_id must be a non-zero ID, not 0",
+        ),
+        (
+            lambda c: c.triggers.batch_cancel(trigger_ids=[1], account={"subaccountId": "acc_1"}),
+            "ERROR_CODE_INVALID_ARGUMENT",
+            "sub_account_id must be a non-zero ID, not 0",
+        ),
+        (
             lambda c: c.triggers.batch_cancel(trigger_ids=[1], sub_account_id=0, account="main"),
             None,
             "Pass account or sub_account_id, not both",
@@ -2893,6 +2908,9 @@ async def test_the_client_leaves_an_unknown_symbol_uncoded_without_catalogs(
         "triggers.batch_cancel account '1'",
         "triggers.batch_cancel account string '1'",
         "triggers.batch_cancel account string '11'",
+        "triggers.batch_cancel sub_account_id 'acc_1'",
+        "triggers.batch_cancel account string 'acc_11'",
+        "triggers.batch_cancel account 'acc_1'",
         "triggers.batch_cancel sub_account_id 0 and account 'main'",
         "triggers.batch_cancel sub_account_id '1' and an account dict",
     ],

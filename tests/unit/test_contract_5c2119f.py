@@ -217,7 +217,8 @@ def test_shape_refusals_carry_the_contracts_code() -> None:
         ({"activation_price": "-1"}, "ERROR_CODE_TRIGGER_ACTIVATION_PRICE_INVALID"),
         ({"max_slippage_ticks": -1}, "ERROR_CODE_SLIPPAGE_TICKS_INVALID"),
         ({"max_slippage_bps": -1}, "ERROR_CODE_SLIPPAGE_BPS_INVALID"),
-        ({"max_slippage_bps": 10_001}, "ERROR_CODE_SLIPPAGE_BPS_INVALID"),
+        # Outside int32; above 10000 within it, the server decides by type.
+        ({"max_slippage_bps": 2**31}, "ERROR_CODE_SLIPPAGE_BPS_INVALID"),
     ],
 )
 def test_trigger_modify_refusal_carries_the_fields_code(overrides, code) -> None:
@@ -229,6 +230,8 @@ def test_trigger_modify_still_clears_caps_with_zero() -> None:
     assert proto.max_slippage_ticks == 0
     proto = modify_trigger_to_proto(trigger_id="9", max_slippage_bps=10_000)
     assert proto.max_slippage_bps == 10_000
+    proto = modify_trigger_to_proto(trigger_id="9", max_slippage_bps=10_001)
+    assert proto.max_slippage_bps == 10_001
 
 
 def _oco(**overrides: Any):

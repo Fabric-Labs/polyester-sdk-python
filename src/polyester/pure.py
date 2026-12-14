@@ -440,6 +440,12 @@ def polyester(
       raise _handler(exc) if parsed == _MAX_BPS else exc
     return parsed
 
+  def _int32_from_zero(value, field):
+    parsed = _small_int(value, field)
+    if parsed < 0 or parsed >= 2**31:
+      raise _err(f"{field} must be between 0 and {2**31 - 1}")
+    return parsed
+
   def _max_slippage_bps_for_side(side):
     return _MAX_SELL_BPS if side == "sell" else _MAX_BPS
 
@@ -2144,7 +2150,13 @@ def polyester(
         _coded(_SLIPPAGE_TICKS_INVALID, _tick_count, max_slippage_ticks, "max_slippage_ticks", True)
       )
     if max_slippage_bps is not None:
-      request["maxSlippageBps"] = _slippage_bps(max_slippage_bps, _MAX_BPS, True)
+      # Any int32 from 0, as the contract takes it; 0 clears it. A modify names
+      # only the trigger, so above 10000 the server answers by its type:
+      # MAX_SLIPPAGE_INVALID for a trailing stop, SLIPPAGE_BPS_INVALID for a
+      # stop-loss or take-profit.
+      request["maxSlippageBps"] = _coded(
+        _SLIPPAGE_BPS_INVALID, _int32_from_zero, max_slippage_bps, "max_slippage_bps"
+      )
     _account(request, sub_account_id)
     return request
 

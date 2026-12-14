@@ -196,10 +196,12 @@ def test_trigger_slippage_bps_cap() -> None:
             trailing_distance_bps=100,
             max_slippage_bps=10000,
         )
-    # Modify takes the contract's bound; the server refuses 10000 for a
-    # trailing stop.
+    # Modify takes the contract's bound, any int32 from 0; the server refuses
+    # 10000 for a trailing stop, and decides above it by type.
     modified = modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=10000)
     assert modified.max_slippage_bps == 10000
-    with pytest.raises(PolyesterValidationError, match="1 and 10000"):
-        modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=10001)
+    modified = modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=10001)
+    assert modified.max_slippage_bps == 10001
+    with pytest.raises(PolyesterValidationError, match="0 and 2147483647"):
+        modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=-1)
     modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=0)

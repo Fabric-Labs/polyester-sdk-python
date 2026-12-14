@@ -64,6 +64,7 @@ class TierMarket:
         self.bids = {BEST_BID - i * UNIT: 5 for i in range(levels)}
         self.asks = {BEST_ASK + i * UNIT: 5 for i in range(levels)}
         self.seq = 100
+        self.epoch = 2
         self.available = True
         self.snapshot_requests: list[int] = []
         self.delivered: dict[str, int] = {}
@@ -85,7 +86,7 @@ class TierMarket:
         response = orderbook_pb2.GetOrderBookResponse(
             symbol_id=1,
             book_seq=self.seq,
-            book_epoch=2 if self.available else 0,
+            book_epoch=self.epoch if self.available else 0,
             available=self.available,
             depth=depth_tier_value(levels),
         )
@@ -585,6 +586,88 @@ async def test_reconnect_stays_on_the_tier_and_refetches_at_it() -> None:
         assert h.market.snapshot_requests == [20, 20]
         assert len(refreshed.bids) == 10
         await sub.aclose()
+
+
+@pytest.mark.parametrize(
+    ("epoch", "seq"),
+    [
+        pytest.param(1, 500, id="older-epoch"),
+        pytest.param(2, 100, id="behind-last-delta"),
+    ],
+)
+async def test_reconnect_retries_snapshot_behind_the_applied_book(epoch: int, seq: int) -> None:
+    async with harness() as h:
+        errors: list[Exception] = []
+
+        def on_error(error: Exception) -> None:
+            if "stale order book snapshot" not in str(error):
+                return
+            errors.append(error)
+            # The retry sees a new epoch whose sequence restarted.
+            h.market.epoch, h.market.seq = 3, 1
+            h.market.bids[BEST_BID] = 9
+
+        sub = await h.client.orderbook.create_subscription(
+            symbol="BTC-USDT", depth=10, on_error=on_error
+        )
+        async with sub:
+            assert await subscribed_channel(h.server) == channel_for(20)
+            assert (await next_view(sub)).book_seq == "100"
+
+            await h.market.send(20, start=100, end=101, bids={BEST_BID: 7})
+            applied = await next_view(sub)
+            assert (applied.book_seq, applied.bids[0].qty.scaled) == ("101", 7)
+
+            h.market.epoch, h.market.seq = epoch, seq
+            h.market.bids[BEST_BID] = 3
+            await h.server.conns[channel_for(20)][-1].close()
+            assert await subscribed_channel(h.server) == channel_for(20)
+
+            recovered = await next_view(sub, what="view after a fresh reconnect snapshot")
+            assert (recovered.book_seq, recovered.bids[0].qty.scaled) == ("1", 9)
+            assert len(errors) == 1
+            assert "stale order book snapshot" in str(errors[0])
+            assert h.market.snapshot_requests == [20, 20, 20]
+
+
+async def test_refresh_keeps_position_through_unavailable_snapshot() -> None:
+    async with harness() as h, await h.client.orderbook.create_subscription(
+        symbol="BTC-USDT", depth=10
+    ) as sub:
+        assert (await next_view(sub)).book_seq == "100"
+
+        h.market.available = False
+        assert await sub.refresh_snapshot()
+        assert not (await next_view(sub)).available
+
+        h.market.available = True
+        h.market.seq = 99
+        assert not await sub.refresh_snapshot()
+        assert "stale order book snapshot" in str(sub.last_error)
+
+        h.market.seq = 100
+        assert await sub.refresh_snapshot()
+        recovered = await next_view(sub)
+        assert (recovered.available, recovered.book_seq) == (True, "100")
+
+
+async def test_reconnect_closes_after_bounded_stale_snapshot_retries() -> None:
+    async with harness() as h, await h.client.orderbook.create_subscription(
+        symbol="BTC-USDT", depth=10
+    ) as sub:
+        assert await subscribed_channel(h.server) == channel_for(20)
+        assert (await next_view(sub)).book_seq == "100"
+
+        h.market.seq = 99
+        await h.server.conns[channel_for(20)][-1].close()
+        assert await subscribed_channel(h.server) == channel_for(20)
+
+        async with asyncio.timeout(WAIT):
+            with pytest.raises(StopAsyncIteration):
+                await anext(sub)
+        assert "stale order book snapshot" in str(sub.last_error)
+        assert not await sub.refresh_snapshot()
+        assert h.market.snapshot_requests == [20, 20, 20]
 
 
 # ---------------------------------------------------------------- raw reads

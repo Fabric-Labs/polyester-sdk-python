@@ -20,7 +20,7 @@ from polyester.codecs.orderbook import (
 )
 from polyester.codecs.proto_helpers import optional_timestamp
 from polyester.codecs.realtime_decode import decode_orderbook_delta_bytes
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterRealtimeError, PolyesterValidationError
 from polyester.gen.orderbook.v1.orderbook_connect import OrderbookServiceClient
 from polyester.gen.orderbook.v1.orderbook_pb2 import GetOrderBookRequest
 from polyester.models import OrderbookData
@@ -189,6 +189,8 @@ class AsyncOrderbookService(BaseService):
         bids_map: dict[int, int] = {}
         asks_map: dict[int, int] = {}
         current_book_seq = 0
+        # Keep the applied position even while a snapshot reports an unavailable book.
+        applied_position: tuple[int, int] | None = None
         # The last snapshot's wire ``available``; deltas, resets included, never change it.
         book_available = True
         # After a sequence gap the book no longer matches the stream: it waits for the
@@ -287,21 +289,30 @@ class AsyncOrderbookService(BaseService):
                 require_served_tier("GetOrderBook", int(msg.depth), stream_depth)
                 return msg
 
-            return await unary_public_decoded(
+            snapshot = await unary_public_decoded(
                 self._transport,
                 OrderbookServiceClient,
                 lambda client, req: client.get_order_book(req),
                 request,
                 checked,
             )
+            position = (snapshot.book_epoch, snapshot.book_seq)
+            if snapshot.available and applied_position is not None and position < applied_position:
+                raise PolyesterRealtimeError(
+                    f"stale order book snapshot for {symbol}: "
+                    f"position {position} is behind {applied_position}"
+                )
+            return snapshot
 
         def apply_snapshot(snapshot, buffered_deltas: list[OrderBookDeltaUpdate]) -> None:
             nonlocal bids_map, asks_map, current_book_seq, book_available, awaiting_reset
-            nonlocal book_ts
+            nonlocal applied_position, book_ts
             bids_map = levels_from_proto_levels(snapshot.bids)
             asks_map = levels_from_proto_levels(snapshot.asks)
             current_book_seq = int(snapshot.book_seq or 0)
             book_available = bool(snapshot.available)
+            if book_available:
+                applied_position = (snapshot.book_epoch, current_book_seq)
             book_ts = optional_timestamp(snapshot, "ts")
             # A new snapshot is a known book state again.
             awaiting_reset = False
@@ -365,7 +376,7 @@ class AsyncOrderbookService(BaseService):
             rather than refetching snapshots: a snapshot need not line up with the
             stream, while a reset always does.
             """
-            nonlocal current_book_seq, awaiting_reset, book_ts
+            nonlocal current_book_seq, applied_position, awaiting_reset, book_ts
             if awaiting_reset and not delta.reset:
                 return False
             previous_seq = current_book_seq
@@ -385,6 +396,8 @@ class AsyncOrderbookService(BaseService):
             if current_book_seq != previous_seq:
                 # Applied: the book is now this delta's state, and has its time.
                 book_ts = delta.ts
+                if book_available and applied_position is not None:
+                    applied_position = (applied_position[0], current_book_seq)
             if delta.reset and current_book_seq > previous_seq:
                 awaiting_reset = False
             elif awaiting_reset:

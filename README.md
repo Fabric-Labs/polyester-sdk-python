@@ -3383,11 +3383,16 @@ the list; a root key cannot subscribe to a sub-account's channels.
   refetching snapshots, which need not line up with the stream; the reset
   makes it available again. A reset always replaces the book, whatever its
   sequence: after a reset the sequence may restart lower or stay unchanged,
-  and the book continues from the reset's `book_seq_end`. A snapshot read
-  after a reconnect or by `refresh_snapshot()` that is behind the book in the
-  same `book_epoch` is discarded: the book keeps its levels and continues from
-  the stream, and the older book is never published. A newer epoch replaces
-  the book even at a lower sequence. Use `on_sequence_gap` (once per gap) /
+  and the book continues from the reset's `book_seq_end`. A reset received
+  while the snapshot was read may predate it, so the book applies one only when
+  it advances the sequence, until a delta received meanwhile has moved the book
+  past the snapshot; the deltas after that one are newer and take the live
+  rule. A snapshot read
+  after a reconnect or by `refresh_snapshot()` that is older than the book, of
+  an older `book_epoch` whatever its sequence or behind it in the same epoch,
+  is discarded: the book keeps its levels and continues from the stream, and
+  the older book is never published. A newer epoch replaces the book even at a
+  lower sequence. Use `on_sequence_gap` (once per gap) /
   `on_reconnect` / `on_snapshot_refresh` on
   `orderbook.create_subscription(...)` for recovery observability, and
   `refresh_snapshot()` to rebuild from a snapshot at once.

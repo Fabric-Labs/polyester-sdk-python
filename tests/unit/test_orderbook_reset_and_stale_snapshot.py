@@ -1,6 +1,6 @@
 """A live reset replaces the managed book whatever its sequence, and a reconnect
-snapshot older than the book in its epoch is never published, through public paths
-against real local sockets."""
+snapshot older than the book (of an older epoch, or behind it in the same one) is
+never published, through public paths against real local sockets."""
 
 from __future__ import annotations
 
@@ -77,6 +77,19 @@ async def test_a_live_reset_at_the_book_sequence_replaces_the_book() -> None:
             assert seen(await next_view(sub, what="view of the reset")) == ("101", True, 7)
 
 
+async def test_two_live_resets_in_a_row_each_replace_the_book() -> None:
+    async with harness() as h:
+        gaps: list[int] = []
+        async with await open_book(h, gaps) as sub:
+            await h.market.send(20, start=0, end=1, reset=True, bids={BEST_BID: 1})
+            assert seen(await next_view(sub, what="view of the first reset")) == ("1", True, 1)
+            await h.market.send(20, start=0, end=1, reset=True, bids={BEST_BID: 3})
+            assert seen(await next_view(sub, what="view of the second reset")) == ("1", True, 3)
+            await h.market.send(20, start=1, end=2, bids={BEST_BID: 2})
+            assert seen(await next_view(sub)) == ("2", True, 2)
+            assert gaps == []
+
+
 async def test_control_a_live_reset_to_a_higher_sequence_replaces_the_book() -> None:
     async with harness() as h:
         gaps: list[int] = []
@@ -97,6 +110,25 @@ async def test_a_reconnect_snapshot_behind_the_book_in_its_epoch_is_not_publishe
         async with await open_book(h, gaps) as sub:
             # The snapshot read after the reconnect still answers the book at 100.
             h.market.bids[BEST_BID] = 100
+            await reconnect(h)
+            await h.market.send(20, start=101, end=102, bids={BEST_BID: 102})
+            assert seen(await next_view(sub, what="view after the reconnect")) == (
+                "102",
+                True,
+                102,
+            )
+            assert gaps == []
+            assert h.market.snapshot_requests == [20, 20]
+            assert sub.last_error is None
+
+
+async def test_a_reconnect_snapshot_of_an_older_epoch_is_not_published() -> None:
+    async with harness() as h:
+        gaps: list[int] = []
+        async with await open_book(h, gaps) as sub:
+            # An older epoch is older whatever its sequence.
+            h.market.epoch, h.market.seq = 6, 5000
+            h.market.bids[BEST_BID] = 5000
             await reconnect(h)
             await h.market.send(20, start=101, end=102, bids={BEST_BID: 102})
             assert seen(await next_view(sub, what="view after the reconnect")) == (

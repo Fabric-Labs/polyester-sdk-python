@@ -187,3 +187,43 @@ async def test_a_new_snapshot_ends_the_wait(book) -> None:
 
     assert book.seen() == [("5", True, 1), ("5", False, 1), ("31", True, 5)]
     assert book.gaps == 1
+
+
+async def test_a_buffered_reset_after_one_past_the_snapshot_replaces_the_book(book) -> None:
+    # The first reset moved the book past the snapshot: what follows it in the
+    # stream is newer than the snapshot, and takes the live rule.
+    book.snapshot(buffered=[_delta(0, 150, reset=True, qty=150), _delta(0, 150, reset=True, qty=7)])
+
+    assert book.seen() == [("150", True, 7)]
+    assert book.gaps == 0
+
+
+async def test_a_buffered_reset_restarting_lower_after_one_past_the_snapshot_applies(
+    book,
+) -> None:
+    book.snapshot(
+        buffered=[
+            _delta(0, 150, reset=True, qty=150),
+            _delta(0, 1, reset=True, qty=1),
+            _delta(1, 2, qty=2),
+        ]
+    )
+
+    assert book.seen() == [("2", True, 2)]
+    assert book.gaps == 0
+
+
+async def test_a_drained_reset_after_a_buffered_one_past_the_snapshot_applies(book) -> None:
+    book.snapshot(buffered=[_delta(0, 150, reset=True, qty=150)])
+    book.hooks["apply_drained_publications"]([_delta(0, 150, reset=True, qty=7)])
+
+    assert book.seen() == [("150", True, 150), ("150", True, 7)]
+    assert book.gaps == 0
+
+
+async def test_control_buffered_updates_the_snapshot_holds_keep_the_buffered_rule(book) -> None:
+    # Nothing moved the book past the snapshot: a later stale reset is dropped.
+    book.snapshot(buffered=[_delta(4, 5, qty=8), _delta(0, 3, reset=True, qty=9)])
+
+    assert book.seen() == [("5", True, 1)]
+    assert book.gaps == 0

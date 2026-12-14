@@ -190,10 +190,15 @@ class AsyncOrderbookService(BaseService):
         asks_map: dict[int, int] = {}
         current_book_seq = 0
         # ``(book_epoch, book_seq)`` of the book last shown available, None before
-        # the first available snapshot. A snapshot behind it in the same epoch is
-        # older than what the book already holds; a newer epoch may restart lower.
-        # Deltas carry no epoch: a reset that restarts the sequence keeps it.
+        # the first available snapshot. A snapshot of an older epoch, or behind it
+        # in the same epoch, is older than what the book already holds; a newer
+        # epoch is newer whatever its sequence. Deltas carry no epoch: a reset that
+        # restarts the sequence keeps it.
         applied_position: tuple[int, int] | None = None
+        # Whether a delta buffered or drained behind the last snapshot has moved the
+        # book past it: what follows that delta in the stream is newer than the
+        # snapshot, so it takes the live rule.
+        past_snapshot = False
         # The last snapshot's wire ``available``; deltas, resets included, never change it.
         book_available = True
         # After a sequence gap the book no longer matches the stream: it waits for the
@@ -302,18 +307,19 @@ class AsyncOrderbookService(BaseService):
 
         def apply_snapshot(snapshot, buffered_deltas: list[OrderBookDeltaUpdate]) -> None:
             nonlocal bids_map, asks_map, current_book_seq, book_available, awaiting_reset
-            nonlocal applied_position, book_ts
+            nonlocal applied_position, book_ts, past_snapshot
+            past_snapshot = False
             epoch = int(snapshot.book_epoch or 0)
             seq = int(snapshot.book_seq or 0)
             if (
                 snapshot.available
                 and applied_position is not None
-                and epoch == applied_position[0]
-                and seq < applied_position[1]
+                and (epoch, seq) < applied_position
             ):
-                # Older than the book already shown, such as a lagging read after a
-                # reconnect: keep the book, and continue it from the deltas buffered
-                # meanwhile. One that no longer lines up waits for the next reset.
+                # Older than the book already shown, of an older epoch or behind it in
+                # the same one, such as a lagging read after a reconnect: keep the book,
+                # and continue it from the deltas buffered meanwhile. One that no longer
+                # lines up waits for the next reset.
                 changed = False
                 for delta in buffered_deltas:
                     if close.is_set():
@@ -400,11 +406,16 @@ class AsyncOrderbookService(BaseService):
             rather than refetching snapshots: a snapshot need not line up with the
             stream, while a reset always does. A live reset replaces the book and ends
             the wait whatever its sequence; one ``buffered`` behind a snapshot may
-            predate it, and is applied only when it advances the sequence.
+            predate it, and is applied only when it advances the sequence, until one
+            buffered delta has moved the book past the snapshot.
             """
             nonlocal current_book_seq, applied_position, awaiting_reset, book_ts
+            nonlocal past_snapshot
             if awaiting_reset and not delta.reset:
                 return False
+            # Once one buffered delta moved the book past the snapshot, the rest
+            # follow it in the stream: a reset among them replaces the book.
+            buffered = buffered and not past_snapshot
             previous_seq = current_book_seq
             current_book_seq, out_of_sync = apply_delta(
                 bids=bids_map,
@@ -421,6 +432,8 @@ class AsyncOrderbookService(BaseService):
                     on_sequence_gap()
                 return True
             applied = current_book_seq != previous_seq or (delta.reset and not buffered)
+            if applied and buffered:
+                past_snapshot = True
             if applied:
                 # Applied: the book is now this delta's state, and has its time.
                 book_ts = delta.ts

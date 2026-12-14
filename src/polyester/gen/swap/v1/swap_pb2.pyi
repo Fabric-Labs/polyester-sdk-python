@@ -80,6 +80,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     API_KEY_SPOT_TRADING_NOT_PERMITTED: _ClassVar[ErrorCode]
     MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM: _ClassVar[ErrorCode]
     INTERNAL_ERROR: _ClassVar[ErrorCode]
+    IDEMPOTENCY_KEY_RESERVED: _ClassVar[ErrorCode]
 SIDE_UNSPECIFIED: Side
 BUY: Side
 SELL: Side
@@ -131,6 +132,7 @@ SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED: ErrorCode
 API_KEY_SPOT_TRADING_NOT_PERMITTED: ErrorCode
 MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM: ErrorCode
 INTERNAL_ERROR: ErrorCode
+IDEMPOTENCY_KEY_RESERVED: ErrorCode
 
 class SwapTerms(_message.Message):
     __slots__ = ("subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "execution")

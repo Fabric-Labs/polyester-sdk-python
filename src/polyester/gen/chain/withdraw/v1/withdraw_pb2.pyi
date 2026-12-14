@@ -80,6 +80,32 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_SWEEP_MAX_BELOW_MIN: _ClassVar[ErrorCode]
     ERROR_CODE_CONVERSION_SOURCES_REQUIRED: _ClassVar[ErrorCode]
     ERROR_CODE_CONVERSION_SOURCE_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_UNSUPPORTED_OUTCOME_FILTER: _ClassVar[ErrorCode]
+    ERROR_CODE_DUPLICATE_OUTCOME_FILTER: _ClassVar[ErrorCode]
+    ERROR_CODE_INVALID_TIME_FORMAT: _ClassVar[ErrorCode]
+    ERROR_CODE_INVALID_TIME_WINDOW: _ClassVar[ErrorCode]
+    ERROR_CODE_LIMIT_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_LIMIT_OUT_OF_RANGE: _ClassVar[ErrorCode]
+    ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_PAGE_TOKEN_MISMATCH: _ClassVar[ErrorCode]
+    ERROR_CODE_AUTO_WITHDRAW_RUN_NOT_FOUND: _ClassVar[ErrorCode]
+    ERROR_CODE_MIXED_PAYOUT_MODES: _ClassVar[ErrorCode]
+    ERROR_CODE_FIXED_AMOUNT_NOT_WHOLE_UNIT: _ClassVar[ErrorCode]
+    ERROR_CODE_FIXED_AMOUNT_BELOW_MINIMUM: _ClassVar[ErrorCode]
+    ERROR_CODE_FIXED_PAYOUT_IN_CONVERSION_RULE: _ClassVar[ErrorCode]
+    ERROR_CODE_CONVERSION_ROUTE_UNSUPPORTED: _ClassVar[ErrorCode]
+    ERROR_CODE_CONVERSION_PAYOUT_ASSET_MISMATCH: _ClassVar[ErrorCode]
+    ERROR_CODE_FIXED_AMOUNT_EXCEEDS_MAX: _ClassVar[ErrorCode]
+    ERROR_CODE_SWEEP_MAX_BELOW_FLOOR: _ClassVar[ErrorCode]
+    ERROR_CODE_ENABLED_REQUIRED: _ClassVar[ErrorCode]
+    ERROR_CODE_CONVERSION_TWAP_DURATION_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_EXPECTED_VERSION_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_OUTPUT_ONLY_FIELD: _ClassVar[ErrorCode]
+    ERROR_CODE_CONVERSION_SOURCE_AMOUNT_PRECISION: _ClassVar[ErrorCode]
+    ERROR_CODE_DESTINATION_MEMO_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_DESTINATION_COUNT_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_AUTO_WITHDRAW_FIELD_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_ACCOUNT_LIQUIDATING: _ClassVar[ErrorCode]
 
 class TradingWithdrawAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -167,6 +193,32 @@ ERROR_CODE_PAYOUT_MODE_REQUIRED: ErrorCode
 ERROR_CODE_SWEEP_MAX_BELOW_MIN: ErrorCode
 ERROR_CODE_CONVERSION_SOURCES_REQUIRED: ErrorCode
 ERROR_CODE_CONVERSION_SOURCE_INVALID: ErrorCode
+ERROR_CODE_UNSUPPORTED_OUTCOME_FILTER: ErrorCode
+ERROR_CODE_DUPLICATE_OUTCOME_FILTER: ErrorCode
+ERROR_CODE_INVALID_TIME_FORMAT: ErrorCode
+ERROR_CODE_INVALID_TIME_WINDOW: ErrorCode
+ERROR_CODE_LIMIT_INVALID: ErrorCode
+ERROR_CODE_LIMIT_OUT_OF_RANGE: ErrorCode
+ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
+ERROR_CODE_PAGE_TOKEN_MISMATCH: ErrorCode
+ERROR_CODE_AUTO_WITHDRAW_RUN_NOT_FOUND: ErrorCode
+ERROR_CODE_MIXED_PAYOUT_MODES: ErrorCode
+ERROR_CODE_FIXED_AMOUNT_NOT_WHOLE_UNIT: ErrorCode
+ERROR_CODE_FIXED_AMOUNT_BELOW_MINIMUM: ErrorCode
+ERROR_CODE_FIXED_PAYOUT_IN_CONVERSION_RULE: ErrorCode
+ERROR_CODE_CONVERSION_ROUTE_UNSUPPORTED: ErrorCode
+ERROR_CODE_CONVERSION_PAYOUT_ASSET_MISMATCH: ErrorCode
+ERROR_CODE_FIXED_AMOUNT_EXCEEDS_MAX: ErrorCode
+ERROR_CODE_SWEEP_MAX_BELOW_FLOOR: ErrorCode
+ERROR_CODE_ENABLED_REQUIRED: ErrorCode
+ERROR_CODE_CONVERSION_TWAP_DURATION_INVALID: ErrorCode
+ERROR_CODE_EXPECTED_VERSION_INVALID: ErrorCode
+ERROR_CODE_OUTPUT_ONLY_FIELD: ErrorCode
+ERROR_CODE_CONVERSION_SOURCE_AMOUNT_PRECISION: ErrorCode
+ERROR_CODE_DESTINATION_MEMO_INVALID: ErrorCode
+ERROR_CODE_DESTINATION_COUNT_INVALID: ErrorCode
+ERROR_CODE_AUTO_WITHDRAW_FIELD_INVALID: ErrorCode
+ERROR_CODE_ACCOUNT_LIQUIDATING: ErrorCode
 ACTION_UNSPECIFIED: TradingWithdrawAction
 TO_FUNDING: TradingWithdrawAction
 TO_EXTERNAL_CHAIN: TradingWithdrawAction
@@ -196,18 +248,22 @@ class CreateWalletTradingWithdrawResponse(_message.Message):
     def __init__(self, intent_id: _Optional[str] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "field_path", "min_floor_e18", "payable_from", "max_rules")
+    __slots__ = ("code", "field_path", "min_floor_e18", "payable_from", "max_rules", "max_limit", "unit_e18")
     CODE_FIELD_NUMBER: _ClassVar[int]
     FIELD_PATH_FIELD_NUMBER: _ClassVar[int]
     MIN_FLOOR_E18_FIELD_NUMBER: _ClassVar[int]
     PAYABLE_FROM_FIELD_NUMBER: _ClassVar[int]
     MAX_RULES_FIELD_NUMBER: _ClassVar[int]
+    MAX_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    UNIT_E18_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     field_path: str
     min_floor_e18: _u128_pb2.U128
     payable_from: _timestamp_pb2.Timestamp
     max_rules: int
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., field_path: _Optional[str] = ..., min_floor_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., payable_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., max_rules: _Optional[int] = ...) -> None: ...
+    max_limit: int
+    unit_e18: _u128_pb2.U128
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., field_path: _Optional[str] = ..., min_floor_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., payable_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., max_rules: _Optional[int] = ..., max_limit: _Optional[int] = ..., unit_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
 
 class TradingWithdrawIntentPayload(_message.Message):
     __slots__ = ("action", "asset_id", "destination_chain_id", "amount_e18", "deadline_ts_sec", "nonce", "destination_address", "idempotency_key")

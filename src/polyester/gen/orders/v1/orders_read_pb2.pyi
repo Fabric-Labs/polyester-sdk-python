@@ -1,6 +1,7 @@
 import datetime
 
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
+from polyester.gen.google.api import field_behavior_pb2 as _field_behavior_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.ledger.v1 import catalog_pb2 as _catalog_pb2
 from polyester.gen.orders.v1 import orders_pb2 as _orders_pb2

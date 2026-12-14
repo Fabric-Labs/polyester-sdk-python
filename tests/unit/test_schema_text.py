@@ -67,9 +67,9 @@ def test_each_pinned_text_is_the_contracts(name: str) -> None:
         # A range with both bounds: one rule ID for both.
         (
             triggers_pb2.ModifyTriggerRequest,
-            "max_slippage_bps",
+            "trailing_distance_bps",
             "int32.gte_lte",
-            "must be greater than or equal to 0 and less than or equal to 10000",
+            "must be greater than or equal to 1 and less than or equal to 10000",
         ),
         (orders_pb2.CancelAllOrdersRequest, "symbol_ids[3]", "uint32.gt", "must be greater than 0"),
         # bytes count bytes, and a field's own required rule.
@@ -173,7 +173,7 @@ def test_a_rule_the_contract_does_not_carry_is_refused(path: str, rule: str) -> 
 
 def test_one_bound_of_a_range_is_not_the_ranges_rule() -> None:
     with pytest.raises(LookupError):
-        schema_message(triggers_pb2.ModifyTriggerRequest, "max_slippage_bps", "int32.gte")
+        schema_message(triggers_pb2.ModifyTriggerRequest, "trailing_distance_bps", "int32.gte")
 
 
 # Every field polyester.pure refuses for each rule in its _SCHEMA_TEXT table:

@@ -31,6 +31,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ALERT_UPDATE_LIMIT_REACHED: _ClassVar[ErrorCode]
     TELEGRAM_NOT_LINKED: _ClassVar[ErrorCode]
     TELEGRAM_UNAVAILABLE: _ClassVar[ErrorCode]
+    ALERT_ALREADY_EXISTS: _ClassVar[ErrorCode]
 
 class AlertDirection(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -78,6 +79,7 @@ SUBACCOUNT_KEY_REFUSED: ErrorCode
 ALERT_UPDATE_LIMIT_REACHED: ErrorCode
 TELEGRAM_NOT_LINKED: ErrorCode
 TELEGRAM_UNAVAILABLE: ErrorCode
+ALERT_ALREADY_EXISTS: ErrorCode
 DIRECTION_UNSPECIFIED: AlertDirection
 ABOVE: AlertDirection
 BELOW: AlertDirection
@@ -97,10 +99,12 @@ IN_APP: AlertChannel
 TELEGRAM: AlertChannel
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code",)
+    __slots__ = ("code", "existing_alert_id")
     CODE_FIELD_NUMBER: _ClassVar[int]
+    EXISTING_ALERT_ID_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...
+    existing_alert_id: int
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., existing_alert_id: _Optional[int] = ...) -> None: ...
 
 class PriceAlert(_message.Message):
     __slots__ = ("alert_id", "symbol_id", "direction", "price_source", "price_ticks", "reference_price_ticks", "armed", "status", "channels", "revision", "created_at", "updated_at", "triggered_at", "triggered_price_ticks")

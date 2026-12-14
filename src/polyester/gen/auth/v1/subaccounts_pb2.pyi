@@ -76,6 +76,8 @@ class SubaccountPermission(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SUBACCOUNT_PERMISSION_READ_LENDING: _ClassVar[SubaccountPermission]
     SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS: _ClassVar[SubaccountPermission]
     SUBACCOUNT_PERMISSION_ENABLE_MARGIN: _ClassVar[SubaccountPermission]
+    SUBACCOUNT_PERMISSION_LENDING_SUPPLY: _ClassVar[SubaccountPermission]
+    SUBACCOUNT_PERMISSION_LENDING_WITHDRAW: _ClassVar[SubaccountPermission]
 
 class SubaccountInviteStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -266,6 +268,8 @@ SUBACCOUNT_PERMISSION_STOP_STRATEGIES: SubaccountPermission
 SUBACCOUNT_PERMISSION_READ_LENDING: SubaccountPermission
 SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS: SubaccountPermission
 SUBACCOUNT_PERMISSION_ENABLE_MARGIN: SubaccountPermission
+SUBACCOUNT_PERMISSION_LENDING_SUPPLY: SubaccountPermission
+SUBACCOUNT_PERMISSION_LENDING_WITHDRAW: SubaccountPermission
 SUBACCOUNT_INVITE_STATUS_UNSPECIFIED: SubaccountInviteStatus
 SUBACCOUNT_INVITE_STATUS_PENDING: SubaccountInviteStatus
 SUBACCOUNT_INVITE_STATUS_ACCEPTED: SubaccountInviteStatus

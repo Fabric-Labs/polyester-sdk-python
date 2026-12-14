@@ -719,7 +719,7 @@ class FeeSplit(_message.Message):
     def __init__(self, asset_id: _Optional[int] = ..., service_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., broker_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., affiliate_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., referral_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., service_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., broker_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., affiliate_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., referral_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., unvalued_count: _Optional[int] = ...) -> None: ...
 
 class BrokerStatsSeries(_message.Message):
-    __slots__ = ("totals", "route", "vault_account_id", "source_zipped_asset_id", "destination_zipped_asset_id", "others", "created_count", "status_counts", "deposited", "delivered", "fees", "deposited_usd_q4", "delivered_usd_q4", "fees_usd_q4", "unvalued_count", "created", "completed", "deposited_usd", "delivered_usd", "fees_usd", "unvalued", "service_fee_usd", "broker_fee_usd", "affiliate_fee_usd", "referral_fee_usd", "cell_bucket", "cell_asset", "cell_deposited", "cell_delivered", "cell_service_fee", "cell_broker_fee", "cell_affiliate_fee", "cell_referral_fee")
+    __slots__ = ("totals", "route", "vault_account_id", "source_zipped_asset_id", "destination_zipped_asset_id", "others", "created_count", "status_counts", "deposited", "delivered", "fees", "deposited_usd_q4", "delivered_usd_q4", "fees_usd_q4", "unvalued_count", "created", "completed", "deposited_usd", "delivered_usd", "fees_usd", "unvalued", "service_fee_usd", "broker_fee_usd", "affiliate_fee_usd", "referral_fee_usd", "cell_bucket", "cell_asset", "cell_deposited", "cell_delivered", "cell_service_fee", "cell_broker_fee", "cell_affiliate_fee", "cell_referral_fee", "funded_count", "funded", "deposited_usd_coverage", "delivered_usd_coverage", "fees_usd_coverage")
     TOTALS_FIELD_NUMBER: _ClassVar[int]
     ROUTE_FIELD_NUMBER: _ClassVar[int]
     VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -753,6 +753,11 @@ class BrokerStatsSeries(_message.Message):
     CELL_BROKER_FEE_FIELD_NUMBER: _ClassVar[int]
     CELL_AFFILIATE_FEE_FIELD_NUMBER: _ClassVar[int]
     CELL_REFERRAL_FEE_FIELD_NUMBER: _ClassVar[int]
+    FUNDED_COUNT_FIELD_NUMBER: _ClassVar[int]
+    FUNDED_FIELD_NUMBER: _ClassVar[int]
+    DEPOSITED_USD_COVERAGE_FIELD_NUMBER: _ClassVar[int]
+    DELIVERED_USD_COVERAGE_FIELD_NUMBER: _ClassVar[int]
+    FEES_USD_COVERAGE_FIELD_NUMBER: _ClassVar[int]
     totals: bool
     route: StatsRoute
     vault_account_id: int
@@ -786,7 +791,24 @@ class BrokerStatsSeries(_message.Message):
     cell_broker_fee: _containers.RepeatedCompositeFieldContainer[_u128_pb2.U128]
     cell_affiliate_fee: _containers.RepeatedCompositeFieldContainer[_u128_pb2.U128]
     cell_referral_fee: _containers.RepeatedCompositeFieldContainer[_u128_pb2.U128]
-    def __init__(self, totals: _Optional[bool] = ..., route: _Optional[_Union[StatsRoute, _Mapping]] = ..., vault_account_id: _Optional[int] = ..., source_zipped_asset_id: _Optional[int] = ..., destination_zipped_asset_id: _Optional[int] = ..., others: _Optional[bool] = ..., created_count: _Optional[int] = ..., status_counts: _Optional[_Iterable[int]] = ..., deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., fees: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., deposited_usd_q4: _Optional[int] = ..., delivered_usd_q4: _Optional[int] = ..., fees_usd_q4: _Optional[int] = ..., unvalued_count: _Optional[int] = ..., created: _Optional[_Iterable[int]] = ..., completed: _Optional[_Iterable[int]] = ..., deposited_usd: _Optional[_Iterable[int]] = ..., delivered_usd: _Optional[_Iterable[int]] = ..., fees_usd: _Optional[_Iterable[int]] = ..., unvalued: _Optional[_Iterable[int]] = ..., service_fee_usd: _Optional[_Iterable[int]] = ..., broker_fee_usd: _Optional[_Iterable[int]] = ..., affiliate_fee_usd: _Optional[_Iterable[int]] = ..., referral_fee_usd: _Optional[_Iterable[int]] = ..., cell_bucket: _Optional[_Iterable[int]] = ..., cell_asset: _Optional[_Iterable[int]] = ..., cell_deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_service_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_broker_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_affiliate_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_referral_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ...) -> None: ...
+    funded_count: int
+    funded: _containers.RepeatedScalarFieldContainer[int]
+    deposited_usd_coverage: StatsValuationCoverage
+    delivered_usd_coverage: StatsValuationCoverage
+    fees_usd_coverage: StatsValuationCoverage
+    def __init__(self, totals: _Optional[bool] = ..., route: _Optional[_Union[StatsRoute, _Mapping]] = ..., vault_account_id: _Optional[int] = ..., source_zipped_asset_id: _Optional[int] = ..., destination_zipped_asset_id: _Optional[int] = ..., others: _Optional[bool] = ..., created_count: _Optional[int] = ..., status_counts: _Optional[_Iterable[int]] = ..., deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., fees: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., deposited_usd_q4: _Optional[int] = ..., delivered_usd_q4: _Optional[int] = ..., fees_usd_q4: _Optional[int] = ..., unvalued_count: _Optional[int] = ..., created: _Optional[_Iterable[int]] = ..., completed: _Optional[_Iterable[int]] = ..., deposited_usd: _Optional[_Iterable[int]] = ..., delivered_usd: _Optional[_Iterable[int]] = ..., fees_usd: _Optional[_Iterable[int]] = ..., unvalued: _Optional[_Iterable[int]] = ..., service_fee_usd: _Optional[_Iterable[int]] = ..., broker_fee_usd: _Optional[_Iterable[int]] = ..., affiliate_fee_usd: _Optional[_Iterable[int]] = ..., referral_fee_usd: _Optional[_Iterable[int]] = ..., cell_bucket: _Optional[_Iterable[int]] = ..., cell_asset: _Optional[_Iterable[int]] = ..., cell_deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_service_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_broker_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_affiliate_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_referral_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., funded_count: _Optional[int] = ..., funded: _Optional[_Iterable[int]] = ..., deposited_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ..., delivered_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ..., fees_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ...) -> None: ...
+
+class StatsValuationCoverage(_message.Message):
+    __slots__ = ("valued_count", "unvalued_count", "valued", "unvalued")
+    VALUED_COUNT_FIELD_NUMBER: _ClassVar[int]
+    UNVALUED_COUNT_FIELD_NUMBER: _ClassVar[int]
+    VALUED_FIELD_NUMBER: _ClassVar[int]
+    UNVALUED_FIELD_NUMBER: _ClassVar[int]
+    valued_count: int
+    unvalued_count: int
+    valued: _containers.RepeatedScalarFieldContainer[int]
+    unvalued: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, valued_count: _Optional[int] = ..., unvalued_count: _Optional[int] = ..., valued: _Optional[_Iterable[int]] = ..., unvalued: _Optional[_Iterable[int]] = ...) -> None: ...
 
 class GetBrokerStatsResponse(_message.Message):
     __slots__ = ("period", "start_ts_sec", "points", "as_of_ts_sec", "asset_ids", "series")
@@ -931,6 +953,42 @@ class PayoutConversion(_message.Message):
     received_amount: _quickswap_pb2.TokenAmount
     skip_reason: str
     def __init__(self, source_asset_id: _Optional[int] = ..., payout_asset_id: _Optional[int] = ..., amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., swap_id: _Optional[int] = ..., execution: _Optional[_Union[_swap_pb2.Execution, _Mapping]] = ..., status: _Optional[_Union[_swap_pb2.SwapStatus, str]] = ..., reason: _Optional[_Union[_swap_pb2.SwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., executed_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., unspent_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., received_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., skip_reason: _Optional[str] = ...) -> None: ...
+
+class ListPayoutChecksRequest(_message.Message):
+    __slots__ = ("broker", "vault_account_id", "rule_id", "asset_id", "outcomes", "start_time", "end_time", "limit", "page_token")
+    BROKER_FIELD_NUMBER: _ClassVar[int]
+    VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    RULE_ID_FIELD_NUMBER: _ClassVar[int]
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    OUTCOMES_FIELD_NUMBER: _ClassVar[int]
+    START_TIME_FIELD_NUMBER: _ClassVar[int]
+    END_TIME_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    broker: str
+    vault_account_id: int
+    rule_id: int
+    asset_id: int
+    outcomes: _containers.RepeatedScalarFieldContainer[_auto_withdraw_pb2.AutoWithdrawCheckOutcome]
+    start_time: _timestamp_pb2.Timestamp
+    end_time: _timestamp_pb2.Timestamp
+    limit: int
+    page_token: str
+    def __init__(self, broker: _Optional[str] = ..., vault_account_id: _Optional[int] = ..., rule_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., outcomes: _Optional[_Iterable[_Union[_auto_withdraw_pb2.AutoWithdrawCheckOutcome, str]]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
+
+class ListPayoutChecksResponse(_message.Message):
+    __slots__ = ("checks", "next_page_token", "coverage_start", "window_start", "window_end")
+    CHECKS_FIELD_NUMBER: _ClassVar[int]
+    NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    COVERAGE_START_FIELD_NUMBER: _ClassVar[int]
+    WINDOW_START_FIELD_NUMBER: _ClassVar[int]
+    WINDOW_END_FIELD_NUMBER: _ClassVar[int]
+    checks: _containers.RepeatedCompositeFieldContainer[_auto_withdraw_pb2.AutoWithdrawCheck]
+    next_page_token: str
+    coverage_start: _timestamp_pb2.Timestamp
+    window_start: _timestamp_pb2.Timestamp
+    window_end: _timestamp_pb2.Timestamp
+    def __init__(self, checks: _Optional[_Iterable[_Union[_auto_withdraw_pb2.AutoWithdrawCheck, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., coverage_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class ListPayoutsRequest(_message.Message):
     __slots__ = ("broker", "vault_account_id", "statuses", "start_time", "end_time", "limit", "page_token")
@@ -1128,14 +1186,37 @@ class PayoutRuleConversion(_message.Message):
     twap_duration_ms: int
     def __init__(self, payout_asset_id: _Optional[int] = ..., sources: _Optional[_Iterable[_Union[PayoutRuleConversionSource, _Mapping]]] = ..., twap_duration_ms: _Optional[int] = ...) -> None: ...
 
+class PayoutRuleFixedDestination(_message.Message):
+    __slots__ = ("asset_id", "destination_chain_id", "destination_address", "amount", "estimated_network_fee", "estimated_network_fee_sampled_at")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_CHAIN_ID_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_ADDRESS_FIELD_NUMBER: _ClassVar[int]
+    AMOUNT_FIELD_NUMBER: _ClassVar[int]
+    ESTIMATED_NETWORK_FEE_FIELD_NUMBER: _ClassVar[int]
+    ESTIMATED_NETWORK_FEE_SAMPLED_AT_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    destination_chain_id: int
+    destination_address: str
+    amount: _quickswap_pb2.TokenAmount
+    estimated_network_fee: _quickswap_pb2.TokenAmount
+    estimated_network_fee_sampled_at: _timestamp_pb2.Timestamp
+    def __init__(self, asset_id: _Optional[int] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., estimated_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., estimated_network_fee_sampled_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class PayoutRuleFixed(_message.Message):
+    __slots__ = ("destinations",)
+    DESTINATIONS_FIELD_NUMBER: _ClassVar[int]
+    destinations: _containers.RepeatedCompositeFieldContainer[PayoutRuleFixedDestination]
+    def __init__(self, destinations: _Optional[_Iterable[_Union[PayoutRuleFixedDestination, _Mapping]]] = ...) -> None: ...
+
 class VaultPayoutRule(_message.Message):
-    __slots__ = ("rule_id", "rule_version", "name", "enabled", "schedule", "sweep", "conversion", "pause", "updated_at")
+    __slots__ = ("rule_id", "rule_version", "name", "enabled", "schedule", "sweep", "fixed", "conversion", "pause", "updated_at")
     RULE_ID_FIELD_NUMBER: _ClassVar[int]
     RULE_VERSION_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     ENABLED_FIELD_NUMBER: _ClassVar[int]
     SCHEDULE_FIELD_NUMBER: _ClassVar[int]
     SWEEP_FIELD_NUMBER: _ClassVar[int]
+    FIXED_FIELD_NUMBER: _ClassVar[int]
     CONVERSION_FIELD_NUMBER: _ClassVar[int]
     PAUSE_FIELD_NUMBER: _ClassVar[int]
     UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
@@ -1145,10 +1226,11 @@ class VaultPayoutRule(_message.Message):
     enabled: bool
     schedule: _auto_withdraw_pb2.AutoWithdrawSchedule
     sweep: PayoutRuleSweep
+    fixed: PayoutRuleFixed
     conversion: PayoutRuleConversion
     pause: _auto_withdraw_pb2.AutoWithdrawPause
     updated_at: _timestamp_pb2.Timestamp
-    def __init__(self, rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., name: _Optional[str] = ..., enabled: _Optional[bool] = ..., schedule: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawSchedule, _Mapping]] = ..., sweep: _Optional[_Union[PayoutRuleSweep, _Mapping]] = ..., conversion: _Optional[_Union[PayoutRuleConversion, _Mapping]] = ..., pause: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPause, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., name: _Optional[str] = ..., enabled: _Optional[bool] = ..., schedule: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawSchedule, _Mapping]] = ..., sweep: _Optional[_Union[PayoutRuleSweep, _Mapping]] = ..., fixed: _Optional[_Union[PayoutRuleFixed, _Mapping]] = ..., conversion: _Optional[_Union[PayoutRuleConversion, _Mapping]] = ..., pause: _Optional[_Union[_auto_withdraw_pb2.AutoWithdrawPause, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class VaultPayoutRules(_message.Message):
     __slots__ = ("vault_account_id", "rules", "assets_without_destination")

@@ -903,11 +903,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         markets must give it. A ``Price`` bound to another market is refused
         when ``symbol`` or ``symbol_id`` is given. A child's limit price is
         fixed at creation: cancel the trigger and create a new one to change
-        it. ``max_slippage_bps`` is 1 to 10000, as at creation: a buy
-        stop-loss or take-profit with a market child accepts 10000, and the
-        server refuses it for a sell or a trailing stop
-        (``MAX_SLIPPAGE_INVALID``). ``0`` clears a cap (ticks or bps) and a
-        market child falls back to the pair's default slippage.
+        it. ``max_slippage_bps`` is any int32 from 0, as the contract takes
+        it: the patch names only the trigger, so the server decides by side
+        and type. A buy stop-loss or take-profit with a market child accepts
+        up to 10000; above that a stop-loss or take-profit answers
+        ``ERROR_CODE_SLIPPAGE_BPS_INVALID`` and a trailing stop
+        ``ERROR_CODE_MAX_SLIPPAGE_INVALID``, as does a sell's or a trailing
+        stop's 10000. A negative value raises ``PolyesterValidationError``
+        before sending. ``0`` clears a cap (ticks or bps) and a market child
+        falls back to the pair's default slippage.
         ``trailing_distance_ticks`` is a price delta in 1e-9 quote-unit ticks, as on
         ``create`` (``500_000_000`` is 0.5 quote units). ``trailing_distance_bps``
         is 1 to 10000: the patch carries no side, so it is sent, but a SELL

@@ -239,11 +239,14 @@ def modify_trigger_to_proto(
     that market (an API key limited to specific markets must set it).
     ``symbol`` is that market's name: a ``Price`` bound to another market is
     refused. A child's limit price is fixed at creation: cancel the trigger
-    and create a new one to change it. ``max_slippage_bps`` is 1 to 10000, as
-    the contract takes it: the patch does not say what it modifies, so the
-    server decides by side and type (a buy stop-loss or take-profit with a
-    market child accepts 10000; a sell or a trailing stop answers
-    ``MAX_SLIPPAGE_INVALID``). ``0`` clears it. ``trailing_distance_bps`` is
+    and create a new one to change it. ``max_slippage_bps`` is any int32 from
+    0, as the contract takes it; ``0`` clears it. The patch does not say what
+    it modifies, so the server decides by side and type: a buy stop-loss or
+    take-profit with a market child accepts up to 10000; above that a
+    stop-loss or take-profit answers ``SLIPPAGE_BPS_INVALID`` and a trailing
+    stop ``MAX_SLIPPAGE_INVALID``, as does a sell's or a trailing stop's
+    10000. A negative value raises ``PolyesterValidationError`` with
+    ``SLIPPAGE_BPS_INVALID`` before sending. ``trailing_distance_bps`` is
     1 to 10000 for the same reason: a SELL trailing stop takes at most 9999,
     and the server answers ``TRAILING_DISTANCE_INVALID`` for its 10000.
     """

@@ -4,9 +4,10 @@ A ladder places LINEAR limit-GTC orders only, so an explicit
 ``order_type="market"`` on a ladder is refused before sending, never sent as
 a limit ladder. A ladder without an order type, or with ``"limit"``, works.
 
-``triggers.modify`` takes ``max_slippage_bps`` 0 to 10000, as the
-contract does: a buy stop-loss or take-profit with a market child accepts
-10000, and the server refuses it for sells and trailing stops.
+``triggers.modify`` takes any ``max_slippage_bps`` from 0, as the contract
+does: a modify names only the trigger, so the server decides above 10000 by
+its type, ``MAX_SLIPPAGE_INVALID`` for a trailing stop and
+``SLIPPAGE_BPS_INVALID`` for a stop-loss or take-profit.
 
 ``triggers.list`` filters by ``trigger_type`` and
 ``parent_order_id``, as ``ListTriggersRequest`` does.
@@ -103,17 +104,18 @@ async def test_stop_loss_without_an_order_type_is_still_a_market_child() -> None
 # --- Modify slippage bound -----------------------------------------------------
 
 
-@pytest.mark.parametrize("bps", [0, 1, 9999, 10000])
+@pytest.mark.parametrize("bps", [0, 1, 9999, 10000, 10001, 2**31 - 1])
 def test_modify_encodes_bps_the_contract_accepts(bps: int) -> None:
     request = modify_trigger_to_proto(trigger_id="7", max_slippage_bps=bps)
     assert request.WhichOneof("max_slippage") == "max_slippage_bps"
     assert request.max_slippage_bps == bps
 
 
-@pytest.mark.parametrize("bps", [10001, -1])
+@pytest.mark.parametrize("bps", [-1, -(2**31), 2**31])
 def test_modify_refuses_bps_outside_the_contract(bps: int) -> None:
-    with pytest.raises(PolyesterValidationError, match="between 1 and 10000"):
+    with pytest.raises(PolyesterValidationError, match="between 0 and 2147483647") as refused:
         modify_trigger_to_proto(trigger_id="7", max_slippage_bps=bps)
+    assert refused.value.code == "ERROR_CODE_SLIPPAGE_BPS_INVALID"
 
 
 @pytest.mark.asyncio
@@ -128,6 +130,19 @@ async def test_modify_sends_a_10000_bps_cap() -> None:
     assert isinstance(request, triggers_pb2.ModifyTriggerRequest)
     assert request.max_slippage_bps == 10000
     assert request.symbol_id == 1
+
+
+@pytest.mark.asyncio
+async def test_modify_sends_bps_above_10000_for_the_server_to_decide() -> None:
+    capture = CaptureUnary(
+        triggers_pb2.ModifyTriggerResponse(trigger_id=7, status=triggers_pb2.STATUS_ARMED)
+    )
+    with patch("polyester.services.triggers.unary_auth_decoded", capture):
+        await _service().modify(trigger_id="7", symbol="BTC-USDT", max_slippage_bps=10001)
+    assert capture.calls == 1
+    request = capture.request
+    assert isinstance(request, triggers_pb2.ModifyTriggerRequest)
+    assert request.max_slippage_bps == 10001
 
 
 @pytest.mark.asyncio

@@ -2430,11 +2430,13 @@ When modifying a trigger, omit `activation_price` / `max_slippage_ticks` /
 clear one: `activation_price="0"` (or `Price.from_ticks(0)`) clears an existing
 activation price, and an int `0` is refused there like any int price;
 `max_slippage_ticks=0` or `max_slippage_bps=0` clears a maximum-slippage cap.
-Modify `max_slippage_bps` is 1–10000, as at creation,
-and `0` clears it: the patch does not say what it modifies, so the server
-decides by side and type. A buy stop-loss or take-profit with a market child
-accepts 10000; a sell stop-loss or take-profit and a trailing stop refuse it
-with `MAX_SLIPPAGE_INVALID`. Trailing distance in bps is 1–10000; trigger modify
+Modify `max_slippage_bps` is any int32 from 0, as the contract takes it, and
+`0` clears it: the patch does not say what it modifies, so the server decides
+by side and type. A buy stop-loss or take-profit with a market child accepts
+up to 10000; a sell stop-loss or take-profit and a trailing stop refuse 10000
+with `MAX_SLIPPAGE_INVALID`. Above 10000 a stop-loss or take-profit answers
+`SLIPPAGE_BPS_INVALID` and a trailing stop `MAX_SLIPPAGE_INVALID`. Only a
+negative value is refused before sending, with `SLIPPAGE_BPS_INVALID`. Trailing distance in bps is 1–10000; trigger modify
 accepts `0` to clear. A child's limit price is fixed at create, so `modify`
 takes no `limit_price`: cancel the trigger and create a new one instead.
 

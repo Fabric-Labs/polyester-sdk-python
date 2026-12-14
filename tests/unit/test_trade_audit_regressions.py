@@ -52,7 +52,7 @@ def test_standalone_trailing_slippage_cap_is_retained() -> None:
     _create_trailing(max_slippage_bps=9_999)
     with pytest.raises(PolyesterValidationError, match="max_slippage_bps must be below 10000"):
         _create_trailing(max_slippage_bps=10_000)
-    # Modify takes the contract's 0 to 10000 and the server decides by side
+    # Modify takes the contract's int32 from 0 and the server decides by side
     # and type: a trailing stop answers MAX_SLIPPAGE_INVALID.
     assert (
         modify_trigger_to_proto(
@@ -60,8 +60,14 @@ def test_standalone_trailing_slippage_cap_is_retained() -> None:
         ).max_slippage_bps
         == 10_000
     )
-    with pytest.raises(PolyesterValidationError, match="max_slippage_bps.*1.*10000"):
-        modify_trigger_to_proto(trigger_id="2", symbol_id=1, max_slippage_bps=10_001)
+    assert (
+        modify_trigger_to_proto(
+            trigger_id="2", symbol_id=1, max_slippage_bps=10_001
+        ).max_slippage_bps
+        == 10_001
+    )
+    with pytest.raises(PolyesterValidationError, match="max_slippage_bps.*0.*2147483647"):
+        modify_trigger_to_proto(trigger_id="2", symbol_id=1, max_slippage_bps=-1)
     assert (
         modify_trigger_to_proto(trigger_id="2", symbol_id=1, max_slippage_bps=0).max_slippage_bps
         == 0

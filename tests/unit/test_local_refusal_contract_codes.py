@@ -1242,10 +1242,10 @@ ROWS: dict[str, Row] = {
         [],
         False,
     ),
-    "trigger modify bps 10001 keeps its code": (
-        _modify_trigger(max_slippage_bps=10001),
+    "trigger modify negative bps keeps its code": (
+        _modify_trigger(max_slippage_bps=-1),
         "ERROR_CODE_SLIPPAGE_BPS_INVALID",
-        "max_slippage_bps must be between 1 and 10000",
+        "max_slippage_bps must be between 0 and 2147483647",
         [],
         False,
     ),

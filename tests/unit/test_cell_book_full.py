@@ -42,9 +42,9 @@ NAME = "ERROR_CODE_CELL_BOOK_FULL"
 FAILURE = "TRIGGER_FAILURE_REASON_CELL_BOOK_FULL"
 
 
-def test_the_generated_enums_do_not_name_it_yet() -> None:
-    assert 338 not in orders_pb2.ErrorCode.DESCRIPTOR.values_by_number
-    assert 322 not in triggers_pb2.TriggerFailureReason.DESCRIPTOR.values_by_number
+def test_the_generated_enums_name_it_as_the_sdk_does() -> None:
+    assert orders_pb2.ErrorCode.Name(338) == NAME
+    assert triggers_pb2.TriggerFailureReason.Name(322) == FAILURE
 
 
 def test_it_is_named_by_number_and_by_name() -> None:

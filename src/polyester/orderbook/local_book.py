@@ -243,6 +243,7 @@ def apply_delta(
     asks: BookSide,
     current_book_seq: int,
     delta: OrderBookDeltaUpdate,
+    buffered: bool = False,
 ) -> tuple[int, bool]:
     """Apply one delta. Returns ``(new_book_seq, out_of_sync)``.
 
@@ -255,6 +256,13 @@ def apply_delta(
     starts anywhere else, before or after, cannot be applied and leaves the
     book out of sync (``out_of_sync`` true, the book unchanged) until a
     ``reset`` replaces it. A malformed update is out of sync too.
+
+    A ``reset`` replaces the book whatever its sequence, which may restart
+    lower or stay unchanged, and the book continues from its
+    ``book_seq_end``. Pass ``buffered=True`` for an update received while the
+    book's snapshot was read: it may predate that snapshot, so a reset that
+    ends at or before ``current_book_seq`` is dropped like any other update
+    the book already holds.
     """
     # Reject the whole update atomically. Skipping corrupt rows while advancing
     # the sequence permanently leaves stale quantity in the local book. A
@@ -272,9 +280,16 @@ def apply_delta(
     if seq_start < 0 or seq_end < seq_start:
         return current_book_seq, True
 
-    # An update that ends at or before the book's sequence is already in it. A
-    # reset is a complete replacement through seq_end, so one that does not
-    # advance the sequence must not clear or rewind a newer snapshot.
+    # A live reset is a complete replacement, whatever its sequence. Any other
+    # update that ends at or before the book's sequence is already in it, and so
+    # is a reset buffered behind a snapshot it may predate: one that does not
+    # advance the sequence must not clear or rewind that newer snapshot.
+    if delta.reset and not buffered:
+        bids.clear()
+        asks.clear()
+        apply_side_delta(bids, list(delta.bids))
+        apply_side_delta(asks, list(delta.asks))
+        return seq_end, False
     if seq_end <= current_book_seq:
         return current_book_seq, False
 

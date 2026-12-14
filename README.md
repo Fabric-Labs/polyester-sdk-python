@@ -3381,7 +3381,13 @@ the list; a root key cannot subscribe to a sub-account's channels.
   its next view reads `available=False`, and it waits for the stream's next
   `reset` (sent about every 30 seconds and after a gap) instead of
   refetching snapshots, which need not line up with the stream; the reset
-  makes it available again. Use `on_sequence_gap` (once per gap) /
+  makes it available again. A reset always replaces the book, whatever its
+  sequence: after a reset the sequence may restart lower or stay unchanged,
+  and the book continues from the reset's `book_seq_end`. A snapshot read
+  after a reconnect or by `refresh_snapshot()` that is behind the book in the
+  same `book_epoch` is discarded: the book keeps its levels and continues from
+  the stream, and the older book is never published. A newer epoch replaces
+  the book even at a lower sequence. Use `on_sequence_gap` (once per gap) /
   `on_reconnect` / `on_snapshot_refresh` on
   `orderbook.create_subscription(...)` for recovery observability, and
   `refresh_snapshot()` to rebuild from a snapshot at once.

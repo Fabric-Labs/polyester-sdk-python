@@ -143,11 +143,19 @@ async def test_each_gap_after_a_recovery_is_reported(book) -> None:
     assert book.seen()[-1] == ("10", False, 2)
 
 
-async def test_reset_the_book_already_holds_does_not_end_the_wait(book) -> None:
+async def test_a_live_reset_at_the_book_sequence_ends_the_wait(book) -> None:
     book.snapshot()
     book.live(_delta(6, 7), _delta(0, 5, reset=True, qty=9))
 
-    assert book.seen() == [("5", True, 1), ("5", False, 1)]
+    assert book.seen() == [("5", True, 1), ("5", False, 1), ("5", True, 9)]
+    assert book.gaps == 1
+
+
+async def test_a_buffered_reset_the_snapshot_already_holds_does_not_end_the_wait(book) -> None:
+    book.snapshot(buffered=[_delta(6, 7), _delta(0, 5, reset=True, qty=9)])
+
+    assert book.seen() == [("5", False, 1)]
+    assert book.gaps == 1
 
 
 async def test_buffered_reset_recovers_from_a_buffered_gap_in_one_view(book) -> None:

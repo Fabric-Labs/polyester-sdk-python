@@ -123,6 +123,14 @@ procedure = "/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawRuns"
 reason = "Auto-withdraw run reads are not wrapped in the API-key SDK."
 
 [[allowlist]]
+procedure = "/chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRun"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawChecks"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
 service = "swap.v1.SwapService"
 reason = "Swaps (quote, create, get, list and cancel) and the private WebSocket SWAPS channel (SnapshotPage.swaps, Unit.swaps and Unit.removed_swap_ids) are not wrapped in the API-key SDK."
 
@@ -279,6 +287,18 @@ procedure = "/lending.v1.LendingReadService/ListPools"
 reason = "Lending wrappers arrive in a later release."
 
 [[allowlist]]
+procedure = "/lending.v1.LendingReadService/GetLendingRequest"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/ListLendingPositions"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/ListLendingRequests"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
 procedure = "/lending.v1.LendingSettingsService/GetLendingSettings"
 reason = "Lending wrappers arrive in a later release."
 
@@ -289,3 +309,15 @@ reason = "Lending wrappers arrive in a later release."
 [[allowlist]]
 procedure = "/lending.v1.LendingSettingsService/UpdateLendingSettings"
 reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingService/CancelWithdrawal"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingService/Supply"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingService/Withdraw"
+reason = "new in this contract release; wrapper to follow"

@@ -3392,7 +3392,9 @@ the list; a root key cannot subscribe to a sub-account's channels.
   an older `book_epoch` whatever its sequence or behind it in the same epoch,
   is discarded: the book keeps its levels and continues from the stream, and
   the older book is never published. A newer epoch replaces the book even at a
-  lower sequence. Use `on_sequence_gap` (once per gap) /
+  lower sequence. Deltas carry no epoch, so the book learns the epoch only from
+  snapshots: after an epoch change seen only through a live reset, a lagging
+  snapshot of the old epoch can briefly replace the book, until the next reset. Use `on_sequence_gap` (once per gap) /
   `on_reconnect` / `on_snapshot_refresh` on
   `orderbook.create_subscription(...)` for recovery observability, and
   `refresh_snapshot()` to rebuild from a snapshot at once.

@@ -227,3 +227,23 @@ async def test_control_buffered_updates_the_snapshot_holds_keep_the_buffered_rul
 
     assert book.seen() == [("5", True, 1)]
     assert book.gaps == 0
+
+
+@pytest.mark.parametrize("end", [3, 5], ids=["below", "at"])
+async def test_a_buffered_reset_at_or_below_the_snapshot_is_dropped(book, end: int) -> None:
+    book.snapshot(buffered=[_delta(0, end, reset=True, qty=9)])
+
+    assert book.seen() == [("5", True, 1)]
+    assert book.gaps == 0
+
+
+@pytest.mark.parametrize("end", [3, 5], ids=["below", "at"])
+async def test_a_drained_reset_at_or_below_the_snapshot_is_dropped(book, end: int) -> None:
+    # Drained while the snapshot was applied: it may predate the snapshot.
+    book.snapshot()
+    book.hooks["apply_drained_publications"]([_delta(0, end, reset=True, qty=9)])
+    book.live(_delta(5, 6, qty=6))
+
+    assert book.seen()[-1] == ("6", True, 6)
+    assert ("3", True, 9) not in book.seen() and ("5", True, 9) not in book.seen()
+    assert book.gaps == 0

@@ -91,6 +91,7 @@ from polyester.models.dust import (
     DustBalances,
     DustConversion,
     DustConversionsPage,
+    DustIneligibleSource,
     DustQuote,
     DustSource,
 )
@@ -323,6 +324,7 @@ __all__ = [
     "DustBalances",
     "DustConversion",
     "DustConversionsPage",
+    "DustIneligibleSource",
     "DustQuote",
     "DustSource",
     "AccountScope",

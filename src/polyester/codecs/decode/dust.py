@@ -16,6 +16,7 @@ from polyester.models.dust import (
     DustBalances,
     DustConversion,
     DustConversionsPage,
+    DustIneligibleSource,
     DustQuote,
     DustSource,
 )
@@ -65,6 +66,21 @@ def dust_balance_from_proto(msg: dust_pb2.DustBalance) -> DustBalance:
         ),
         usd_value=_e18_decimal(msg.usd_value_e18) if msg.HasField("usd_value_e18") else None,
     )
+
+
+def dust_not_eligible_from_proto(
+    msg: dust_pb2.DustNotEligibleDetail,
+) -> list[DustIneligibleSource]:
+    """The balances a ``DustNotEligibleDetail`` refuses, in its order."""
+    return [
+        DustIneligibleSource(
+            asset_id=int(item.asset_id),
+            eligibility=_label(
+                dust_pb2.DustAssetEligibility, int(item.eligibility), "DUST_ASSET_ELIGIBILITY_"
+            ),
+        )
+        for item in msg.sources
+    ]
 
 
 def dust_balances_from_proto(msg: dust_pb2.ListDustBalancesResponse) -> DustBalances:

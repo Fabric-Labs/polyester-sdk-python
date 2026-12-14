@@ -26,16 +26,19 @@ from polyester.codecs.decode.address_book import (
 from polyester.codecs.decode.alerts import price_alerts_page_from_proto
 from polyester.codecs.decode.api_keys import api_key_from_get_proto, api_keys_list_from_proto
 from polyester.codecs.decode.auth import me_from_proto
+from polyester.codecs.decode.balances import balance_history_from_proto, balances_list_from_proto
 from polyester.codecs.decode.changelog import (
     changelog_changes_page_from_proto,
     changelog_deployment_group_from_proto,
     changelog_post_from_proto,
 )
+from polyester.codecs.decode.dust import dust_balances_from_proto, dust_quote_from_proto
 from polyester.codecs.decode.lifecycle import (
     flow_from_get_response,
     flows_by_tx_list_from_proto,
     flows_list_from_proto,
 )
+from polyester.codecs.decode.market_overview import market_overview_list_from_proto
 from polyester.codecs.decode.orders import (
     cancel_all_from_proto,
     get_order_from_proto,
@@ -63,11 +66,15 @@ from polyester.codecs.decode.triggers import (
 from polyester.codecs.scalars import format_id
 from polyester.codecs.wire_decode import (
     decode_api_keys_list,
+    decode_balance_history,
+    decode_balances_list,
     decode_internal_transfer_result,
     decode_lifecycle_flows_list,
+    decode_market_overview_list,
     decode_trigger_events_list,
     decode_trigger_mutation,
     decode_triggers_list,
+    decode_user_trades_list,
 )
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.alerts.v1 import price_alerts_pb2 as alerts
@@ -82,9 +89,11 @@ from polyester.gen.chain.analytics.v1 import analytics_read_pb2 as analytics
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2 as lifecycle
 from polyester.gen.changelog.v1 import changelog_pb2 as changelog
 from polyester.gen.ledger.read.v1 import ledger_read_pb2 as ledger_read
+from polyester.gen.marketoverview.v1 import marketoverview_pb2
 from polyester.gen.orders.v1 import orders_pb2 as orders
 from polyester.gen.orders.v1 import orders_read_pb2 as orders_read
 from polyester.gen.system.v1 import system_pb2 as system
+from polyester.gen.transfer.v1 import dust_conversion_pb2 as dust_pb2
 from polyester.gen.triggers.v1 import triggers_pb2 as triggers
 from polyester.services.chain_analytics import zipped_asset_supply_group_from_proto
 from tests.unit.support import decode_btc_batch
@@ -711,6 +720,18 @@ NEW_READ_REPLIES: dict[str, tuple[Callable[[Any], Any], int, int]] = {
         0,
         8,
     ),
+    "GetSubaccount balances asset_id": (
+        lambda v: get_subaccount_from_proto(
+            subaccounts.GetSubaccountResponse(
+                subaccount=subaccounts.Subaccount(id=4),
+                balances=ledger_read.GetBalancesResponse(
+                    balances=[ledger_read.AssetBalance(asset_id=v)]
+                ),
+            )
+        ),
+        0,
+        3,
+    ),
     "ListSubaccountMembers member account_id": (
         lambda v: subaccount_members_list_from_proto(
             subaccounts.ListSubaccountMembersResponse(
@@ -736,3 +757,135 @@ def test_more_read_replies_refuse_a_zero_required_id(name: str) -> None:
     with pytest.raises(PolyesterResponseContractError, match=name.split(" ", 1)[0]):
         decode(missing)
     decode(real)
+
+
+# A list item without its identifying ID is refused as an order, trigger or
+# transfer without its ID already is, binary and JSON alike: a trade (of a
+# trades page or of an order) without its match_id, order_id or symbol_id, a
+# balance, balance history series or dust balance (listed or quoted) without
+# its asset_id, and a market without its symbol_id. None of these IDs is ever
+# 0: match IDs start above 0, and asset 0 and symbol 0 are "all" in requests.
+EMPTY_LIST_ITEMS: dict[str, tuple[Callable[[], Any], str]] = {
+    "GetUserTrades": (
+        lambda: user_trades_list_from_proto(
+            orders_read.GetUserTradesResponse(trades=[orders_read.UserTrade()])
+        ),
+        "match_id",
+    ),
+    "GetUserTrades (JSON)": (lambda: decode_user_trades_list({"trades": [{}]}), "match_id"),
+    "GetOrder trades": (
+        lambda: get_order_from_proto(
+            orders_read.GetOrderResponse(order=_order(), trades=[orders_read.UserTrade()])
+        ),
+        "match_id",
+    ),
+    "GetBalances": (
+        lambda: balances_list_from_proto(
+            ledger_read.GetBalancesResponse(balances=[ledger_read.AssetBalance()])
+        ),
+        "asset_id",
+    ),
+    "GetBalances (JSON)": (lambda: decode_balances_list({"balances": [{}]}), "asset_id"),
+    "GetBalanceHistory": (
+        lambda: balance_history_from_proto(
+            ledger_read.GetBalanceHistoryResponse(series=[ledger_read.BalanceSeries()])
+        ),
+        "asset_id",
+    ),
+    "GetBalanceHistory (JSON)": (lambda: decode_balance_history({"series": [{}]}), "asset_id"),
+    "ListDustBalances": (
+        lambda: dust_balances_from_proto(
+            dust_pb2.ListDustBalancesResponse(balances=[dust_pb2.DustBalance()])
+        ),
+        "asset_id",
+    ),
+    "QuoteDustConversion": (
+        lambda: dust_quote_from_proto(
+            dust_pb2.QuoteDustConversionResponse(balances=[dust_pb2.DustBalance()])
+        ),
+        "asset_id",
+    ),
+    "ListMarketOverview": (
+        lambda: market_overview_list_from_proto(
+            marketoverview_pb2.ListMarketOverviewResponse(
+                markets=[marketoverview_pb2.MarketOverview()]
+            )
+        ),
+        "symbol_id",
+    ),
+    "ListMarketOverview (JSON)": (
+        lambda: decode_market_overview_list({"markets": [{}]}),
+        "symbol_id",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(EMPTY_LIST_ITEMS))
+def test_a_list_item_without_its_id_is_refused(name: str) -> None:
+    decode, field = EMPTY_LIST_ITEMS[name]
+    operation = name.split(" ", 1)[0]
+    with pytest.raises(PolyesterResponseContractError, match=f"^{operation}: missing {field}$"):
+        decode()
+
+
+@pytest.mark.parametrize(
+    ("trade", "field"),
+    [
+        ({"match_id": 0, "order_id": 7, "symbol_id": 1}, "match_id"),
+        ({"match_id": 9, "order_id": 0, "symbol_id": 1}, "order_id"),
+        ({"match_id": 9, "order_id": 7, "symbol_id": 0}, "symbol_id"),
+    ],
+)
+def test_a_trade_without_one_of_its_ids_is_refused(trade: dict[str, int], field: str) -> None:
+    reply = orders_read.GetUserTradesResponse(trades=[orders_read.UserTrade(**trade)])
+    with pytest.raises(PolyesterResponseContractError, match=f"^GetUserTrades: missing {field}$"):
+        user_trades_list_from_proto(reply)
+
+
+def test_an_empty_list_stays_empty() -> None:
+    assert user_trades_list_from_proto(orders_read.GetUserTradesResponse()).trades == []
+    assert decode_user_trades_list({"trades": []}).trades == []
+    assert balances_list_from_proto(ledger_read.GetBalancesResponse()).balances == []
+    assert decode_balances_list({"balances": []}).balances == []
+    assert balance_history_from_proto(ledger_read.GetBalanceHistoryResponse()).series == []
+    assert decode_balance_history({"series": []}).series == []
+    assert dust_balances_from_proto(dust_pb2.ListDustBalancesResponse()).balances == []
+    empty_markets = marketoverview_pb2.ListMarketOverviewResponse()
+    assert market_overview_list_from_proto(empty_markets).markets == []
+    assert decode_market_overview_list({"markets": []}).markets == []
+
+
+def test_a_real_item_with_zero_amounts_decodes() -> None:
+    trades = user_trades_list_from_proto(
+        orders_read.GetUserTradesResponse(
+            trades=[orders_read.UserTrade(match_id=9, order_id=7, symbol_id=1, qty_scaled=0)]
+        )
+    ).trades
+    assert [(t.match_id, t.order_id, t.symbol_id, t.qty.scaled) for t in trades] == [
+        ("9", format_id(7), 1, 0)
+    ]
+    balances = balances_list_from_proto(
+        ledger_read.GetBalancesResponse(balances=[ledger_read.AssetBalance(asset_id=3)])
+    ).balances
+    assert [(b.asset_id, b.trading, b.available) for b in balances] == [(3, "0", "0")]
+    dust = dust_balances_from_proto(
+        dust_pb2.ListDustBalancesResponse(balances=[dust_pb2.DustBalance(asset_id=3)])
+    ).balances
+    assert [(d.asset_id, d.quantity.scaled) for d in dust] == [(3, 0)]
+    markets = market_overview_list_from_proto(
+        marketoverview_pb2.ListMarketOverviewResponse(
+            markets=[marketoverview_pb2.MarketOverview(symbol_id=1)]
+        )
+    ).markets
+    assert [m.symbol_id for m in markets] == [1]
+
+
+def test_a_series_with_zero_points_and_a_real_asset_decodes() -> None:
+    history = balance_history_from_proto(
+        ledger_read.GetBalanceHistoryResponse(
+            points=0, series=[ledger_read.BalanceSeries(asset_id=3)]
+        )
+    )
+    assert [(s.asset_id, s.balance) for s in history.series] == [(3, [])]
+    json_history = decode_balance_history({"points": 0, "series": [{"assetId": 3}]})
+    assert [(s.asset_id, s.balance) for s in json_history.series] == [(3, [])]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from polyester.catalogs import CatalogManager
+from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.invariants import qty_scaled_from_response, ts_ns_string_from_response
 from polyester.codecs.proto_helpers import has_field, proto_enum_name
 from polyester.codecs.scalars import format_qty_scaled
@@ -224,6 +225,8 @@ def market_overview_list_from_proto(
     msg: marketoverview_pb2.ListMarketOverviewResponse,
     catalogs: CatalogManager | None = None,
 ) -> MarketOverviewList:
+    for item in msg.markets:
+        require_id("ListMarketOverview", "symbol_id", item.symbol_id)
     markets = [market_overview_entry_from_proto(item, catalogs) for item in msg.markets]
     return MarketOverviewList(
         markets=markets, total=len(markets), next_page_token=msg.next_page_token

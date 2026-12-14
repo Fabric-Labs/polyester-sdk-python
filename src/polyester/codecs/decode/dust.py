@@ -84,6 +84,8 @@ def dust_not_eligible_from_proto(
 
 
 def dust_balances_from_proto(msg: dust_pb2.ListDustBalancesResponse) -> DustBalances:
+    for item in msg.balances:
+        require_id("ListDustBalances", "asset_id", item.asset_id)
     target = int(msg.target_asset_id)
     return DustBalances(
         target_asset_id=target,
@@ -107,6 +109,8 @@ def _price_from_proto(msg: dust_pb2.DustAssetPrice) -> DustAssetPrice:
 
 
 def dust_quote_from_proto(msg: dust_pb2.QuoteDustConversionResponse) -> DustQuote:
+    for item in msg.balances:
+        require_id("QuoteDustConversion", "asset_id", item.asset_id)
     target = int(msg.target_asset_id)
     return DustQuote(
         quote_id=msg.quote_id,

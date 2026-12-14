@@ -84,6 +84,9 @@ class QuickSwapBrokerService(Protocol):
     async def get_broker_stats(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerStatsRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerStatsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def list_payout_checks(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def list_payouts(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutsRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -333,6 +336,16 @@ class QuickSwapBrokerServiceASGIApplication(ConnectASGIApplication[QuickSwapBrok
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.get_broker_stats,
+                ),
+                "/swap.quickswap.v1.QuickSwapBrokerService/ListPayoutChecks": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListPayoutChecks",
+                        service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.list_payout_checks,
                 ),
                 "/swap.quickswap.v1.QuickSwapBrokerService/ListPayouts": Endpoint.unary(
                     method=MethodInfo(
@@ -868,6 +881,26 @@ class QuickSwapBrokerServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def list_payout_checks(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListPayoutChecks",
+                service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def list_payouts(
         self,
         request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutsRequest,
@@ -1076,6 +1109,8 @@ class QuickSwapBrokerServiceSync(Protocol):
     def get_fee_totals(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetFeeTotalsRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetFeeTotalsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_broker_stats(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerStatsRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerStatsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_payout_checks(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_payouts(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutsRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
@@ -1318,6 +1353,16 @@ class QuickSwapBrokerServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.get_broker_stats,
+                ),
+                "/swap.quickswap.v1.QuickSwapBrokerService/ListPayoutChecks": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListPayoutChecks",
+                        service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.list_payout_checks,
                 ),
                 "/swap.quickswap.v1.QuickSwapBrokerService/ListPayouts": EndpointSync.unary(
                     method=MethodInfo(
@@ -1847,6 +1892,26 @@ class QuickSwapBrokerServiceClientSync(ConnectClientSync):
                 service_name="swap.quickswap.v1.QuickSwapBrokerService",
                 input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerStatsRequest,
                 output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.GetBrokerStatsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def list_payout_checks(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListPayoutChecks",
+                service_name="swap.quickswap.v1.QuickSwapBrokerService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__broker__pb2.ListPayoutChecksResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

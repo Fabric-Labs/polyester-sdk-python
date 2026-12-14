@@ -57,6 +57,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH: _ClassVar[ErrorCode]
     ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE: _ClassVar[ErrorCode]
     ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_ACCOUNT_LIQUIDATING: _ClassVar[ErrorCode]
 
 class InternalTransferStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -121,6 +122,7 @@ ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED: ErrorCode
 ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH: ErrorCode
 ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE: ErrorCode
 ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
+ERROR_CODE_ACCOUNT_LIQUIDATING: ErrorCode
 INTERNAL_TRANSFER_STATUS_UNSPECIFIED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_ACCEPTED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_REJECTED: InternalTransferStatus

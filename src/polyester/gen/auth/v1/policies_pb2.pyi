@@ -72,6 +72,8 @@ class PolicyAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     READ_LENDING: _ClassVar[PolicyAction]
     MANAGE_LENDING_SETTINGS: _ClassVar[PolicyAction]
     ENABLE_MARGIN: _ClassVar[PolicyAction]
+    LENDING_SUPPLY: _ClassVar[PolicyAction]
+    LENDING_WITHDRAW: _ClassVar[PolicyAction]
 UNSPECIFIED: PolicyAction
 TRADE_SPOT: PolicyAction
 INTERNAL_TRANSFER: PolicyAction
@@ -126,6 +128,8 @@ READ_INTEGRATOR_FEE_APPROVALS: PolicyAction
 READ_LENDING: PolicyAction
 MANAGE_LENDING_SETTINGS: PolicyAction
 ENABLE_MARGIN: PolicyAction
+LENDING_SUPPLY: PolicyAction
+LENDING_WITHDRAW: PolicyAction
 
 class MarketScope(_message.Message):
     __slots__ = ()

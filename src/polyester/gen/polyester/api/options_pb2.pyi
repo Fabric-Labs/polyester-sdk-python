@@ -71,6 +71,7 @@ class IdKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ID_KIND_LIQUIDATION_RECEIPT: _ClassVar[IdKind]
     ID_KIND_LENDING_LOSS: _ClassVar[IdKind]
     ID_KIND_FUND_LOT: _ClassVar[IdKind]
+    ID_KIND_LENDING_REQUEST: _ClassVar[IdKind]
 MFA_UNSPECIFIED: MFARequirement
 MFA_RECENT: MFARequirement
 MFA_FRESH_STEP_UP: MFARequirement
@@ -129,6 +130,7 @@ ID_KIND_AUTO_WITHDRAW_RULE: IdKind
 ID_KIND_LIQUIDATION_RECEIPT: IdKind
 ID_KIND_LENDING_LOSS: IdKind
 ID_KIND_FUND_LOT: IdKind
+ID_KIND_LENDING_REQUEST: IdKind
 PUBLIC_FIELD_NUMBER: _ClassVar[int]
 public: _descriptor.FieldDescriptor
 HIDDEN_FIELD_NUMBER: _ClassVar[int]

@@ -36,6 +36,12 @@ class AutoWithdrawService(Protocol):
     async def list_auto_withdraw_runs(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawRunsRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawRunsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def list_auto_withdraw_checks(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_auto_withdraw_run(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def preview_auto_withdraw_runs(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.PreviewAutoWithdrawRunsRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.PreviewAutoWithdrawRunsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -104,6 +110,26 @@ class AutoWithdrawServiceASGIApplication(ConnectASGIApplication[AutoWithdrawServ
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.list_auto_withdraw_runs,
+                ),
+                "/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawChecks": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListAutoWithdrawChecks",
+                        service_name="chain.withdraw.v1.AutoWithdrawService",
+                        input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest,
+                        output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.list_auto_withdraw_checks,
+                ),
+                "/chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRun": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetAutoWithdrawRun",
+                        service_name="chain.withdraw.v1.AutoWithdrawService",
+                        input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest,
+                        output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_auto_withdraw_run,
                 ),
                 "/chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRuns": Endpoint.unary(
                     method=MethodInfo(
@@ -249,6 +275,46 @@ class AutoWithdrawServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def list_auto_withdraw_checks(
+        self,
+        request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListAutoWithdrawChecks",
+                service_name="chain.withdraw.v1.AutoWithdrawService",
+                input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest,
+                output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def get_auto_withdraw_run(
+        self,
+        request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetAutoWithdrawRun",
+                service_name="chain.withdraw.v1.AutoWithdrawService",
+                input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest,
+                output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def preview_auto_withdraw_runs(
         self,
         request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.PreviewAutoWithdrawRunsRequest,
@@ -285,6 +351,10 @@ class AutoWithdrawServiceSync(Protocol):
     def get_auto_withdraw_rule(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRuleRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRuleResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_auto_withdraw_runs(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawRunsRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawRunsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_auto_withdraw_checks(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_auto_withdraw_run(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def preview_auto_withdraw_runs(self, request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.PreviewAutoWithdrawRunsRequest, ctx: RequestContext) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.PreviewAutoWithdrawRunsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
@@ -353,6 +423,26 @@ class AutoWithdrawServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.list_auto_withdraw_runs,
+                ),
+                "/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawChecks": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListAutoWithdrawChecks",
+                        service_name="chain.withdraw.v1.AutoWithdrawService",
+                        input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest,
+                        output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.list_auto_withdraw_checks,
+                ),
+                "/chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRun": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetAutoWithdrawRun",
+                        service_name="chain.withdraw.v1.AutoWithdrawService",
+                        input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest,
+                        output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_auto_withdraw_run,
                 ),
                 "/chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRuns": EndpointSync.unary(
                     method=MethodInfo(
@@ -492,6 +582,46 @@ class AutoWithdrawServiceClientSync(ConnectClientSync):
                 service_name="chain.withdraw.v1.AutoWithdrawService",
                 input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawRunsRequest,
                 output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawRunsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def list_auto_withdraw_checks(
+        self,
+        request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListAutoWithdrawChecks",
+                service_name="chain.withdraw.v1.AutoWithdrawService",
+                input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksRequest,
+                output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.ListAutoWithdrawChecksResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_auto_withdraw_run(
+        self,
+        request: chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetAutoWithdrawRun",
+                service_name="chain.withdraw.v1.AutoWithdrawService",
+                input=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunRequest,
+                output=chain_dot_withdraw_dot_v1_dot_auto__withdraw__pb2.GetAutoWithdrawRunResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

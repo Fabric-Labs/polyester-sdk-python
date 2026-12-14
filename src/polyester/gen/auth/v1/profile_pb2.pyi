@@ -21,11 +21,13 @@ class ProfileErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROFILE_FIELD_TOO_LONG: _ClassVar[ProfileErrorCode]
     PROFILE_URL_INVALID: _ClassVar[ProfileErrorCode]
     PROFILE_URL_SCHEME_INVALID: _ClassVar[ProfileErrorCode]
+    PROFILE_AVATAR_URL_NOT_ALLOWED: _ClassVar[ProfileErrorCode]
 PROFILE_UNSPECIFIED: ProfileErrorCode
 PROFILE_INVALID_FIELD: ProfileErrorCode
 PROFILE_FIELD_TOO_LONG: ProfileErrorCode
 PROFILE_URL_INVALID: ProfileErrorCode
 PROFILE_URL_SCHEME_INVALID: ProfileErrorCode
+PROFILE_AVATAR_URL_NOT_ALLOWED: ProfileErrorCode
 
 class AccountIdentity(_message.Message):
     __slots__ = ("account_id", "username", "avatar_url", "root_smart_account_address")

@@ -5,8 +5,11 @@ from polyester.gen.auth.v1 import subaccounts_pb2 as _subaccounts_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
+from polyester.gen.lending.v1 import lending_pb2 as _lending_pb2
+from polyester.gen.lending.v1 import lending_explorer_pb2 as _lending_explorer_pb2
 from polyester.gen.orders.v1 import orders_pb2 as _orders_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
+from polyester.gen.polyester.type.v1 import auto_withdraw_funds_location_pb2 as _auto_withdraw_funds_location_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
 from polyester.gen.strategies.v1 import strategies_pb2 as _strategies_pb2
 from polyester.gen.swap.quickswap.v1 import quickswap_broker_pb2 as _quickswap_broker_pb2
@@ -40,6 +43,12 @@ class NotificationType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     BOT_ORDERS_REFUSED: _ClassVar[NotificationType]
     BOT_ORDERS_RESUMED: _ClassVar[NotificationType]
     BOT_PAUSED: _ClassVar[NotificationType]
+    MARGIN_RESTRICTED: _ClassVar[NotificationType]
+    LIQUIDATION_STARTED: _ClassVar[NotificationType]
+    LIQUIDATION_ENDED: _ClassVar[NotificationType]
+    LENDING_POOL_COVERING: _ClassVar[NotificationType]
+    BOT_CALLS_FAILING: _ClassVar[NotificationType]
+    BOT_CALLS_RECOVERED: _ClassVar[NotificationType]
 
 class NotificationCategory(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -48,6 +57,7 @@ class NotificationCategory(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SECURITY: _ClassVar[NotificationCategory]
     AUTO_WITHDRAW: _ClassVar[NotificationCategory]
     BOTS: _ClassVar[NotificationCategory]
+    LENDING: _ClassVar[NotificationCategory]
 
 class ReadState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -111,14 +121,6 @@ class AdminKeyAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SET_API_KEY_POLICY: _ClassVar[AdminKeyAction]
     SET_SUBACCOUNT_POLICY: _ClassVar[AdminKeyAction]
     UPDATE_SUBACCOUNT_POLICY: _ClassVar[AdminKeyAction]
-
-class AutoWithdrawFundsLocation(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    FUNDS_LOCATION_UNSPECIFIED: _ClassVar[AutoWithdrawFundsLocation]
-    FUNDS_ON_ACCOUNT: _ClassVar[AutoWithdrawFundsLocation]
-    FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET: _ClassVar[AutoWithdrawFundsLocation]
-    FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN: _ClassVar[AutoWithdrawFundsLocation]
-    FUNDS_LOCATION_UNCONFIRMED: _ClassVar[AutoWithdrawFundsLocation]
 ERROR_UNSPECIFIED: ErrorCode
 NOTIFICATION_NOT_FOUND: ErrorCode
 SERVICE_UNAVAILABLE: ErrorCode
@@ -135,11 +137,18 @@ AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE: NotificationType
 BOT_ORDERS_REFUSED: NotificationType
 BOT_ORDERS_RESUMED: NotificationType
 BOT_PAUSED: NotificationType
+MARGIN_RESTRICTED: NotificationType
+LIQUIDATION_STARTED: NotificationType
+LIQUIDATION_ENDED: NotificationType
+LENDING_POOL_COVERING: NotificationType
+BOT_CALLS_FAILING: NotificationType
+BOT_CALLS_RECOVERED: NotificationType
 CATEGORY_UNSPECIFIED: NotificationCategory
 ALERTS: NotificationCategory
 SECURITY: NotificationCategory
 AUTO_WITHDRAW: NotificationCategory
 BOTS: NotificationCategory
+LENDING: NotificationCategory
 READ_STATE_UNSPECIFIED: ReadState
 UNREAD: ReadState
 READ: ReadState
@@ -182,11 +191,6 @@ DELETE_API_KEY: AdminKeyAction
 SET_API_KEY_POLICY: AdminKeyAction
 SET_SUBACCOUNT_POLICY: AdminKeyAction
 UPDATE_SUBACCOUNT_POLICY: AdminKeyAction
-FUNDS_LOCATION_UNSPECIFIED: AutoWithdrawFundsLocation
-FUNDS_ON_ACCOUNT: AutoWithdrawFundsLocation
-FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET: AutoWithdrawFundsLocation
-FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN: AutoWithdrawFundsLocation
-FUNDS_LOCATION_UNCONFIRMED: AutoWithdrawFundsLocation
 
 class ErrorDetail(_message.Message):
     __slots__ = ("code",)
@@ -195,7 +199,7 @@ class ErrorDetail(_message.Message):
     def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...
 
 class Notification(_message.Message):
-    __slots__ = ("notification_id", "type", "category", "title", "text", "created_at", "read_at", "price_alert", "telegram_approval", "broker_allowlist", "telegram_link", "admin_key_action", "auto_withdraw", "bot")
+    __slots__ = ("notification_id", "type", "category", "title", "text", "created_at", "read_at", "price_alert", "telegram_approval", "broker_allowlist", "telegram_link", "admin_key_action", "auto_withdraw", "bot", "margin_restricted", "liquidation_started", "liquidation_ended", "lending_pool_covering")
     NOTIFICATION_ID_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
     CATEGORY_FIELD_NUMBER: _ClassVar[int]
@@ -210,6 +214,10 @@ class Notification(_message.Message):
     ADMIN_KEY_ACTION_FIELD_NUMBER: _ClassVar[int]
     AUTO_WITHDRAW_FIELD_NUMBER: _ClassVar[int]
     BOT_FIELD_NUMBER: _ClassVar[int]
+    MARGIN_RESTRICTED_FIELD_NUMBER: _ClassVar[int]
+    LIQUIDATION_STARTED_FIELD_NUMBER: _ClassVar[int]
+    LIQUIDATION_ENDED_FIELD_NUMBER: _ClassVar[int]
+    LENDING_POOL_COVERING_FIELD_NUMBER: _ClassVar[int]
     notification_id: int
     type: NotificationType
     category: NotificationCategory
@@ -224,7 +232,57 @@ class Notification(_message.Message):
     admin_key_action: AdminKeyActionNotice
     auto_withdraw: AutoWithdrawNotice
     bot: BotNotice
-    def __init__(self, notification_id: _Optional[int] = ..., type: _Optional[_Union[NotificationType, str]] = ..., category: _Optional[_Union[NotificationCategory, str]] = ..., title: _Optional[str] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., read_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., price_alert: _Optional[_Union[PriceAlertNotice, _Mapping]] = ..., telegram_approval: _Optional[_Union[TelegramApprovalNotice, _Mapping]] = ..., broker_allowlist: _Optional[_Union[BrokerAllowlistNotice, _Mapping]] = ..., telegram_link: _Optional[_Union[TelegramLinkNotice, _Mapping]] = ..., admin_key_action: _Optional[_Union[AdminKeyActionNotice, _Mapping]] = ..., auto_withdraw: _Optional[_Union[AutoWithdrawNotice, _Mapping]] = ..., bot: _Optional[_Union[BotNotice, _Mapping]] = ...) -> None: ...
+    margin_restricted: MarginRestrictedNotice
+    liquidation_started: LiquidationStartedNotice
+    liquidation_ended: LiquidationEndedNotice
+    lending_pool_covering: LendingPoolCoveringNotice
+    def __init__(self, notification_id: _Optional[int] = ..., type: _Optional[_Union[NotificationType, str]] = ..., category: _Optional[_Union[NotificationCategory, str]] = ..., title: _Optional[str] = ..., text: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., read_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., price_alert: _Optional[_Union[PriceAlertNotice, _Mapping]] = ..., telegram_approval: _Optional[_Union[TelegramApprovalNotice, _Mapping]] = ..., broker_allowlist: _Optional[_Union[BrokerAllowlistNotice, _Mapping]] = ..., telegram_link: _Optional[_Union[TelegramLinkNotice, _Mapping]] = ..., admin_key_action: _Optional[_Union[AdminKeyActionNotice, _Mapping]] = ..., auto_withdraw: _Optional[_Union[AutoWithdrawNotice, _Mapping]] = ..., bot: _Optional[_Union[BotNotice, _Mapping]] = ..., margin_restricted: _Optional[_Union[MarginRestrictedNotice, _Mapping]] = ..., liquidation_started: _Optional[_Union[LiquidationStartedNotice, _Mapping]] = ..., liquidation_ended: _Optional[_Union[LiquidationEndedNotice, _Mapping]] = ..., lending_pool_covering: _Optional[_Union[LendingPoolCoveringNotice, _Mapping]] = ...) -> None: ...
+
+class MarginRestrictedNotice(_message.Message):
+    __slots__ = ("trading_account_id", "restricted_at", "worst_case_health_factor")
+    TRADING_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    RESTRICTED_AT_FIELD_NUMBER: _ClassVar[int]
+    WORST_CASE_HEALTH_FACTOR_FIELD_NUMBER: _ClassVar[int]
+    trading_account_id: int
+    restricted_at: _timestamp_pb2.Timestamp
+    worst_case_health_factor: str
+    def __init__(self, trading_account_id: _Optional[int] = ..., restricted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., worst_case_health_factor: _Optional[str] = ...) -> None: ...
+
+class LiquidationStartedNotice(_message.Message):
+    __slots__ = ("trading_account_id", "receipt_id", "started_at", "health_factor")
+    TRADING_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    RECEIPT_ID_FIELD_NUMBER: _ClassVar[int]
+    STARTED_AT_FIELD_NUMBER: _ClassVar[int]
+    HEALTH_FACTOR_FIELD_NUMBER: _ClassVar[int]
+    trading_account_id: int
+    receipt_id: int
+    started_at: _timestamp_pb2.Timestamp
+    health_factor: str
+    def __init__(self, trading_account_id: _Optional[int] = ..., receipt_id: _Optional[int] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., health_factor: _Optional[str] = ...) -> None: ...
+
+class LiquidationEndedNotice(_message.Message):
+    __slots__ = ("trading_account_id", "receipt_id", "ended_at", "end_reason")
+    TRADING_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    RECEIPT_ID_FIELD_NUMBER: _ClassVar[int]
+    ENDED_AT_FIELD_NUMBER: _ClassVar[int]
+    END_REASON_FIELD_NUMBER: _ClassVar[int]
+    trading_account_id: int
+    receipt_id: int
+    ended_at: _timestamp_pb2.Timestamp
+    end_reason: _lending_explorer_pb2.LiquidationEndReason
+    def __init__(self, trading_account_id: _Optional[int] = ..., receipt_id: _Optional[int] = ..., ended_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_reason: _Optional[_Union[_lending_explorer_pb2.LiquidationEndReason, str]] = ...) -> None: ...
+
+class LendingPoolCoveringNotice(_message.Message):
+    __slots__ = ("asset_id", "pool_kind", "started_at", "pending_loss_e18")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    POOL_KIND_FIELD_NUMBER: _ClassVar[int]
+    STARTED_AT_FIELD_NUMBER: _ClassVar[int]
+    PENDING_LOSS_E18_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    pool_kind: _lending_pb2.PoolKind
+    started_at: _timestamp_pb2.Timestamp
+    pending_loss_e18: _u128_pb2.U128
+    def __init__(self, asset_id: _Optional[int] = ..., pool_kind: _Optional[_Union[_lending_pb2.PoolKind, str]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pending_loss_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
 
 class PriceAlertNotice(_message.Message):
     __slots__ = ("alert_id", "symbol_id", "direction", "price_source", "price_ticks", "triggered_price_ticks", "triggered_at")
@@ -385,7 +443,7 @@ class AdminKeyActionNotice(_message.Message):
     def __init__(self, admin_key_id: _Optional[str] = ..., action: _Optional[_Union[AdminKeyAction, str]] = ..., key_id: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., policy_id: _Optional[int] = ..., source_ip: _Optional[str] = ..., changed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., admin_key_label: _Optional[str] = ..., key_label: _Optional[str] = ..., subaccount_label: _Optional[str] = ..., policy_name: _Optional[str] = ..., previous_policy_name: _Optional[str] = ..., api_key_changes: _Optional[_Union[_subaccounts_pb2.ActivityApiKeyDetails, _Mapping]] = ..., policy_changes: _Optional[_Union[_subaccounts_pb2.ActivityPolicyDetails, _Mapping]] = ..., ip_allowlist_added_not_shown: _Optional[int] = ..., ip_allowlist_removed_not_shown: _Optional[int] = ...) -> None: ...
 
 class BotNotice(_message.Message):
-    __slots__ = ("bot_id", "bot_name", "subaccount_id", "refusals", "continuing", "resumed_at", "pause_reason", "paused_at")
+    __slots__ = ("bot_id", "bot_name", "subaccount_id", "refusals", "continuing", "resumed_at", "pause_reason", "paused_at", "call_failures")
     BOT_ID_FIELD_NUMBER: _ClassVar[int]
     BOT_NAME_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -394,6 +452,7 @@ class BotNotice(_message.Message):
     RESUMED_AT_FIELD_NUMBER: _ClassVar[int]
     PAUSE_REASON_FIELD_NUMBER: _ClassVar[int]
     PAUSED_AT_FIELD_NUMBER: _ClassVar[int]
+    CALL_FAILURES_FIELD_NUMBER: _ClassVar[int]
     bot_id: int
     bot_name: str
     subaccount_id: int
@@ -402,7 +461,22 @@ class BotNotice(_message.Message):
     resumed_at: _timestamp_pb2.Timestamp
     pause_reason: _strategies_pb2.Bot.PauseReason
     paused_at: _timestamp_pb2.Timestamp
-    def __init__(self, bot_id: _Optional[int] = ..., bot_name: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., refusals: _Optional[_Union[BotNoticeRefusals, _Mapping]] = ..., continuing: _Optional[bool] = ..., resumed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause_reason: _Optional[_Union[_strategies_pb2.Bot.PauseReason, str]] = ..., paused_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    call_failures: BotNoticeCallFailures
+    def __init__(self, bot_id: _Optional[int] = ..., bot_name: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., refusals: _Optional[_Union[BotNoticeRefusals, _Mapping]] = ..., continuing: _Optional[bool] = ..., resumed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause_reason: _Optional[_Union[_strategies_pb2.Bot.PauseReason, str]] = ..., paused_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., call_failures: _Optional[_Union[BotNoticeCallFailures, _Mapping]] = ...) -> None: ...
+
+class BotNoticeCallFailures(_message.Message):
+    __slots__ = ("failed_calls", "since", "first_handler", "recovered_at", "latest_error")
+    FAILED_CALLS_FIELD_NUMBER: _ClassVar[int]
+    SINCE_FIELD_NUMBER: _ClassVar[int]
+    FIRST_HANDLER_FIELD_NUMBER: _ClassVar[int]
+    RECOVERED_AT_FIELD_NUMBER: _ClassVar[int]
+    LATEST_ERROR_FIELD_NUMBER: _ClassVar[int]
+    failed_calls: int
+    since: _timestamp_pb2.Timestamp
+    first_handler: str
+    recovered_at: _timestamp_pb2.Timestamp
+    latest_error: str
+    def __init__(self, failed_calls: _Optional[int] = ..., since: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., first_handler: _Optional[str] = ..., recovered_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., latest_error: _Optional[str] = ...) -> None: ...
 
 class BotNoticeRefusals(_message.Message):
     __slots__ = ("refused_orders", "since", "latest_code", "latest_exchange_code", "latest_symbol_id", "latest_symbol", "latest_at")
@@ -523,7 +597,7 @@ class MarkAllNotificationsReadResponse(_message.Message):
     def __init__(self, changed: _Optional[int] = ...) -> None: ...
 
 class AutoWithdrawNotice(_message.Message):
-    __slots__ = ("account_id", "subaccount_id", "broker", "rule_id", "rule_version", "run_id", "asset_id", "amount_e18", "destination_chain_id", "destination_address", "tx_hash", "funds_location", "reason", "occurred_at")
+    __slots__ = ("account_id", "subaccount_id", "broker", "rule_id", "rule_version", "run_id", "asset_id", "amount_e18", "destination_chain_id", "destination_address", "tx_hash", "funds_location", "reason", "occurred_at", "rule_name")
     ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     BROKER_FIELD_NUMBER: _ClassVar[int]
@@ -538,6 +612,7 @@ class AutoWithdrawNotice(_message.Message):
     FUNDS_LOCATION_FIELD_NUMBER: _ClassVar[int]
     REASON_FIELD_NUMBER: _ClassVar[int]
     OCCURRED_AT_FIELD_NUMBER: _ClassVar[int]
+    RULE_NAME_FIELD_NUMBER: _ClassVar[int]
     account_id: int
     subaccount_id: int
     broker: str
@@ -549,10 +624,11 @@ class AutoWithdrawNotice(_message.Message):
     destination_chain_id: int
     destination_address: str
     tx_hash: str
-    funds_location: AutoWithdrawFundsLocation
+    funds_location: _auto_withdraw_funds_location_pb2.AutoWithdrawFundsLocation
     reason: str
     occurred_at: _timestamp_pb2.Timestamp
-    def __init__(self, account_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., broker: _Optional[str] = ..., rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., run_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., tx_hash: _Optional[str] = ..., funds_location: _Optional[_Union[AutoWithdrawFundsLocation, str]] = ..., reason: _Optional[str] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    rule_name: str
+    def __init__(self, account_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., broker: _Optional[str] = ..., rule_id: _Optional[int] = ..., rule_version: _Optional[int] = ..., run_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., destination_chain_id: _Optional[int] = ..., destination_address: _Optional[str] = ..., tx_hash: _Optional[str] = ..., funds_location: _Optional[_Union[_auto_withdraw_funds_location_pb2.AutoWithdrawFundsLocation, str]] = ..., reason: _Optional[str] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., rule_name: _Optional[str] = ...) -> None: ...
 
 class TelegramLinkNotice(_message.Message):
     __slots__ = ("linked_at", "telegram_user_id", "telegram_username", "telegram_display_name", "source_ip", "user_agent")

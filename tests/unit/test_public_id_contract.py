@@ -153,7 +153,7 @@ def test_is_public_id_says_whether_parse_takes_it() -> None:
         ("account", "GirjJWxGoSZ", "acc_GirjJWxGoSZ"),  # a bare base58 string gains its prefix
         ("account", "acc_GirjJWxGoSZ", "acc_GirjJWxGoSZ"),
         ("account", "not an id", "not an id"),  # kept as it is
-        ("account", "acc_1", "acc_1"),
+        ("account", "acc_1", ""),  # a base58 zero names no account
         ("transfer", "77001", "xfr_Ptc"),
         ("transfer", "xfr_Ptc", "xfr_Ptc"),
         ("transfer", "007", "007"),

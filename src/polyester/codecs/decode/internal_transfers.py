@@ -35,13 +35,14 @@ def _internal_transfer_status_label(value: int) -> str:
 def internal_transfer_from_proto(
     msg: internal_transfer_pb2.CreateInternalTransferResponse,
 ) -> InternalTransferResult:
-    if not msg.request_id.strip() or not msg.transfer_id.strip():
+    transfer_id = id_text(msg, "transfer_id")
+    if not msg.request_id.strip() or not transfer_id.strip():
         raise PolyesterResponseContractError(
             "CreateInternalTransfer", "missing request_id or transfer_id"
         )
     return InternalTransferResult(
         request_id=msg.request_id,
-        transfer_id=id_text(msg, "transfer_id"),
+        transfer_id=transfer_id,
         asset_id=int(msg.asset_id),
         asset_code=msg.asset_code,
         quantity=AssetAmount.from_scaled(
@@ -96,7 +97,10 @@ def _batch_leg_from_proto(
         raise PolyesterResponseContractError(
             operation, f"leg {msg.leg_index} has no known status ({int(msg.status)})"
         )
-    if status in ("processing", "credited") and not msg.transfer_id:
+    # Checked as shown: "0" names no transfer, as "" does. An unmoved leg of
+    # a refused batch may name none.
+    transfer_id = id_text(msg, "transfer_id")
+    if status in ("processing", "credited") and not transfer_id:
         raise PolyesterResponseContractError(
             operation, f"{status} leg {msg.leg_index} is missing transfer_id"
         )
@@ -114,7 +118,7 @@ def _batch_leg_from_proto(
     return InternalTransferBatchLegResult(
         leg_index=int(msg.leg_index),
         status=status,
-        transfer_id=id_text(msg, "transfer_id"),
+        transfer_id=transfer_id,
         flow_id=msg.flow_id,
         credited_at_ts_ns=int(msg.credited_at_ts_ns) or None,
         asset_id=asset_id,

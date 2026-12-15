@@ -50,7 +50,9 @@ def test_every_lending_code_has_its_published_number() -> None:
 
 @pytest.mark.parametrize(("name", "number"), LENDING.items())
 def test_a_lending_row_keeps_its_code(name: str, number: int) -> None:
-    row = ledger_read_pb2.TransferRow(asset_id=2, transfer_code=number, is_debit=True)  # type: ignore[arg-type]
+    row = ledger_read_pb2.TransferRow(  # type: ignore[arg-type]
+        asset_id=2, transfer_code=number, is_debit=True, transfer_id="77001"
+    )
     assert ledger_transfer_from_proto(row).transfer_type == number
 
 
@@ -58,13 +60,23 @@ def test_a_lending_row_keeps_its_code(name: str, number: int) -> None:
 @pytest.mark.parametrize("spelling", [str.upper, str.lower], ids=["upper", "lower"])
 def test_a_lending_code_name_reads_as_its_number(name: str, number: int, spelling) -> None:
     # REST spells it in lower case (lending_supply), ConnectRPC JSON in upper case.
-    assert decode_ledger_transfer({"transferCode": spelling(name)}).transfer_type == number
+    assert (
+        decode_ledger_transfer(
+            {"transferCode": spelling(name), "transferId": "xfr_Ptc"}
+        ).transfer_type
+        == number
+    )
 
 
 def test_an_unknown_code_is_kept_as_its_number() -> None:
-    row = ledger_read_pb2.TransferRow(asset_id=2, transfer_code=1999)  # type: ignore[arg-type]
+    row = ledger_read_pb2.TransferRow(  # type: ignore[arg-type]
+        asset_id=2, transfer_code=1999, transfer_id="77001"
+    )
     assert ledger_transfer_from_proto(row).transfer_type == 1999
-    assert decode_ledger_transfer({"transferCode": 1999}).transfer_type == 1999
+    assert (
+        decode_ledger_transfer({"transferCode": 1999, "transferId": "xfr_Ptc"}).transfer_type
+        == 1999
+    )
 
 
 @pytest.mark.parametrize("number", sorted(LENDING.values()))

@@ -788,10 +788,8 @@ class LifecycleFlowStepActivity(msgspec.Struct, kw_only=True, omit_defaults=True
     18-decimal ledger scale in units of its step's ``unified_asset_id``; it
     may be net of a fee, and is None when the server sends none.
     ``ledger_transfer_id`` is the ledger transfer of a ledger settlement, as
-    ``transfers.list`` and :attr:`LedgerTransfer.transfer_id` name it (an
-    unsigned 128-bit integer as decimal text; ``format_transfer_ref`` in
-    ``polyester.codecs.scalars`` spells it as statement files do); empty for
-    other activities.
+    ``transfers.list`` and :attr:`LedgerTransfer.transfer_id` name it, its
+    public ID (``xfr_`` and base58); empty for other activities.
     """
 
     sequence: int = 0

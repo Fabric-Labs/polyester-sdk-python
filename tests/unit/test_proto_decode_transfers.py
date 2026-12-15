@@ -12,6 +12,7 @@ def test_transfer_row_maps_external_side_chain_id() -> None:
         account_code=1,
         ts_us=999,
         flow_id="flow-abc",
+        transfer_id="77001",
         source=ledger_read_pb2.TransferSide(
             kind=ledger_read_pb2.FUNDING_ACCOUNT,
             account_id=11,

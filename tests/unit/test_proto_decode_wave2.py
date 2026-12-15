@@ -39,6 +39,7 @@ def test_ledger_transfer_from_proto() -> None:
         ts_us=999,
         is_debit=True,
         flow_id="flow-abc",
+        transfer_id="77001",
     )
     transfer = ledger_transfer_from_proto(msg)
     assert transfer.amount == "1000"

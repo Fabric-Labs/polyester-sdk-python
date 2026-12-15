@@ -847,8 +847,11 @@ def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
     ``ledger_transfer_from_proto`` decodes the binary row. The REST view
     names the asset by symbol (``asset``), which carries no asset ID, so
     ``asset_id`` is read only from ``assetId``. Earlier names (``txId``,
-    ``accountCode``, a U128 ``amount``) are read too."""
+    ``accountCode``, a U128 ``amount``) are read too. A row without its
+    ``transferId`` (``"0"`` included) is refused, as the binary row is."""
     link_id = _field(data, "linkId", "link_id")
+    transfer_id = _transfer_id(_field(data, "transferId", "transfer_id", default=""))
+    require_id("TransferRow", "transfer_id", transfer_id)
     return LedgerTransfer(
         asset_id=int(_field(data, "assetId", "asset_id", default=0) or 0),
         amount=_ledger_e18(_field(data, "amount", "amountE18", "amount_e18")) or "0",
@@ -860,7 +863,7 @@ def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
         is_debit=bool(_field(data, "isDebit", "is_debit", default=False)),
         source=_decode_transfer_side(_field(data, "source")),
         destination=_decode_transfer_side(_field(data, "destination")),
-        transfer_id=_transfer_id(_field(data, "transferId", "transfer_id", default="")),
+        transfer_id=transfer_id,
         balance_after=_ledger_e18(
             _field(data, "balanceAfter", "balanceAfterE18", "balance_after_e18")
         ),

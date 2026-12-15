@@ -289,9 +289,10 @@ def batch_cancel_triggers_to_proto(
 ) -> triggers_pb2.BatchCancelTriggersRequest:
     """Encode a batch trigger cancel.
 
-    ``trigger_ids`` takes 1 to 50 distinct non-zero trigger IDs (base58 or
-    decimal), sent in the order given. ``request_id`` is the request's
-    idempotency key; left out or empty, one is generated.
+    ``trigger_ids`` takes 1 to 50 distinct non-zero trigger IDs, each its
+    public ID (``trg_`` and base58) or an ``int``, sent in the order given.
+    ``request_id`` is the request's idempotency key; left out or empty, one
+    is generated.
     """
     if isinstance(trigger_ids, (str, bytes)):
         raise PolyesterValidationError("trigger_ids must be a list of trigger IDs")

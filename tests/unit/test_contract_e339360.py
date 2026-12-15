@@ -422,7 +422,9 @@ def test_new_withdraw_codes_keep_their_names(name: str) -> None:
 def test_withdraw_failed_transfer_code() -> None:
     assert catalog_pb2.TransferCode.Value("WITHDRAW_FAILED") == 1075
     for spelling in ("withdraw_failed", "WITHDRAW_FAILED", 1075):
-        transfer = decode_ledger_transfer({"transferCode": spelling, "isDebit": True})
+        transfer = decode_ledger_transfer(
+            {"transferCode": spelling, "isDebit": True, "transferId": "xfr_Ptc"}
+        )
         assert transfer.transfer_type == 1075
         assert transfer.is_debit is True
 

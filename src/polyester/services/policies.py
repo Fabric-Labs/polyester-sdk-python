@@ -95,7 +95,10 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
 
         def decode(msg: ListSubaccountPoliciesResponse) -> SubaccountPoliciesList:
             return SubaccountPoliciesList(
-                policies=[subaccount_policy_from_proto(item, catalogs) for item in msg.policies]
+                policies=[
+                    subaccount_policy_from_proto(item, catalogs, "ListSubaccountPolicies")
+                    for item in msg.policies
+                ]
             )
 
         return await unary_auth_decoded(
@@ -166,7 +169,10 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
 
         def decode(msg: ListApiPoliciesResponse) -> ApiPoliciesList:
             return ApiPoliciesList(
-                policies=[api_policy_from_proto(item, catalogs) for item in msg.policies]
+                policies=[
+                    api_policy_from_proto(item, catalogs, "ListApiPolicies")
+                    for item in msg.policies
+                ]
             )
 
         return await unary_auth_decoded(

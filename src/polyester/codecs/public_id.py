@@ -86,9 +86,7 @@ def format_public_id(kind: str, value: int) -> str:
     prefix = _prefix(kind)
     value = exact_index(value)  # type: ignore[assignment]
     if isinstance(value, bool) or not isinstance(value, int):
-        raise PolyesterValidationError(
-            f"{kind} ID must be an integer, not {type(value).__name__}"
-        )
+        raise PolyesterValidationError(f"{kind} ID must be an integer, not {type(value).__name__}")
     top = _UINT128_MAX if kind in WIDE_KINDS else _UINT64_MAX
     if not 0 < value <= top:
         raise PolyesterValidationError(f"{kind} ID must be between 1 and {top}, not {value}")
@@ -156,7 +154,8 @@ def field_kind(message: Message | type[Message] | Descriptor, field: str) -> str
 
 def render_id(kind: str, value: int | str) -> str:
     """``value``, one ID of ``kind`` as the wire carries it, as text: the
-    public ID of a number, "" for 0 or "" (the contract's "none"). A string
+    public ID of a number, "" for one that names none (0, "", "0", or a
+    base58 zero such as ``acc_1``: the contract's "none"). A string
     of a kind with a prefix is the decimal of a 128-bit ID or a base58 ID,
     bare or prefixed; a string that is neither, and every string of a kind
     the server sends as finished text, is kept as it is."""
@@ -180,7 +179,7 @@ def render_id(kind: str, value: int | str) -> str:
         number = call(pure._parse_id, f"{prefix}_{digits}", "id", prefix)
     except PolyesterValidationError:
         return value
-    return f"{prefix}_{digits}" if number else value
+    return f"{prefix}_{digits}" if number else ""
 
 
 def id_text(msg: Message, field: str) -> str:

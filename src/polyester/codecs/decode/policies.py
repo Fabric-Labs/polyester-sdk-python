@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from polyester.catalogs import CatalogManager
+from polyester.codecs.decode.common import required_id_text
 from polyester.codecs.proto_helpers import optional_timestamp, proto_enum_name
 from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
@@ -52,9 +53,12 @@ def _lineage(msg) -> dict:
 def subaccount_policy_from_proto(
     msg: policies_pb2.SubaccountPolicyView,
     catalogs: CatalogManager | None = None,
+    operation: str = "SubaccountPolicyView",
 ) -> SubaccountPolicy:
+    """A sub-account policy, read, listed or published; one without its
+    ``id`` is refused, naming ``operation``."""
     return SubaccountPolicy(
-        id=id_text(msg, "id"),
+        id=required_id_text(operation, msg, "id"),
         name=msg.name,
         description=msg.description,
         spot_markets=[_spot_market_from_proto(item, catalogs) for item in msg.spot_markets],
@@ -77,9 +81,12 @@ def subaccount_policy_from_proto(
 def api_policy_from_proto(
     msg: policies_pb2.ApiPolicyView,
     catalogs: CatalogManager | None = None,
+    operation: str = "ApiPolicyView",
 ) -> ApiPolicy:
+    """An API policy, read, listed or published; one without its ``id`` is
+    refused, naming ``operation``."""
     return ApiPolicy(
-        id=id_text(msg, "id"),
+        id=required_id_text(operation, msg, "id"),
         name=msg.name,
         description=msg.description,
         spot_markets=[_spot_market_from_proto(item, catalogs) for item in msg.spot_markets],

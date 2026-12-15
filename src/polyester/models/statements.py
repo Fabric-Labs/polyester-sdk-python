@@ -29,9 +29,11 @@ STATEMENT_EXPORT_TYPE_LEDGER = "ledger"
 STATEMENT_EXPORT_TYPE_BALANCES = "balances"
 
 # Statement export formats: the file an export produces. A CSV file of any
-# type (the default), or an account statement as one PDF file.
+# type (the default), an XLSX workbook of any type (one worksheet with the CSV
+# file's fields, each stored as text), or an account statement as one PDF file.
 STATEMENT_EXPORT_FORMAT_CSV = "csv"
 STATEMENT_EXPORT_FORMAT_PDF = "pdf"
+STATEMENT_EXPORT_FORMAT_XLSX = "xlsx"
 
 # The statement columns every row carries, by header name. Later releases may
 # append columns: read them by name, never by position.
@@ -449,7 +451,8 @@ def _statement_time(value: str, line: int, kind: str) -> datetime:
 
 class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     """A whole-period account statement, ledger or balances file produced in
-    the background as one CSV file (``StatementExportService``).
+    the background as one CSV or XLSX file, or an account statement as one
+    PDF file (``StatementExportService``).
 
     ``type`` is the kind of file, as requested:
     ``STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT`` (``"account_statement"``,
@@ -466,7 +469,8 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``"ready"`` (downloadable until ``expires_at``), ``"failed"``
     (``failure_reason`` says why: ``"too_large"``, the period holds more than
     4,000,000 ledger movements of the account, counting every asset's even
-    when the export keeps one, so split the period; or ``"unavailable"``,
+    when the export keeps one, so split the period, or its XLSX file would
+    hold more than 1,048,575 data rows; or ``"unavailable"``,
     create a new export), ``"expired"`` (the file was deleted; create a new
     export) or ``"canceled"`` (stopped by ``statements.cancel_export``; any
     partial file was deleted). The last four are final. A balances export
@@ -481,9 +485,11 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     ``reporting_currency`` is the currency the file values every row in
     (``"USD"``), or "" for none. ``format`` is ``STATEMENT_EXPORT_FORMAT_CSV``
-    (``"csv"``) or ``STATEMENT_EXPORT_FORMAT_PDF`` (``"pdf"``, an account
-    statement only), "" when the server names none (a CSV file), and
-    ``"UNKNOWN(n)"`` for a format this SDK does not know.
+    (``"csv"``), ``STATEMENT_EXPORT_FORMAT_XLSX`` (``"xlsx"``, one worksheet
+    with the CSV file's fields in the same order, each stored as text, of at
+    most 1,048,575 data rows) or ``STATEMENT_EXPORT_FORMAT_PDF`` (``"pdf"``,
+    an account statement only), "" when the server names none (a CSV file),
+    and ``"UNKNOWN(n)"`` for a format this SDK does not know.
 
     ``export_id`` and ``subaccount_id`` are public IDs; ``subaccount_id`` is
     "" for a root account. ``asset_id`` is 0 for every asset. The file covers
@@ -493,8 +499,10 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     ready.
 
     The file itself is downloaded over REST, with an authenticated
-    ``GET /v1/statements/exports/{export_id}/file`` (``text/csv``, with
-    ``Range`` and ``If-Range`` support), or without credentials from the
+    ``GET /v1/statements/exports/{export_id}/file`` (``text/csv``,
+    ``application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`` for
+    XLSX or ``application/pdf``, with ``Range`` and ``If-Range`` support), or
+    without credentials from the
     short-lived URL ``statements.get_export_download_url`` returns. This SDK
     does not wrap the download; :func:`parse_statement_csv` reads an account
     statement, :func:`parse_ledger_csv` a ledger and
@@ -549,7 +557,8 @@ class StatementExportDownloadUrl(msgspec.Struct, kw_only=True):
     60 seconds after it was signed; request a new one after it.
     ``filename`` is the name the download saves the file as, by the export's
     type: ``account-statement-<export_id>.csv``, ``ledger-<export_id>.csv`` or
-    ``balances-<export_id>.csv``.
+    ``balances-<export_id>.csv``. An XLSX export's names end in ``.xlsx``, and
+    a PDF is ``account-statement-<export_id>.pdf``.
     """
 
     url: Secret[str]
@@ -566,8 +575,8 @@ class StatementHistory(msgspec.Struct, kw_only=True, omit_defaults=True):
     next microsecond when the server's instant has sub-microsecond digits;
     ``None`` while no balance history is available yet (such an export is
     then accepted and waits for it, and also when no ``datetime`` represents
-    the instant). ``"account_statement"`` and ``"ledger"`` CSV exports may
-    start earlier. It is the value at the time of the read: the create
+    the instant). ``"account_statement"`` and ``"ledger"`` CSV or XLSX
+    exports may start earlier. It is the value at the time of the read: the create
     checks the period again, so an export may still be refused with
     :class:`~polyester.errors.PolyesterStatementHistoryUnavailableError`, or
     end ``"failed"`` with ``failure_reason`` ``"history_unavailable"``, if

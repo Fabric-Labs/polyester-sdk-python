@@ -7,7 +7,7 @@ from typing import NamedTuple
 from google.protobuf.message import Message
 
 from polyester.codecs.decode.balances import u128_from_proto
-from polyester.codecs.decode.common import require_id
+from polyester.codecs.decode.common import require_id, required_id_text
 from polyester.codecs.decode.invariants import (
     paired_ts_ns,
     qty_scaled_from_response,
@@ -323,7 +323,13 @@ def _order_origin_from_proto(msg: ProtoOrderOrigin) -> OrderOrigin | None:
     return None if origin == OrderOrigin() else origin
 
 
-def order_transfer_from_proto(msg: ProtoOrderTransfer) -> OrderTransfer:
+def order_transfer_from_proto(
+    msg: ProtoOrderTransfer, operation: str = "OrderTransfer"
+) -> OrderTransfer:
+    """A transfer leg of an order's or a trade's settlement. A leg exists only
+    once its ledger transfer does: one without its ``tx_id`` (the ledger
+    ``transfer_id``; ``"0"`` included) is refused, naming ``operation``."""
+    tx_id = required_id_text(operation, msg, "tx_id")
     return OrderTransfer(
         match_id=str(msg.match_id) if msg.match_id else "",
         symbol_id=int(msg.symbol_id),
@@ -337,7 +343,7 @@ def order_transfer_from_proto(msg: ProtoOrderTransfer) -> OrderTransfer:
             context="OrderTransfer",
             empty_when_zero=True,
         ),
-        tx_id=id_text(msg, "tx_id"),
+        tx_id=tx_id,
     )
 
 
@@ -584,7 +590,10 @@ def user_trades_list_from_proto(
         require_trade_ids("GetUserTrades", item)
     return UserTradesList(
         trades=[scaled_user_trade_from_proto(item, scales, symbols) for item in msg.trades],
-        transfers=[order_transfer_from_proto(item) for item in getattr(msg, "transfers", [])],
+        transfers=[
+            order_transfer_from_proto(item, "GetUserTrades")
+            for item in getattr(msg, "transfers", [])
+        ],
         next_page_token=msg.next_page_token,
     )
 
@@ -602,7 +611,9 @@ def get_order_from_proto(
         require_trade_ids("GetOrder", item)
     order = scaled_order_from_proto(msg.order, scales, symbols) if msg.HasField("order") else None
     trades = [scaled_user_trade_from_proto(item, scales, symbols) for item in msg.trades]
-    transfers = [order_transfer_from_proto(item) for item in getattr(msg, "transfers", [])]
+    transfers = [
+        order_transfer_from_proto(item, "GetOrder") for item in getattr(msg, "transfers", [])
+    ]
     next_page_token = getattr(msg, "next_page_token", "") or ""
     return GetOrderResult(
         order=order,

@@ -9,8 +9,10 @@ class RequestErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     CODE_UNSPECIFIED: _ClassVar[RequestErrorCode]
     REQUEST_TOO_LARGE: _ClassVar[RequestErrorCode]
+    SDK_VERSION_UNSUPPORTED: _ClassVar[RequestErrorCode]
 CODE_UNSPECIFIED: RequestErrorCode
 REQUEST_TOO_LARGE: RequestErrorCode
+SDK_VERSION_UNSUPPORTED: RequestErrorCode
 
 class RequestErrorDetail(_message.Message):
     __slots__ = ("code", "limit_bytes")

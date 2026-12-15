@@ -75,14 +75,26 @@ class GetVersionRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class GetVersionResponse(_message.Message):
-    __slots__ = ("version", "commit", "environment")
+    __slots__ = ("version", "commit", "environment", "sdks")
     VERSION_FIELD_NUMBER: _ClassVar[int]
     COMMIT_FIELD_NUMBER: _ClassVar[int]
     ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
+    SDKS_FIELD_NUMBER: _ClassVar[int]
     version: str
     commit: str
     environment: str
-    def __init__(self, version: _Optional[str] = ..., commit: _Optional[str] = ..., environment: _Optional[str] = ...) -> None: ...
+    sdks: _containers.RepeatedCompositeFieldContainer[SDKVersion]
+    def __init__(self, version: _Optional[str] = ..., commit: _Optional[str] = ..., environment: _Optional[str] = ..., sdks: _Optional[_Iterable[_Union[SDKVersion, _Mapping]]] = ...) -> None: ...
+
+class SDKVersion(_message.Message):
+    __slots__ = ("language", "minimum", "latest")
+    LANGUAGE_FIELD_NUMBER: _ClassVar[int]
+    MINIMUM_FIELD_NUMBER: _ClassVar[int]
+    LATEST_FIELD_NUMBER: _ClassVar[int]
+    language: str
+    minimum: str
+    latest: str
+    def __init__(self, language: _Optional[str] = ..., minimum: _Optional[str] = ..., latest: _Optional[str] = ...) -> None: ...
 
 class GetTimeRequest(_message.Message):
     __slots__ = ()

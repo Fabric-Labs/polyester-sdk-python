@@ -29,14 +29,22 @@ from polyester.codecs.decode.private_orders import (
 )
 from polyester.codecs.decode.transfers import transfers_list_from_proto
 from polyester.codecs.realtime_decode import (
+    decode_account_identity_bytes,
+    decode_api_key_bytes,
+    decode_flow_detail_bytes,
+    decode_flow_summary_bytes,
     decode_ledger_transfer_batch_bytes,
     decode_ledger_transfer_bytes,
+    decode_subaccount_bytes,
     decode_trigger_bytes,
+    decode_trigger_event_batch_bytes,
     decode_trigger_event_bytes,
+    decode_user_trade_batch_bytes,
     decode_user_trade_bytes,
 )
 from polyester.errors import PolyesterRealtimeError, PolyesterResponseContractError
-from polyester.gen.auth.v1 import policies_pb2
+from polyester.gen.auth.v1 import api_keys_pb2, policies_pb2, profile_pb2, subaccounts_pb2
+from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.orders.v1 import orders_read_pb2
 from polyester.gen.privatews.v1 import private_ws_pb2
@@ -180,3 +188,50 @@ def test_a_command_outcome_may_name_no_order() -> None:
         private_ws_pb2.Unit(events=[{"outcome": {"client_order_id": "c-1"}}])
     )
     assert unit.events[0].order_id == ""  # type: ignore[union-attr]
+
+
+# --- Sweep: every other realtime payload that bypasses its list's check ------
+
+_REALTIME_SWEEP: dict[str, Callable[[], object]] = {
+    "api key": lambda: decode_api_key_bytes(api_keys_pb2.ApiKey(label="k").SerializeToString()),
+    "sub-account": lambda: decode_subaccount_bytes(
+        subaccounts_pb2.Subaccount(label="s").SerializeToString()
+    ),
+    "flow summary": lambda: decode_flow_summary_bytes(
+        lifecycle_read_pb2.FlowSummaryView(smart_account_address="0xabc").SerializeToString()
+    ),
+    "flow detail": lambda: decode_flow_detail_bytes(
+        lifecycle_read_pb2.FlowDetailView(
+            summary=lifecycle_read_pb2.FlowSummaryView(smart_account_address="0xabc")
+        ).SerializeToString()
+    ),
+    "account identity": lambda: decode_account_identity_bytes(
+        profile_pb2.AccountIdentity(username="u").SerializeToString()
+    ),
+}
+
+
+@pytest.mark.parametrize("name", _REALTIME_SWEEP)
+def test_another_realtime_payload_without_its_id_is_refused(name: str) -> None:
+    with pytest.raises(PolyesterResponseContractError):
+        _REALTIME_SWEEP[name]()
+
+
+def test_a_realtime_trade_or_trigger_event_batch_keeps_a_member_without_its_id_as_an_error() -> (
+    None
+):
+    trades = orders_read_pb2.UserTradeBatch(
+        events=[
+            orders_read_pb2.UserTrade(match_id=1, symbol_id=1),
+            orders_read_pb2.UserTrade(match_id=2, order_id=3, symbol_id=1),
+        ]
+    ).SerializeToString()
+    first, second = decode_user_trade_batch_bytes(trades)
+    assert isinstance(first, PolyesterRealtimeError)
+    assert not isinstance(second, PolyesterRealtimeError)
+    events = triggers_pb2.TriggerEventBatch(
+        events=[triggers_pb2.TriggerEvent(symbol_id=1), triggers_pb2.TriggerEvent(trigger_id=5)]
+    ).SerializeToString()
+    first, second = decode_trigger_event_batch_bytes(events)
+    assert isinstance(first, PolyesterRealtimeError)
+    assert not isinstance(second, PolyesterRealtimeError)

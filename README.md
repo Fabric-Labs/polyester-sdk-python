@@ -615,7 +615,11 @@ single create, `BatchCreateResultItem.existing_order_id` on a batch create
 item and `BatchReplaceAdmissionItem.existing_order_id` on a batch replace item
 whose new client order ID is held (empty otherwise).
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
-`-`. The prefix `trg:` (lower case, exactly) is reserved for the orders a
+`-`. The SDK sends one exactly as given, never trimmed, so one with
+surrounding whitespace breaks the rule and is refused before sending, as the
+API refuses it (a `batch_create` item's is sent for the API to refuse that
+item alone). `None` or `""` sends no client order ID; a whitespace-only one is
+refused with `PolyesterValidationError`, never sent as none. The prefix `trg:` (lower case, exactly) is reserved for the orders a
 trigger places (`trg:<n>:<child_seq>`, an opaque name): `create` and
 `preview` refuse a client order ID that starts with it with
 `PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, the code

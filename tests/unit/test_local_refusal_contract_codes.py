@@ -284,11 +284,12 @@ ROWS: dict[str, Row] = {
         [("new_client_order_id", "string.max_len")],
         False,
     ),
-    "modify new_client_order_id blank": (
-        # Sent as given, a blank ID breaks request validation's pattern.
-        _modify(new_client_order_id=" "),
+    "modify new_client_order_id padded": (
+        # Sent as given, never trimmed, a padded ID breaks request validation's
+        # pattern. A blank one is refused before it, with no code.
+        _modify(new_client_order_id=" cid-2"),
         "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
-        "new_client_order_id must be 1 to 36 characters",
+        "new_client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
         [("new_client_order_id", "string.pattern")],
         False,
     ),

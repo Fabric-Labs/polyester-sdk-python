@@ -618,12 +618,12 @@ def batch_replace_item_to_proto(
     )
     if risk is not None:
         proto.new_attached_risk.CopyFrom(risk)
-    # A modify's rule: None or "" keeps the ID; any other non-string is refused.
+    # A modify's rule: None or "" keeps the ID; a blank one or any other
+    # non-string is refused, and an ID is sent as given.
     new_client_order_id = call(
         pure._optional_client_id,
         item.get("new_client_order_id"),
         "new_client_order_id",
-        trim=False,
         path=f"{field_prefix}new_client_order_id",
     )
     if new_client_order_id is not None:
@@ -939,8 +939,8 @@ def _replace_target(item: BatchReplaceItem | dict[str, Any]) -> tuple[int, str] 
     value = getattr(key, "value", None)
     kind = getattr(key, "_polyester_kind", None)
     if kind == "client_order_id" and isinstance(value, str):
-        # Sent trimmed, as a key's client order ID is.
-        return (0, value.strip())
+        # Compared exactly, as a key's client order ID is sent.
+        return (0, value)
     if kind != "order_id" or isinstance(value, bool):
         return None
     if isinstance(value, int):

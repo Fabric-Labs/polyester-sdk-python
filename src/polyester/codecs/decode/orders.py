@@ -918,6 +918,13 @@ def _batch_replace_phase(value: object) -> str:
     return ""
 
 
+def _require_replacement(operation: str, item) -> None:
+    """An admitted or working batch replace item whose order was replaced
+    names its replacement; an amended one keeps its order and names none."""
+    if item.action_taken == orders_pb2.REPLACED:
+        require_id(operation, "replacement_order_id", item.replacement_order_id)
+
+
 def batch_replace_from_proto(
     msg: orders_pb2.BatchReplaceOrdersResponse,
 ) -> BatchReplaceOrdersResult:
@@ -933,6 +940,7 @@ def batch_replace_from_proto(
     for item in msg.results:
         item_status = _batch_replace_item_admission_status(item.status)
         if item_status == "admitted":
+            _require_replacement("BatchReplaceOrders", item)
             decoded_accepted += 1
         elif item_status == "rejected":
             decoded_rejected += 1
@@ -1006,6 +1014,8 @@ def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
             raise PolyesterResponseContractError(
                 "GetBatchReplaceStatus", f"unknown batch replace phase: {item.phase}"
             )
+        if phase in ("admitted", "working"):
+            _require_replacement("GetBatchReplaceStatus", item)
         items.append(
             BatchReplaceStatusItem(
                 item_index=int(item.item_index),
@@ -1165,6 +1175,9 @@ def batch_cancel_from_proto(msg: orders_pb2.BatchCancelOrdersResponse) -> BatchC
     for item in msg.results:
         status = _batch_cancel_item_status(item.status)
         if status == "accepted":
+            # An accepted cancel names the order it canceled; a refused one
+            # may name none.
+            require_id("BatchCancelOrders", "order_id", item.order_id)
             decoded_accepted += 1
         elif status == "rejected":
             decoded_rejected += 1

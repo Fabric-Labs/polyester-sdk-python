@@ -105,6 +105,9 @@ def decode_balance_update_bytes(payload: bytes) -> ledger_read_pb2.BalanceUpdate
     """A balance stream publication as the generated message, as published:
     field presence and unknown fields are kept, nothing is converted."""
     message: ledger_read_pb2.BalanceUpdate = _parse_proto(payload, ledger_read_pb2.BalanceUpdate)
+    # Each transfer row names its transfer, as a transfer read requires.
+    for row in message.transfers:
+        required_id_text("BalanceUpdate", row, "transfer_id", "transfers.transfer_id")
     return message
 
 

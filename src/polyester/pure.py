@@ -231,10 +231,24 @@ def polyester(
         raise
       raise _verr(str(exc), code, path, rule) from None
 
+  # A finite negative Decimal, or a string that, trimmed, is "-" and a decimal.
+  def _negative(value):
+    text = isinstance(value, str) and value.strip() or ""
+    if text[:1] == "-" and _STRICT_DECIMAL.match(text[1:]):
+      return True
+    return isinstance(value, _Decimal) and value.is_finite() and value < 0
+
+  # An order's amount, value, as fn(*args) gives it, at path: one not positive,
+  # a negative decimal too, is code with the field's positive rule.
+  def _order_size(code, path, field, value, fn, *args):
+    if _negative(value):
+      raise _verr(f"{field} must be positive", code, path, "positive")
+    return _when(code, path, "positive", fn, *args)
+
   # An order's price or quantity, field, at path: off the pair's grid is grid,
   # not positive is code.
-  def _order_amount(grid, code, path, field, fn, *args):
-    return _when(code, path, "positive", _grid, grid, path, fn, *args)
+  def _order_amount(grid, code, path, field, value, fn, *args):
+    return _order_size(code, path, field, value, _grid, grid, path, fn, *args)
 
   # A refusal of a label: one that is a string naming nothing carries code; a
   # value of another type carries none.
@@ -1074,7 +1088,7 @@ def polyester(
       path = "order.base_qty_scaled"
       intent["baseQtyScaled"] = str(
         _order_amount(
-          _QTY_STEP_SIZE, _BAD_QTY, path, "qty", _sv, s, _resolve_qty_scaled, qty, scale, "qty", symbol, symbol_id
+          _QTY_STEP_SIZE, _BAD_QTY, path, "qty", qty, _sv, s, _resolve_qty_scaled, qty, scale, "qty", symbol, symbol_id
         )
       )
     elif sizes:
@@ -1083,14 +1097,16 @@ def polyester(
         raise _err(
           f"quote quantity scale is required for {field}; await client.wait_for_catalogs() or pass quote_quantity_scale"
         )
-      scaled = _when(
+      amount = debit if debit is not None else proceeds
+      scaled = _order_size(
         _BAD_QTY,
         f"order.{field}_scaled",
-        "positive",
+        field,
+        amount,
         _sv,
         s,
         _resolve_quote_qty_scaled,
-        debit if debit is not None else proceeds,
+        amount,
         quote_quantity_scale,
         field,
         symbol,
@@ -1157,7 +1173,7 @@ def polyester(
       execution = {"gtd": "limit_gtd", "ioc": "limit_ioc", "fok": "limit_fok"}.get(tif, "limit_gtc")
       path = f"order.{execution}.price_ticks"
       price_ticks = _order_amount(
-        _PRICE_TICK_SIZE, _BAD_PRICE, path, "price", _resolve_price_ticks, price, "price", symbol, not s
+        _PRICE_TICK_SIZE, _BAD_PRICE, path, "price", price, _resolve_price_ticks, price, "price", symbol, not s
       )
     tif = tif or "gtc"
     expires_at = request.get("expires_at")
@@ -1186,9 +1202,7 @@ def polyester(
         raise _err("post_only is only valid for limit GTC or GTD orders", _POST_ONLY_LIMIT_ONLY)
       market = {}
       if ref is not None:
-        t = isinstance(ref, str) and ref.strip() or ""
-        neg = t[:1] == "-" and _STRICT_DECIMAL.match(t[1:]) or isinstance(ref, _Decimal) and ref.is_finite() and ref < 0
-        ticks = 0 if neg else _resolve_price_ticks(ref, name, symbol)
+        ticks = 0 if _negative(ref) else _resolve_price_ticks(ref, name, symbol)
         if ticks < 1:
           raise _err(f"{name} must be positive", _BAD_PRICE)
         market["clientRefPriceTicks"] = str(ticks)

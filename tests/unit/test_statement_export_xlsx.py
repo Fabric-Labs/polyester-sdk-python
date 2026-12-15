@@ -14,8 +14,7 @@ from typing import Any
 
 import pytest
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.gen.ledger.read.v1 import statement_export_pb2 as export_pb2
 from tests.hardening_support import (
     HttpScript,
@@ -126,8 +125,9 @@ async def test_every_read_of_an_xlsx_export_names_its_format() -> None:
     server = _Server(_xlsx_export(export_pb2.BALANCES))
     client, http = await _client(server)
     try:
-        got = await client.statements.get_export(export_id=format_id(5))
-        canceled = await client.statements.cancel_export(export_id=format_id(5))
+        export_id = format_public_id("statement_export", 5)
+        got = await client.statements.get_export(export_id=export_id)
+        canceled = await client.statements.cancel_export(export_id=export_id)
         page = await client.statements.list_exports()
     finally:
         await client.aclose()

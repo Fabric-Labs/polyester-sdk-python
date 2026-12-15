@@ -227,18 +227,20 @@ class GetPoolResponse(_message.Message):
     def __init__(self, pool: _Optional[_Union[Pool, _Mapping]] = ...) -> None: ...
 
 class RatePoint(_message.Message):
-    __slots__ = ("start_time", "borrow_apr_percent", "utilization_percent", "supplied_e18", "borrowed_e18")
+    __slots__ = ("start_time", "borrow_apr_percent", "utilization_percent", "supplied_e18", "borrowed_e18", "lender_apr_percent")
     START_TIME_FIELD_NUMBER: _ClassVar[int]
     BORROW_APR_PERCENT_FIELD_NUMBER: _ClassVar[int]
     UTILIZATION_PERCENT_FIELD_NUMBER: _ClassVar[int]
     SUPPLIED_E18_FIELD_NUMBER: _ClassVar[int]
     BORROWED_E18_FIELD_NUMBER: _ClassVar[int]
+    LENDER_APR_PERCENT_FIELD_NUMBER: _ClassVar[int]
     start_time: _timestamp_pb2.Timestamp
     borrow_apr_percent: str
     utilization_percent: str
     supplied_e18: _u128_pb2.U128
     borrowed_e18: _u128_pb2.U128
-    def __init__(self, start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., borrow_apr_percent: _Optional[str] = ..., utilization_percent: _Optional[str] = ..., supplied_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+    lender_apr_percent: str
+    def __init__(self, start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., borrow_apr_percent: _Optional[str] = ..., utilization_percent: _Optional[str] = ..., supplied_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., lender_apr_percent: _Optional[str] = ...) -> None: ...
 
 class RateGap(_message.Message):
     __slots__ = ("start_time", "end_time")

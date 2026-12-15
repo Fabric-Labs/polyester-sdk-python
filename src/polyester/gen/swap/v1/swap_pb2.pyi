@@ -81,6 +81,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM: _ClassVar[ErrorCode]
     INTERNAL_ERROR: _ClassVar[ErrorCode]
     IDEMPOTENCY_KEY_RESERVED: _ClassVar[ErrorCode]
+    SLICE_COUNT_EXCEEDS_DEPTH: _ClassVar[ErrorCode]
 SIDE_UNSPECIFIED: Side
 BUY: Side
 SELL: Side
@@ -133,6 +134,7 @@ API_KEY_SPOT_TRADING_NOT_PERMITTED: ErrorCode
 MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM: ErrorCode
 INTERNAL_ERROR: ErrorCode
 IDEMPOTENCY_KEY_RESERVED: ErrorCode
+SLICE_COUNT_EXCEEDS_DEPTH: ErrorCode
 
 class SwapTerms(_message.Message):
     __slots__ = ("subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "execution")
@@ -487,7 +489,7 @@ class ListSwapOrdersResponse(_message.Message):
     def __init__(self, orders: _Optional[_Iterable[_Union[SwapOrder, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("code", "swap_id", "min_amount_e18", "max_amount_e18", "max_open_swaps", "min_slice_amount_e18", "route_minimum_amount_out_e18")
+    __slots__ = ("code", "swap_id", "min_amount_e18", "max_amount_e18", "max_open_swaps", "min_slice_amount_e18", "route_minimum_amount_out_e18", "max_slices")
     CODE_FIELD_NUMBER: _ClassVar[int]
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     MIN_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
@@ -495,6 +497,7 @@ class ErrorDetail(_message.Message):
     MAX_OPEN_SWAPS_FIELD_NUMBER: _ClassVar[int]
     MIN_SLICE_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
     ROUTE_MINIMUM_AMOUNT_OUT_E18_FIELD_NUMBER: _ClassVar[int]
+    MAX_SLICES_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     swap_id: int
     min_amount_e18: _u128_pb2.U128
@@ -502,4 +505,5 @@ class ErrorDetail(_message.Message):
     max_open_swaps: int
     min_slice_amount_e18: _u128_pb2.U128
     route_minimum_amount_out_e18: _u128_pb2.U128
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., swap_id: _Optional[int] = ..., min_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_open_swaps: _Optional[int] = ..., min_slice_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., route_minimum_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+    max_slices: int
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., swap_id: _Optional[int] = ..., min_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_open_swaps: _Optional[int] = ..., min_slice_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., route_minimum_amount_out_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., max_slices: _Optional[int] = ...) -> None: ...

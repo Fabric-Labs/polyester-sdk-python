@@ -26,6 +26,7 @@ class StatementExportFormat(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     STATEMENT_EXPORT_FORMAT_UNSPECIFIED: _ClassVar[StatementExportFormat]
     CSV: _ClassVar[StatementExportFormat]
     PDF: _ClassVar[StatementExportFormat]
+    XLSX: _ClassVar[StatementExportFormat]
 
 class StatementExportStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -50,6 +51,7 @@ BALANCES: StatementExportType
 STATEMENT_EXPORT_FORMAT_UNSPECIFIED: StatementExportFormat
 CSV: StatementExportFormat
 PDF: StatementExportFormat
+XLSX: StatementExportFormat
 STATEMENT_EXPORT_STATUS_UNSPECIFIED: StatementExportStatus
 STATEMENT_EXPORT_STATUS_QUEUED: StatementExportStatus
 STATEMENT_EXPORT_STATUS_PROCESSING: StatementExportStatus

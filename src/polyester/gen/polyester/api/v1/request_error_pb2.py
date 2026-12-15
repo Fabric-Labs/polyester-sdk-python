@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n$polyester/api/v1/request_error.proto\x12\x10polyester.api.v1\"m\n\x12RequestErrorDetail\x12\x36\n\x04\x63ode\x18\x01 \x01(\x0e\x32\".polyester.api.v1.RequestErrorCodeR\x04\x63ode\x12\x1f\n\x0blimit_bytes\x18\x02 \x01(\x04R\nlimitBytes*?\n\x10RequestErrorCode\x12\x14\n\x10\x43ODE_UNSPECIFIED\x10\x00\x12\x15\n\x11REQUEST_TOO_LARGE\x10\x01\x42MZKgithub.com/Fabric-Labs/polyester-sdk-go/gen/polyester/api/v1;polyesterapiv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n$polyester/api/v1/request_error.proto\x12\x10polyester.api.v1\"m\n\x12RequestErrorDetail\x12\x36\n\x04\x63ode\x18\x01 \x01(\x0e\x32\".polyester.api.v1.RequestErrorCodeR\x04\x63ode\x12\x1f\n\x0blimit_bytes\x18\x02 \x01(\x04R\nlimitBytes*\\\n\x10RequestErrorCode\x12\x14\n\x10\x43ODE_UNSPECIFIED\x10\x00\x12\x15\n\x11REQUEST_TOO_LARGE\x10\x01\x12\x1b\n\x17SDK_VERSION_UNSUPPORTED\x10\x02\x42MZKgithub.com/Fabric-Labs/polyester-sdk-go/gen/polyester/api/v1;polyesterapiv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,7 +33,7 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'ZKgithub.com/Fabric-Labs/polyester-sdk-go/gen/polyester/api/v1;polyesterapiv1'
   _globals['_REQUESTERRORCODE']._serialized_start=169
-  _globals['_REQUESTERRORCODE']._serialized_end=232
+  _globals['_REQUESTERRORCODE']._serialized_end=261
   _globals['_REQUESTERRORDETAIL']._serialized_start=58
   _globals['_REQUESTERRORDETAIL']._serialized_end=167
 # @@protoc_insertion_point(module_scope)

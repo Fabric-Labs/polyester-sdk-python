@@ -244,6 +244,10 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
         ``quote_quantity_scale`` defaults to the scale the order was read
         with (:attr:`quote_quantity_scale`).
         """
+        # An order not sized by a quote amount has none to leave unspent,
+        # whatever scales are known.
+        if not self.submitted_max_quote_debit_scaled:
+            return None
         if quote_quantity_scale is None:
             quote_quantity_scale = self.quote_quantity_scale
         if quote_quantity_scale is None:
@@ -253,8 +257,6 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
                 "quote_quantity_scale is required: pass the pair's quote quantity scale"
             )
         validate_protocol_scale(quote_quantity_scale, field_name="quote_quantity_scale")
-        if not self.submitted_max_quote_debit_scaled:
-            return None
         used = self._quote_used_scaled(base_quantity_scale)
         if used is None:
             return None

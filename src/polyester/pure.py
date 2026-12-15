@@ -574,15 +574,17 @@ def polyester(
         raise _verr(message, code, path, rule or "string.pattern")
     return value
 
-  # path: where the request carries it, the field itself by default.
+  # Checked and sent as given, never trimmed. path: where the request carries it.
   def _required_client_id(value, field, path=None, rule=None):
-    value = _str(value, field).strip()
+    value = _str(value, field)
     return _check_correlation_id(value, field, _CLIENT_ID_MAX_LEN, _INVALID_CLIENT_ORDER_ID, path or field, rule)
 
-  def _optional_client_id(value, field="client_order_id", trim=True, path=None, rule=None):
-    # Type before value, never ==: None, or "" (blank if trim), sends no ID.
-    if value is None or isinstance(value, str) and not (value.strip() if trim else value):
+  def _optional_client_id(value, field="client_order_id", path=None, rule=None):
+    # Type before value, never ==: None or "" sends no ID; a blank one is refused.
+    if value is None or isinstance(value, str) and not value:
       return None
+    if isinstance(value, str) and not value.strip():
+      raise _err(f"{field} must not be blank; leave it None or empty for no client order ID")
     return _required_client_id(value, field, path, rule)
 
   def _request_id(value):
@@ -1142,12 +1144,9 @@ def polyester(
       raise _err(_UNRESOLVED)
     intent["symbolId"] = int(symbol_id or 0)
     client_id = request.get("client_order_id")
-    client_id = (
-      s
-      and isinstance(client_id, str)
-      and client_id.strip()
-      or _optional_client_id(client_id, path="order.client_order_id", rule="format")
-    )
+    # A batch item sends a non-blank ID as given, for the API to answer.
+    if not (s and isinstance(client_id, str) and client_id.strip()):
+      client_id = _optional_client_id(client_id, path="order.client_order_id", rule="format")
     _put(intent, "clientOrderId", client_id)
     fee_asset = request.get("fee_asset")
     if fee_asset is not None:
@@ -1714,7 +1713,7 @@ def polyester(
           behavior, "behavior must be amend_or_replace, amend_only, or replace_only", _INVALID_MODIFY_BEHAVIOR
         )
       request["behavior"] = _MODIFY_BEHAVIORS[name]
-    _put(request, "newClientOrderId", _optional_client_id(new_client_order_id, "new_client_order_id", trim=False))
+    _put(request, "newClientOrderId", _optional_client_id(new_client_order_id, "new_client_order_id"))
     if symbol_id <= 0:
       raise _rule_err("modify requires a resolved symbol_id", "symbol_id" if symbol_id == 0 else None, "uint32.gt")
     request["symbolId"] = int(symbol_id)

@@ -10,9 +10,15 @@ from polyester.services.orders import AsyncOrdersService
 
 def test_correlation_id_boundaries_and_charset() -> None:
     assert optional_client_id(None) is None
-    assert optional_client_id("   ") is None
-    assert optional_client_id(" A.B_c:1/2-3 ") == "A.B_c:1/2-3"
+    assert optional_client_id("") is None
+    assert optional_client_id("A.B_c:1/2-3") == "A.B_c:1/2-3"
     assert optional_client_id("a" * 36) == "a" * 36
+    # Never trimmed: a blank ID is refused, never read as none, and a padded
+    # one breaks the rule as sent.
+    with pytest.raises(PolyesterValidationError, match="must not be blank"):
+        optional_client_id("   ")
+    with pytest.raises(PolyesterValidationError, match="invalid characters"):
+        optional_client_id(" A.B_c:1/2-3 ")
     assert exact_request_id("r" * 64, "x") == "r" * 64
 
     for value in ("bad id", "id!", "a" * 37):

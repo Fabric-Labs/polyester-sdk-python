@@ -1158,6 +1158,7 @@ async def test_l2_batch_replace_rejects_inconsistent_counts_via_public_service()
             orders_pb2.BatchReplaceAdmissionItem(
                 item_index=0,
                 status=orders_pb2.BATCH_REPLACE_ITEM_ADMISSION_STATUS_ADMITTED,
+                old_order_id=8,
                 replacement_order_id=9,
             )
         ],

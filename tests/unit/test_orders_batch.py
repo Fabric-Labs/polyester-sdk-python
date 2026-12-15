@@ -363,6 +363,7 @@ def test_batch_replace_status_reconciles_phase_counts() -> None:
             orders_read_pb2.BatchReplaceStatusItem(
                 item_index=0,
                 phase=orders_read_pb2.BATCH_REPLACE_PHASE_WORKING,
+                old_order_id=10,
             )
         ],
         accepted_count=0,

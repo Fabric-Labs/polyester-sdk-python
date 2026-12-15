@@ -848,7 +848,8 @@ def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
     names the asset by symbol (``asset``), which carries no asset ID, so
     ``asset_id`` is read only from ``assetId``. Earlier names (``txId``,
     ``accountCode``, a U128 ``amount``) are read too. A row without its
-    ``transferId`` (``"0"`` included) is refused, as the binary row is."""
+    ``transferId`` (``"0"`` and ``"xfr_1"`` included) is refused, as the
+    binary row is."""
     link_id = _field(data, "linkId", "link_id")
     transfer_id = _transfer_id(_field(data, "transferId", "transfer_id", default=""))
     require_id("TransferRow", "transfer_id", transfer_id)

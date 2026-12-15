@@ -173,6 +173,13 @@ def render_id(kind: str, value: int | str) -> str:
             number = int(value) if len(value) <= 39 else _UINT128_MAX + 1
             if number <= _UINT128_MAX:
                 return f"{prefix}_{pure._encode_id(number)}"
+        if value.startswith(f"{prefix}_"):
+            # Already its public ID: kept, or "" for one of zero (xfr_1).
+            try:
+                number = call(pure._parse_id, value, "id", prefix, None, True)
+            except PolyesterValidationError:
+                return value
+            return value if number else ""
         return value
     digits = value.removeprefix(f"{prefix}_")
     try:

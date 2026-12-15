@@ -51,6 +51,11 @@ Every push to `main` runs the devnet path. When `## Unreleased` has no entries
   publisher and `pypi` environment as stable releases, then the workflow waits
   for PyPI to serve it and checks again that a plain install resolves to a
   stable release.
+- **Build tag.** Once PyPI serves the build, it gets its own lightweight tag,
+  `v<version>` (for example `v0.35.0.dev20261214193057`), at the commit it was
+  built from, so its `manifest.json` can be read at the version it published.
+  This tag never moves: a re-run of the same commit keeps it, and a tag of that
+  name at another commit fails the run. It has no GitHub release of its own.
 - **GitHub release.** One pre-release per target version, tagged
   `v<next>-devnet`, is moved to each new build, with the `## Unreleased` entries
   as its notes,
@@ -67,8 +72,9 @@ Every push to `main` runs the devnet path. When `## Unreleased` has no entries
   pre-release is never moved back to an older build: a run older than any
   devnet pre-release, of any target, changes nothing.
 
-Tags containing `-devnet` never take the stable path: the tag filter excludes
-`v*-devnet*`, and the `route` job sends them nowhere.
+Tags containing `-devnet`, and build tags `v<next>.dev<timestamp>`, never take
+the stable path: the tag filter excludes `v*-devnet*` and `v*.dev*`, and the
+`route` job sends them nowhere.
 
 The `pypi` environment must allow deployments from the `main` branch as well
 as `v*` tags, so the devnet job can use it.

@@ -2,7 +2,7 @@
 
 ``account`` may name the sub-account as ``"subaccountId"`` or as
 ``"sub_account_id"``. A dict with both is read only when they name the same
-sub-account, compared as decoded IDs (a base58 string and its numeric ID are
+sub-account, compared as decoded IDs (a public ID string and its numeric ID are
 the same sub-account). When they differ, in either key order, the call is
 refused before anything is sent, as a call naming both ``account`` and
 ``sub_account_id`` is: it used to send the ``"subaccountId"`` one. A key set to
@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from polyester.codecs.scalars import format_id
+from polyester import format_public_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
@@ -36,10 +36,12 @@ def _both(camel: object, snake: object, *, camel_first: bool) -> dict[str, objec
 ORDERS = pytest.mark.parametrize("camel_first", [True, False], ids=["camel first", "snake first"])
 
 CONFLICTS = [
-    pytest.param(format_id(42), format_id(43), id="two strings"),
+    pytest.param(
+        format_public_id("account", 42), format_public_id("account", 43), id="two strings"
+    ),
     pytest.param(42, 43, id="two ints"),
-    pytest.param(format_id(42), 43, id="string and int"),
-    pytest.param(43, format_id(42), id="int and string"),
+    pytest.param(format_public_id("account", 42), 43, id="string and int"),
+    pytest.param(43, format_public_id("account", 42), id="int and string"),
 ]
 
 
@@ -74,10 +76,12 @@ async def test_conflicting_aliases_are_refused_before_sending(
 @pytest.mark.parametrize(
     ("camel", "snake"),
     [
-        pytest.param(format_id(42), format_id(42), id="same string"),
+        pytest.param(
+            format_public_id("account", 42), format_public_id("account", 42), id="same string"
+        ),
         pytest.param(42, 42, id="same int"),
-        pytest.param(format_id(42), 42, id="string and its int"),
-        pytest.param(42, format_id(42), id="int and its string"),
+        pytest.param(format_public_id("account", 42), 42, id="string and its int"),
+        pytest.param(42, format_public_id("account", 42), id="int and its string"),
     ],
 )
 async def test_equal_aliases_send_their_sub_account(
@@ -92,9 +96,9 @@ async def test_equal_aliases_send_their_sub_account(
 @pytest.mark.asyncio
 @ORDERS
 async def test_a_key_set_to_none_is_no_key(camel_first: bool) -> None:
-    capture = await _list(_both(None, format_id(42), camel_first=camel_first))
+    capture = await _list(_both(None, format_public_id("account", 42), camel_first=camel_first))
     assert capture.request is not None and capture.request.subaccount_id == 42
-    capture = await _list(_both(format_id(43), None, camel_first=camel_first))
+    capture = await _list(_both(format_public_id("account", 43), None, camel_first=camel_first))
     assert capture.request is not None and capture.request.subaccount_id == 43
 
 
@@ -105,7 +109,10 @@ async def test_a_key_set_to_none_is_no_key(camel_first: bool) -> None:
 @ORDERS
 @pytest.mark.parametrize(
     ("camel", "snake"),
-    [pytest.param("1", format_id(42), id="camel 0"), pytest.param(format_id(42), 0, id="snake 0")],
+    [
+        pytest.param("acc_1", format_public_id("account", 42), id="camel 0"),
+        pytest.param(format_public_id("account", 42), 0, id="snake 0"),
+    ],
 )
 async def test_a_batch_cancel_conflict_is_the_conflict_whichever_alias_names_zero(
     camel: object, snake: object, camel_first: bool
@@ -134,7 +141,10 @@ async def test_a_batch_cancel_conflict_is_the_conflict_whichever_alias_names_zer
 @ORDERS
 @pytest.mark.parametrize(
     ("camel", "snake"),
-    [pytest.param(0, format_id(42), id="camel 0"), pytest.param(format_id(42), "1", id="snake 0")],
+    [
+        pytest.param(0, format_public_id("account", 42), id="camel 0"),
+        pytest.param(format_public_id("account", 42), "acc_1", id="snake 0"),
+    ],
 )
 @pytest.mark.parametrize(
     "extra",

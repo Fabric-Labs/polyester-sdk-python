@@ -181,7 +181,7 @@ def test_batch_create_item_reads_the_same_code() -> None:
 
 
 def test_modify_prices_finer_than_a_tick_read_price_tick_size() -> None:
-    base: dict[str, Any] = {"symbol": "BTC-USDT", "symbol_id": 1, "key": OrderId("7")}
+    base: dict[str, Any] = {"symbol": "BTC-USDT", "symbol_id": 1, "key": OrderId("ord_7")}
     with pytest.raises(PolyesterValidationError) as exc:
         modify_order_to_proto(**base, new_price="70000.0000000001")
     assert _refusal(exc) == ("ERROR_CODE_PRICE_TICK_SIZE", "new_price_ticks", "tick_size")

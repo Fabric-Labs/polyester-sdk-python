@@ -101,7 +101,7 @@ def _writes(
                     key=pure_key_sdk(), symbol=SYMBOL, new_qty=q, new_price=price
                 ),
                 lambda q=qty: pure.orders.modify(
-                    MARKET, key=pure.OrderId("2gX"), new_qty=q, new_price=price
+                    MARKET, key=pure.OrderId("ord_2gX"), new_qty=q, new_price=price
                 ),
                 (("request_id", "mod-"),),
             ),
@@ -141,8 +141,8 @@ def _writes(
     writes.append(
         (
             "trigger-modify",
-            lambda c: c.triggers.modify(trigger_id="2gX", symbol=SYMBOL, trigger_price=trigger),
-            lambda: pure.triggers.modify(MARKET, trigger_id="2gX", trigger_price=trigger),
+            lambda c: c.triggers.modify(trigger_id="trg_2gX", symbol=SYMBOL, trigger_price=trigger),
+            lambda: pure.triggers.modify(MARKET, trigger_id="trg_2gX", trigger_price=trigger),
             (),
         )
     )
@@ -152,7 +152,7 @@ def _writes(
 def pure_key_sdk() -> Any:
     from polyester.models.order_key import OrderId
 
-    return OrderId("2gX")
+    return OrderId("ord_2gX")
 
 
 @pytest.mark.parametrize("pair", [(SYMBOL, SYMBOL_ID), OTHER], ids=["same pair", "other pair"])

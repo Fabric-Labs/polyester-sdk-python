@@ -22,12 +22,12 @@ from polyester.codecs.decode.orders import (
 from polyester.codecs.decode.ratelimit import rate_limit_detail_from_proto
 from polyester.codecs.proto_helpers import (
     UNPUBLISHED_TRIGGER_FAILURE_REASONS,
-    format_uint64_id,
     has_field,
     order_refusal_code,
     proto_enum_name,
 )
 from polyester.codecs.proto_helpers import timestamp_to_datetime as _timestamp
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
@@ -441,13 +441,13 @@ def trigger_from_proto(
         trigger_price = details.stop.trigger_price
     parent_order_id = ""
     if has_field(msg, "parent_order_id") and msg.parent_order_id:
-        parent_order_id = format_uint64_id(msg.parent_order_id)
+        parent_order_id = id_text(msg, "parent_order_id")
     order_list_id = ""
     if has_field(msg, "order_list_id") and msg.order_list_id:
-        order_list_id = format_uint64_id(msg.order_list_id)
+        order_list_id = id_text(msg, "order_list_id")
     return Trigger(
-        trigger_id=format_uint64_id(msg.trigger_id),
-        subaccount_id=format_uint64_id(msg.subaccount_id) if msg.subaccount_id else "",
+        trigger_id=id_text(msg, "trigger_id"),
+        subaccount_id=id_text(msg, "subaccount_id"),
         symbol_id=int(msg.symbol_id),
         symbol=symbol,
         trigger_type=cfg.trigger_type,
@@ -556,7 +556,7 @@ def trigger_mutation_from_proto(
     else:
         status = "accepted"
     return TriggerMutationResult(
-        trigger_id=format_uint64_id(msg.trigger_id),
+        trigger_id=id_text(msg, "trigger_id"),
         status=status,
         accepted_ts_ns=(
             paired_ts_ns(msg, "accepted_at_ts_ns", "accepted_at")
@@ -576,10 +576,10 @@ def create_oco_from_proto(msg: triggers_pb2.CreateOcoResponse) -> CreateOcoResul
     require_id("CreateOco", "take_profit_trigger_id", msg.take_profit_trigger_id)
     require_id("CreateOco", "stop_loss_trigger_id", msg.stop_loss_trigger_id)
     return CreateOcoResult(
-        order_list_id=format_uint64_id(msg.order_list_id),
+        order_list_id=id_text(msg, "order_list_id"),
         client_list_id=msg.client_list_id,
-        take_profit_trigger_id=format_uint64_id(msg.take_profit_trigger_id),
-        stop_loss_trigger_id=format_uint64_id(msg.stop_loss_trigger_id),
+        take_profit_trigger_id=id_text(msg, "take_profit_trigger_id"),
+        stop_loss_trigger_id=id_text(msg, "stop_loss_trigger_id"),
         accepted_ts_ns=paired_ts_ns(msg, "accepted_at_ts_ns", "accepted_at"),
     )
 
@@ -587,7 +587,7 @@ def create_oco_from_proto(msg: triggers_pb2.CreateOcoResponse) -> CreateOcoResul
 def cancel_oco_from_proto(msg: triggers_pb2.CancelOcoResponse) -> CancelOcoResult:
     require_id("CancelOco", "order_list_id", msg.order_list_id)
     return CancelOcoResult(
-        order_list_id=format_uint64_id(msg.order_list_id),
+        order_list_id=id_text(msg, "order_list_id"),
         status=_trigger_status_label(msg.status),
         ts_ns=paired_ts_ns(msg, "ts_ns", "ts"),
     )
@@ -614,7 +614,7 @@ def batch_cancel_triggers_from_proto(
         results.append(
             BatchCancelTriggerResultItem(
                 status=status,
-                trigger_id=format_uint64_id(item.trigger_id),
+                trigger_id=id_text(item, "trigger_id"),
                 code=order_refusal_code(item.error, item.code),
                 rate_limit=(
                     rate_limit_detail_from_proto(item.error.rate_limit)
@@ -664,8 +664,8 @@ def trigger_event_from_proto(
     """Decode a trigger event; ``fire_price`` is bound to the pair name
     ``symbols`` knows for its ``symbol_id``."""
     return TriggerEvent(
-        trigger_id=format_uint64_id(msg.trigger_id),
-        subaccount_id=format_uint64_id(msg.subaccount_id) if msg.subaccount_id else "",
+        trigger_id=id_text(msg, "trigger_id"),
+        subaccount_id=id_text(msg, "subaccount_id"),
         symbol_id=int(msg.symbol_id),
         trigger_type=proto_enum_name(triggers_pb2.TriggerType, msg.trigger_type),
         event_type=_trigger_event_type_label(msg.event_type),
@@ -675,7 +675,7 @@ def trigger_event_from_proto(
             empty_when_zero=True,
         ),
         child_seq=int(msg.child_seq),
-        child_order_id=format_uint64_id(msg.child_order_id) if msg.child_order_id else "",
+        child_order_id=id_text(msg, "child_order_id"),
         fire_price=(
             Price.from_ticks(int(msg.fire_price_ticks), symbol=pair_symbol(symbols, msg.symbol_id))
             if msg.HasField("fire_price_ticks")

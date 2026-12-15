@@ -23,8 +23,9 @@ from polyester.codecs.decode.address_book import (
     withdraw_whitelist_view_from_get_proto,
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
+from polyester.codecs.public_id import id_value
 from polyester.codecs.realtime_decode import decode_address_book_invalidation_bytes
-from polyester.codecs.scalars import UINT64_MAX, exact_integer, id_to_int
+from polyester.codecs.scalars import UINT64_MAX, exact_integer
 from polyester.gen.auth.v1.address_book_connect import AddressBookServiceClient
 from polyester.gen.auth.v1.address_book_pb2 import (
     CreateAddressBookTagRequest,
@@ -267,7 +268,7 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:address-books:acc_{account_id}:proto",
+            channel_template="private:auth:address-books:{account_id}:proto",
             account_id=root_account_public_id,
             default_account_id=self._default_account_id,
             decode=decode_address_book_invalidation_bytes,
@@ -334,7 +335,9 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
 
     async def delete_entry(self, *, address_book_entry_id: str | int) -> None:
         request = DeleteAddressBookEntryRequest(
-            address_book_entry_id=id_to_int(address_book_entry_id, "address_book_entry_id")
+            address_book_entry_id=id_value(
+                DeleteAddressBookEntryRequest, "address_book_entry_id", address_book_entry_id
+            )
         )
         await unary_auth_decoded(
             self._transport,
@@ -373,7 +376,9 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         name: str | None = None,
         color: str | None = None,
     ) -> AddressBookTag:
-        request = UpdateAddressBookTagRequest(tag_id=id_to_int(tag_id, "tag_id"))
+        request = UpdateAddressBookTagRequest(
+            tag_id=id_value(UpdateAddressBookTagRequest, "tag_id", tag_id)
+        )
         if name is not None:
             request.name = name
         if color is not None:
@@ -387,7 +392,9 @@ class AsyncAddressBookService(ScopedSubAccountMixin, BaseService):
         )
 
     async def delete_tag(self, *, tag_id: str | int) -> None:
-        request = DeleteAddressBookTagRequest(tag_id=id_to_int(tag_id, "tag_id"))
+        request = DeleteAddressBookTagRequest(
+            tag_id=id_value(DeleteAddressBookTagRequest, "tag_id", tag_id)
+        )
         await unary_auth_decoded(
             self._transport,
             AddressBookServiceClient,

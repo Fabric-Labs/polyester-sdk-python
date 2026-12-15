@@ -19,7 +19,7 @@ import random
 from collections.abc import Callable
 from typing import Any
 
-from polyester.codecs.scalars import format_id
+from polyester import format_public_id
 from polyester.gen.privatews.v1 import private_ws_pb2 as pb
 from polyester.models import (
     PrivateOrdersConnected,
@@ -134,10 +134,12 @@ async def _schedule(seed: int) -> None:
         )
         assert isinstance(events[1], PrivateOrdersSnapshot), f"{kinds} ({detail})"
         assert [o.order_id for o in events[1].orders] == [
-            format_id(i) for i in range(1, len(cached) + 1)
+            format_public_id("order", i) for i in range(1, len(cached) + 1)
         ], f"{kinds} ({detail})"
         if after == "snapshot":
-            assert [o.order_id for o in events[-1].orders] == [format_id(9)], f"{detail}"
+            assert [o.order_id for o in events[-1].orders] == [format_public_id("order", 9)], (
+                f"{detail}"
+            )
     finally:
         await stream.aclose()
         await server.aclose()

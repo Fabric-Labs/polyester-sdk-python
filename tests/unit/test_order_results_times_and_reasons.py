@@ -12,7 +12,7 @@ import pytest_asyncio
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.timestamp_pb2 import Timestamp
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.decode.orders import (
     batch_create_from_proto,
     batch_replace_from_proto,
@@ -22,7 +22,6 @@ from polyester.codecs.decode.orders import (
 )
 from polyester.codecs.decode.private_orders import private_orders_unit_from_proto
 from polyester.codecs.decode.triggers import trigger_event_from_proto, trigger_from_proto
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.codecs.wire_decode import decode_batch_replace_result
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.gen.privatews.v1 import private_ws_pb2 as pb
@@ -302,9 +301,9 @@ def test_batch_replace_duplicate_rejection_names_the_existing_order() -> None:
         ],
     )
     result = batch_replace_from_proto(response)
-    assert result.results[0].existing_order_id == format_uint64_id(99)
+    assert result.results[0].existing_order_id == format_public_id("order", 99)
     for preserving in (True, False):
         decoded = decode_batch_replace_result(
             MessageToDict(response, preserving_proto_field_name=preserving)
         )
-        assert decoded.results[0].existing_order_id == format_uint64_id(99)
+        assert decoded.results[0].existing_order_id == format_public_id("order", 99)

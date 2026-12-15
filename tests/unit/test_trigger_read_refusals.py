@@ -6,8 +6,7 @@ import json
 
 import pytest
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.errors import (
     PolyesterApiError,
     PolyesterAuthError,
@@ -29,7 +28,7 @@ pytestmark = pytest.mark.usefixtures("retry_clock")
 READS = {
     "get": (
         "/triggers.v1.TriggersService/GetTrigger",
-        lambda client: client.triggers.get(trigger_id=format_id(9)),
+        lambda client: client.triggers.get(trigger_id=format_public_id("trigger", 9)),
         triggers.GetTriggerResponse(trigger=triggers.Trigger(trigger_id=9)),
     ),
     "list": (
@@ -39,7 +38,7 @@ READS = {
     ),
     "list_events": (
         "/triggers.v1.TriggersService/ListTriggerEvents",
-        lambda client: client.triggers.list_events(trigger_id="9"),
+        lambda client: client.triggers.list_events(trigger_id="trg_9"),
         triggers.ListTriggerEventsResponse(),
     ),
 }

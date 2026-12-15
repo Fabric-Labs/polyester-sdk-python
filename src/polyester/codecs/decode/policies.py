@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from polyester.catalogs import CatalogManager
-from polyester.codecs.proto_helpers import format_uint64_id, optional_timestamp, proto_enum_name
+from polyester.codecs.decode.common import required_id_text
+from polyester.codecs.proto_helpers import optional_timestamp, proto_enum_name
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.auth.v1 import policies_pb2
 from polyester.models.policies import (
@@ -9,12 +11,6 @@ from polyester.models.policies import (
     SpotMarketRule,
     SubaccountPolicy,
 )
-
-
-def _optional_uint64_id(value: int) -> str:
-    if value == 0:
-        return ""
-    return format_uint64_id(value)
 
 
 def _spot_market_from_proto(
@@ -45,11 +41,11 @@ def _lineage(msg) -> dict:
     if bool(template_id) != bool(revision):
         raise PolyesterResponseContractError(
             msg.DESCRIPTOR.name,
-            f"policy {format_uint64_id(int(msg.id))} names a template lineage without "
+            f"policy {id_text(msg, 'id')} names a template lineage without "
             + ("its revision" if template_id else "its template"),
         )
     return {
-        "source_template_id": _optional_uint64_id(template_id),
+        "source_template_id": id_text(msg, "source_template_id"),
         "source_template_revision": revision,
     }
 
@@ -57,9 +53,12 @@ def _lineage(msg) -> dict:
 def subaccount_policy_from_proto(
     msg: policies_pb2.SubaccountPolicyView,
     catalogs: CatalogManager | None = None,
+    operation: str = "SubaccountPolicyView",
 ) -> SubaccountPolicy:
+    """A sub-account policy, read, listed or published; one without its
+    ``id`` is refused, naming ``operation``."""
     return SubaccountPolicy(
-        id=format_uint64_id(msg.id),
+        id=required_id_text(operation, msg, "id"),
         name=msg.name,
         description=msg.description,
         spot_markets=[_spot_market_from_proto(item, catalogs) for item in msg.spot_markets],
@@ -82,9 +81,12 @@ def subaccount_policy_from_proto(
 def api_policy_from_proto(
     msg: policies_pb2.ApiPolicyView,
     catalogs: CatalogManager | None = None,
+    operation: str = "ApiPolicyView",
 ) -> ApiPolicy:
+    """An API policy, read, listed or published; one without its ``id`` is
+    refused, naming ``operation``."""
     return ApiPolicy(
-        id=format_uint64_id(msg.id),
+        id=required_id_text(operation, msg, "id"),
         name=msg.name,
         description=msg.description,
         spot_markets=[_spot_market_from_proto(item, catalogs) for item in msg.spot_markets],

@@ -12,10 +12,9 @@ import pytest
 import websockets
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from polyester import PolyesterSubscriptionEndedError
+from polyester import PolyesterSubscriptionEndedError, format_public_id
 from polyester.auth import ApiKeyCredentials
 from polyester.catalogs import CatalogManager
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterAuthError, PolyesterRealtimeError
 from polyester.gen.auth.v1 import subaccounts_pb2
 from polyester.gen.orderbook.v1 import orderbook_pb2
@@ -28,6 +27,7 @@ from polyester.realtime.resubscribe import (
     subaccount_channel_id,
 )
 from polyester.services.orderbook import AsyncOrderbookService
+from tests.ids import base58
 from tests.pyqwest_fake import FakeRequest, FakeTransport, fake_http, realtime_client
 from tests.pyqwest_fake import response as fake_response
 
@@ -363,7 +363,11 @@ class ResumeApi:
     def listed(*ids: int) -> pyqwest.Response:
         return fake_response(
             200,
-            json={"subaccounts": [{"id": f"acc_{format_id(i)}", "role": "VIEWER"} for i in ids]},
+            json={
+                "subaccounts": [
+                    {"id": format_public_id("account", i), "role": "VIEWER"} for i in ids
+                ]
+            },
         )
 
     async def _handle(self, request: FakeRequest) -> pyqwest.Response:
@@ -403,7 +407,7 @@ def _client(server: CentrifugoServer, api: ResumeApi, timing=FAST) -> AsyncRealt
 
 
 def _channel(account: int = SUB_ID) -> str:
-    return f"private:ledger:balances:acc_{format_id(account)}:proto"
+    return f"private:ledger:balances:{format_public_id('account', account)}:proto"
 
 
 async def _ended(sub, timeout: float = 5) -> PolyesterSubscriptionEndedError:
@@ -468,7 +472,10 @@ async def test_listed_without_a_role_does_not_resubscribe() -> None:
             200,
             json={
                 "subaccounts": [
-                    {"id": f"acc_{format_id(SUB_ID)}", "role": "SUBACCOUNT_ROLE_UNSPECIFIED"}
+                    {
+                        "id": format_public_id("account", SUB_ID),
+                        "role": "SUBACCOUNT_ROLE_UNSPECIFIED",
+                    }
                 ]
             },
         )
@@ -732,7 +739,7 @@ async def test_listed_rest_account_id_matches_its_channel() -> None:
 
 @pytest.mark.parametrize(
     "listed",
-    [str(SUB_ID), format_id(SUB_ID), f"ACC_{format_id(SUB_ID)}", "acc_", SUB_ID],
+    [str(SUB_ID), base58(SUB_ID), f"ACC_{base58(SUB_ID)}", "acc_", SUB_ID],
     ids=["decimal", "bare base58", "upper-case kind", "kind only", "number"],
 )
 async def test_a_listed_id_that_is_not_a_rest_account_id_is_an_invalid_list(listed: Any) -> None:
@@ -821,7 +828,7 @@ async def test_removal_while_deciding_stops_before_any_token(barrier: str, remov
 
 
 def test_subaccount_channel_id() -> None:
-    public_id = f"acc_{format_id(SUB_ID)}"
+    public_id = format_public_id("account", SUB_ID)
     for channel in (
         f"private:ledger:balances:{public_id}",
         f"private:ledger:balances:{public_id}:proto",
@@ -835,7 +842,7 @@ def test_subaccount_channel_id() -> None:
     for channel in (
         f"private:auth:subaccounts:{public_id}:proto",
         f"private:spot:orders:{public_id}",
-        f"private:ledger:balances:{format_id(SUB_ID)}:proto",
+        f"private:ledger:balances:{base58(SUB_ID)}:proto",
         "public:spot:trades:1:proto",
         "private:ledger:balances:",
         f"private:ledger:balances:{public_id}:other",

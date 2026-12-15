@@ -8,12 +8,7 @@ import pytest
 from google.protobuf.json_format import MessageToDict, ParseDict
 
 from polyester import AsyncPolyester, Quantity
-from polyester.codecs.scalars import (
-    INT64_MAX,
-    INT64_MIN,
-    format_price_ticks,
-    format_qty_scaled,
-)
+from polyester.codecs.scalars import INT64_MAX, INT64_MIN, format_price_ticks, format_qty_scaled
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2 as orders
 from polyester.models.trading import Order, OrderFeeTotal

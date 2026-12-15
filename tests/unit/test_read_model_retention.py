@@ -19,7 +19,7 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.decode.private_orders import private_orders_unit_from_proto
 from polyester.codecs.realtime_decode import decode_api_key_bytes
 from polyester.gen.auth.v1 import address_book_pb2, api_keys_pb2
@@ -111,7 +111,6 @@ _ADDRESS_BOOK = {
 @pytest.mark.asyncio
 @WIRES
 async def test_address_book_view_entries_keep_their_own_revision(json_wire: bool) -> None:
-    from polyester.codecs.scalars import format_id
 
     client, http = await _client(_ADDRESS_BOOK, json_wire)
     try:
@@ -126,10 +125,10 @@ async def test_address_book_view_entries_keep_their_own_revision(json_wire: bool
     external = view.entries.external or []
     internal = view.entries.internal or []
     assert [(e.address_book_entry_id, e.revision) for e in external] == [
-        (format_id(i), r) for i, r in _EXTERNAL
+        (format_public_id("address_book_entry", i), r) for i, r in _EXTERNAL
     ]
     assert [(e.address_book_entry_id, e.revision) for e in internal] == [
-        (format_id(i), r) for i, r in _INTERNAL
+        (format_public_id("address_book_entry", i), r) for i, r in _INTERNAL
     ]
     # Same revision as the generic entry read of the same entry.
     generic = {e.address_book_entry_id: e.revision for e in listed.entries}
@@ -166,10 +165,10 @@ def _absent_key() -> api_keys_pb2.ApiKey:
 
 _KEY_CASES = [
     # policy id, its public id, expiry seconds/nanos, exact expected expiry
-    (7, "8", 4_102_444_800, 0, datetime(2100, 1, 1, tzinfo=UTC)),
+    (7, "pol_8", 4_102_444_800, 0, datetime(2100, 1, 1, tzinfo=UTC)),
     (
         19,
-        "L",
+        "pol_L",
         4_133_980_799,
         123_456_000,
         datetime(2100, 12, 31, 23, 59, 59, 123_456, tzinfo=UTC),
@@ -233,7 +232,7 @@ def test_api_key_stream_keeps_policy_allowlist_and_expiry(
 
 # --- Order batch_request_id -----------------------------------------------
 
-_BATCH_CASES = [(7, "8"), (18_446_744_073_709_551_614, "jpXCZedGfVP"), (0, "")]
+_BATCH_CASES = [(7, "bat_8"), (18_446_744_073_709_551_614, "bat_jpXCZedGfVP"), (0, "")]
 
 
 def _order(batch_request_id: int) -> orders_read_pb2.Order:
@@ -315,7 +314,7 @@ async def test_terminal_orders_keep_their_admission_batch(
         await http.aclose()
 
     for read in (got, history[0]):
-        _assert_batch(read, "jpXCZedGfVP")
+        _assert_batch(read, "bat_jpXCZedGfVP")
         assert read is not None
         assert read.status == orders_read_pb2.OrderStatus.Name(status).lower()
         assert (read.origin is not None) is from_trigger

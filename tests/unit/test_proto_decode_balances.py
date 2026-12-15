@@ -1,12 +1,11 @@
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.decode.balances import (
     asset_balance_from_proto,
     balance_history_from_proto,
     equity_history_from_proto,
 )
-from polyester.codecs.proto_helpers import format_uint64_id
-from polyester.codecs.scalars import format_id
 from polyester.codecs.wire_decode import (
     decode_balance_history,
     decode_equity_history,
@@ -138,7 +137,7 @@ def test_equity_history_from_proto_portfolio_account() -> None:
         btc_prices_q=[1, 2],
     )
     result = equity_history_from_proto(msg)
-    assert result.series[0].portfolio_account_id == format_uint64_id(42)
+    assert result.series[0].portfolio_account_id == format_public_id("account", 42)
     assert result.series[0].portfolio_remaining is False
     assert result.series[0].account_code == 0
     assert result.series[1].portfolio_account_id == ""
@@ -160,7 +159,7 @@ def test_decode_equity_history_series_portfolio_account_wire() -> None:
             "equity_q": [10],
         }
     )
-    assert named.portfolio_account_id == format_id(42)
+    assert named.portfolio_account_id == format_public_id("account", 42)
     assert named.portfolio_remaining is False
     assert remaining.portfolio_account_id == ""
     assert remaining.portfolio_remaining is True

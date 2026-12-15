@@ -15,7 +15,7 @@ import pytest
 from google.protobuf import json_format
 from google.protobuf.message import Message
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.decode.lifecycle import flow_detail_from_proto, flow_summary_from_proto
 from polyester.codecs.realtime_decode import decode_flow_detail_bytes
 from polyester.codecs.wire_decode import decode_lifecycle_flow, decode_lifecycle_flows_list
@@ -200,7 +200,9 @@ def _expected_steps() -> list[LifecycleFlowStep]:
                     required_rejections=11,
                     # In units of its step's unified asset.
                     amount=_amount(4680000000000000000, 1),
-                    ledger_transfer_id="333030704870562447072956002232205656728",
+                    ledger_transfer_id=format_public_id(
+                        "transfer", 333030704870562447072956002232205656728
+                    ),
                 )
             ],
             refund_address="0x00000000000000000000000000000000000000c4",

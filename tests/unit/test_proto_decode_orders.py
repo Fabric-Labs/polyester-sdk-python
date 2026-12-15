@@ -1,6 +1,7 @@
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import format_public_id
 from polyester.codecs.decode.orders import (
     get_order_from_proto,
     modify_order_from_proto,
@@ -10,7 +11,6 @@ from polyester.codecs.decode.orders import (
     preview_order_from_proto,
     user_trades_list_from_proto,
 )
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.ledger.v1 import catalog_pb2
 from polyester.gen.orders.v1 import orders_pb2
@@ -45,7 +45,7 @@ def test_order_from_proto_maps_enums_and_ids() -> None:
         post_only=True,
     )
     order = order_from_proto(msg)
-    assert order.order_id == format_id(42)
+    assert order.order_id == format_public_id("order", 42)
     assert order.side == "buy"
     assert order.status == "working"
     assert order.order_type == "limit"
@@ -177,7 +177,7 @@ def test_get_order_from_proto_includes_trades() -> None:
     )
     result = get_order_from_proto(msg)
     assert result.order is not None
-    assert result.order.order_id == format_id(7)
+    assert result.order.order_id == format_public_id("order", 7)
     assert len(result.trades) == 1
     assert result.trades[0].match_id == "99"
     assert result.trades[0].fee_amount_e18 == "5"
@@ -203,7 +203,7 @@ def test_order_from_proto_maps_lineage() -> None:
         )
     )
     assert order.lineage is not None
-    assert order.lineage.id == format_id(7)
+    assert order.lineage.id == format_public_id("order", 7)
     assert order.lineage.generation == 3
 
 
@@ -242,7 +242,7 @@ def test_get_order_from_proto_includes_transfers_and_page_token() -> None:
     result = get_order_from_proto(msg)
     assert result.order is not None
     assert result.order.lineage is not None
-    assert result.order.lineage.id == format_id(7)
+    assert result.order.lineage.id == format_public_id("order", 7)
     assert result.order.lineage.generation == 2
     assert result.trades[0].lineage is not None
     assert result.trades[0].lineage.generation == 1
@@ -286,8 +286,8 @@ def test_modify_order_from_proto_action_taken_enum() -> None:
     )
     result = modify_order_from_proto(msg)
     assert result.action_taken == "amended"
-    assert result.old_order_id == format_id(10)
-    assert result.final_order_id == format_id(11)
+    assert result.old_order_id == format_public_id("order", 10)
+    assert result.final_order_id == format_public_id("order", 11)
 
 
 def test_order_mutation_from_proto_create_includes_client_order_id() -> None:
@@ -299,7 +299,7 @@ def test_order_mutation_from_proto_create_includes_client_order_id() -> None:
     )
     result = order_mutation_from_proto(msg, market=btc_market())
     assert result.status == "accepted"
-    assert result.order_id == format_id(42)
+    assert result.order_id == format_public_id("order", 42)
     assert result.client_order_id == "coid-1"
 
 
@@ -408,7 +408,7 @@ def test_order_mutation_from_proto_cancel_omits_client_order_id() -> None:
     )
     result = order_mutation_from_proto(msg, market=btc_market())
     assert result.status == "accepted"
-    assert result.order_id == format_id(42)
+    assert result.order_id == format_public_id("order", 42)
     assert result.client_order_id == ""
 
 

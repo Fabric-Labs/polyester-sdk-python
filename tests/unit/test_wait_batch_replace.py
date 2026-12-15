@@ -12,11 +12,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import PolyesterAuthError, PolyesterBatchReplaceTimeoutError
+from polyester import PolyesterAuthError, PolyesterBatchReplaceTimeoutError, format_public_id
 from polyester.auth import ApiKeyCredentials
 from polyester.codecs.decode.orders import batch_replace_status_from_proto
 from polyester.codecs.proto_helpers import order_error_code_from_name
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.services import orders as orders_module
@@ -86,7 +85,7 @@ def test_item_refused_after_admission_decodes_while_counted_as_accepted() -> Non
     # One field, named as a single modify raises it.
     assert item.code == "ERROR_CODE_POST_ONLY_CROSS"
     assert not hasattr(item, "error_code")
-    assert item.old_order_id == format_id(1234567890123450001)
+    assert item.old_order_id == format_public_id("order", 1234567890123450001)
     assert item.replacement_order_id == ""
     assert (status.accepted_count, status.rejected_count) == (1, 0)
 
@@ -241,7 +240,9 @@ async def test_wait_batch_replace_polls_until_no_item_is_admitted(
     _respond(httpserver, _status(_working(0), _refused(1), accepted=2))
     orders, transport = _orders_service(httpserver)
     try:
-        status = await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
+        status = await orders.wait_batch_replace(
+            batch_request_id=format_public_id("batch_request", BATCH_ID)
+        )
     finally:
         await transport.aclose()
 
@@ -250,7 +251,7 @@ async def test_wait_batch_replace_polls_until_no_item_is_admitted(
         orders_read_pb2.GetBatchReplaceStatusRequest(batch_request_id=BATCH_ID).SerializeToString()
     }
     assert [item.phase for item in status.items] == ["working", "rejected"]
-    assert status.items[0].replacement_order_id == format_id(1234567890123450003)
+    assert status.items[0].replacement_order_id == format_public_id("order", 1234567890123450003)
     assert status.items[1].code == "ERROR_CODE_POST_ONLY_CROSS"
     assert status.items[1].replacement_order_id == ""
 
@@ -268,12 +269,14 @@ async def test_wait_batch_replace_stops_at_the_status_window(
     orders, transport = _orders_service(httpserver)
     try:
         with pytest.raises(PolyesterBatchReplaceTimeoutError, match="reconcile") as caught:
-            await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
+            await orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID)
+            )
     finally:
         await transport.aclose()
 
     assert poll_clock.now == pytest.approx(0.3, abs=1e-6)
-    assert caught.value.batch_request_id == format_id(BATCH_ID)
+    assert caught.value.batch_request_id == format_public_id("batch_request", BATCH_ID)
     assert caught.value.last_status is not None
     assert caught.value.last_status.items[0].phase == "admitted"
 
@@ -290,7 +293,9 @@ async def test_wait_batch_replace_honours_a_shorter_timeout(
     orders, transport = _orders_service(httpserver)
     try:
         with pytest.raises(PolyesterBatchReplaceTimeoutError):
-            await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=0.3)
+            await orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID), timeout=0.3
+            )
     finally:
         await transport.aclose()
 
@@ -313,7 +318,9 @@ async def test_wait_batch_replace_polls_through_not_found_until_the_status_appea
     _respond(httpserver, _status(_working(), accepted=1))
     orders, transport = _orders_service(httpserver)
     try:
-        status = await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
+        status = await orders.wait_batch_replace(
+            batch_request_id=format_public_id("batch_request", BATCH_ID)
+        )
     finally:
         await transport.aclose()
 
@@ -331,7 +338,9 @@ async def test_wait_batch_replace_not_found_until_the_end_is_a_timeout(
     orders, transport = _orders_service(httpserver)
     try:
         with pytest.raises(PolyesterBatchReplaceTimeoutError, match="reconcile") as caught:
-            await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=0.3)
+            await orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID), timeout=0.3
+            )
     finally:
         await transport.aclose()
 
@@ -348,7 +357,9 @@ async def test_wait_batch_replace_raises_other_errors(httpserver: HTTPServer) ->
     orders, transport = _orders_service(httpserver)
     try:
         with pytest.raises(PolyesterAuthError):
-            await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
+            await orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID)
+            )
     finally:
         await transport.aclose()
 
@@ -400,7 +411,9 @@ async def test_wait_batch_replace_deadline_bounds_an_in_flight_read(
     orders, transport = _orders_service(httpserver)
     try:
         task = asyncio.create_task(
-            orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=0.4)
+            orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID), timeout=0.4
+            )
         )
         await held.wait_arrived()
         # One poll wait in, the 0.4 s timeout passes while the read is in flight.
@@ -432,7 +445,9 @@ async def test_wait_batch_replace_persistent_unavailable_ends_in_the_timeout_err
     orders, transport = _orders_service(httpserver)
     try:
         with pytest.raises(PolyesterBatchReplaceTimeoutError, match="reconcile") as caught:
-            await orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
+            await orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID)
+            )
     finally:
         await transport.aclose()
 
@@ -451,7 +466,9 @@ async def test_wait_batch_replace_caller_cancellation_still_cancels(
     orders, transport = _orders_service(httpserver)
     try:
         task = asyncio.create_task(
-            orders.wait_batch_replace(batch_request_id=format_id(BATCH_ID), timeout=5.0)
+            orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID), timeout=5.0
+            )
         )
         await held.wait_arrived()
         task.cancel()
@@ -483,7 +500,7 @@ async def test_snapshot_refresh_retries_gateway_504_even_when_flag_is_false(http
         channel="public:test",
         decode=lambda b: b,
         fetch_snapshot=lambda: orders.get_batch_replace_status(
-            batch_request_id=format_id(BATCH_ID)
+            batch_request_id=format_public_id("batch_request", BATCH_ID)
         ),
         read_publication=lambda p: [p],
         apply_snapshot=lambda _s, _p: None,

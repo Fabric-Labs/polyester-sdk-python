@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from polyester import format_public_id
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.triggers import trigger_from_proto
 from polyester.codecs.orders import (
@@ -14,7 +15,6 @@ from polyester.codecs.orders import (
     risk_policy_from_dict,
 )
 from polyester.codecs.realtime_decode import decode_trigger_bytes
-from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import create_trigger_to_proto, modify_trigger_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
@@ -104,17 +104,17 @@ def test_trigger_create_tick_counts_are_int64_bounded(case: dict[str, object]) -
 
 @pytest.mark.parametrize("field", ["trailing_distance_ticks", "max_slippage_ticks"])
 def test_trigger_modify_tick_counts_are_int64_bounded(field: str) -> None:
-    proto = modify_trigger_to_proto(trigger_id="2", symbol_id=1, **{field: INT64_MAX})
+    proto = modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1, **{field: INT64_MAX})
     assert getattr(proto, field) == INT64_MAX
     with pytest.raises(PolyesterValidationError, match="exceeds int64 range"):
-        modify_trigger_to_proto(trigger_id="2", symbol_id=1, **{field: OVERFLOW})
+        modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1, **{field: OVERFLOW})
 
 
 def test_trigger_modify_still_clears_a_cap_with_zero() -> None:
-    proto = modify_trigger_to_proto(trigger_id="2", symbol_id=1, max_slippage_ticks=0)
+    proto = modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1, max_slippage_ticks=0)
     assert proto.WhichOneof("max_slippage") == "max_slippage_ticks"
     with pytest.raises(PolyesterValidationError, match="non-negative"):
-        modify_trigger_to_proto(trigger_id="2", symbol_id=1, max_slippage_ticks=-1)
+        modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1, max_slippage_ticks=-1)
 
 
 def test_order_market_cap_is_int64_bounded() -> None:
@@ -234,7 +234,7 @@ async def test_triggers_get_and_list_keep_the_market_cap() -> None:
     service = AsyncTriggersService(MagicMock(), _catalogs(), None)
     get_capture = CaptureUnary(triggers_pb2.GetTriggerResponse(trigger=_stop_with(CAPS["bps_10"])))
     with patch(_TRIGGER_READ, get_capture):
-        got = await service.get(trigger_id=format_id(5))
+        got = await service.get(trigger_id=format_public_id("trigger", 5))
     assert got is not None and got.max_slippage_bps == 10
 
     list_capture = CaptureUnary(

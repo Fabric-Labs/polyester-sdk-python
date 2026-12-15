@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.decode.address_book import (
     address_book_view_from_proto,
     entry_from_create_proto,
@@ -63,7 +64,6 @@ from polyester.codecs.decode.triggers import (
     trigger_mutation_from_proto,
     triggers_list_from_proto,
 )
-from polyester.codecs.scalars import format_id
 from polyester.codecs.wire_decode import (
     decode_api_keys_list,
     decode_balance_history,
@@ -186,26 +186,30 @@ def test_reply_with_zero_required_id_is_refused(name: str) -> None:
 
 def test_reply_with_real_required_id_decodes() -> None:
     created = trigger_mutation_from_proto(triggers.CreateTriggerResponse(trigger_id=7))
-    assert (created.trigger_id, created.status) == (format_id(7), "accepted")
+    assert (created.trigger_id, created.status) == (format_public_id("trigger", 7), "accepted")
     canceled = trigger_mutation_from_proto(
         triggers.CancelTriggerResponse(trigger_id=7, status=triggers.TriggerStatus.STATUS_CANCELED)
     )
-    assert canceled.trigger_id == format_id(7)
-    assert create_oco_from_proto(_create_oco(1, 2, 3)).order_list_id == format_id(1)
+    assert canceled.trigger_id == format_public_id("trigger", 7)
+    assert create_oco_from_proto(_create_oco(1, 2, 3)).order_list_id == format_public_id(
+        "order_list", 1
+    )
     assert cancel_oco_from_proto(triggers.CancelOcoResponse(order_list_id=1)).order_list_id == (
-        format_id(1)
+        format_public_id("order_list", 1)
     )
     assert batch_cancel_triggers_from_proto(_batch_cancel_triggers(7)).results[0].trigger_id == (
-        format_id(7)
+        format_public_id("trigger", 7)
     )
-    assert decode_btc_batch(_batch_create(9)).results[0].order_id == format_id(9)
-    assert cancel_all_from_proto(_cancel_all_reply(9)).cancelled_orders[0].order_id == format_id(9)
+    assert decode_btc_batch(_batch_create(9)).results[0].order_id == format_public_id("order", 9)
+    assert cancel_all_from_proto(_cancel_all_reply(9)).cancelled_orders[
+        0
+    ].order_id == format_public_id("order", 9)
     entry = entry_from_create_proto(
         ab.CreateAddressBookEntryResponse(entry=ab.AddressBookEntry(address_book_entry_id=4))
     )
-    assert entry.address_book_entry_id == format_id(4)
+    assert entry.address_book_entry_id == format_public_id("address_book_entry", 4)
     tag = tag_from_create_proto(ab.CreateAddressBookTagResponse(tag=ab.AddressBookTag(tag_id=5)))
-    assert tag.tag_id == format_id(5)
+    assert tag.tag_id == format_public_id("address_book_tag", 5)
 
 
 # Reads: a reply that lists or returns objects refuses one without its ID
@@ -640,7 +644,7 @@ def test_a_json_trigger_id_of_zero_is_refused(operation: str, zero: Any) -> None
     with pytest.raises(PolyesterResponseContractError, match=f"{operation}: missing trigger_id"):
         decode(zero)
     decode(7)
-    decode(format_id(7))
+    decode("8")
 
 
 @pytest.mark.parametrize("name", sorted(READ_REPLIES))
@@ -862,7 +866,7 @@ def test_a_real_item_with_zero_amounts_decodes() -> None:
         )
     ).trades
     assert [(t.match_id, t.order_id, t.symbol_id, t.qty.scaled) for t in trades] == [
-        ("9", format_id(7), 1, 0)
+        ("9", format_public_id("order", 7), 1, 0)
     ]
     balances = balances_list_from_proto(
         ledger_read.GetBalancesResponse(balances=[ledger_read.AssetBalance(asset_id=3)])

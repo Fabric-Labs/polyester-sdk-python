@@ -6,12 +6,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from polyester import format_public_id
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.orders import (
     modify_order_from_proto,
     order_mutation_from_proto,
 )
-from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.services.orders import AsyncOrdersService
 from tests.unit.support import CaptureUnary, btc_market, decode_btc_batch
@@ -28,8 +28,8 @@ def test_create_result_carries_configured_leg_trigger_ids_only() -> None:
         ),
         market=btc_market(),
     )
-    assert result.take_profit_trigger_id == format_id(TP_ID)
-    assert result.stop_loss_trigger_id == format_id(SL_ID)
+    assert result.take_profit_trigger_id == format_public_id("trigger", TP_ID)
+    assert result.stop_loss_trigger_id == format_public_id("trigger", SL_ID)
     assert result.trailing_stop_trigger_id == ""
 
 
@@ -61,7 +61,7 @@ def test_modify_result_carries_configured_leg_trigger_ids_only() -> None:
             trailing_stop_trigger_id=TRAIL_ID,
         )
     )
-    assert result.trailing_stop_trigger_id == format_id(TRAIL_ID)
+    assert result.trailing_stop_trigger_id == format_public_id("trigger", TRAIL_ID)
     assert result.take_profit_trigger_id == ""
     assert result.stop_loss_trigger_id == ""
 
@@ -86,8 +86,8 @@ def test_batch_create_accepted_items_carry_configured_leg_trigger_ids() -> None:
     )
     first, second = result.results
     assert first.take_profit_trigger_id == ""
-    assert first.stop_loss_trigger_id == format_id(SL_ID)
-    assert first.trailing_stop_trigger_id == format_id(TRAIL_ID)
+    assert first.stop_loss_trigger_id == format_public_id("trigger", SL_ID)
+    assert first.trailing_stop_trigger_id == format_public_id("trigger", TRAIL_ID)
     assert (
         second.take_profit_trigger_id,
         second.stop_loss_trigger_id,
@@ -114,5 +114,5 @@ async def test_orders_create_returns_leg_trigger_ids() -> None:
             qty="0.01",
             price="83589",
         )
-    assert result.take_profit_trigger_id == format_id(TP_ID)
+    assert result.take_profit_trigger_id == format_public_id("trigger", TP_ID)
     assert result.stop_loss_trigger_id == ""

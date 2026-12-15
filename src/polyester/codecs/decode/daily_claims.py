@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from google.protobuf.message import Message
+
 from polyester.codecs.decode.balances import ledger_amount
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.proto_helpers import (
     error_code_name,
-    format_optional_uint64_id,
     optional_timestamp,
 )
+from polyester.codecs.public_id import id_text
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.models.daily_claims import (
     DailyClaim,
@@ -54,9 +56,9 @@ def _campaign(msg, operation: str) -> DailyClaimCampaign | None:
     )
 
 
-def _destination(value: int) -> str | None:
+def _destination(msg: Message) -> str | None:
     # 0 or omitted: the main account.
-    return format_optional_uint64_id(int(value)) or None
+    return id_text(msg, "subaccount_id") or None
 
 
 def daily_claim_status_from_proto(msg: claims_pb2.GetDailyClaimStatusResponse) -> DailyClaimStatus:
@@ -67,7 +69,7 @@ def daily_claim_status_from_proto(msg: claims_pb2.GetDailyClaimStatusResponse) -
         rewards=[_reward(item) for item in msg.rewards],
         claim_id=msg.claim_id,
         campaign=_campaign(msg, "GetDailyClaimStatus"),
-        sub_account_id=_destination(msg.subaccount_id),
+        sub_account_id=_destination(msg),
         payout_delay_reason=error_code_name(claims_pb2.ErrorCode, reason) if reason else None,
     )
 
@@ -80,10 +82,12 @@ def daily_claim_from_proto(msg: claims_pb2.ClaimDailyRewardResponse) -> DailyCla
         claimed_at=optional_timestamp(msg, "claimed_at"),
         rewards=[_reward(item) for item in msg.rewards],
         transfers=[
-            DailyClaimTransfer(asset_id=int(item.asset_id), transfer_id=item.transfer_id)
+            DailyClaimTransfer(
+                asset_id=int(item.asset_id), transfer_id=id_text(item, "transfer_id")
+            )
             for item in msg.transfers
         ],
         reset_at=optional_timestamp(msg, "reset_at"),
         campaign=_campaign(msg, "ClaimDailyReward"),
-        sub_account_id=_destination(msg.subaccount_id),
+        sub_account_id=_destination(msg),
     )

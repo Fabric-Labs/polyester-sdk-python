@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from polyester.codecs.scalars import format_id
+from polyester import format_public_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_read_pb2
 from polyester.services.orders import AsyncOrdersService
@@ -34,7 +34,7 @@ READS = [pytest.param(_open, id="list_open"), pytest.param(_history, id="list_hi
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read", READS)
-@pytest.mark.parametrize("lineage", [format_id(LINEAGE), LINEAGE])
+@pytest.mark.parametrize("lineage", [format_public_id("order", LINEAGE), LINEAGE])
 async def test_the_lineage_filter_is_sent_as_given(read, lineage) -> None:
     capture, call = read()
     with patch("polyester.services.orders.unary_auth_decoded", capture):
@@ -54,7 +54,7 @@ async def test_no_lineage_filter_sends_none(read) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read", READS)
-@pytest.mark.parametrize("lineage", ["", "not-an-id!", 0, format_id(0)])
+@pytest.mark.parametrize("lineage", ["", "not-an-id!", 0, "ord_1"])
 async def test_a_bad_lineage_filter_is_refused_before_sending(read, lineage) -> None:
     capture, call = read()
     with (

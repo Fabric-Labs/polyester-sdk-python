@@ -20,10 +20,8 @@ import pytest
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 
-from polyester import AsyncPolyester
-from polyester._wire import protobuf_to_public_dict
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.realtime_decode import decode_api_key_bytes
-from polyester.codecs.scalars import format_id
 from polyester.codecs.wire_decode import decode_api_key, decode_api_keys_list
 from polyester.gen.auth.v1 import api_keys_pb2, subaccounts_pb2
 from polyester.models import ApiKeySummary
@@ -87,7 +85,7 @@ def _assert_keys(keys: list[ApiKeySummary]) -> None:
     assert (zero.icon, zero.color, zero.created_by_actor) == ("", "", "")
 
     assert sub.key_id == _SUB_KEY_ID
-    assert sub.subaccount_id == format_id(_SUBACCOUNT)
+    assert sub.subaccount_id == format_public_id("account", _SUBACCOUNT)
     assert (sub.icon, sub.color, sub.created_by_actor) == ("#", "", "desk-admin")
 
 
@@ -139,10 +137,9 @@ def test_api_key_stream_keeps_main_account_and_display_fields() -> None:
 
 
 def test_api_key_json_dict_reads_like_the_proto_decoder() -> None:
-    _assert_keys([decode_api_key(protobuf_to_public_dict(key)) for key in _keys()])
-    listed = decode_api_keys_list(
-        protobuf_to_public_dict(api_keys_pb2.ListApiKeysResponse(api_keys=_keys()))
-    )
+    # The JSON decoders read the wire's protobuf JSON, where an ID is its decimal.
+    _assert_keys([decode_api_key(MessageToDict(key)) for key in _keys()])
+    listed = decode_api_keys_list(MessageToDict(api_keys_pb2.ListApiKeysResponse(api_keys=_keys())))
     _assert_keys(listed.api_keys)
 
 
@@ -157,7 +154,7 @@ def test_api_key_summary_serializes_display_fields_only_when_set() -> None:
     for name in ("subaccount_id", "icon", "color", "created_by_actor"):
         assert name not in absent
     encoded = msgspec.to_builtins(sub)
-    assert encoded["subaccount_id"] == format_id(_SUBACCOUNT)
+    assert encoded["subaccount_id"] == format_public_id("account", _SUBACCOUNT)
     assert encoded["icon"] == "#"
     assert encoded["created_by_actor"] == "desk-admin"
     assert "color" not in encoded

@@ -234,19 +234,26 @@ def test_system_adjustment_debit_correction_reads_as_a_debit() -> None:
 def test_json_transfer_labels_decode_to_their_codes(label: str, number: int) -> None:
     for key in ("transferCode", "transfer_code", "type"):
         for spelling in (label, label.upper(), number):
-            transfer = decode_ledger_transfer({key: spelling, "isDebit": False})
+            transfer = decode_ledger_transfer(
+                {key: spelling, "isDebit": False, "transferId": "xfr_Ptc"}
+            )
             assert transfer.transfer_type == number, (key, spelling)
 
 
 def test_json_system_adjustment_keeps_its_direction() -> None:
-    credit = decode_ledger_transfer({"transferCode": "system_adjustment", "isDebit": False})
-    debit = decode_ledger_transfer({"transferCode": "system_adjustment", "isDebit": True})
+    credit = decode_ledger_transfer(
+        {"transferCode": "system_adjustment", "isDebit": False, "transferId": "xfr_Ptc"}
+    )
+    debit = decode_ledger_transfer(
+        {"transferCode": "system_adjustment", "isDebit": True, "transferId": "xfr_Ptc"}
+    )
     assert (credit.transfer_type, credit.is_debit) == (1074, False)
     assert (debit.transfer_type, debit.is_debit) == (1074, True)
 
 
 def test_json_unknown_transfer_label_reads_unspecified() -> None:
-    assert decode_ledger_transfer({"transferCode": "future_reason"}).transfer_type == 0
+    row = {"transferCode": "future_reason", "transferId": "xfr_Ptc"}
+    assert decode_ledger_transfer(row).transfer_type == 0
 
 
 # --- path and body ID mismatch ----------------------------------------------------------------

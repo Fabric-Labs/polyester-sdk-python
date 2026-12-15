@@ -63,7 +63,7 @@ class ChangelogChangeException(msgspec.Struct, kw_only=True, omit_defaults=True)
 class ChangelogChange(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One product change in a changelog post.
 
-    ``id`` is the change's public base58 identifier.
+    ``id`` is the change's public ID (``chg_`` and base58).
     """
 
     id: str = ""

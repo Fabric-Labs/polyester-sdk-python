@@ -23,7 +23,7 @@ from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
 from websockets.http11 import Response
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester._answer import refused_upgrade
 from polyester._wire import map_connect_error
 from polyester.catalogs.zipper import build_zipper_catalog_data
@@ -39,7 +39,6 @@ from polyester.codecs.decode.zipper import (
 )
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import create_order_to_proto
-from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import modify_trigger_to_proto
 from polyester.errors import (
     PolyesterRealtimeError,
@@ -72,9 +71,11 @@ from tests.hardening_support import (
     connect_proto_response,
     make_test_credentials,
 )
+from tests.ids import base58
 from tests.unit.support import btc_market
 
 _CREDS = make_test_credentials()
+_EXPORT_ID = format_public_id("statement_export", 77)
 Answer = Callable[[ParsedRequest], HttpScript]
 _OBSERVED = datetime(2026, 11, 17, 6, 30, 0, 123000, tzinfo=UTC)
 
@@ -253,17 +254,17 @@ async def test_cancel_export_returns_the_canceled_export() -> None:
         export=_export(export_pb2.STATEMENT_EXPORT_STATUS_CANCELED)
     )
     async with _client(_ok(reply)) as (client, requests):
-        export = await client.statements.cancel_export(export_id=format_id(77))
+        export = await client.statements.cancel_export(export_id=_EXPORT_ID)
     (request,) = requests
     assert request.path == "/ledger.read.v1.StatementExportService/CancelStatementExport"
     assert export_pb2.CancelStatementExportRequest.FromString(request.body).export_id == 77
-    assert (export.export_id, export.status) == (format_id(77), "canceled")
+    assert (export.export_id, export.status) == (_EXPORT_ID, "canceled")
 
 
 async def test_cancel_export_refuses_an_answer_without_its_export() -> None:
     async with _client(_ok(export_pb2.CancelStatementExportResponse())) as (client, _):
         with pytest.raises(PolyesterResponseContractError):
-            await client.statements.cancel_export(export_id=format_id(77))
+            await client.statements.cancel_export(export_id=_EXPORT_ID)
 
 
 async def test_download_url_is_a_secret_that_never_prints() -> None:
@@ -272,7 +273,7 @@ async def test_download_url_is_a_secret_that_never_prints() -> None:
         url=url, expires_at=_ts(_OBSERVED), filename="statement-AAo.csv"
     )
     async with _client(_ok(reply)) as (client, requests):
-        link = await client.statements.get_export_download_url(export_id=format_id(77))
+        link = await client.statements.get_export_download_url(export_id=_EXPORT_ID)
     assert requests[0].path.endswith("/GetStatementExportDownloadUrl")
     assert link.url.reveal() == url
     assert url not in repr(link) and url not in str(link.url) and url not in f"{link.url}"
@@ -296,7 +297,7 @@ async def test_download_url_is_a_secret_that_never_prints() -> None:
 async def test_download_url_answer_missing_a_guaranteed_field_is_refused(reply) -> None:
     async with _client(_ok(reply)) as (client, _):
         with pytest.raises(PolyesterResponseContractError):
-            await client.statements.get_export_download_url(export_id=format_id(77))
+            await client.statements.get_export_download_url(export_id=_EXPORT_ID)
 
 
 async def test_list_exports_reads_the_root_accounts_exports_in_progress() -> None:
@@ -331,7 +332,7 @@ async def test_wait_export_stops_at_every_final_status(monkeypatch, final, label
         export_pb2.GetStatementExportResponse(export=_export(final)),
     )
     async with _client(answer) as (client, requests):
-        export = await client.statements.wait_export(export_id=format_id(77))
+        export = await client.statements.wait_export(export_id=_EXPORT_ID)
     assert export.status == label
     assert len(requests) == 3
 
@@ -342,7 +343,7 @@ async def test_wait_export_gives_up_after_its_timeout() -> None:
     )
     async with _client(_ok(reply)) as (client, requests):
         with pytest.raises(PolyesterTimeoutError):
-            await client.statements.wait_export(export_id=format_id(77), timeout=0)
+            await client.statements.wait_export(export_id=_EXPORT_ID, timeout=0)
     assert requests == []
 
 
@@ -353,7 +354,7 @@ async def test_wait_export_never_returns_a_read_that_ends_after_its_deadline() -
     async with _client(_ok(reply), delay=0.3) as (client, _requests):
         started = asyncio.get_running_loop().time()
         with pytest.raises(PolyesterTimeoutError):
-            await client.statements.wait_export(export_id=format_id(77), timeout=0.05)
+            await client.statements.wait_export(export_id=_EXPORT_ID, timeout=0.05)
         assert asyncio.get_running_loop().time() - started < 0.25
 
 
@@ -443,7 +444,7 @@ async def test_rest_skew_problem_carries_its_timestamp_window(window, expected) 
     }
     async with _client(lambda _req: HttpScript.json(401, problem)) as (client, _):
         with pytest.raises(PolyesterTimestampSkewError) as raised:
-            await client.statements.get_export(export_id=format_id(77))
+            await client.statements.get_export(export_id=_EXPORT_ID)
     assert raised.value.timestamp_window == expected
     assert raised.value.status_code == 401
 
@@ -464,7 +465,7 @@ async def test_unreadable_timestamp_window_keeps_the_skew_refusal_and_its_answer
     )
     async with _client(answer) as (client, _):
         with pytest.raises(PolyesterTimestampSkewError) as raised:
-            await client.statements.get_export(export_id=format_id(77))
+            await client.statements.get_export(export_id=_EXPORT_ID)
     assert raised.value.timestamp_window is None
     assert (raised.value.status_code, raised.value.retry_after) == (401, 7)
 
@@ -752,7 +753,7 @@ def test_activity_event_exposes_every_published_field() -> None:
     assert event.created_at == created
     assert (event.entity_kind, event.event_action, event.source) == ("session", "failed", "api")
     assert (event.ip, event.user_agent) == ("203.0.113.7", "wallet/1.0")
-    assert event.subaccount_id == format_id(12)
+    assert event.subaccount_id == format_public_id("account", 12)
     assert event.actor == ActivityActor(kind="unauthenticated")
     assert event.item == ActivityItem(name="sign-in")
     assert event.details == {
@@ -767,7 +768,7 @@ def test_activity_event_exposes_every_published_field() -> None:
 
 def test_activity_event_names_its_sub_account() -> None:
     event = subaccount_activity_event_from_proto(subaccounts_pb2.ActivityEvent(subaccount_id=12))
-    assert event.subaccount_id == format_id(12)
+    assert event.subaccount_id == format_public_id("account", 12)
     main = subaccount_activity_event_from_proto(subaccounts_pb2.ActivityEvent())
     assert main.subaccount_id == ""
     assert (main.actor, main.item, main.details) == (None, None, None)
@@ -791,7 +792,7 @@ def test_activity_actor_names_the_account_and_key_that_acted() -> None:
     )
     assert event.actor == ActivityActor(
         kind="api_key",
-        account_id=format_id(56),
+        account_id=format_public_id("account", 56),
         username="ada",
         api_key_id=_KEY_ID,
         api_key_kind="strategy_bot",
@@ -817,8 +818,16 @@ def test_activity_actor_names_the_account_and_key_that_acted() -> None:
 @pytest.mark.parametrize(
     ("item", "kind", "item_id"),
     [
-        (subaccounts_pb2.ActivityItem(api_policy_id=99), "api_policy_id", format_id(99)),
-        (subaccounts_pb2.ActivityItem(subaccount_id=12), "subaccount_id", format_id(12)),
+        (
+            subaccounts_pb2.ActivityItem(api_policy_id=99),
+            "api_policy_id",
+            format_public_id("policy", 99),
+        ),
+        (
+            subaccounts_pb2.ActivityItem(subaccount_id=12),
+            "subaccount_id",
+            format_public_id("account", 12),
+        ),
         (subaccounts_pb2.ActivityItem(api_key_id=_KEY_ID), "api_key_id", _KEY_ID),
         (subaccounts_pb2.ActivityItem(mfa_factor_id="mfa_1"), "mfa_factor_id", "mfa_1"),
         (subaccounts_pb2.ActivityItem(name="recovery codes"), "", ""),
@@ -842,13 +851,13 @@ def test_activity_details_show_opaque_ids_as_public_ids() -> None:
     )
     assert event.details is not None
     policy = event.details["policy"]
-    assert policy["sourceTemplateId"] == format_id(7)
-    assert policy["strategyBotId"] == format_id(8)
+    assert policy["sourceTemplateId"] == format_public_id("policy", 7)
+    assert policy["strategyBotId"] == format_public_id("bot", 8)
     # A revision is a count, not an ID: it stays protobuf JSON's decimal string.
     assert policy["sourceTemplateRevision"] == "3"
     assert set(policy["actions"]) == {"added"}
     # Only the side the event set is shown.
-    assert policy["subaccountPolicyId"] == {"toId": format_id(9)}
+    assert policy["subaccountPolicyId"] == {"toId": format_public_id("policy", 9)}
 
     tags = subaccounts_pb2.ActivityDetails()
     tags.destination.tag_ids.added_ids.extend([12, 13])
@@ -857,8 +866,11 @@ def test_activity_details_show_opaque_ids_as_public_ids() -> None:
     assert event.details == {
         "destination": {
             "tagIds": {
-                "addedIds": [format_id(12), format_id(13)],
-                "removedIds": [format_id(14)],
+                "addedIds": [
+                    format_public_id("address_book_tag", 12),
+                    format_public_id("address_book_tag", 13),
+                ],
+                "removedIds": [format_public_id("address_book_tag", 14)],
             }
         }
     }
@@ -874,7 +886,7 @@ def _code(call: Callable[[], Any]) -> str | None:
 
 
 def test_empty_trigger_modify_carries_trigger_patch_empty() -> None:
-    assert _code(lambda: modify_trigger_to_proto(trigger_id="9")) == (
+    assert _code(lambda: modify_trigger_to_proto(trigger_id="trg_9")) == (
         "ERROR_CODE_TRIGGER_PATCH_EMPTY"
     )
 
@@ -1023,7 +1035,7 @@ async def test_list_account_activity_sends_every_filter_exactly() -> None:
     end = datetime(2026, 11, 17, 0, 0, 0, 123456, tzinfo=UTC)
     async with _client(_ok(reply)) as (client, requests):
         page = await client.sub_accounts.list_account_activity(
-            sub_account_ids=[format_id(12), 13],
+            sub_account_ids=[format_public_id("account", 12), 13],
             include_main_account=True,
             entity_kinds=["session", "ACTIVITY_ENTITY_API_KEY"],
             event_actions=["created", "failed"],
@@ -1053,7 +1065,7 @@ async def test_list_account_activity_sends_every_filter_exactly() -> None:
     assert sent.end_time.ToDatetime(tzinfo=UTC) == end
     assert (sent.limit, sent.page_token) == (200, "tok")
     (event,) = page.events
-    assert event.subaccount_id == format_id(12)
+    assert event.subaccount_id == format_public_id("account", 12)
     assert page.next_page_token == "next"
 
 
@@ -1088,7 +1100,7 @@ _START = datetime(2026, 11, 1, tzinfo=UTC)
         {"api_key_id": 0},
         {"api_key_id": 34},
         {"api_key_id": ""},
-        {"api_key_id": format_id(34)},
+        {"api_key_id": base58(34)},
         {"api_key_id": "ak_" + "0" * 31},
         {"api_key_id": "AK_" + "0" * 32},
         {"api_key_id": "ak_" + "A" * 32},
@@ -1131,7 +1143,10 @@ async def test_iter_account_activity_follows_pages_with_the_same_filters() -> No
             event
             async for event in client.sub_accounts.iter_account_activity(sources=["api"])
         ]
-    assert [event.subaccount_id for event in events] == [format_id(1), format_id(2)]
+    assert [event.subaccount_id for event in events] == [
+        format_public_id("account", 1),
+        format_public_id("account", 2),
+    ]
     sent = [activity_pb2.ListAccountActivityRequest.FromString(r.body) for r in requests]
     assert [list(s.sources) for s in sent] == [[subaccounts_pb2.ACTIVITY_SOURCE_API]] * 2
 

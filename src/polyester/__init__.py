@@ -2,6 +2,12 @@ from polyester._version import __version__
 from polyester.client import AsyncPolyester, Polyester
 from polyester.codecs.decode.triggers import is_terminal_trigger_event
 from polyester.codecs.ledger_amounts import LEDGER_SCALE, format_ledger_u128
+from polyester.codecs.public_id import (
+    PUBLIC_ID_PREFIXES,
+    format_public_id,
+    is_public_id,
+    parse_public_id,
+)
 from polyester.codecs.scalars import MAX_PROTOCOL_SCALE
 from polyester.codecs.withdraw import (
     new_trading_withdraw_idempotency_key,
@@ -206,6 +212,10 @@ __all__ = [
     "__version__",
     "auth_error_code",
     "format_ledger_u128",
+    "format_public_id",
+    "is_public_id",
+    "parse_public_id",
+    "PUBLIC_ID_PREFIXES",
     "is_mfa_elevation_required",
     "is_mfa_enrollment_required",
     "is_mfa_last_factor_required",

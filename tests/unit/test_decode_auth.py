@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import format_public_id
 from polyester.codecs.decode.auth import (
     me_from_proto,
     profile_from_proto,
@@ -11,7 +12,6 @@ from polyester.codecs.decode.sub_accounts import (
     subaccount_activity_event_from_proto,
     subaccount_from_proto,
 )
-from polyester.codecs.scalars import format_id
 from polyester.gen.auth.v1 import account_scope_pb2, auth_pb2, profile_pb2, subaccounts_pb2
 
 
@@ -24,7 +24,7 @@ def test_me_from_proto_formats_ids_and_session() -> None:
         api_key_scope=account_scope_pb2.SCOPE_ROOT,
     )
     result = me_from_proto(msg)
-    assert result.account_id == format_id(123456)
+    assert result.account_id == format_public_id("account", 123456)
     assert result.api_key_id == "ak_0123456789abcdef0123456789abcdef"
     assert result.username == "alice"
     assert result.root_smart_account_address == "0xabc"

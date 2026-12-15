@@ -20,9 +20,8 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.decode.private_orders import stale_order_ids_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.gen.privatews.v1 import private_ws_pb2 as pb
 from polyester.models import (
     PrivateOrdersConnected,
@@ -141,7 +140,7 @@ async def test_a_resume_keeps_the_stale_order_until_available(
     # The server confirms the resume and pauses: the cached row is still stale.
     await settle()
     assert pending(sub) == []
-    assert stale_reports(await join(client)) == [(True, [format_id(1)])]
+    assert stale_reports(await join(client)) == [(True, [format_public_id("order", 1)])]
 
     # The new subscription re-sends the same report: no change, nothing to tell.
     await second.send("s2", 1, unavailable=unavailable_orders(1))
@@ -182,10 +181,10 @@ async def test_an_order_reported_before_ready_on_the_resume_stays_stale(
     await second.send("s2", 3, unit=pb.Unit(prev_cursor="c1", next_cursor="c2"))
     replaced = await next_event(sub)
     assert isinstance(replaced, PrivateOrdersStale)
-    assert (replaced.stale, replaced.order_ids) == (True, [format_id(2)])
+    assert (replaced.stale, replaced.order_ids) == (True, [format_public_id("order", 2)])
     assert isinstance(await next_event(sub), PrivateOrdersReady)
     assert isinstance(await next_event(sub), PrivateOrdersUnit)
-    assert stale_reports(await join(client)) == [(True, [format_id(2)])]
+    assert stale_reports(await join(client)) == [(True, [format_public_id("order", 2)])]
 
     await second.send("s2", 4, available=pb.Available())
     cleared = await next_event(sub)
@@ -207,7 +206,7 @@ async def test_ready_after_an_unavailable_without_a_resume_leaves_it_stale(
         PrivateOrdersReady,
         PrivateOrdersStale,
     ]
-    assert stale_reports(events) == [(True, [format_id(1)]), (False, [])]
+    assert stale_reports(events) == [(True, [format_public_id("order", 1)]), (False, [])]
 
 
 async def test_an_unavailable_replaces_the_orders_the_last_one_named(
@@ -220,10 +219,10 @@ async def test_an_unavailable_replaces_the_orders_the_last_one_named(
     await conn.send("s1", 5, unavailable=unavailable_orders(2))
     events = [await next_event(sub), await next_event(sub)]
     assert stale_reports(events) == [
-        (True, [format_id(1), format_id(2)]),
-        (True, [format_id(2)]),
+        (True, [format_public_id("order", 1), format_public_id("order", 2)]),
+        (True, [format_public_id("order", 2)]),
     ]
-    assert stale_reports(await join(client)) == [(True, [format_id(2)])]
+    assert stale_reports(await join(client)) == [(True, [format_public_id("order", 2)])]
 
     # A whole-view report replaces it too.
     await conn.send("s1", 6, unavailable=pb.Unavailable(reason=pb.VIEW_BEHIND))
@@ -249,7 +248,7 @@ async def test_an_unavailable_before_a_delayed_snapshot_still_holds_at_ready(
         PrivateOrdersSnapshot,
         PrivateOrdersReady,
     ]
-    assert stale_reports(events) == [(True, [format_id(1)])]
+    assert stale_reports(events) == [(True, [format_public_id("order", 1)])]
     await settle()
     assert pending(sub) == []
 
@@ -291,7 +290,10 @@ def test_only_an_order_unavailable_report_names_orders(reason: int) -> None:
     # The contract lists orders for ORDER_UNAVAILABLE only: any other reason
     # covers the whole view, whatever order IDs the frame carries.
     assert stale_order_ids_from_proto(pb.Unavailable(reason=reason, order_ids=[1, 2])) == []
-    assert stale_order_ids_from_proto(unavailable_orders(1, 2)) == [format_id(1), format_id(2)]
+    assert stale_order_ids_from_proto(unavailable_orders(1, 2)) == [
+        format_public_id("order", 1),
+        format_public_id("order", 2),
+    ]
 
 
 async def test_a_whole_view_report_names_no_orders(
@@ -319,7 +321,7 @@ async def test_a_resubscribe_on_the_same_connection_keeps_the_stale_order(
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
     await settle()
     assert pending(sub) == []
-    assert stale_reports(await join(client)) == [(True, [format_id(1)])]
+    assert stale_reports(await join(client)) == [(True, [format_public_id("order", 1)])]
 
     # The Unavailable s1 saw does not carry over: with none on s2, its Ready
     # ends the stale state.
@@ -356,7 +358,7 @@ async def test_a_consumer_joining_during_a_disconnect_gets_the_stale_order(
         PrivateOrdersSnapshot,
         PrivateOrdersStale,
     ]
-    assert stale_reports(caught_up) == [(True, [format_id(1)])]
+    assert stale_reports(caught_up) == [(True, [format_public_id("order", 1)])]
     assert pending(sub) == []
 
     # The resumed subscription re-sends the report, then the view catches up:
@@ -389,10 +391,13 @@ async def test_a_resync_during_a_resume_keeps_the_stale_order_until_ready(
     await second.send("s2", 4, snapshot_end=pb.SnapshotEnd(cursor="r1", count=2))
     snapshot = await next_event(sub)
     assert isinstance(snapshot, PrivateOrdersSnapshot)
-    assert [o.order_id for o in snapshot.orders] == [format_id(1), format_id(3)]
+    assert [o.order_id for o in snapshot.orders] == [
+        format_public_id("order", 1),
+        format_public_id("order", 3),
+    ]
     await settle()
     assert pending(sub) == []
-    assert stale_reports(await join(client)) == [(True, [format_id(1)])]
+    assert stale_reports(await join(client)) == [(True, [format_public_id("order", 1)])]
 
     # No Unavailable on the resumed subscription before its Ready: the view is current.
     await second.send("s2", 5, ready=pb.Ready())

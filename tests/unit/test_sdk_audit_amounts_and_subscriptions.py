@@ -10,10 +10,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from websockets.asyncio.server import serve
 
-from polyester import Polyester
+from polyester import Polyester, format_public_id
 from polyester.auth import API_KEY_ID_ENV, API_PRIVATE_KEY_ENV
 from polyester.catalogs import CatalogManager
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterRealtimeError, PolyesterValidationError
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.orderbook.v1 import orderbook_pb2
@@ -46,7 +45,7 @@ async def send_amount(transport, path, amount, scale):
             quantity=amount,
             quantity_scale=scale,
             idempotency_key="amount-capture",
-            destination_account_id=format_id(42),
+            destination_account_id=format_public_id("account", 42),
         )
     service = AsyncWithdrawService(transport, None)
     kwargs = dict(
@@ -277,7 +276,7 @@ def test_sync_private_subscription_missing_credentials_reports_once(monkeypatch)
     client = Polyester(hydrate_catalogs=False)
     try:
         handle = client.orders.subscribe_sync(
-            account_id=format_id(42), on_event=lambda _: None, on_error=report
+            account_id=format_public_id("account", 42), on_event=lambda _: None, on_error=report
         )
         assert delivered.wait(3), "private subscription failure was never delivered"
         handle.close()
@@ -436,7 +435,8 @@ def test_sync_missing_credentials_without_callback_raises_once_and_does_not_regi
     try:
         with pytest.raises(Exception, match="(?i)credentials|api key"):
             client.orders.subscribe_sync(
-                account_id=format_id(42), on_event=lambda _: pytest.fail("unexpected event")
+                account_id=format_public_id("account", 42),
+                on_event=lambda _: pytest.fail("unexpected event"),
             )
         assert list(client._active_sync_subscriptions) == []
     finally:
@@ -642,7 +642,7 @@ def private_sync_client(server):
         api_url=server.server.api_url,
         api_key_id=credentials.key_id,
         api_private_key=credentials.private_key,
-        default_account_id=format_id(42),
+        default_account_id=format_public_id("account", 42),
         hydrate_catalogs=False,
     )
 
@@ -706,9 +706,9 @@ async def test_late_confirmation_after_the_ack_timeout_is_unsubscribed(monkeypat
             fetch_connect_token=tokens.connect,
             fetch_subscribe_token=tokens.subscribe,
         )
-        healthy = await asyncio.wait_for(stream.subscribe(format_id(43)), 3)
+        healthy = await asyncio.wait_for(stream.subscribe(format_public_id("account", 43)), 3)
         with pytest.raises(PolyesterRealtimeError, match="not confirmed"):
-            await asyncio.wait_for(stream.subscribe(format_id(42)), 3)
+            await asyncio.wait_for(stream.subscribe(format_public_id("account", 42)), 3)
         assert stream.active_accounts == 1
         for _ in range(100):
             if server.unsubscribes:

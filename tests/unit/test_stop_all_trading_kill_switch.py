@@ -16,10 +16,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import Polyester
+from polyester import Polyester, format_public_id
 from polyester.auth import ApiKeyCredentials
 from polyester.catalogs import CatalogManager
-from polyester.codecs.scalars import format_id
 from polyester.errors import (
     PolyesterAuthError,
     PolyesterError,
@@ -159,7 +158,9 @@ async def test_a_trigger_created_while_it_runs_is_stopped(httpserver: HTTPServer
 
 async def test_one_cancel_all_stops_triggers_and_orders_in_scope(httpserver: HTTPServer) -> None:
     exchange = _Exchange()
-    await _stop_all(httpserver, exchange, sub_account_id=format_id(2), symbol="BTC-USDT")
+    await _stop_all(
+        httpserver, exchange, sub_account_id=format_public_id("account", 2), symbol="BTC-USDT"
+    )
 
     assert exchange.paths == [CANCEL_ALL_PATH], "one request, with no listing first"
     [cancel_all] = exchange.cancel_alls

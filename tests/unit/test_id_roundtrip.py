@@ -1,61 +1,61 @@
-"""Regression tests for base58/decimal ID ambiguity in format_id / id_to_int."""
+"""Regression tests for base58/decimal ID ambiguity in format_public_id /
+parse_public_id: the digits after the prefix are base58, never decimal."""
 
 from __future__ import annotations
 
 import pytest
 
-from polyester.codecs.scalars import format_id, id_to_int
+from polyester import format_public_id, parse_public_id
 from polyester.errors import PolyesterValidationError
+from tests.ids import base58
 
-# Known collisions: format_id(n) is all-digit and must round-trip via id_to_int.
-# 0 (encoded "1") is no public ID: id_to_int refuses it.
+# Known collisions: base58(n) is all-digit and must round-trip as base58.
+# 0 (digits "1") is no public ID: parse_public_id refuses it.
 _KNOWN_ALL_DIGIT_COLLISIONS = (1, 2, 3, 4, 5, 6, 7, 8, 58, 59, 116, 174)
 
 
-def test_format_id_4_round_trips_through_id_to_int() -> None:
-    encoded = format_id(4)
-    assert encoded == "5"
-    assert id_to_int(encoded) == 4
+def test_order_4_round_trips() -> None:
+    encoded = format_public_id("order", 4)
+    assert encoded == "ord_5"
+    assert parse_public_id("order", encoded) == 4
 
 
 @pytest.mark.parametrize("value", _KNOWN_ALL_DIGIT_COLLISIONS)
-def test_known_all_digit_format_id_round_trips(value: int) -> None:
-    encoded = format_id(value)
-    assert encoded.isdigit()
-    assert id_to_int(encoded) == value
+def test_known_all_digit_ids_round_trip(value: int) -> None:
+    assert base58(value).isdigit()
+    encoded = format_public_id("order", value)
+    assert parse_public_id("order", encoded) == value
 
 
-def test_format_id_id_to_int_round_trip_0_to_200() -> None:
+def test_round_trip_1_to_200() -> None:
     for value in range(1, 201):
-        assert id_to_int(format_id(value)) == value
+        assert parse_public_id("order", format_public_id("order", value)) == value
 
 
-def test_a_digit_only_string_is_base58_never_decimal() -> None:
+def test_digit_only_digits_are_base58_never_decimal() -> None:
     # "10" has '0', which is not base58: refused, never read as decimal 10.
-    assert not format_id(10).isdigit()
+    assert not base58(10).isdigit()
     with pytest.raises(PolyesterValidationError):
-        id_to_int("10")
-    # "123" would be base58 60, another spelling of format_id(60) == "23":
+        parse_public_id("order", "ord_10")
+    # "123" would be base58 60, another spelling of base58(60) == "23":
     # only the canonical spelling is accepted.
-    assert id_to_int("23") == 60
+    assert parse_public_id("order", "ord_23") == 60
     with pytest.raises(PolyesterValidationError, match="canonical"):
-        id_to_int("123")
-    # The integer names the ID it is.
-    assert id_to_int(10) == 10
-    assert id_to_int(123) == 123
+        parse_public_id("order", "ord_123")
 
 
 def test_non_digit_ids_are_base58_only() -> None:
-    assert id_to_int(format_id(123456)) == 123456
-    assert id_to_int("A") == 9  # format_id(9) == "A"
+    assert parse_public_id("order", format_public_id("order", 123456)) == 123456
+    assert parse_public_id("order", "ord_A") == 9  # base58(9) == "A"
 
 
-def test_invalid_ids_still_error() -> None:
+@pytest.mark.parametrize("text", ["not a valid id", "", "ord_", "A", "trg_A", "ord_1"])
+def test_invalid_ids_still_error(text: str) -> None:
     with pytest.raises(PolyesterValidationError):
-        id_to_int("not a valid id")
+        parse_public_id("order", text)
+
+
+@pytest.mark.parametrize("value", [True, -1, 0, 2**64])
+def test_format_refuses_what_names_no_id(value: int) -> None:
     with pytest.raises(PolyesterValidationError):
-        id_to_int("")
-    with pytest.raises(PolyesterValidationError):
-        id_to_int(True)  # type: ignore[arg-type]
-    with pytest.raises(PolyesterValidationError):
-        id_to_int(-1)
+        format_public_id("order", value)

@@ -14,8 +14,7 @@ from polyester.codecs.decode.lifecycle import (
     flow_detail_from_proto,
     flow_summary_from_proto,
 )
-from polyester.codecs.proto_helpers import format_uint64_id
-from polyester.codecs.scalars import TRANSFER_REF_PREFIX, format_id, parse_transfer_ref
+from polyester.codecs.public_id import render_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.ledger.v1 import catalog_pb2
@@ -132,15 +131,14 @@ def _enum_name(value: Any) -> str:
     return str(value)
 
 
-def _id_str(value: Any) -> str:
-    if value is None:
+def _account_id_str(value: Any) -> str:
+    """An account ID as JSON carries it, as its public ID: a number, or REST's
+    ``acc_`` and base58 (a bare base58 ID gains its prefix); "" for none."""
+    if value is None or isinstance(value, bool):
         return ""
-    if isinstance(value, str):
-        return value
-    try:
-        return format_id(int(value))
-    except (TypeError, ValueError):
-        return str(value)
+    if isinstance(value, int):
+        return render_id("account", value) if 0 <= value < 2**64 else str(value)
+    return render_id("account", str(value))
 
 
 def _require_json_id(operation: str, field: str, value: str) -> None:
@@ -744,14 +742,12 @@ def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
 
 
 def _transfer_account_id(value: Any) -> str:
-    """A transfer side's account as the binary row's public ID (base58). A
-    JSON number is the account number. Text is the REST view's
-    ``acc_<base58>``, without its prefix, or else kept as given: an all-digit
-    string such as ``"23"`` is also a bare public ID, never read as a
+    """A transfer side's account as the binary row's public ID (``acc_`` and
+    base58). A JSON number is the account number. Text is the REST view's
+    ``acc_<base58>``, kept as it is; a bare base58 ID gains its prefix, and
+    an all-digit string such as ``"23"`` is base58 too, never read as a
     number."""
-    if isinstance(value, int) and not isinstance(value, bool):
-        return format_uint64_id(value)
-    return str(value or "").removeprefix("acc_")
+    return _account_id_str(value)
 
 
 def _decode_transfer_side(data: Any) -> TransferSide | None:
@@ -825,12 +821,9 @@ def _ledger_e18(value: Any) -> str | None:
 
 
 def _transfer_id(value: Any) -> str:
-    """The transfer ID as the binary row carries it (decimal), from the REST
-    view's ``xfr_<base58>`` or the decimal itself."""
-    text = str(value or "")
-    if text.startswith(TRANSFER_REF_PREFIX):
-        return parse_transfer_ref(text)
-    return text
+    """The transfer ID as the SDK shows it (``xfr_`` and base58), from the
+    REST view's ``xfr_<base58>`` or the decimal the binary row carries."""
+    return render_id("transfer", str(value or ""))
 
 
 def _account_code(value: Any) -> int:
@@ -854,8 +847,12 @@ def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
     ``ledger_transfer_from_proto`` decodes the binary row. The REST view
     names the asset by symbol (``asset``), which carries no asset ID, so
     ``asset_id`` is read only from ``assetId``. Earlier names (``txId``,
-    ``accountCode``, a U128 ``amount``) are read too."""
+    ``accountCode``, a U128 ``amount``) are read too. A row without its
+    ``transferId`` (``"0"`` and ``"xfr_1"`` included) is refused, as the
+    binary row is."""
     link_id = _field(data, "linkId", "link_id")
+    transfer_id = _transfer_id(_field(data, "transferId", "transfer_id", default=""))
+    require_id("TransferRow", "transfer_id", transfer_id)
     return LedgerTransfer(
         asset_id=int(_field(data, "assetId", "asset_id", default=0) or 0),
         amount=_ledger_e18(_field(data, "amount", "amountE18", "amount_e18")) or "0",
@@ -867,7 +864,7 @@ def decode_ledger_transfer(data: dict[str, Any]) -> LedgerTransfer:
         is_debit=bool(_field(data, "isDebit", "is_debit", default=False)),
         source=_decode_transfer_side(_field(data, "source")),
         destination=_decode_transfer_side(_field(data, "destination")),
-        transfer_id=_transfer_id(_field(data, "transferId", "transfer_id", default="")),
+        transfer_id=transfer_id,
         balance_after=_ledger_e18(
             _field(data, "balanceAfter", "balanceAfterE18", "balance_after_e18")
         ),
@@ -1064,8 +1061,8 @@ def decode_resolved_accounts(data: dict[str, Any]) -> ResolvedAccountsList:
 
 def decode_transfer_destination(data: dict[str, Any]) -> TransferDestination:
     return TransferDestination(
-        account_id=_id_str(_field(data, "accountId", "account_id")),
-        subaccount_id=_id_str(_field(data, "subaccountId", "subaccount_id")),
+        account_id=_account_id_str(_field(data, "accountId", "account_id")),
+        subaccount_id=_account_id_str(_field(data, "subaccountId", "subaccount_id")),
         label=str(_field(data, "label", default="") or ""),
         smart_account_address=str(
             _field(data, "smartAccountAddress", "smart_account_address", default="") or ""

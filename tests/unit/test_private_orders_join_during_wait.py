@@ -22,8 +22,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
-from polyester import PolyesterAuthError
-from polyester.codecs.scalars import format_id
+from polyester import PolyesterAuthError, format_public_id
 from polyester.models import (
     PrivateOrdersConnected,
     PrivateOrdersDisconnected,
@@ -310,7 +309,7 @@ async def test_a_new_account_subscribed_during_the_wait_returns_at_once_and_outl
     first, conn = await connected(server, stream)
     await refused_for_an_hour(server, clock, first, conn)
 
-    other = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    other = asyncio.create_task(stream.subscribe(format_public_id("account", ACCOUNT_B)))
     await turns()
     assert other.done()
     joined = other.result()
@@ -335,7 +334,7 @@ async def test_a_new_account_subscribed_during_the_wait_returns_at_once_and_outl
 
 def first_order_id() -> str:
     """The order ID the one-order view carries."""
-    return format_id(1)
+    return format_public_id("order", 1)
 
 
 @pytest.mark.parametrize(("up_for", "next_step"), [(10.0, MIN_JITTER_FIRST), (1.0, 1.0)])

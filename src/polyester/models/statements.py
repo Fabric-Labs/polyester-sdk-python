@@ -108,11 +108,10 @@ class StatementRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     generated from devnet 0.94.2 on writes a transfer reference, ``xfr_``
     and the base58 of the unsigned 128-bit transfer ID (``"xfr_1"`` is 0); a
     file generated before that, downloaded again or not, keeps the decimal.
-    ``transfers.list`` and ``LedgerTransfer.transfer_id`` carry the decimal,
-    so an ``xfr_`` row does not match them as text: convert it with
-    :func:`~polyester.models.parse_transfer_ref` (``xfr_`` to decimal), or
-    the transfer with :func:`~polyester.models.format_transfer_ref`
-    (decimal to ``xfr_``), and compare a decimal row as it is. A
+    ``transfers.list`` and ``LedgerTransfer.transfer_id`` show the ``xfr_``
+    public ID, so an ``xfr_`` row matches them as it is: convert a decimal
+    row with :func:`~polyester.models.format_transfer_ref` (decimal to
+    ``xfr_``) before comparing. A
     period boundary can fall between the legs of one entry: each export then
     holds its own part of it, under the ``transfer_id`` of that part's first
     leg, so do not join rows of different periods on ``entry_id`` alone.
@@ -173,10 +172,10 @@ class LedgerRow(msgspec.Struct, kw_only=True, omit_defaults=True):
     transfer reference, ``xfr_`` and the base58 of the unsigned 128-bit
     transfer ID (``"xfr_1"`` is 0), in a file generated from devnet 0.94.2
     on; the decimal in a file generated before that, downloaded again or
-    not. Join an ``xfr_`` row to ``transfers.list`` and
-    ``LedgerTransfer.transfer_id``, which carry the decimal, through
-    :func:`~polyester.models.parse_transfer_ref` or
-    :func:`~polyester.models.format_transfer_ref`, as for
+    not. An ``xfr_`` row matches ``transfers.list`` and
+    ``LedgerTransfer.transfer_id``, which show the ``xfr_`` public ID, as it
+    is; convert a decimal row with
+    :func:`~polyester.models.format_transfer_ref` first, as for
     :class:`StatementRow`'s ``entry_id``. With ``account`` and ``side`` it
     identifies the row. ``account`` is the bucket, ``"funding"`` or
     ``"trading"``. ``type`` is the transfer reason (``"trade_base"``,

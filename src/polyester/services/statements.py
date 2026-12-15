@@ -21,7 +21,8 @@ from polyester.codecs.decode.statements import (
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.proto_helpers import datetime_to_timestamp
-from polyester.codecs.scalars import UINT32_MAX, exact_integer, format_id, id_to_int
+from polyester.codecs.public_id import id_text, id_value
+from polyester.codecs.scalars import UINT32_MAX, exact_integer
 from polyester.errors import (
     PolyesterResponseContractError,
     PolyesterValidationError,
@@ -254,7 +255,9 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
     async def get_export(self, *, export_id: str) -> StatementExport:
         """One statement export by its public ``export_id``: its status,
         progress and expiry. Signed; an API key needs ``READ_STATEMENTS``."""
-        request = export_pb2.GetStatementExportRequest(export_id=id_to_int(export_id, "export_id"))
+        request = export_pb2.GetStatementExportRequest(
+            export_id=id_value(export_pb2.GetStatementExportRequest, "export_id", export_id)
+        )
         return await unary_auth_decoded(
             self._transport,
             StatementExportServiceClient,
@@ -263,8 +266,8 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
             echoed(
                 "GetStatementExport",
                 "export_id",
-                format_id(request.export_id),
-                lambda msg: format_id(msg.export.export_id) if msg.HasField("export") else None,
+                id_text(request, "export_id"),
+                lambda msg: id_text(msg.export, "export_id") if msg.HasField("export") else None,
                 statement_export_from_get_response,
             ),
         )
@@ -280,7 +283,7 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_STATEMENT_EXPORT_NOT_CANCELABLE``. Signed; an API key
         needs ``READ_STATEMENTS``."""
         request = export_pb2.CancelStatementExportRequest(
-            export_id=id_to_int(export_id, "export_id")
+            export_id=id_value(export_pb2.CancelStatementExportRequest, "export_id", export_id)
         )
         return await unary_auth_decoded(
             self._transport,
@@ -290,8 +293,8 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
             echoed(
                 "CancelStatementExport",
                 "export_id",
-                format_id(request.export_id),
-                lambda msg: format_id(msg.export.export_id) if msg.HasField("export") else None,
+                id_text(request, "export_id"),
+                lambda msg: id_text(msg.export, "export_id") if msg.HasField("export") else None,
                 canceled_statement_export_from_proto,
             ),
         )
@@ -312,7 +315,9 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         ``GET /v1/statements/exports/{export_id}/file`` instead. Signed; an API
         key needs ``READ_STATEMENTS``."""
         request = export_pb2.GetStatementExportDownloadUrlRequest(
-            export_id=id_to_int(export_id, "export_id")
+            export_id=id_value(
+                export_pb2.GetStatementExportDownloadUrlRequest, "export_id", export_id
+            )
         )
         return await unary_auth_decoded(
             self._transport,

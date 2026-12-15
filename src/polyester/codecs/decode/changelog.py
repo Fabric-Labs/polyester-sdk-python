@@ -3,8 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 
 from polyester.codecs.decode.common import require_id
-from polyester.codecs.proto_helpers import format_uint64_id, has_field, proto_enum_name
+from polyester.codecs.proto_helpers import has_field, proto_enum_name
 from polyester.codecs.proto_helpers import timestamp_to_datetime as _timestamp
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.changelog.v1 import changelog_pb2
 from polyester.models.changelog import (
@@ -47,7 +48,7 @@ def changelog_change_from_proto(msg: changelog_pb2.Change) -> ChangelogChange:
     """Decode one change. The id becomes base58; enum values newer than this
     SDK read as their number."""
     return ChangelogChange(
-        id=format_uint64_id(int(msg.id)),
+        id=id_text(msg, "id"),
         title=msg.title,
         summary=msg.summary,
         details=msg.details if has_field(msg, "details") else None,

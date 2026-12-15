@@ -15,13 +15,12 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
 import polyester.errors as polyester_errors
-from polyester import AsyncPolyester, Polyester
+from polyester import AsyncPolyester, Polyester, format_public_id
 from polyester._wire import map_connect_error, protobuf_to_public_dict
 from polyester.codecs.decode.api_keys import api_key_from_proto
 from polyester.codecs.decode.lifecycle import lifecycle_reason_from_code
 from polyester.codecs.decode.policies import api_policy_from_proto
 from polyester.codecs.decode.ratelimit import rate_limit_detail_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.codecs.spot_config import spot_config_from_dict
 from polyester.codecs.wire_decode import decode_api_key, decode_ledger_transfer
 from polyester.errors import (
@@ -166,7 +165,9 @@ async def test_get_wallet_balances_decodes_every_balance() -> None:
 async def test_get_wallet_balances_sends_the_sub_account_or_the_default() -> None:
     capture = CaptureUnary(withdraw_pb2.GetWalletBalancesResponse())
     with patch("polyester.services.withdraw.unary_auth_decoded", capture):
-        service = AsyncWithdrawService(transport=MagicMock(), default_sub_account_id=format_id(42))
+        service = AsyncWithdrawService(
+            transport=MagicMock(), default_sub_account_id=format_public_id("account", 42)
+        )
         empty = await service.get_wallet_balances()
         assert capture.request.subaccount_id == 42
         await service.get_wallet_balances(sub_account_id=77)
@@ -421,7 +422,9 @@ def test_new_withdraw_codes_keep_their_names(name: str) -> None:
 def test_withdraw_failed_transfer_code() -> None:
     assert catalog_pb2.TransferCode.Value("WITHDRAW_FAILED") == 1075
     for spelling in ("withdraw_failed", "WITHDRAW_FAILED", 1075):
-        transfer = decode_ledger_transfer({"transferCode": spelling, "isDebit": True})
+        transfer = decode_ledger_transfer(
+            {"transferCode": spelling, "isDebit": True, "transferId": "xfr_Ptc"}
+        )
         assert transfer.transfer_type == 1075
         assert transfer.is_debit is True
 

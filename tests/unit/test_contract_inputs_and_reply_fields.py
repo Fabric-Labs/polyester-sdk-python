@@ -17,9 +17,8 @@ from typing import Any
 
 import pytest
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.decode.address_book import address_book_summary_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import create_trigger_to_proto
 from polyester.errors import PolyesterError, PolyesterValidationError
 from polyester.gen.auth.v1 import address_book_pb2, subaccounts_pb2
@@ -228,16 +227,20 @@ async def test_order_unavailable_keeps_its_order_ids() -> None:
 
         assert await next_event(sub) == PrivateOrdersStale(stale=True, order_ids=[])
         assert await next_event(sub) == PrivateOrdersStale(
-            stale=True, order_ids=[format_id(123), format_id(456)]
+            stale=True, order_ids=[format_public_id("order", 123), format_public_id("order", 456)]
         )
         assert await next_event(sub) == PrivateOrdersStale(stale=True, order_ids=[])
-        assert await next_event(sub) == PrivateOrdersStale(stale=True, order_ids=[format_id(789)])
+        assert await next_event(sub) == PrivateOrdersStale(
+            stale=True, order_ids=[format_public_id("order", 789)]
+        )
 
         # A consumer that joins later gets the current stale report with its IDs.
         late = await stream.subscribe(ACCOUNT_B58)
         assert isinstance(await next_event(late), PrivateOrdersConnected)
         assert isinstance(await next_event(late), PrivateOrdersSnapshot)
-        assert await next_event(late) == PrivateOrdersStale(stale=True, order_ids=[format_id(789)])
+        assert await next_event(late) == PrivateOrdersStale(
+            stale=True, order_ids=[format_public_id("order", 789)]
+        )
 
         await conn.send("s1", 8, available=pb.Available())
         assert await next_event(sub) == PrivateOrdersStale(stale=False, order_ids=[])

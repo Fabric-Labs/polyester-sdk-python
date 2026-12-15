@@ -19,8 +19,9 @@ from polyester.codecs.decode.sub_accounts import (
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.proto_helpers import optional_datetime_to_timestamp
+from polyester.codecs.public_id import id_text
 from polyester.codecs.realtime_decode import decode_api_key_bytes, decode_subaccount_bytes
-from polyester.codecs.scalars import format_id, parse_account_id
+from polyester.codecs.scalars import parse_account_id
 from polyester.codecs.sub_accounts import invite_direction_from_label
 from polyester.errors import PolyesterValidationError
 from polyester.gen.auth.v1 import subaccounts_pb2
@@ -141,8 +142,8 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
             echoed(
                 "GetSubaccount",
                 "subaccount_id",
-                format_id(request.subaccount_id),
-                lambda msg: format_id(msg.subaccount.id) if msg.HasField("subaccount") else None,
+                id_text(request, "subaccount_id"),
+                lambda msg: id_text(msg.subaccount, "id") if msg.HasField("subaccount") else None,
                 get_subaccount_from_proto,
             ),
         )
@@ -373,7 +374,7 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:subaccounts:acc_{account_id}:proto",
+            channel_template="private:auth:subaccounts:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_subaccount_bytes,
@@ -386,7 +387,7 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[ApiKeySummary]]:
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:api-keys:acc_{account_id}:proto",
+            channel_template="private:auth:api-keys:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_api_key_bytes,

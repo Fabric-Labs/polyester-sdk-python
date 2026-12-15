@@ -5,8 +5,8 @@ from __future__ import annotations
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
+from polyester import format_public_id
 from polyester._wire import map_connect_error
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterApiError
 from polyester.gen.orders.v1 import orders_pb2
 from tests.unit.support import decode_btc_batch
@@ -30,7 +30,7 @@ def test_single_duplicate_rejection_exposes_existing_order_id() -> None:
     )
 
     assert error.code == "ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID"
-    assert error.existing_order_id == format_id(4242)
+    assert error.existing_order_id == format_public_id("order", 4242)
 
 
 def test_rejection_without_known_existing_order_leaves_it_unset() -> None:
@@ -68,5 +68,5 @@ def test_batch_create_rejection_exposes_existing_order_id() -> None:
 
     duplicate, capacity = result.results
     assert duplicate.code == "ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID"
-    assert duplicate.existing_order_id == format_id(4242)
+    assert duplicate.existing_order_id == format_public_id("order", 4242)
     assert capacity.existing_order_id == ""

@@ -12,10 +12,9 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from google.protobuf.timestamp_pb2 import Timestamp
 
-from polyester import Polyester
+from polyester import Polyester, format_public_id
 from polyester._wire import map_connect_error
 from polyester.catalogs import CatalogManager
-from polyester.codecs.scalars import format_id
 from polyester.errors import (
     PolyesterApiError,
     PolyesterAuthError,
@@ -101,7 +100,7 @@ async def test_create_resolves_the_market_and_encodes_the_alert() -> None:
     assert list(request.channels) == [pb.IN_APP, pb.TELEGRAM]
     assert request.idempotency_key == "run-7:tool-2"
 
-    assert alert.alert_id == format_id(ALERT_ID)
+    assert alert.alert_id == format_public_id("price_alert", ALERT_ID)
     assert alert.symbol == "BTC-USDT"
     assert alert.symbol_id == 1
     assert alert.direction == "below"
@@ -473,7 +472,7 @@ async def test_iter_alerts_walks_every_page_with_the_same_filters() -> None:
             alert.alert_id
             async for alert in _service().iter_alerts(statuses=["active"], symbol="BTC-USDT")
         ]
-    assert ids == [format_id(1), format_id(2), format_id(3)]
+    assert ids == [format_public_id("price_alert", n) for n in (1, 2, 3)]
     assert [r.page_token for r in pages.requests] == ["", "t1"]
     assert all(list(r.statuses) == [pb.ACTIVE] and r.symbol_id == 1 for r in pages.requests)
 
@@ -503,7 +502,7 @@ async def test_update_sends_only_the_fields_it_sets_and_reads_the_outcome() -> N
     )
     with patch("polyester.services.alerts.unary_auth_decoded", capture):
         result = await _service().update(
-            alert_id=format_id(ALERT_ID),
+            alert_id=format_public_id("price_alert", ALERT_ID),
             expected_revision=1,
             price="91000",
             idempotency_key="run-7:tool-3",
@@ -633,7 +632,7 @@ async def test_update_reads_a_populated_alert_for_every_outcome(outcome: int) ->
     capture = CaptureUnary(pb.UpdateAlertResponse(alert=_alert(revision=2), outcome=outcome))
     with patch("polyester.services.alerts.unary_auth_decoded", capture):
         result = await _service().update(alert_id=123, expected_revision=1, price="1000000")
-    assert result.alert.alert_id == format_id(ALERT_ID)
+    assert result.alert.alert_id == format_public_id("price_alert", ALERT_ID)
     assert result.alert.symbol_id == 1
     assert result.alert.revision == 2
     labels = {
@@ -651,7 +650,7 @@ async def test_update_reads_a_populated_alert_for_every_outcome(outcome: int) ->
 async def test_cancel_sends_the_alert_id_and_reads_the_alert() -> None:
     capture = CaptureUnary(pb.CancelAlertResponse(alert=_alert(status=pb.CANCELLED)))
     with patch("polyester.services.alerts.unary_auth_decoded", capture):
-        alert = await _service().cancel(alert_id=format_id(ALERT_ID))
+        alert = await _service().cancel(alert_id=format_public_id("price_alert", ALERT_ID))
     assert isinstance(capture.request, pb.CancelAlertRequest)
     assert capture.request.alert_id == ALERT_ID
     assert alert.status == "cancelled"

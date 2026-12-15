@@ -22,9 +22,8 @@ from connectrpc.errors import ConnectError
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester._wire import map_connect_error
-from polyester.codecs.scalars import format_id
 from polyester.codecs.withdraw import trading_withdraw_payload_to_proto
 from polyester.errors import (
     PolyesterApiError,
@@ -50,8 +49,9 @@ INVALID_DESTINATION_ADDRESS = "ERROR_CODE_INVALID_DESTINATION_ADDRESS"
 SIGNATURE = b"signature"
 DEADLINE = 4_000_000_000
 WALLET = "0x0000000000000000000000000000000000000001"
-ACCOUNT = format_id(8)
-MALFORMED = "0OIl"
+ACCOUNT = format_public_id("account", 8)
+# An account ID with its prefix whose digits are no base58.
+MALFORMED = "acc_0OIl"
 LONG_KEY = "k" * 129
 
 SIG_MSG = "payload_signature is required for trading withdraw"
@@ -68,17 +68,19 @@ NONCE_X1 = "nonce must be an integer or a decimal-integer string, not 'x1'"
 
 def _malformed_id(label: str) -> str:
     return (
-        f"{label} must be a base58 public ID: '{MALFORMED}' has '0', which is not base58; "
-        "pass an integer ID as an int"
+        f"{label} must be a public ID, acc_ and base58: '0' is not base58"
     )
 
 
-def _zero_id(label: str) -> str:
-    return f"{label} must be a non-zero ID, not 0"
+def _zero_id(label: str, text: bool = True) -> str:
+    # text: the ID was the string acc_1, which the refusal names.
+    return f"{label} must be a non-zero ID, not 0" + (" (acc_1)" if text else "")
 
 
+DEST_BOOL = "destination_account_id must be a public ID, acc_ and base58, or an int"
 SUB_MALFORMED = _malformed_id("sub_account_id")
 SUB_ZERO = _zero_id("sub_account_id")
+SUB_INT_ZERO = _zero_id("sub_account_id", text=False)
 
 ONE_DESTINATION = (
     "requires exactly one of destination_account_id, destination_subaccount_id, "
@@ -280,8 +282,8 @@ WITHDRAW_ROWS: list[tuple[str, Row]] = [
         "wallet sub-account malformed",
         (_wallet(sub=MALFORMED), INVALID_SUBACCOUNT_ID, SUB_MALFORMED, None),
     ),
-    ("wallet sub-account 0", (_wallet(sub=format_id(0)), None, SUB_ZERO, None)),
-    ("wallet sub-account int 0", (_wallet(sub=0), None, SUB_ZERO, None)),
+    ("wallet sub-account 0", (_wallet(sub="acc_1"), None, SUB_ZERO, None)),
+    ("wallet sub-account int 0", (_wallet(sub=0), None, SUB_INT_ZERO, None)),
     (
         "wallet sub-account malformed, no signature",
         (
@@ -297,12 +299,12 @@ WITHDRAW_ROWS: list[tuple[str, Row]] = [
     ),
     (
         "wallet sub-account 0, amount 0",
-        (_wallet(quantity="0", sub=format_id(0)), None, SUB_ZERO, None),
+        (_wallet(quantity="0", sub="acc_1"), None, SUB_ZERO, None),
     ),
     (
         "wallet sub-account 0, idempotency_key empty",
         (
-            _wallet(sub=format_id(0), idempotency_key=""),
+            _wallet(sub="acc_1", idempotency_key=""),
             INVALID_REQUEST,
             WITHDRAW_KEY_MSG,
             ("payload.idempotency_key", "string.min_len"),
@@ -506,7 +508,7 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
     (
         "create destination account 0",
         (
-            _create(destination_account_id=format_id(0)),
+            _create(destination_account_id="acc_1"),
             INVALID_REQUEST,
             _zero_id("destination_account_id"),
             ("destination_account_id", "fixed64.gt"),
@@ -517,14 +519,14 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
         (
             _create(destination_account_id=0),
             INVALID_REQUEST,
-            _zero_id("destination_account_id"),
+            _zero_id("destination_account_id", text=False),
             ("destination_account_id", "fixed64.gt"),
         ),
     ),
     (
         "create destination sub-account 0",
         (
-            _create(destination_subaccount_id=format_id(0)),
+            _create(destination_subaccount_id="acc_1"),
             INVALID_REQUEST,
             _zero_id("destination_subaccount_id"),
             ("destination_subaccount_id", "fixed64.gt"),
@@ -558,7 +560,10 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
         "create sub-account malformed",
         (_create(sub_account_id=MALFORMED), INVALID_SUBACCOUNT_ID, SUB_MALFORMED, None),
     ),
-    ("create sub-account 0", (_create(sub_account_id=format_id(0)), None, SUB_ZERO, None)),
+    (
+        "create sub-account 0",
+        (_create(sub_account_id="acc_1"), None, SUB_ZERO, None),
+    ),
     ("create asset 0", (_create(asset_id=0), INVALID_REQUEST, ASSET_0, ("asset_id", "uint32.gt"))),
     (
         "create idempotency_key empty, amount 0",
@@ -572,7 +577,7 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
     (
         "create destination account 0, idempotency_key blank",
         (
-            _create(key="  ", destination_account_id=format_id(0)),
+            _create(key="  ", destination_account_id="acc_1"),
             INVALID_REQUEST,
             _zero_id("destination_account_id"),
             ("destination_account_id", "fixed64.gt"),
@@ -598,7 +603,7 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
     (
         "create sub-account 0, idempotency_key empty",
         (
-            _create(key="", sub_account_id=format_id(0)),
+            _create(key="", sub_account_id="acc_1"),
             INVALID_REQUEST,
             CREATE_KEY_MSG,
             ("idempotency_key", "string.min_len"),
@@ -652,7 +657,7 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
         (
             _create(destination_account_id=True),
             None,
-            "destination_account_id must be a base58 string or an integer ID",
+            DEST_BOOL,
             None,
         ),
     ),
@@ -762,7 +767,7 @@ TRANSFER_ROWS: list[tuple[str, Row]] = [
     (
         "batch leg destination account 0",
         (
-            _batch("k", _leg(destination_account_id=format_id(0))),
+            _batch("k", _leg(destination_account_id="acc_1")),
             INVALID_REQUEST,
             f"legs[0]: {_zero_id('destination_account_id')}",
             ("legs[0].destination_account_id", "fixed64.gt"),
@@ -1509,7 +1514,13 @@ def test_the_sync_client_refuses_with_the_same_code(httpserver: HTTPServer) -> N
 
 @pytest.mark.parametrize(
     ("sub", "wire"),
-    [(None, 0), (42, 42), (format_id(42), 42), ({"subaccountId": format_id(42)}, 42), ("main", 0)],
+    [
+        (None, 0),
+        (42, 42),
+        (format_public_id("account", 42), 42),
+        ({"subaccountId": format_public_id("account", 42)}, 42),
+        ("main", 0),
+    ],
     ids=["none", "int", "public ID", "account dict", "main"],
 )
 async def test_a_held_sub_account_is_sent_as_given(
@@ -1700,7 +1711,7 @@ SIGNER_WALLET_VIOLATION = f"does not match regex pattern `{SIGNER_WALLET_PATTERN
             ("signer_wallet", "string.pattern"),
         ),
         (
-            _wallet(sub=format_id(0), wallet="0x1"),
+            _wallet(sub="acc_1", wallet="0x1"),
             INVALID_REQUEST,
             SIGNER_WALLET_MSG,
             ("signer_wallet", "string.pattern"),

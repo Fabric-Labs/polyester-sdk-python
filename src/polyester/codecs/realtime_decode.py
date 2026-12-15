@@ -3,14 +3,18 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
 
+from google.protobuf.message import Message
+
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.api_keys import api_key_from_proto
+from polyester.codecs.decode.common import require_id, required_id_text
 from polyester.codecs.decode.lifecycle import flow_detail_from_proto, flow_summary_from_proto
 from polyester.codecs.decode.market_data import candle_point_from_proto
 from polyester.codecs.decode.market_overview import market_overview_entry_from_proto
 from polyester.codecs.decode.orders import (
     OrderScales,
     PairSymbols,
+    require_trade_ids,
     scaled_user_trade_from_proto,
     user_trade_from_proto,
 )
@@ -23,7 +27,7 @@ from polyester.codecs.decode.triggers import (
     trigger_event_from_proto,
 )
 from polyester.codecs.proto_helpers import optional_timestamp
-from polyester.codecs.scalars import format_id
+from polyester.codecs.public_id import is_id_field
 from polyester.errors import PolyesterRealtimeError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.models import ApiData, LedgerTransfer, UserTrade
@@ -41,7 +45,26 @@ from polyester.models.trading import (
 )
 
 T = TypeVar("T")
+M = TypeVar("M", bound=Message)
 MAX_REALTIME_MESSAGE_BYTES = 4 * 1024 * 1024
+
+
+def _named(msg: M, *fields: str) -> M:
+    """``msg``, a published object, once it names each required ``field``: a
+    payload that names none (0, ``""``, or ``"0"`` for a 128-bit ID) breaks
+    the contract and is refused, naming the message, as a read refuses it."""
+    name = msg.DESCRIPTOR.name
+    for field in fields:
+        if is_id_field(msg.DESCRIPTOR.fields_by_name[field]):
+            required_id_text(name, msg, field)
+        else:
+            require_id(name, field, getattr(msg, field))
+    return msg
+
+
+def _trade(msg: Any) -> Any:
+    require_trade_ids("UserTrade", msg)
+    return msg
 
 
 def _parse_proto(payload: bytes, message_cls):
@@ -88,7 +111,7 @@ def decode_balance_update_bytes(payload: bytes) -> ledger_read_pb2.BalanceUpdate
 def decode_user_trade_bytes(payload: bytes) -> UserTrade:
     from polyester.gen.orders.v1.orders_read_pb2 import UserTrade as UserTradePb
 
-    return user_trade_from_proto(_parse_proto(payload, UserTradePb))
+    return user_trade_from_proto(_trade(_parse_proto(payload, UserTradePb)))
 
 
 def decode_user_trade_batch_bytes(
@@ -101,7 +124,7 @@ def decode_user_trade_batch_bytes(
 
     batch = _parse_proto(payload, UserTradeBatch)
     return _decode_batch_members(
-        batch.events, lambda event: scaled_user_trade_from_proto(event, scales, symbols)
+        batch.events, lambda event: scaled_user_trade_from_proto(_trade(event), scales, symbols)
     )
 
 
@@ -128,13 +151,15 @@ def decode_trigger_bytes(
 ) -> Trigger:
     from polyester.gen.triggers.v1.triggers_pb2 import Trigger as TriggerPb
 
-    return scaled_trigger_from_proto(_parse_proto(payload, TriggerPb), scales, symbols)
+    return scaled_trigger_from_proto(
+        _named(_parse_proto(payload, TriggerPb), "trigger_id"), scales, symbols
+    )
 
 
 def decode_trigger_event_bytes(payload: bytes) -> TriggerEvent:
     from polyester.gen.triggers.v1.triggers_pb2 import TriggerEvent as TriggerEventPb
 
-    return trigger_event_from_proto(_parse_proto(payload, TriggerEventPb))
+    return trigger_event_from_proto(_named(_parse_proto(payload, TriggerEventPb), "trigger_id"))
 
 
 def decode_trigger_event_batch_bytes(
@@ -144,7 +169,8 @@ def decode_trigger_event_batch_bytes(
 
     batch = _parse_proto(payload, TriggerEventBatch)
     return _decode_batch_members(
-        batch.events, lambda event: trigger_event_from_proto(event, symbols=symbols)
+        batch.events,
+        lambda event: trigger_event_from_proto(_named(event, "trigger_id"), symbols=symbols),
     )
 
 
@@ -167,13 +193,13 @@ def decode_market_trade_batch_bytes(
 def decode_api_key_bytes(payload: bytes) -> ApiKeySummary:
     from polyester.gen.auth.v1.api_keys_pb2 import ApiKey
 
-    return api_key_from_proto(_parse_proto(payload, ApiKey))
+    return api_key_from_proto(_named(_parse_proto(payload, ApiKey), "key_id"))
 
 
 def decode_subaccount_bytes(payload: bytes) -> SubAccount:
     from polyester.gen.auth.v1.subaccounts_pb2 import Subaccount
 
-    return subaccount_from_proto(_parse_proto(payload, Subaccount))
+    return subaccount_from_proto(_named(_parse_proto(payload, Subaccount), "id"))
 
 
 def decode_subaccount_policy_bytes(payload: bytes) -> SubaccountPolicy:
@@ -191,13 +217,15 @@ def decode_api_policy_bytes(payload: bytes) -> ApiPolicy:
 def decode_flow_summary_bytes(payload: bytes) -> LifecycleFlowSummary:
     from polyester.gen.chain.lifecycle.v1.lifecycle_read_pb2 import FlowSummaryView
 
-    return flow_summary_from_proto(_parse_proto(payload, FlowSummaryView))
+    return flow_summary_from_proto(_named(_parse_proto(payload, FlowSummaryView), "flow_id"))
 
 
 def decode_flow_detail_bytes(payload: bytes) -> LifecycleFlowDetail:
     from polyester.gen.chain.lifecycle.v1.lifecycle_read_pb2 import FlowDetailView
 
-    return flow_detail_from_proto(_parse_proto(payload, FlowDetailView))
+    detail = _parse_proto(payload, FlowDetailView)
+    _named(detail.summary, "flow_id")
+    return flow_detail_from_proto(detail)
 
 
 def decode_market_overview_batch_bytes(
@@ -215,7 +243,7 @@ def decode_account_identity_bytes(payload: bytes) -> AccountIdentity:
 
     msg = _parse_proto(payload, AccountIdentityPb)
     return AccountIdentity(
-        account_id=format_id(int(msg.account_id)),
+        account_id=required_id_text("AccountIdentity", msg, "account_id"),
         username=msg.username,
         avatar_url=msg.avatar_url,
         root_smart_account_address=msg.root_smart_account_address,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.common import require_id
-from polyester.codecs.proto_helpers import format_uint64_id
+from polyester.codecs.public_id import id_text
 from polyester.codecs.scalars import timestamp_dict_to_datetime
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.alerts.v1 import price_alerts_pb2 as pb
@@ -42,7 +42,7 @@ def price_alert_from_proto(msg: pb.PriceAlert, catalogs: CatalogManager | None) 
         symbol = catalogs.symbol_for_symbol_id(int(msg.symbol_id)) or ""
     triggered = msg.HasField("triggered_at") or msg.triggered_price_ticks > 0
     return PriceAlert(
-        alert_id=format_uint64_id(msg.alert_id),
+        alert_id=id_text(msg, "alert_id"),
         symbol_id=int(msg.symbol_id),
         symbol=symbol,
         direction=_label(DIRECTION_LABELS, msg.direction),

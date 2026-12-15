@@ -131,26 +131,26 @@ def test_buy_trailing_stop_limit_price_must_reach_activation_price() -> None:
 def test_trigger_modify_sends_slippage_from_zero_and_zero_clears() -> None:
     # The contract's modify bound is any int32 from 0; the server refuses
     # 10000 for a sell or a trailing stop, and decides above it by type.
-    assert modify_trigger_to_proto(trigger_id="2", max_slippage_bps=10_000).max_slippage_bps == (
-        10_000
-    )
-    assert modify_trigger_to_proto(trigger_id="2", max_slippage_bps=10_001).max_slippage_bps == (
-        10_001
-    )
-    assert modify_trigger_to_proto(trigger_id="2", max_slippage_bps=0).max_slippage_bps == 0
+    assert modify_trigger_to_proto(
+        trigger_id="trg_2", max_slippage_bps=10_000
+    ).max_slippage_bps == (10_000)
+    assert modify_trigger_to_proto(
+        trigger_id="trg_2", max_slippage_bps=10_001
+    ).max_slippage_bps == (10_001)
+    assert modify_trigger_to_proto(trigger_id="trg_2", max_slippage_bps=0).max_slippage_bps == 0
     with pytest.raises(PolyesterValidationError, match="between 0 and 2147483647"):
-        modify_trigger_to_proto(trigger_id="2", max_slippage_bps=-1)
+        modify_trigger_to_proto(trigger_id="trg_2", max_slippage_bps=-1)
 
 
 def test_trigger_modify_no_longer_takes_a_limit_price() -> None:
     assert "limit_price" not in inspect.signature(modify_trigger_to_proto).parameters
     assert "limit_price" not in inspect.signature(AsyncTriggersService.modify).parameters
     with pytest.raises(TypeError):
-        modify_trigger_to_proto(trigger_id="2", limit_price="100")  # type: ignore[call-arg]
+        modify_trigger_to_proto(trigger_id="trg_2", limit_price="100")  # type: ignore[call-arg]
 
 
 def test_trigger_modify_without_symbol_targets_the_triggers_own_market() -> None:
-    proto = modify_trigger_to_proto(trigger_id="2", trigger_price="100")
+    proto = modify_trigger_to_proto(trigger_id="trg_2", trigger_price="100")
     assert proto.symbol_id == 0
     assert proto.trigger_price_ticks == 100_000_000_000
 
@@ -169,7 +169,7 @@ async def test_trigger_control_omits_symbol_without_catalogs(
     capture = CaptureUnary(response)
     service = AsyncTriggersService(MagicMock(), None, None)
     with patch("polyester.services.triggers.unary_auth_decoded", capture):
-        result = await getattr(service, method)(trigger_id="5", **kwargs)
+        result = await getattr(service, method)(trigger_id="trg_5", **kwargs)
 
     assert result.trigger_id
     assert capture.request is not None
@@ -192,7 +192,7 @@ async def test_trigger_control_still_resolves_a_supplied_symbol(method: str) -> 
     service = AsyncTriggersService(MagicMock(), catalogs, None)
     extra = {"trigger_price": "100"} if method == "modify" else {}
     with patch("polyester.services.triggers.unary_auth_decoded", capture):
-        await getattr(service, method)(trigger_id="5", symbol="BTC-USDT", **extra)
+        await getattr(service, method)(trigger_id="trg_5", symbol="BTC-USDT", **extra)
 
     assert capture.request.symbol_id == 7  # type: ignore[union-attr]
 

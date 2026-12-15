@@ -157,7 +157,7 @@ def test_a_sample_bot_runs_in_the_restricted_runtime(monty: Monty) -> None:
         session.feed_run(support.PURE_SOURCE)
         session.feed_run(support.SOURCE)
         fills, modify, seen, typed = session.feed_run(SAMPLE_BOT)
-    assert fills == [["A", "0.1", "64000.5"]]
+    assert fills == [["ord_A", "0.1", "64000.5"]]
     assert modify == {"symbolId": 7, "orderId": "9", "newPriceTicks": "63000000000000"}
     assert seen == ["trailing_stop", "armed", "0.25", "2026-11-24T12:00:00.250000+00:00"]
     assert typed is True

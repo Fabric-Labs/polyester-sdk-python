@@ -490,52 +490,72 @@ def polyester(
       text = _B58[digit] + text
     return text or "1"
 
-  # zero: the code a value that decodes to 0 is refused with, if any.
-  def _parse_id(value, label, zero=None):
+  # A public ID: its kind's prefix (the contract's IdKind id_prefix; the SDK's
+  # tests hold these to it), "_" and base58.
+  _ID_PREFIXES = {
+    "account": "acc",
+    "order": "ord",
+    "trigger": "trg",
+    "order_list": "ol",
+    "batch_request": "bat",
+    "swap": "swp",
+  }
+  _UINT128_MAX = (1 << 128) - 1
+
+  # prefix: the kind's ("ord"); zero: the code an ID of 0 is refused with.
+  def _parse_id(value, label, prefix, zero=None, wide=False):
+    top = _UINT128_MAX if wide else _UINT64_MAX
+    big = f" exceeds uint{128 if wide else 64} range"
+    want = f"{label} must be a public ID, {prefix}_ and base58"
     if isinstance(value, bool) or not isinstance(value, (int, str)):
-      raise _err(f"{label} must be a base58 string or an integer ID")
+      raise _err(want + ", or an int")
     if isinstance(value, int):
-      parsed = _int(value)
-      if parsed < 0 or parsed > _UINT64_MAX:
-        raise _err(f"{label} exceeds uint64 range")
-      return parsed
-    if not value:
-      raise _err(f"{label} must be a base58 public ID, not empty")
+      value = _int(value)
+      if value < 0 or value > top:
+        raise _err(label + big)
+      return value
+    sep = value.find("_")
+    head = value[:sep] if sep > 0 else ""
+    digits = value[sep + 1 :]
+    if head != prefix or not digits:
+      raise _err(f"{want}, not {_shown(repr(value))}")
     parsed = 0
-    for char in value:
+    for char in digits:
       digit = _B58.find(char)
       if digit < 0:
-        raise _err(
-          f"{label} must be a base58 public ID: {_shown(repr(value))} has "
-          f"{char!r}, which is not base58; pass an integer ID as an int"
-        )
+        raise _err(f"{want}: {char!r} is not base58")
       parsed = parsed * 58 + digit
-      if parsed > _UINT64_MAX:
-        raise _err(f"{label} exceeds uint64 range")
-    if _encode_id(parsed) != value:
-      if parsed == 0:
-        raise _zero_id(label, zero)
-      raise _err(
-        f"{label} must be a public ID in canonical form, as the SDK writes it "
-        "(no leading 1); use the ID as the SDK or the app shows it, or pass the integer"
-      )
+      if parsed > top:
+        raise _err(f"{label} {_shown(repr(value))}{big}")
+    if _encode_id(parsed) != digits:
+      if not parsed:
+        raise _zero_id(label, zero, prefix)
+      raise _err(want + ", in canonical form (no leading 1)")
     return parsed
 
   # zero: an ID of 0's code; VALIDATION_ERROR names label's fixed64.gt.
-  def _zero_id(label, zero):
-    message = f"{label} must be a non-zero ID, not 0"
+  def _zero_id(label, zero, prefix=None):
+    message = f"{label} must be a non-zero ID, not 0" + (f" ({prefix}_1)" if prefix else "")
     return _rule_err(message, label, "fixed64.gt") if zero == _VALIDATION_ERROR else _err(message, zero)
 
-  def _id_to_int(value, label="id", zero=None):
-    parsed = _parse_id(value, label, zero)
+  def _id_to_int(value, label, prefix, zero=None, wide=False):
+    parsed = _parse_id(value, label, prefix, zero, wide)
     if parsed == 0:
-      raise _zero_id(label, zero)
+      raise _zero_id(label, zero, prefix if isinstance(value, str) else None)
     return parsed
+
+  # The public ID of value, a positive ID of kind's (the SDK's spelling).
+  def _format_id(kind, value):
+    return _ID_PREFIXES[kind] + "_" + _encode_id(value)
+
+  _ACCOUNT = _ID_PREFIXES["account"]
+  _ORDER = _ID_PREFIXES["order"]
+  _TRIGGER = _ID_PREFIXES["trigger"]
 
   # A batch trigger cancel's explicit sub-account: one that decodes to 0 names
   # no account there, and is INVALID_ARGUMENT.
   def _batch_cancel_subaccount_id(value):
-    return _id_to_int(value, "sub_account_id", _INVALID_ARGUMENT)
+    return _id_to_int(value, "sub_account_id", _ACCOUNT, _INVALID_ARGUMENT)
 
   def _str(value, field):
     if not isinstance(value, str):
@@ -934,7 +954,7 @@ def polyester(
 
   def _account(request, sub_account_id):
     if sub_account_id is not None:
-      request["subaccountId"] = str(_id_to_int(sub_account_id, "sub_account_id"))
+      request["subaccountId"] = str(_id_to_int(sub_account_id, "sub_account_id", _ACCOUNT))
     return request
 
   def _host_owned(**values):
@@ -1569,7 +1589,7 @@ def polyester(
 
   @_dataclass(frozen=True)
   class OrderId:
-    """An exchange-assigned order ID (public base58 string or int)."""
+    """An exchange-assigned order ID (public ID ``ord_`` and base58, or int)."""
 
     value: str | int
     _polyester_kind = "order_id"
@@ -1609,7 +1629,7 @@ def polyester(
     if _is(key, "order_id"):
       # An ID of another type is refused as such, with no code.
       typed = isinstance(key.value, (int, str)) and not isinstance(key.value, bool)
-      return {"orderId": str(_coded(_INVALID_ORDER_ID if typed else None, _id_to_int, key.value, "order_id"))}
+      return {"orderId": str(_coded(_INVALID_ORDER_ID if typed else None, _id_to_int, key.value, "order_id", _ORDER))}
     return {"clientOrderId": _required_client_id(key.value, "client_order_id")}
 
   # prefix: a batch item's path (items[i].), which names the violation, not the message.
@@ -2107,7 +2127,7 @@ def polyester(
     max_slippage_bps=None,
   ):
     # Request validation's trigger_id comes before the handler's empty patch.
-    trigger = _id_to_int(trigger_id, "trigger_id", _VALIDATION_ERROR)
+    trigger = _id_to_int(trigger_id, "trigger_id", _TRIGGER, _VALIDATION_ERROR)
     patch = (
       trigger_price,
       trailing_distance_ticks,
@@ -2248,7 +2268,7 @@ def polyester(
     return request
 
   def _cancel_trigger(trigger_id, sub_account_id=None):
-    request = {"triggerId": str(_id_to_int(trigger_id, "trigger_id", _VALIDATION_ERROR))}
+    request = {"triggerId": str(_id_to_int(trigger_id, "trigger_id", _TRIGGER, _VALIDATION_ERROR))}
     _account(request, sub_account_id)
     return request
 

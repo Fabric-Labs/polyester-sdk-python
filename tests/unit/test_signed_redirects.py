@@ -20,9 +20,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import AsyncPolyester, PolyesterError, PolyesterRedirectError
+from polyester import AsyncPolyester, PolyesterError, PolyesterRedirectError, format_public_id
 from polyester.auth import ApiKeyCredentials
-from polyester.codecs.scalars import format_id
 from polyester.errors import is_retryable_error, mutation_outcome_unknown
 from polyester.gen.auth.v1.account_scope_pb2 import SCOPE_ROOT
 from polyester.gen.auth.v1.auth_connect import AuthServiceClient
@@ -432,7 +431,7 @@ async def test_redirected_mutation_outcome_is_unknown(
     )
     try:
         with pytest.raises(PolyesterRedirectError) as raised:
-            await client.orders.cancel(key=OrderId(format_id(1)), symbol_id=1)
+            await client.orders.cancel(key=OrderId(format_public_id("order", 1)), symbol_id=1)
     finally:
         await client.aclose()
 

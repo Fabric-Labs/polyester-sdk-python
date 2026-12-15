@@ -13,8 +13,8 @@ from polyester.chain.userop import encode_execute_user_op_call_data
 from polyester.codecs.bps import validate_bps
 from polyester.codecs.scalars import (
     exact_integer,
-    id_to_int,
     market_id,
+    parse_account_id,
     tick_count,
     validate_protocol_scale,
 )
@@ -86,7 +86,7 @@ def test_tick_count_and_bps_use_the_true_value() -> None:
 
 def test_ids_scales_and_scaled_amounts_return_plain_ints() -> None:
     for value in (
-        id_to_int(LyingInt(42)),
+        parse_account_id(LyingInt(42), "sub_account_id"),
         validate_protocol_scale(LyingInt(8)),
     ):
         assert value in (42, 8) and type(value) is int

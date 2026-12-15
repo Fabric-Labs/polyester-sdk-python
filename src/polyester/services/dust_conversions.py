@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import re
 from collections.abc import AsyncIterator, Sequence
 
 from polyester.codecs.contract_limits import (
     contract_repeated_items,
     contract_string_length,
-    contract_string_pattern,
     contract_uint32_max,
 )
 from polyester.codecs.decode.dust import (
@@ -17,6 +15,7 @@ from polyester.codecs.decode.dust import (
     dust_quote_from_proto,
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
+from polyester.codecs.public_id import id_text, wide_id_value
 from polyester.codecs.scalars import UINT32_MAX, exact_integer
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.transfer.v1 import dust_conversion_pb2 as dust_pb2
@@ -38,12 +37,6 @@ QUOTE_ID_MIN_LEN, QUOTE_ID_MAX_LEN = contract_string_length(
 )
 IDEMPOTENCY_KEY_MIN_LEN, IDEMPOTENCY_KEY_MAX_LEN = contract_string_length(
     dust_pb2.CreateDustConversionRequest, "idempotency_key"
-)
-CONVERSION_ID_MIN_LEN, CONVERSION_ID_MAX_LEN = contract_string_length(
-    dust_pb2.GetDustConversionRequest, "conversion_id"
-)
-_CONVERSION_ID_PATTERN = re.compile(
-    contract_string_pattern(dust_pb2.GetDustConversionRequest, "conversion_id")
 )
 # The most balances one quote selects, from the contract.
 QUOTE_MAX_SOURCES = contract_repeated_items(
@@ -235,14 +228,12 @@ class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
         sub_account_id: str | int | None = None,
     ) -> DustConversion:
         """One of the account's conversions, by the ``conversion_id`` it was
-        created with (a decimal number)."""
-        _bounded_text(conversion_id, "conversion_id", CONVERSION_ID_MIN_LEN, CONVERSION_ID_MAX_LEN)
-        if _CONVERSION_ID_PATTERN.fullmatch(conversion_id) is None:
-            raise PolyesterValidationError(
-                "conversion_id must be the decimal number a conversion was created with"
-            )
+        created with: its public ID, ``cnv_`` and base58, as conversions show
+        it."""
         request = dust_pb2.GetDustConversionRequest(
-            conversion_id=conversion_id,
+            conversion_id=wide_id_value(
+                dust_pb2.GetDustConversionRequest, "conversion_id", conversion_id
+            ),
             subaccount_id=self._subaccount(account, sub_account_id),
         )
         return await unary_auth_decoded(
@@ -253,8 +244,10 @@ class AsyncDustConversionsService(ScopedSubAccountMixin, BaseService):
             echoed(
                 "GetDustConversion",
                 "conversion_id",
-                request.conversion_id,
-                lambda msg: msg.conversion.conversion_id if msg.HasField("conversion") else None,
+                id_text(request, "conversion_id"),
+                lambda msg: (
+                    id_text(msg.conversion, "conversion_id") if msg.HasField("conversion") else None
+                ),
                 dust_conversion_from_get_response,
             ),
         )

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from google.protobuf.message import Message
+
 from polyester._wire import protobuf_to_public_dict
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.models import ApiData
 
@@ -18,3 +21,13 @@ def require_id(operation: str, field: str, value: int | str) -> None:
     """
     if not value:
         raise PolyesterResponseContractError(operation, f"missing {field}")
+
+
+def required_id_text(operation: str, msg: Message, field: str, name: str | None = None) -> str:
+    """``msg.<field>``, a required public ID, as its public ID, checked as the
+    SDK shows it: one that names none (0, ``""``, or ``"0"`` for a 128-bit ID
+    sent as decimal text) is refused as :func:`require_id` refuses it,
+    naming ``name`` (``field`` by default)."""
+    text = id_text(msg, field)
+    require_id(operation, name or field, text)
+    return text

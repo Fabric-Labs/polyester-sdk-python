@@ -33,9 +33,9 @@ WIRES = pytest.mark.parametrize("json_wire", [False, True], ids=["binary", "json
 
 ROOT_ID = 13235591962976289070
 SUB_ID = 771156649032427868
-ROOT = AccountScope(scope_type="root", root_account_id="Xiw8QFupu6d", sub_account_id="")
+ROOT = AccountScope(scope_type="root", root_account_id="acc_Xiw8QFupu6d", sub_account_id="")
 SUB = AccountScope(
-    scope_type="subaccount", root_account_id="Xiw8QFupu6d", sub_account_id="2nphEX67UQT"
+    scope_type="subaccount", root_account_id="acc_Xiw8QFupu6d", sub_account_id="acc_2nphEX67UQT"
 )
 
 

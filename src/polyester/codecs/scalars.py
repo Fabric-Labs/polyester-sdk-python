@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from polyester.codecs.public_id import PUBLIC_ID_PREFIXES, format_public_id, id_number
 from polyester.codecs.pure_bridge import FractionalDigitsError as FractionalDigitsError
 from polyester.codecs.pure_bridge import call, exact_index, pure
 from polyester.errors import PolyesterValidationError
@@ -182,7 +183,7 @@ def parse_required_uint64_decimal(raw: str, field_name: str) -> int:
 
 
 def _encode_id(parsed: int) -> str:
-    """Encode a uint64 id as canonical SDK base58 (0 maps to '1')."""
+    """The base58 digits of a uint64 id, without a kind prefix (0 maps to '1')."""
     return str(pure._encode_id(parsed))
 
 
@@ -190,62 +191,57 @@ _BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _BASE58_DIGITS = {char: digit for digit, char in enumerate(_BASE58_ALPHABET)}
 
 
-def id_to_int(value: str | int, label: str = "id") -> int:
-    """Decode a public ID, refusing one that decodes to 0.
+# An account or sub-account ID, as REST, the app and private realtime channel
+# names spell it: this prefix, then the base58 public ID.
+REST_ACCOUNT_ID_PREFIX = PUBLIC_ID_PREFIXES["account"] + "_"
 
-    A string is base58 only, read character by character as the server reads
-    it: a digit-only string is base58 too (``"23"`` is 60), and anything
-    outside the base58 alphabet is refused, ``0``, whitespace and non-ASCII
-    characters included; nothing is trimmed. Only the canonical spelling, as
-    :func:`format_id` writes it, is accepted: a leading ``1`` is a base58
-    zero, so ``"123"`` would name the same ID as ``"23"``, and is refused. An
-    ``int`` names the ID it is.
-    On the wire 0 is unset and names nothing, so ``"1"`` (``format_id(0)``)
-    or ``0`` would send a request for an ID the caller did not mean.
+
+def parse_account_id(value: str | int, label: str) -> int:
+    """Decode an account or sub-account ID, refusing one that decodes to 0.
+
+    A string is the account's public ID as REST and the app show it: ``acc_``
+    and the canonical base58 ID. A bare base58 ID, another kind's ID and any
+    other spelling are refused; an ``int`` names the ID it is.
+
+    On the wire 0 is unset: a sub-account ID of 0 is the main account, and an
+    account ID of 0 names no account. So ``"acc_1"`` or ``0`` would address
+    another account than the one named. Omit a sub-account ID to address the
+    main account.
     """
-    return call(pure._id_to_int, value, label)
-
-
-def _parse_id(value: str | int, label: str) -> int:
-    return call(pure._parse_id, value, label)
-
-
-# REST and private realtime channel names spell an account or sub-account ID
-# with its kind: this prefix, then the base58 public ID.
-REST_ACCOUNT_ID_PREFIX = "acc_"
+    return id_number("account", value, label)
 
 
 def rest_account_id(value: str | int, label: str = "account_id") -> str:
-    """The account ``value`` names (a base58 public ID, bare or with its
-    ``acc_`` prefix, or an ``int``, as :func:`parse_account_id` reads it) as
-    REST and private channel names spell it: ``acc_`` and its base58 public
-    ID, with one ``acc_``."""
-    return REST_ACCOUNT_ID_PREFIX + format_id(parse_account_id(value, label))
+    """The account ``value`` names (``acc_`` and its base58 public ID, or an
+    ``int``, as :func:`parse_account_id` reads it) as its public ID, as REST
+    and private channel names spell it."""
+    return format_public_id("account", parse_account_id(value, label))
 
 
 def parse_rest_account_id(value: object, label: str = "account_id") -> int:
-    """Decode an account ID as REST spells it: ``acc_`` (lower case) and the
-    canonical base58 public ID. A bare ID, a decimal or another kind is
-    refused, never read as another account."""
-    if not isinstance(value, str) or not value.startswith(REST_ACCOUNT_ID_PREFIX):
+    """Decode an account ID as REST spells it: ``acc_`` and the canonical
+    base58 public ID. Anything else, an ``int`` included, is refused, never
+    read as another account."""
+    if not isinstance(value, str):
         raise PolyesterValidationError(
             f"{label} must be a REST account ID: {REST_ACCOUNT_ID_PREFIX} and a base58 public ID"
         )
-    return id_to_int(value.removeprefix(REST_ACCOUNT_ID_PREFIX), label)
+    return parse_account_id(value, label)
 
 
 # Statement and ledger files generated from devnet 0.94.2 on spell a transfer ID
 # as REST does: this prefix, then the base58 of its unsigned 128-bit value.
-TRANSFER_REF_PREFIX = "xfr_"
+TRANSFER_REF_PREFIX = PUBLIC_ID_PREFIXES["transfer"] + "_"
 _UINT128_MAX = (1 << 128) - 1
 _UINT128_MAX_DIGITS = len(str(_UINT128_MAX))
 
 
 def format_transfer_ref(transfer_id: str) -> str:
-    """A transfer ID as ConnectRPC carries it (``LedgerTransfer.transfer_id``
-    and ``transfers.list``: an unsigned 128-bit integer as a decimal string),
-    spelled as statement and ledger files generated from devnet 0.94.2 on
-    name it: ``xfr_`` and the base58 of the value. ``"0"`` is ``"xfr_1"``.
+    """A transfer ID as the ConnectRPC wire and files generated before devnet
+    0.94.2 carry it (an unsigned 128-bit integer as a decimal string) as its
+    public ID, as the SDK (``LedgerTransfer.transfer_id``), REST and newer
+    files show it: ``xfr_`` and the base58 of the value. ``"0"`` is
+    ``"xfr_1"``.
 
     Anything but a string of ASCII decimal digits, a leading zero, and a value
     above the largest 128-bit ID raise
@@ -270,11 +266,10 @@ def format_transfer_ref(transfer_id: str) -> str:
 
 
 def parse_transfer_ref(reference: str) -> str:
-    """A transfer reference as statement and ledger files generated from
-    devnet 0.94.2 on write it (``xfr_`` and base58) as the decimal string
-    ConnectRPC uses, to join a file's row to ``LedgerTransfer.transfer_id``
-    or ``transfers.list``. ``"xfr_1"`` is ``"0"``. A file generated before
-    that already carries the decimal.
+    """A transfer's public ID (``xfr_`` and base58), as the SDK, REST and
+    statement and ledger files generated from devnet 0.94.2 on show it, as
+    the decimal string the ConnectRPC wire and older files carry.
+    ``"xfr_1"`` is ``"0"``.
 
     Another or no prefix (case matters), no digits, a character outside the
     base58 alphabet, a leading ``1`` before other digits (not canonical) and a
@@ -306,35 +301,6 @@ def parse_transfer_ref(reference: str) -> str:
                 "128-bit transfer ID"
             )
     return str(value)
-
-
-def parse_account_id(value: str | int, label: str) -> int:
-    """Decode an account or sub-account ID as ``id_to_int`` does, which refuses 0.
-
-    On the wire 0 is unset: a sub-account ID of 0 is the main account, and an
-    account ID of 0 names no account. So ``"1"`` (``format_id(0)``), ``"11"``
-    or ``0`` would address another account than the one named. Omit a
-    sub-account ID to address the main account.
-
-    A string is taken bare or as the API writes it (``GET /v1/auth/me``
-    returns ``accountId`` so): ``acc_`` and the base58 public ID. Only that
-    exact lower-case prefix is taken, once; any other spelling is refused.
-    """
-    if value == REST_ACCOUNT_ID_PREFIX:
-        raise PolyesterValidationError(
-            f"{label} must be a base58 public ID: {REST_ACCOUNT_ID_PREFIX} names no account "
-            "without one"
-        )
-    if isinstance(value, str):
-        value = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
-    return id_to_int(value, label)
-
-
-def format_id(value: str | int) -> str:
-    """The canonical base58 public ID of an integer ID, or of a base58 string.
-    A string that is not a canonical base58 public ID is refused, as
-    :func:`id_to_int` refuses it."""
-    return _encode_id(_parse_id(value, "id"))
 
 
 _UNIX_EPOCH = datetime(1970, 1, 1)

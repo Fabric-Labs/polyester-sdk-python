@@ -16,8 +16,6 @@ from polyester.codecs.decode.invariants import (
 )
 from polyester.codecs.decode.ratelimit import rate_limit_detail_from_proto
 from polyester.codecs.proto_helpers import (
-    format_optional_uint64_id,
-    format_uint64_id,
     has_field,
     order_error_code,
     order_error_code_from_name,
@@ -26,6 +24,7 @@ from polyester.codecs.proto_helpers import (
     timestamp_to_ms,
     timestamp_to_rfc3339,
 )
+from polyester.codecs.public_id import id_text
 from polyester.codecs.scalars import format_qty_scaled
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
@@ -199,10 +198,8 @@ def _attached_risk_state_from_proto(msg) -> AttachedRiskLegState | None:
             field_name="terminal_ts_ns",
             empty_when_zero=True,
         ),
-        trigger_id=(format_uint64_id(msg.trigger_id) if msg.HasField("trigger_id") else ""),
-        child_order_id=(
-            format_uint64_id(msg.child_order_id) if msg.HasField("child_order_id") else ""
-        ),
+        trigger_id=(id_text(msg, "trigger_id")),
+        child_order_id=(id_text(msg, "child_order_id")),
     )
 
 
@@ -311,19 +308,17 @@ def _attached_risk_from_proto(msg, *, symbol: str | None) -> AttachedRisk | None
 def order_lineage_from_proto(msg: ProtoOrderLineage | None) -> OrderLineage | None:
     if msg is None or (not msg.id and not msg.generation):
         return None
-    return OrderLineage(id=format_uint64_id(msg.id), generation=int(msg.generation))
+    return OrderLineage(id=id_text(msg, "id"), generation=int(msg.generation))
 
 
 def _order_origin_from_proto(msg: ProtoOrderOrigin) -> OrderOrigin | None:
     origin = OrderOrigin(
         scope=proto_enum_name(orders_read_pb2.OrderOriginScope, int(msg.scope)),
         trigger_type=proto_enum_name(orders_read_pb2.OrderTriggerType, int(msg.trigger_type)),
-        trigger_id=format_uint64_id(msg.trigger_id) if msg.HasField("trigger_id") else "",
-        parent_order_id=(
-            format_uint64_id(msg.parent_order_id) if msg.HasField("parent_order_id") else ""
-        ),
+        trigger_id=id_text(msg, "trigger_id"),
+        parent_order_id=(id_text(msg, "parent_order_id")),
         child_seq=int(msg.child_seq),
-        swap_id=format_uint64_id(msg.swap_id) if msg.HasField("swap_id") else "",
+        swap_id=id_text(msg, "swap_id"),
     )
     return None if origin == OrderOrigin() else origin
 
@@ -342,7 +337,7 @@ def order_transfer_from_proto(msg: ProtoOrderTransfer) -> OrderTransfer:
             context="OrderTransfer",
             empty_when_zero=True,
         ),
-        tx_id=msg.tx_id,
+        tx_id=id_text(msg, "tx_id"),
     )
 
 
@@ -396,7 +391,7 @@ def order_from_proto(
         return _qty(scaled, field=field, symbol=symbol, symbol_id=symbol_id, scale=quantity_scale)
 
     return PublicOrder(
-        order_id=format_uint64_id(msg.order_id),
+        order_id=id_text(msg, "order_id"),
         symbol_id=symbol_id or None,
         client_order_id=msg.client_order_id,
         side=proto_enum_name(orders_pb2.Side, msg.side) or None,
@@ -460,7 +455,7 @@ def order_from_proto(
             if "expire_at" in msg.DESCRIPTOR.fields_by_name and msg.HasField("expire_at")
             else None
         ),
-        batch_request_id=format_optional_uint64_id(msg.batch_request_id),
+        batch_request_id=id_text(msg, "batch_request_id"),
         reject_reason=reject_reason_label(int(msg.reject_reason)) if msg.reject_reason else None,
         cancel_reason=cancel_reason_label(int(msg.cancel_reason)) if msg.cancel_reason else None,
         avg_price=(
@@ -494,12 +489,12 @@ def _require_lineage_id(operation: str, msg: Order | UserTrade) -> None:
         require_id(operation, "lineage.id", msg.lineage.id)
 
 
-def _require_order_ids(operation: str, msg: Order) -> None:
+def require_order_ids(operation: str, msg: Order) -> None:
     require_id(operation, "order_id", msg.order_id)
     _require_lineage_id(operation, msg)
 
 
-def _require_trade_ids(operation: str, msg: UserTrade) -> None:
+def require_trade_ids(operation: str, msg: UserTrade) -> None:
     require_id(operation, "match_id", msg.match_id)
     require_id(operation, "order_id", msg.order_id)
     require_id(operation, "symbol_id", msg.symbol_id)
@@ -514,7 +509,7 @@ def orders_list_from_proto(
 ) -> OrdersList:
     operation = msg.DESCRIPTOR.name.removesuffix("Response")
     for item in msg.orders:
-        _require_order_ids(operation, item)
+        require_order_ids(operation, item)
     return OrdersList(
         orders=[scaled_order_from_proto(item, scales, symbols) for item in msg.orders],
         next_page_token=msg.next_page_token,
@@ -530,7 +525,7 @@ def user_trade_from_proto(
     return PublicUserTrade(
         symbol_id=symbol_id,
         match_id=str(msg.match_id),
-        order_id=format_uint64_id(msg.order_id),
+        order_id=id_text(msg, "order_id"),
         side=proto_enum_name(orders_pb2.Side, msg.side),
         is_maker=bool(msg.is_maker),
         price=_price(msg.price_ticks, symbol=symbol) if msg.price_ticks else None,
@@ -561,9 +556,7 @@ def user_trade_from_proto(
             if "lineage" in msg.DESCRIPTOR.fields_by_name and msg.HasField("lineage")
             else None
         ),
-        integrator_id=(
-            format_uint64_id(msg.integrator_id) if msg.HasField("integrator_id") else ""
-        ),
+        integrator_id=(id_text(msg, "integrator_id")),
         integrator_fee_amount_e18=(
             u128_from_proto(msg.integrator_fee_amount_e18)
             if msg.HasField("integrator_fee_amount_e18")
@@ -588,7 +581,7 @@ def user_trades_list_from_proto(
     msg, *, scales: OrderScales | None = None, symbols: PairSymbols | None = None
 ) -> UserTradesList:
     for item in msg.trades:
-        _require_trade_ids("GetUserTrades", item)
+        require_trade_ids("GetUserTrades", item)
     return UserTradesList(
         trades=[scaled_user_trade_from_proto(item, scales, symbols) for item in msg.trades],
         transfers=[order_transfer_from_proto(item) for item in getattr(msg, "transfers", [])],
@@ -604,9 +597,9 @@ def get_order_from_proto(
 ) -> GetOrderResult:
     if not msg.HasField("order"):
         raise PolyesterResponseContractError("GetOrder", "missing order")
-    _require_order_ids("GetOrder", msg.order)
+    require_order_ids("GetOrder", msg.order)
     for item in msg.trades:
-        _require_trade_ids("GetOrder", item)
+        require_trade_ids("GetOrder", item)
     order = scaled_order_from_proto(msg.order, scales, symbols) if msg.HasField("order") else None
     trades = [scaled_user_trade_from_proto(item, scales, symbols) for item in msg.trades]
     transfers = [order_transfer_from_proto(item) for item in getattr(msg, "transfers", [])]
@@ -651,8 +644,7 @@ def _leg_trigger_id(msg: Message, field_name: str) -> str:
     """
     if field_name not in msg.DESCRIPTOR.fields_by_name or not msg.HasField(field_name):
         return ""
-    value = int(getattr(msg, field_name))
-    return format_uint64_id(value) if value else ""
+    return id_text(msg, field_name)
 
 
 def order_mutation_from_proto(msg, *, market: OrderMarket | None) -> OrderMutationResult:
@@ -683,7 +675,7 @@ def order_mutation_from_proto(msg, *, market: OrderMarket | None) -> OrderMutati
         raise ValueError(f"decoding a {message_name} resolved quantity needs the order's market")
     return OrderMutationResult(
         status=status,
-        order_id=format_uint64_id(msg.order_id) if msg.order_id else "",
+        order_id=id_text(msg, "order_id"),
         client_order_id=client_order_id,
         resolved_base_qty_scaled=str(resolved) if resolved else "",
         resolved_base_qty=(
@@ -805,8 +797,8 @@ def modify_order_from_proto(msg: orders_pb2.ModifyOrderResponse) -> ModifyOrderR
         )
     return ModifyOrderResult(
         action_taken=action_taken,
-        old_order_id=format_uint64_id(msg.old_order_id) if msg.old_order_id else "",
-        final_order_id=format_uint64_id(msg.final_order_id) if msg.final_order_id else "",
+        old_order_id=id_text(msg, "old_order_id"),
+        final_order_id=id_text(msg, "final_order_id"),
         code=order_error_code_from_name(msg.code),
         take_profit_trigger_id=_leg_trigger_id(msg, "take_profit_trigger_id"),
         stop_loss_trigger_id=_leg_trigger_id(msg, "stop_loss_trigger_id"),
@@ -843,10 +835,8 @@ def modify_result_read_from_proto(
     elif answer.code:
         result = ModifyOrderResult(
             code=order_error_code_from_name(answer.code),
-            old_order_id=format_uint64_id(answer.old_order_id) if answer.old_order_id else "",
-            final_order_id=(
-                format_uint64_id(answer.final_order_id) if answer.final_order_id else ""
-            ),
+            old_order_id=id_text(answer, "old_order_id"),
+            final_order_id=(id_text(answer, "final_order_id")),
             ts_ns=paired_ts_ns(answer, "ts_ns", "ts"),
         )
     else:
@@ -885,7 +875,7 @@ def cancel_all_from_proto(msg: orders_pb2.CancelAllOrdersResponse) -> CancelAllO
         failed_cancels=int(msg.failed_cancels),
         cancelled_orders=[
             CancelledOrder(
-                order_id=format_uint64_id(item.order_id),
+                order_id=id_text(item, "order_id"),
                 client_order_id=item.client_order_id,
             )
             for item in msg.cancelled_orders
@@ -957,10 +947,8 @@ def batch_replace_from_proto(
             item_index=int(item.item_index),
             status=_batch_replace_item_admission_status(item.status),
             client_order_id=item.client_order_id,
-            old_order_id=format_uint64_id(item.old_order_id) if item.old_order_id else "",
-            replacement_order_id=(
-                format_uint64_id(item.replacement_order_id) if item.replacement_order_id else ""
-            ),
+            old_order_id=id_text(item, "old_order_id"),
+            replacement_order_id=(id_text(item, "replacement_order_id")),
             code=order_refusal_code(item.error, item.code),
             rate_limit=(
                 rate_limit_detail_from_proto(item.error.rate_limit)
@@ -969,11 +957,7 @@ def batch_replace_from_proto(
             ),
             action_taken=proto_enum_name(orders_pb2.ModifyActionTaken, item.action_taken),
             violations=_field_violations_from_proto(item.error),
-            existing_order_id=(
-                format_uint64_id(item.error.existing_order_id)
-                if item.error.existing_order_id
-                else ""
-            ),
+            existing_order_id=(id_text(item.error, "existing_order_id")),
         )
         for item in msg.results
     ]
@@ -991,7 +975,7 @@ def batch_replace_from_proto(
             f"rejected={rejected_count}/{decoded_rejected} results={len(results)}",
         )
     return BatchReplaceOrdersResult(
-        batch_request_id=format_uint64_id(msg.batch_request_id),
+        batch_request_id=id_text(msg, "batch_request_id"),
         status=status,
         results=results,
         accepted_count=accepted_count,
@@ -1026,10 +1010,10 @@ def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
             BatchReplaceStatusItem(
                 item_index=int(item.item_index),
                 phase=phase,
-                old_order_id=format_uint64_id(item.old_order_id) if item.old_order_id else "",
+                old_order_id=id_text(item, "old_order_id"),
                 # A refused item has no replacement order: never expose an ID.
                 replacement_order_id=(
-                    format_uint64_id(item.replacement_order_id)
+                    id_text(item, "replacement_order_id")
                     if item.replacement_order_id and phase != "rejected"
                     else ""
                 ),
@@ -1058,7 +1042,7 @@ def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
             f"rejected_phases={decoded_rejected} items={len(items)}",
         )
     return BatchReplaceStatusResult(
-        batch_request_id=format_uint64_id(msg.batch_request_id),
+        batch_request_id=id_text(msg, "batch_request_id"),
         admission_status=admission_status,
         items=items,
         accepted_count=accepted_count,
@@ -1086,7 +1070,7 @@ def _batch_create_result_item(item, market: OrderMarket) -> BatchCreateResultIte
         )
         return BatchCreateResultItem(
             status="accepted",
-            order_id=format_uint64_id(item.accepted.order_id),
+            order_id=id_text(item.accepted, "order_id"),
             client_order_id=item.client_order_id,
             take_profit_trigger_id=_leg_trigger_id(item.accepted, "take_profit_trigger_id"),
             stop_loss_trigger_id=_leg_trigger_id(item.accepted, "stop_loss_trigger_id"),
@@ -1115,13 +1099,12 @@ def _batch_create_result_item(item, market: OrderMarket) -> BatchCreateResultIte
             if item.rejected.HasField("error") and item.rejected.error.HasField("rate_limit")
             else None
         )
-        existing_order_id = item.rejected.error.existing_order_id
         return BatchCreateResultItem(
             status="rejected",
             client_order_id=item.client_order_id,
             code=code,
             rate_limit=rate_limit,
-            existing_order_id=format_uint64_id(existing_order_id) if existing_order_id else "",
+            existing_order_id=id_text(item.rejected.error, "existing_order_id"),
             violations=_field_violations_from_proto(item.rejected.error),
         )
     raise PolyesterResponseContractError(
@@ -1193,7 +1176,7 @@ def batch_cancel_from_proto(msg: orders_pb2.BatchCancelOrdersResponse) -> BatchC
     results = [
         BatchCancelResultItem(
             status=_batch_cancel_item_status(item.status),
-            order_id=format_uint64_id(item.order_id) if item.order_id else "",
+            order_id=id_text(item, "order_id"),
             client_order_id=item.client_order_id,
             code=order_refusal_code(item.error, item.code),
             rate_limit=(
@@ -1252,7 +1235,7 @@ def cancel_all_after_from_proto(msg: orders_pb2.CancelAllAfterResponse) -> Cance
 
 def _dead_man_switch_scope_from_proto(msg: orders_pb2.DeadManSwitchScope) -> DeadManSwitchScope:
     return DeadManSwitchScope(
-        account_id=format_uint64_id(msg.account_id) if msg.account_id else "",
+        account_id=id_text(msg, "account_id"),
         symbol_id=int(msg.symbol_id),
         side=proto_enum_name(orders_pb2.Side, msg.side),
     )

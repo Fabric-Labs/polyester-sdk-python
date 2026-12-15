@@ -21,8 +21,7 @@ import pytest
 import pytest_asyncio
 from google.protobuf.message import Message
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.errors import PolyesterApiError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
@@ -220,25 +219,31 @@ async def _codes(client: AsyncPolyester) -> dict[str, str]:
     assert created.status == "rejected"
     assert _violations(created) == VIOLATIONS
     replace = await client.orders.batch_replace(
-        symbol="BTC-USDT", items=[{"key": OrderId(format_id(44)), "new_qty": "0.000009"}]
+        symbol="BTC-USDT",
+        items=[{"key": OrderId(format_public_id("order", 44)), "new_qty": "0.000009"}],
     )
     (replaced,) = replace.results
     assert replaced.status == "rejected"
     assert _violations(replaced) == VIOLATIONS
-    status = await client.orders.get_batch_replace_status(batch_request_id=format_id(9))
+    status = await client.orders.get_batch_replace_status(
+        batch_request_id=format_public_id("batch_request", 9)
+    )
     (read,) = status.items
     canceled = await client.orders.batch_cancel(
-        items=[{"key": OrderId(format_id(44))}, {"key": OrderId(format_id(45))}]
+        items=[
+            {"key": OrderId(format_public_id("order", 44))},
+            {"key": OrderId(format_public_id("order", 45))},
+        ]
     )
     cancel_item, name_only = canceled.results
     assert _violations(cancel_item) == VIOLATIONS
     # A refusal sent only by name reads the same form.
     assert name_only.code == "ERROR_CODE_ORDER_UNKNOWN"
-    triggers = await client.triggers.batch_cancel(trigger_ids=[format_id(46)])
+    triggers = await client.triggers.batch_cancel(trigger_ids=[format_public_id("trigger", 46)])
     (trigger_item,) = triggers.results
     assert _violations(trigger_item) == VIOLATIONS
     with pytest.raises(PolyesterApiError) as trigger_raised:
-        await client.triggers.cancel(trigger_id=format_id(46))
+        await client.triggers.cancel(trigger_id=format_public_id("trigger", 46))
     return {
         "create": raised.value.code or "",
         "preview": preview.rejection.code,
@@ -272,9 +277,12 @@ async def test_a_code_this_sdk_does_not_know_reads_the_same_on_every_path(refuse
 async def test_a_batch_replace_item_names_its_refusal_in_one_field(refused: Any) -> None:
     client = await refused(orders_pb2.ERROR_CODE_MIN_QTY)
     replace = await client.orders.batch_replace(
-        symbol="BTC-USDT", items=[{"key": OrderId(format_id(44)), "new_qty": "0.000009"}]
+        symbol="BTC-USDT",
+        items=[{"key": OrderId(format_public_id("order", 44)), "new_qty": "0.000009"}],
     )
-    status = await client.orders.get_batch_replace_status(batch_request_id=format_id(9))
+    status = await client.orders.get_batch_replace_status(
+        batch_request_id=format_public_id("batch_request", 9)
+    )
     # The server sends the name without its prefix (MIN_QTY); no second field
     # keeps that spelling.
     for item in (replace.results[0], status.items[0]):

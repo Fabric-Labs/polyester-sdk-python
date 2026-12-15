@@ -7,6 +7,7 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
+from polyester import format_public_id
 from polyester._wire import map_connect_error
 from polyester.codecs.decode.orders import cancel_all_from_proto
 from polyester.codecs.orders import cancel_all_after_to_proto, cancel_all_orders_to_proto
@@ -95,7 +96,6 @@ def test_resource_exhausted_without_the_detail_stays_a_rate_limit() -> None:
 
 def test_me_names_a_sub_account_keys_scope_and_sub_account() -> None:
     from polyester.codecs.decode.auth import me_from_proto
-    from polyester.codecs.scalars import format_id
     from polyester.gen.auth.v1 import account_scope_pb2, auth_pb2
 
     me = me_from_proto(
@@ -106,7 +106,7 @@ def test_me_names_a_sub_account_keys_scope_and_sub_account() -> None:
             subaccount_id=12,
         )
     )
-    assert (me.api_key_scope, me.subaccount_id) == ("subaccount", format_id(12))
+    assert (me.api_key_scope, me.subaccount_id) == ("subaccount", format_public_id("account", 12))
     root = me_from_proto(
         auth_pb2.MeResponse(
             account_id=7, api_key_id="key-1", api_key_scope=account_scope_pb2.SCOPE_ROOT
@@ -135,7 +135,6 @@ def test_me_refuses_a_sub_account_key_without_its_sub_account() -> None:
 
 def test_policy_copies_name_their_template_revision() -> None:
     from polyester.codecs.decode.policies import api_policy_from_proto, subaccount_policy_from_proto
-    from polyester.codecs.scalars import format_id
     from polyester.gen.auth.v1 import policies_pb2
 
     api = api_policy_from_proto(
@@ -144,8 +143,9 @@ def test_policy_copies_name_their_template_revision() -> None:
     sub = subaccount_policy_from_proto(
         policies_pb2.SubaccountPolicyView(id=2, source_template_id=9, source_template_revision=5)
     )
-    assert (api.source_template_id, api.source_template_revision) == (format_id(9), 4)
-    assert (sub.source_template_id, sub.source_template_revision) == (format_id(9), 5)
+    template = format_public_id("policy", 9)
+    assert (api.source_template_id, api.source_template_revision) == (template, 4)
+    assert (sub.source_template_id, sub.source_template_revision) == (template, 5)
 
 
 # --- review round 1: every reply names what the contract guarantees ------------------------------

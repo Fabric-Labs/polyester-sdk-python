@@ -54,9 +54,10 @@ from polyester.codecs.orders import (
     resolve_quote_quantity_scale,
     set_order_key,
 )
+from polyester.codecs.public_id import id_text, id_value
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
 from polyester.codecs.refusal_codes import held_before, validation_order, validation_refusal
-from polyester.codecs.scalars import format_id, id_to_int, market_id, market_ids
+from polyester.codecs.scalars import market_id, market_ids
 from polyester.errors import (
     PolyesterApiError,
     PolyesterBatchReplaceTimeoutError,
@@ -194,8 +195,8 @@ def _echoed_order(
         return echoed(
             "GetOrder",
             "order_id",
-            format_id(request.order_id),
-            lambda msg: format_id(msg.order.order_id) if msg.HasField("order") else None,
+            id_text(request, "order_id"),
+            lambda msg: id_text(msg.order, "order_id") if msg.HasField("order") else None,
             decode,
         )
     return echoed(
@@ -208,15 +209,15 @@ def _echoed_order(
 
 
 def _echoed_batch_replace_status(
-    batch_request_id: int,
+    request: GetBatchReplaceStatusRequest,
 ) -> Callable[[GetBatchReplaceStatusResponse], BatchReplaceStatusResult]:
     """``batch_replace_status_from_proto``, refused when the reply names
-    another batch than ``batch_request_id``."""
+    another batch than ``request``."""
     return echoed(
         "GetBatchReplaceStatus",
         "batch_request_id",
-        format_id(batch_request_id),
-        lambda msg: format_id(msg.batch_request_id),
+        id_text(request, "batch_request_id"),
+        lambda msg: id_text(msg, "batch_request_id"),
         batch_replace_status_from_proto,
     )
 
@@ -310,9 +311,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         if validated_limit is not None:
             request.limit = validated_limit
         if trigger_id is not None:
-            request.trigger_id = id_to_int(trigger_id, "trigger_id")
+            request.trigger_id = id_value(request, "trigger_id", trigger_id)
         if lineage_id is not None:
-            request.lineage_id = _lineage_filter(lineage_id)
+            request.lineage_id = id_value(request, "lineage_id", lineage_id)
         if side is not None:
             request.side = cancel_side_to_proto(side)
         request.symbol_id.extend(
@@ -460,7 +461,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         # Checked before the catalogs are awaited, so a failed load never
         # masks the refusal.
         if lineage_id is not None:
-            request.lineage_id = _lineage_filter(lineage_id)
+            request.lineage_id = id_value(request, "lineage_id", lineage_id)
         if side is not None:
             request.side = cancel_side_to_proto(side)
         if status is not None:
@@ -493,7 +494,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         if page_token:
             request.page_token = page_token
         if trigger_id is not None:
-            request.trigger_id = id_to_int(trigger_id, "trigger_id")
+            request.trigger_id = id_value(request, "trigger_id", trigger_id)
         await self._ensure_catalogs(required=False)
         return await unary_auth_decoded(
             self._transport,
@@ -1178,7 +1179,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         identify the refusal.
         """
         request = GetBatchReplaceStatusRequest(
-            batch_request_id=id_to_int(batch_request_id, "batch_request_id")
+            batch_request_id=id_value(
+                GetBatchReplaceStatusRequest, "batch_request_id", batch_request_id
+            )
         )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
@@ -1190,7 +1193,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             OrdersReadServiceClient,
             lambda client, req: client.get_batch_replace_status(req),
             request,
-            _echoed_batch_replace_status(request.batch_request_id),
+            _echoed_batch_replace_status(request),
         )
 
     async def wait_batch_replace(
@@ -1222,7 +1225,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         they come; cancelling the call cancels it.
         """
         request = GetBatchReplaceStatusRequest(
-            batch_request_id=id_to_int(batch_request_id, "batch_request_id")
+            batch_request_id=id_value(
+                GetBatchReplaceStatusRequest, "batch_request_id", batch_request_id
+            )
         )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
@@ -1260,7 +1265,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                         OrdersReadServiceClient,
                         lambda client, req: client.get_batch_replace_status(req),
                         request,
-                        _echoed_batch_replace_status(request.batch_request_id),
+                        _echoed_batch_replace_status(request),
                     )
             except Exception as exc:
                 if read_deadline.expired():
@@ -1774,12 +1779,3 @@ def is_batch_replace_settled(status: BatchReplaceStatusResult) -> bool:
     return bool(status.items) and all(
         item.phase in {"working", "rejected", "terminal"} for item in status.items
     )
-
-
-def _lineage_filter(lineage_id: str | int) -> int:
-    """The ``lineage_id`` of a lineage filter; an ID that is not an order ID,
-    or zero, is refused."""
-    parsed = id_to_int(lineage_id, "lineage_id")
-    if parsed == 0:
-        raise PolyesterValidationError("lineage_id must be a non-zero order ID")
-    return parsed

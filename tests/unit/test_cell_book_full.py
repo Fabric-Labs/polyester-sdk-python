@@ -13,17 +13,13 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester._contract_codes import has_future_code, is_contract_rest_code
 from polyester._unpublished import json_with_enum_numbers
 from polyester._wire import map_connect_error
 from polyester.codecs.decode.orders import reject_reason_label
 from polyester.codecs.decode.triggers import trigger_event_from_proto, trigger_from_proto
-from polyester.codecs.proto_helpers import (
-    format_uint64_id,
-    order_error_code,
-    order_error_code_from_name,
-)
+from polyester.codecs.proto_helpers import order_error_code, order_error_code_from_name
 from polyester.codecs.wire_decode import decode_get_order, decode_trigger_event
 from polyester.errors import (
     PolyesterApiError,
@@ -169,10 +165,10 @@ async def test_json_answers_keep_the_names() -> None:
         wire_format="json",
     )
     try:
-        read = await client.orders.get(key=OrderId(format_uint64_id(42)))
+        read = await client.orders.get(key=OrderId(format_public_id("order", 42)))
         assert read.order is not None
         assert read.order.reject_reason == "cell_book_full"
-        events = await client.triggers.list_events(trigger_id=format_uint64_id(7))
+        events = await client.triggers.list_events(trigger_id=format_public_id("trigger", 7))
         assert [e.failure_reason for e in events.events][0] == "cell_book_full"
         assert events.events[1].fire_refusal_reason == "cell_book_full"
     finally:
@@ -202,7 +198,7 @@ async def test_json_answers_naming_the_names_stay_strict(body: bytes) -> None:
     )
     try:
         with pytest.raises(PolyesterError):
-            await client.orders.get(key=OrderId(format_uint64_id(42)))
+            await client.orders.get(key=OrderId(format_public_id("order", 42)))
     finally:
         await client.aclose()
         await http.aclose()

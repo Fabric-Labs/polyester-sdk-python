@@ -209,7 +209,7 @@ stop = polyester.triggers.create(
 oco = polyester.triggers.create_oco(
   m, side="sell", qty="0.25", take_profit={"trigger_price": "66000"},
   stop_loss={"trigger_price": "63000", "order_type": "limit", "limit_price": "62900"})
-move = polyester.orders.modify(m, key=polyester.OrderId("2gX"), new_price=m.price("64010"))
+move = polyester.orders.modify(m, key=polyester.OrderId("ord_2gX"), new_price=m.price("64010"))
 gone = polyester.orders.cancel(m, key=polyester.ClientOrderId("bot-1"))
 try:
   polyester.orders.create(m, side="buy", order_type="limit", qty=0.25, price="1")

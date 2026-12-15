@@ -3,12 +3,11 @@ from __future__ import annotations
 from polyester.catalogs import CatalogManager
 from polyester.codecs.decode.policies import api_policy_from_proto, subaccount_policy_from_proto
 from polyester.codecs.orders import parse_optional_subaccount_id
-from polyester.codecs.proto_helpers import format_uint64_id
+from polyester.codecs.public_id import id_text, id_value
 from polyester.codecs.realtime_decode import (
     decode_api_policy_bytes,
     decode_subaccount_policy_bytes,
 )
-from polyester.codecs.scalars import id_to_int
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.auth.v1.policies_connect import PolicyServiceClient
 from polyester.gen.auth.v1.policies_pb2 import (
@@ -96,7 +95,10 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
 
         def decode(msg: ListSubaccountPoliciesResponse) -> SubaccountPoliciesList:
             return SubaccountPoliciesList(
-                policies=[subaccount_policy_from_proto(item, catalogs) for item in msg.policies]
+                policies=[
+                    subaccount_policy_from_proto(item, catalogs, "ListSubaccountPolicies")
+                    for item in msg.policies
+                ]
             )
 
         return await unary_auth_decoded(
@@ -123,7 +125,9 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
         is refused with :class:`~polyester.errors.PolyesterValidationError`
         before sending.
         """
-        request = GetSubaccountPolicyRequest(policy_id=id_to_int(policy_id, "policy_id"))
+        request = GetSubaccountPolicyRequest(
+            policy_id=id_value(GetSubaccountPolicyRequest, "policy_id", policy_id)
+        )
         sub = self._sub_account_context(sub_account_id, account)
         if sub is not None:
             request.subaccount_id = sub
@@ -142,8 +146,8 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
             echoed(
                 "GetSubaccountPolicy",
                 "policy_id",
-                format_uint64_id(request.policy_id),
-                lambda msg: format_uint64_id(msg.policy.id) if msg.HasField("policy") else None,
+                id_text(request, "policy_id"),
+                lambda msg: id_text(msg.policy, "id") if msg.HasField("policy") else None,
                 decode,
             ),
         )
@@ -165,7 +169,10 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
 
         def decode(msg: ListApiPoliciesResponse) -> ApiPoliciesList:
             return ApiPoliciesList(
-                policies=[api_policy_from_proto(item, catalogs) for item in msg.policies]
+                policies=[
+                    api_policy_from_proto(item, catalogs, "ListApiPolicies")
+                    for item in msg.policies
+                ]
             )
 
         return await unary_auth_decoded(
@@ -185,7 +192,9 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
         A ``policy_id`` that names no ID is refused with
         :class:`~polyester.errors.PolyesterValidationError` before sending.
         """
-        request = GetApiPolicyRequest(policy_id=id_to_int(policy_id, "policy_id"))
+        request = GetApiPolicyRequest(
+            policy_id=id_value(GetApiPolicyRequest, "policy_id", policy_id)
+        )
         if key_id is not None:
             request.key_id = _key_id(key_id)
         catalogs = self._catalogs
@@ -203,8 +212,8 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
             echoed(
                 "GetApiPolicy",
                 "policy_id",
-                format_uint64_id(request.policy_id),
-                lambda msg: format_uint64_id(msg.policy.id) if msg.HasField("policy") else None,
+                id_text(request, "policy_id"),
+                lambda msg: id_text(msg.policy, "id") if msg.HasField("policy") else None,
                 decode,
             ),
         )
@@ -221,7 +230,7 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:subaccount-policies:acc_{account_id}:proto",
+            channel_template="private:auth:subaccount-policies:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_subaccount_policy_bytes,
@@ -239,7 +248,7 @@ class AsyncPoliciesService(ScopedSubAccountMixin, BaseService):
         """
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:auth:api-policies:acc_{account_id}:proto",
+            channel_template="private:auth:api-policies:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=decode_api_policy_bytes,

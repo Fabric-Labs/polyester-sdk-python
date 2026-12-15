@@ -16,9 +16,8 @@ from typing import Any
 
 import pytest
 
-from polyester import AsyncPolyester, Polyester
+from polyester import AsyncPolyester, Polyester, format_public_id
 from polyester.codecs.orders import parse_optional_subaccount_id
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from tests.hardening_support import (
@@ -77,11 +76,11 @@ async def test_an_in_flight_modification_has_no_result_yet() -> None:
     result, [request] = await _read(
         _reply(orders_read_pb2.MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT),
         request_id="mm-quote-7:refresh/42",
-        sub_account_id="7",
+        sub_account_id="acc_7",
     )
     assert (request.request_id, request.subaccount_id) == (
         "mm-quote-7:refresh/42",
-        parse_optional_subaccount_id("7"),
+        parse_optional_subaccount_id("acc_7"),
     )
     assert (result.request_id, result.phase, result.result) == (
         "mm-quote-7:refresh/42",
@@ -104,8 +103,8 @@ async def test_an_applied_modification_carries_its_result() -> None:
     assert result.phase == "answered"
     assert result.result is not None
     assert (result.result.old_order_id, result.result.final_order_id) == (
-        format_uint64_id(11),
-        format_uint64_id(11),
+        format_public_id("order", 11),
+        format_public_id("order", 11),
     )
     assert result.result.action_taken
 

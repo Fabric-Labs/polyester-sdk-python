@@ -8,8 +8,8 @@ from contextlib import asynccontextmanager
 import pytest
 from google.protobuf import json_format
 
+from polyester import format_public_id
 from polyester.catalogs import CatalogManager
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
@@ -158,7 +158,10 @@ async def test_invalid_since_is_rejected_before_transport(since):
 async def test_python_never_overwrites_a_valid_recipient(destination, address):
     async with capture_transport() as (transport, requests):
         service = AsyncInternalTransfersService(transport, CatalogManager(), None)
-        kwargs = {destination: format_id(42), "destination_smart_account_address": address}
+        kwargs = {
+            destination: format_public_id("account", 42),
+            "destination_smart_account_address": address,
+        }
         await service.create(asset_id=7, quantity="1", idempotency_key="capture", **kwargs)
         assert len(requests) == 1
         request = internal_transfer_pb2.CreateInternalTransferRequest.FromString(requests[0].body)
@@ -251,13 +254,15 @@ async def test_omitted_selectors_use_authenticated_key_scope(method, default):
     "selectors, expected",
     [
         ({}, 42),
-        ({"sub_account_id": format_id(43)}, 43),
-        ({"account": {"subaccountId": format_id(44)}}, 44),
+        ({"sub_account_id": format_public_id("account", 43)}, 43),
+        ({"account": {"subaccountId": format_public_id("account", 44)}}, 44),
     ],
 )
 async def test_wallet_withdraw_still_encodes_scope(selectors, expected):
     async with capture_transport() as (transport, requests):
-        await AsyncWithdrawService(transport, format_id(42)).create_wallet_trading_withdraw(
+        await AsyncWithdrawService(
+            transport, format_public_id("account", 42)
+        ).create_wallet_trading_withdraw(
             action="to_funding",
             asset_id=7,
             amount="1",
@@ -283,7 +288,7 @@ def triggers(transport):
 
 async def trigger_write(service, operation, fields):
     if operation == "modify":
-        return await service.modify(trigger_id="5", **fields)
+        return await service.modify(trigger_id="trg_5", **fields)
     kwargs = dict(symbol="BTC-USDT", trigger_type=operation, side="sell", qty="0.01")
     if operation == "trailing_stop" and not any(k.startswith("trailing_distance") for k in fields):
         kwargs["trailing_distance_bps"] = 100

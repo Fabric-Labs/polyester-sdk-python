@@ -4,7 +4,8 @@ from google.protobuf.message import Message
 
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.ledger_amounts import LEDGER_SCALE
-from polyester.codecs.proto_helpers import format_uint64_id, has_field, proto_enum_name, u128_to_str
+from polyester.codecs.proto_helpers import has_field, proto_enum_name, u128_to_str
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.models import (
@@ -147,7 +148,7 @@ def equity_history_series_from_proto(msg: ledger_read_pb2.EquitySeries) -> Equit
     elif msg.HasField("portfolio_account"):
         grouping = msg.portfolio_account
         if has_field(grouping, "account_id"):
-            portfolio_account_id = format_uint64_id(int(grouping.account_id))
+            portfolio_account_id = id_text(grouping, "account_id")
         portfolio_remaining = bool(grouping.remaining)
     return EquityHistorySeries(
         account_code=account_code,

@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from polyester import is_retryable_error, mutation_outcome_unknown
-from polyester.codecs.scalars import format_id
+from polyester import format_public_id, is_retryable_error, mutation_outcome_unknown
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
 from tests.unit.test_auth_error_codes import _rest_error
@@ -166,7 +165,7 @@ async def test_ambiguous_read_recovery(retry_clock, httpserver, operation, statu
         )
         service, transport = _service(httpserver)
         try:
-            await service.get(trigger_id=format_id(TRIGGER_ID))
+            await service.get(trigger_id=format_public_id("trigger", TRIGGER_ID))
         finally:
             await transport.aclose()
     else:
@@ -174,7 +173,9 @@ async def test_ambiguous_read_recovery(retry_clock, httpserver, operation, statu
         service, transport = _orders_service(httpserver)
         try:
             if operation == "wait":
-                await service.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
+                await service.wait_batch_replace(
+                    batch_request_id=format_public_id("batch_request", BATCH_ID)
+                )
             else:
                 from polyester.realtime import AsyncRealtimeClient
                 from polyester.realtime.snapshot_then_stream import (
@@ -187,7 +188,7 @@ async def test_ambiguous_read_recovery(retry_clock, httpserver, operation, statu
                     channel="public:test",
                     decode=lambda b: b,
                     fetch_snapshot=lambda: service.get_batch_replace_status(
-                        batch_request_id=format_id(BATCH_ID)
+                        batch_request_id=format_public_id("batch_request", BATCH_ID)
                     ),
                     read_publication=lambda p: [p],
                     apply_snapshot=lambda s, p: None,
@@ -327,9 +328,11 @@ async def test_client_timeout_read_recovery(operation):
     transport.config = replace(transport.config, timeout=0.05)
     try:
         if operation == "trigger":
-            await service.get(trigger_id=format_id(TRIGGER_ID))
+            await service.get(trigger_id=format_public_id("trigger", TRIGGER_ID))
         elif operation == "wait":
-            await service.wait_batch_replace(batch_request_id=format_id(BATCH_ID))
+            await service.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID)
+            )
         else:
             from polyester.realtime import AsyncRealtimeClient
             from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
@@ -340,7 +343,7 @@ async def test_client_timeout_read_recovery(operation):
                 channel="public:test",
                 decode=lambda b: b,
                 fetch_snapshot=lambda: service.get_batch_replace_status(
-                    batch_request_id=format_id(BATCH_ID)
+                    batch_request_id=format_public_id("batch_request", BATCH_ID)
                 ),
                 read_publication=lambda p: [p],
                 apply_snapshot=lambda s, p: None,

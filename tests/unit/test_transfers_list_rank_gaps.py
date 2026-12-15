@@ -28,8 +28,8 @@ TOKEN_MESSAGE = "validation error: page_token: must be at most 512 characters"
 RANGE_RULE = "list_transfers.timestamp_range_valid"
 SUB_ZERO = [
     {"sub_account_id": 0},
-    {"sub_account_id": "1"},
-    {"account": "1"},
+    {"sub_account_id": "acc_1"},
+    {"account": "acc_1"},
     {"account": {"subaccountId": 0}},
 ]
 
@@ -170,7 +170,7 @@ async def test_a_long_page_token_comes_before_a_sub_account_of_zero(sub: dict[st
         ({"transfer_code": -1}, "transfer_code must be a ledger.v1.TransferCode value"),
         # What the request cannot carry, first of all.
         ({"limit": "50"}, "limit must be an integer"),
-        ({"sub_account_id": "0OIl"}, "sub_account_id must be a base58 public ID"),
+        ({"sub_account_id": "0OIl"}, "sub_account_id must be a public ID"),
     ],
 )
 async def test_a_long_page_token_comes_after_the_earlier_refusals(

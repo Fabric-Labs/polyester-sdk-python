@@ -11,7 +11,7 @@ import pytest
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
-from polyester import AsyncPolyester, Polyester
+from polyester import AsyncPolyester, Polyester, format_public_id
 from polyester.catalogs.zipper import build_zipper_catalog_data
 from polyester.catalogs.zipper_supply import patch_zipper_catalog_supply
 from polyester.codecs.decode.api_keys import api_key_from_get_proto
@@ -19,7 +19,6 @@ from polyester.codecs.decode.asset_info import asset_info_list_from_proto
 from polyester.codecs.decode.policies import api_policy_from_proto, subaccount_policy_from_proto
 from polyester.codecs.decode.system import status_events_page_from_proto
 from polyester.codecs.decode.zipper import deposit_withdraw_config_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.auth.v1 import api_keys_pb2, policies_pb2, subaccounts_pb2
 from polyester.gen.chain.zipper.v1 import zipper_pb2
@@ -188,7 +187,7 @@ def test_api_key_reads_keep_policy_public_key_creator_and_microseconds() -> None
         )
     )
     assert key is not None
-    assert key.policy_id == format_id(42)
+    assert key.policy_id == format_public_id("policy", 42)
     assert key.public_key_ed25519 == bytes(range(32)).hex()
     assert key.created_by_actor == "desk"
     assert key.created_at == created
@@ -248,7 +247,7 @@ def test_status_event_decodes_every_field_and_keeps_omissions_none() -> None:
     )
     incident, maintenance = page.events
     assert page.next_page_token == "next"
-    assert incident.id == format_id(7433029815562201289)
+    assert incident.id == format_public_id("status_event", 7433029815562201289)
     assert (incident.kind, incident.state, incident.impact) == (
         "incident",
         "in_progress",
@@ -309,7 +308,11 @@ async def test_iter_status_events_resends_the_same_filters_unsigned() -> None:
             ]
         finally:
             await client.aclose()
-    assert [event.id for event in events] == [format_id(1), format_id(2), format_id(3)]
+    assert [event.id for event in events] == [
+        format_public_id("status_event", 1),
+        format_public_id("status_event", 2),
+        format_public_id("status_event", 3),
+    ]
     sent = [system_pb2.ListStatusEventsRequest.FromString(r.body) for r in requests]
     assert [r.path for r in requests] == ["/system.v1.SystemService/ListStatusEvents"] * 2
     assert [s.page_token for s in sent] == ["", "b"]
@@ -388,8 +391,12 @@ def test_sync_client_iterates_status_events() -> None:
         loop.call_soon_threadsafe(loop.stop)
         thread.join(5)
         loop.close()
-    assert ids == [format_id(1), format_id(2), format_id(3)]
-    assert [event.id for event in page.events] == [format_id(3)]
+    assert ids == [
+        format_public_id("status_event", 1),
+        format_public_id("status_event", 2),
+        format_public_id("status_event", 3),
+    ]
+    assert [event.id for event in page.events] == [format_public_id("status_event", 3)]
 
 
 # --- asset information ---------------------------------------------------------------------------

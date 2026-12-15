@@ -4,8 +4,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.errors import PolyesterError
 from polyester.gen.orders.v1 import orders_connect, orders_pb2
 from polyester.models.order_key import OrderId
@@ -32,7 +31,7 @@ async def open_client():
         api_url=http.base_url,
         api_key_id=creds.key_id,
         api_private_key=creds.private_key,
-        default_sub_account_id=format_id(42),
+        default_sub_account_id=format_public_id("account", 42),
         hydrate_catalogs=False,
     )
     client.catalogs.hydrate_spot_config(
@@ -58,10 +57,10 @@ CALLS = {
     "orders.create": lambda c: c.orders.create(
         symbol="BTC-USDT", side="buy", order_type="limit", price="100", qty="0.01"
     ),
-    "orders.cancel": lambda c: c.orders.cancel(key=OrderId(format_id(9))),
+    "orders.cancel": lambda c: c.orders.cancel(key=OrderId(format_public_id("order", 9))),
     "orders.cancel_all": lambda c: c.orders.cancel_all(dry_run=True),
     "orders.stop_all_trading": lambda c: c.orders.stop_all_trading(),
-    "triggers.cancel": lambda c: c.triggers.cancel(trigger_id=format_id(9)),
+    "triggers.cancel": lambda c: c.triggers.cancel(trigger_id=format_public_id("trigger", 9)),
     "balances.list": lambda c: c.balances.list(),
     "market_data.get_spot_config": lambda c: c.market_data.get_spot_config(),
 }

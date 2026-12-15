@@ -19,8 +19,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from polyester import format_public_id
 from polyester.catalogs import CatalogManager
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.codecs.triggers import modify_trigger_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.gen.triggers.v1 import triggers_pb2
@@ -106,7 +106,7 @@ async def test_stop_loss_without_an_order_type_is_still_a_market_child() -> None
 
 @pytest.mark.parametrize("bps", [0, 1, 9999, 10000, 10001, 2**31 - 1])
 def test_modify_encodes_bps_the_contract_accepts(bps: int) -> None:
-    request = modify_trigger_to_proto(trigger_id="7", max_slippage_bps=bps)
+    request = modify_trigger_to_proto(trigger_id="trg_7", max_slippage_bps=bps)
     assert request.WhichOneof("max_slippage") == "max_slippage_bps"
     assert request.max_slippage_bps == bps
 
@@ -114,7 +114,7 @@ def test_modify_encodes_bps_the_contract_accepts(bps: int) -> None:
 @pytest.mark.parametrize("bps", [-1, -(2**31), 2**31])
 def test_modify_refuses_bps_outside_the_contract(bps: int) -> None:
     with pytest.raises(PolyesterValidationError, match="between 0 and 2147483647") as refused:
-        modify_trigger_to_proto(trigger_id="7", max_slippage_bps=bps)
+        modify_trigger_to_proto(trigger_id="trg_7", max_slippage_bps=bps)
     assert refused.value.code == "ERROR_CODE_SLIPPAGE_BPS_INVALID"
 
 
@@ -124,7 +124,7 @@ async def test_modify_sends_a_10000_bps_cap() -> None:
         triggers_pb2.ModifyTriggerResponse(trigger_id=7, status=triggers_pb2.STATUS_ARMED)
     )
     with patch("polyester.services.triggers.unary_auth_decoded", capture):
-        await _service().modify(trigger_id="7", symbol="BTC-USDT", max_slippage_bps=10000)
+        await _service().modify(trigger_id="trg_7", symbol="BTC-USDT", max_slippage_bps=10000)
     assert capture.calls == 1
     request = capture.request
     assert isinstance(request, triggers_pb2.ModifyTriggerRequest)
@@ -138,7 +138,7 @@ async def test_modify_sends_bps_above_10000_for_the_server_to_decide() -> None:
         triggers_pb2.ModifyTriggerResponse(trigger_id=7, status=triggers_pb2.STATUS_ARMED)
     )
     with patch("polyester.services.triggers.unary_auth_decoded", capture):
-        await _service().modify(trigger_id="7", symbol="BTC-USDT", max_slippage_bps=10001)
+        await _service().modify(trigger_id="trg_7", symbol="BTC-USDT", max_slippage_bps=10001)
     assert capture.calls == 1
     request = capture.request
     assert isinstance(request, triggers_pb2.ModifyTriggerRequest)
@@ -158,7 +158,7 @@ async def test_create_and_modify_accept_the_same_buy_cap() -> None:
             order_type="market",
             max_slippage_bps=10000,
         )
-    assert modify_trigger_to_proto(trigger_id="2", max_slippage_bps=10000).max_slippage_bps == (
+    assert modify_trigger_to_proto(trigger_id="trg_2", max_slippage_bps=10000).max_slippage_bps == (
         10000
     )
 
@@ -197,10 +197,10 @@ async def test_list_sends_the_trigger_type(label: str, value: int) -> None:
 @pytest.mark.parametrize(
     ("parent", "expected"),
     [
-        (format_uint64_id(18446744073709551615), 18446744073709551615),
+        (format_public_id("order", 18446744073709551615), 18446744073709551615),
         (18446744073709551615, 18446744073709551615),
         (42, 42),
-        (format_uint64_id(9_007_199_254_740_993), 9_007_199_254_740_993),
+        (format_public_id("order", 9_007_199_254_740_993), 9_007_199_254_740_993),
     ],
 )
 async def test_list_sends_the_parent_order_id(parent: str | int, expected: int) -> None:

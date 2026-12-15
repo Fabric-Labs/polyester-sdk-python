@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from polyester.codecs.scalars import format_id
+from polyester import format_public_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.services.withdraw import AsyncWithdrawService
@@ -92,7 +92,7 @@ async def test_create_wallet_trading_withdraw_sets_subaccount_id() -> None:
     with patch("polyester.services.withdraw.unary_auth_decoded", capture):
         service = AsyncWithdrawService(
             transport=MagicMock(),
-            default_sub_account_id=format_id(12),
+            default_sub_account_id=format_public_id("account", 12),
         )
         await service.create_wallet_trading_withdraw(
             action="to_funding",

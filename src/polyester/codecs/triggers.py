@@ -4,10 +4,13 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from google.protobuf.message import Message
+
 from polyester.catalogs import CatalogManager
 from polyester.codecs.contract_limits import contract_repeated_items, contract_string_max_bytes
 from polyester.codecs.correlation_id import exact_request_id
 from polyester.codecs.orders import cancel_scope_too_large, check_dry_run, held_sub_account
+from polyester.codecs.public_id import id_value
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
 from polyester.codecs.refusal_codes import (
     BATCH_TOO_LARGE,
@@ -18,7 +21,6 @@ from polyester.codecs.refusal_codes import (
 )
 from polyester.codecs.scalars import (
     INT64_MAX,
-    REST_ACCOUNT_ID_PREFIX,
     market_ids,
     parse_account_id,
 )
@@ -287,9 +289,10 @@ def batch_cancel_triggers_to_proto(
 ) -> triggers_pb2.BatchCancelTriggersRequest:
     """Encode a batch trigger cancel.
 
-    ``trigger_ids`` takes 1 to 50 distinct non-zero trigger IDs (base58 or
-    decimal), sent in the order given. ``request_id`` is the request's
-    idempotency key; left out or empty, one is generated.
+    ``trigger_ids`` takes 1 to 50 distinct non-zero trigger IDs, each its
+    public ID (``trg_`` and base58) or an ``int``, sent in the order given.
+    ``request_id`` is the request's idempotency key; left out or empty, one
+    is generated.
     """
     if isinstance(trigger_ids, (str, bytes)):
         raise PolyesterValidationError("trigger_ids must be a list of trigger IDs")
@@ -319,7 +322,7 @@ def batch_cancel_triggers_to_proto(
     zero: PolyesterValidationError | None = None
     for index, value in enumerate(trigger_ids):
         try:
-            parsed = trigger_id_to_int(value, f"trigger_ids[{index}]")
+            parsed = trigger_id_to_int(value, proto, "trigger_ids", f"trigger_ids[{index}]")
         except PolyesterValidationError as exc:
             if exc.code != VALIDATION_ERROR:
                 raise
@@ -342,20 +345,25 @@ def batch_cancel_triggers_to_proto(
     return proto
 
 
-def trigger_id_to_int(value: str | int, label: str = "trigger_id") -> int:
-    """A trigger ID a write call acts on, as :func:`id_to_int` reads it. One
-    that decodes to 0 breaks request validation's ``fixed64.gt`` and carries
-    ``ERROR_CODE_VALIDATION_ERROR``, named ``label``."""
-    return call(pure._id_to_int, value, label, pure._VALIDATION_ERROR)
+def trigger_id_to_int(
+    value: str | int,
+    message: Message | type[Message],
+    field: str = "trigger_id",
+    label: str = "trigger_id",
+) -> int:
+    """A trigger ID a write call acts on, for ``field`` of ``message``, as
+    :func:`~polyester.codecs.public_id.id_value` reads it (``trg_`` and
+    base58, or an ``int``). One that decodes to 0 breaks request validation's
+    ``fixed64.gt`` and carries ``ERROR_CODE_VALIDATION_ERROR``, named
+    ``label``."""
+    return id_value(message, field, value, label, zero=pure._VALIDATION_ERROR)
 
 
 def batch_cancel_subaccount_id(value: str | int) -> int:
-    """A batch trigger cancel's sub-account ID, bare or with its ``acc_``
-    prefix. One that decodes to 0 (``0``, ``"1"``, ``"acc_1"``) names no
+    """A batch trigger cancel's sub-account ID: its public ID (``acc_`` and
+    base58) or an ``int``. One that decodes to 0 (``0``, ``"acc_1"``) names no
     account there and is refused with ``ERROR_CODE_INVALID_ARGUMENT``; any
     other refusal is the usual one."""
-    if isinstance(value, str):
-        value = value.removeprefix(REST_ACCOUNT_ID_PREFIX)
     return call(pure._batch_cancel_subaccount_id, value)
 
 

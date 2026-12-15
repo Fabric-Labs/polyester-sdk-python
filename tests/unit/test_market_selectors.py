@@ -188,14 +188,14 @@ async def test_cancel_all_sends_integer_market_ids(symbol_ids: Any, expected: li
 @pytest.mark.parametrize("symbol_id", MALFORMED_IDS, ids=repr)
 async def test_batch_cancel_refuses_malformed_item_market_id(symbol_id: Any) -> None:
     await _refused(
-        lambda c: c.orders.batch_cancel(items=[{"key": OrderId("9"), "symbol_id": symbol_id}])
+        lambda c: c.orders.batch_cancel(items=[{"key": OrderId("ord_9"), "symbol_id": symbol_id}])
     )
 
 
 @pytest.mark.asyncio
 async def test_batch_cancel_sends_integer_item_market_id() -> None:
     seen = await _sent(
-        lambda c: c.orders.batch_cancel(items=[{"key": OrderId("9"), "symbol_id": 7}])
+        lambda c: c.orders.batch_cancel(items=[{"key": OrderId("ord_9"), "symbol_id": 7}])
     )
     assert [(rpc, req.items[0].symbol_id) for rpc, req in seen] == [("BatchCancelOrders", 7)]
 

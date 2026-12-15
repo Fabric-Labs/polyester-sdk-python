@@ -74,9 +74,9 @@ def test_modify_refuses_clear_with_new_attached_risk() -> None:
 @pytest.mark.parametrize(
     "item",
     [
-        BatchReplaceItem(key=OrderId("9"), clear_attached_risk=True),
-        BatchReplaceItem(key=OrderId("9"), new_price="100", clear_attached_risk=True),
-        {"key": OrderId("9"), "clear_attached_risk": True},
+        BatchReplaceItem(key=OrderId("ord_9"), clear_attached_risk=True),
+        BatchReplaceItem(key=OrderId("ord_9"), new_price="100", clear_attached_risk=True),
+        {"key": OrderId("ord_9"), "clear_attached_risk": True},
     ],
 )
 def test_batch_replace_clear_attached_risk_sends_an_empty_risk_policy(item) -> None:
@@ -88,9 +88,9 @@ def test_batch_replace_clear_attached_risk_sends_an_empty_risk_policy(item) -> N
 @pytest.mark.parametrize(
     "item",
     [
-        BatchReplaceItem(key=OrderId("9"), new_price="100", new_attached_risk={}),
-        BatchReplaceItem(key=OrderId("9"), new_attached_risk=RISK, clear_attached_risk=True),
-        {"key": OrderId("9"), "new_price": "100", "new_attached_risk": {}},
+        BatchReplaceItem(key=OrderId("ord_9"), new_price="100", new_attached_risk={}),
+        BatchReplaceItem(key=OrderId("ord_9"), new_attached_risk=RISK, clear_attached_risk=True),
+        {"key": OrderId("ord_9"), "new_price": "100", "new_attached_risk": {}},
     ],
 )
 def test_batch_replace_refuses_an_empty_or_conflicting_risk(item) -> None:
@@ -109,11 +109,11 @@ async def test_orders_modify_clears_attached_risk_and_refuses_empty_before_sendi
     with patch("polyester.services.orders.unary_auth_decoded", capture):
         with pytest.raises(PolyesterValidationError):
             await service.modify(
-                key=OrderId("9"), symbol="BTC-USDT", new_price="64672.97", new_attached_risk={}
+                key=OrderId("ord_9"), symbol="BTC-USDT", new_price="64672.97", new_attached_risk={}
             )
         assert capture.calls == 0
         await service.modify(
-            key=OrderId("9"), symbol="BTC-USDT", new_price="64672.97", clear_attached_risk=True
+            key=OrderId("ord_9"), symbol="BTC-USDT", new_price="64672.97", clear_attached_risk=True
         )
     assert capture.calls == 1
     assert _cleared(capture.request.new_attached_risk)

@@ -29,8 +29,9 @@ def polyester_models(
   _Price = polyester.Price
   _Quantity = polyester.Quantity
   _market = polyester.market
-  _encode_id = polyester._sdk["_encode_id"]
+  _format_id = polyester._sdk["_format_id"]
   _parse_id = polyester._sdk["_parse_id"]
+  _ID_PREFIXES = polyester._sdk["_ID_PREFIXES"]
   _format_scaled = polyester._sdk["_format_scaled"]
   _EPOCH = "1970-01-01T00:00:00"
   _PREFIXES = ("TRIGGER_CANCEL_REASON_", "TRIGGER_FAILURE_REASON_", "STATUS_")
@@ -227,16 +228,10 @@ def polyester_models(
       raise ValueError(f"{field}: negative quantity {scaled}")
     return scaled
 
-  def _id(value):
-    # The SDK's public ID, and "0" for 0.
-    value = _parse_id(int(value), "id")
-    return _encode_id(value) if value else "0"
-
-  def _id_if_set(data, key):
-    return _id(data[key]) if key in data else ""
-
-  def _id_or_empty(data, key):
-    return _id(data[key]) if _num(data, key) else ""
+  def _id(value, kind):
+    # The SDK's public ID of a kind's ID; "" for 0 (none).
+    value = _parse_id(int(value), "id", _ID_PREFIXES[kind])
+    return _format_id(kind, value) if value else ""
 
   def _ts_ns(data, key):
     value = _num(data, key)
@@ -312,8 +307,8 @@ def polyester_models(
       _label(status),
       _ts_ns(data, "armedTsNs"),
       _ts_ns(data, "terminalTsNs"),
-      _id_if_set(data, "triggerId"),
-      _id_if_set(data, "childOrderId"),
+      _id(data.get("triggerId", 0), "trigger"),
+      _id(data.get("childOrderId", 0), "order"),
     )
 
   def _risk_leg(data, symbol):
@@ -367,10 +362,10 @@ def polyester_models(
     origin = OrderOrigin(
       _label(data.get("scope", 0)),
       _label(data.get("triggerType", 0)),
-      _id_if_set(data, "triggerId"),
-      _id_if_set(data, "parentOrderId"),
+      _id(data.get("triggerId", 0), "trigger"),
+      _id(data.get("parentOrderId", 0), "order"),
       _num(data, "childSeq"),
-      _id_if_set(data, "swapId"),
+      _id(data.get("swapId", 0), "swap"),
     )
     return None if origin == OrderOrigin() else origin
 
@@ -393,7 +388,7 @@ def polyester_models(
     attached = _attached_risk(data["attachedRisk"], symbol) if "attachedRisk" in data else None
     lineage = data.get("lineage")
     if lineage is not None and (_num(lineage, "id") or _num(lineage, "generation")):
-      lineage = OrderLineage(_id(lineage.get("id", 0)), _num(lineage, "generation"))
+      lineage = OrderLineage(_id(lineage.get("id", 0), "order"), _num(lineage, "generation"))
     else:
       lineage = None
     expire_at = None
@@ -409,7 +404,7 @@ def polyester_models(
       )
 
     return Order(
-      order_id=_id(data.get("orderId", 0)),
+      order_id=_id(data.get("orderId", 0), "order"),
       symbol_id=symbol_id or None,
       client_order_id=data.get("clientOrderId", ""),
       side=_or_none(data.get("side", 0)),
@@ -446,7 +441,7 @@ def polyester_models(
       market_max_slippage=_price(data, "marketMaxSlippageTicks", symbol, True),
       market_max_slippage_bps=_num(data, "marketMaxSlippageBps"),
       expire_at=expire_at,
-      batch_request_id=_id_or_empty(data, "batchRequestId"),
+      batch_request_id=_id(data.get("batchRequestId", 0), "batch_request"),
       reject_reason=_code(data.get("rejectReason", 0), "ERROR_CODE_", "UNKNOWN_ERROR_CODE"),
       cancel_reason=_code(data.get("cancelReason", 0), "CANCEL_REASON_", "UNKNOWN_CANCEL_REASON"),
       avg_price=_Decimal(_format_scaled(_u128(data["avgPriceE18"]), 18)) if "avgPriceE18" in data else None,
@@ -609,13 +604,13 @@ def polyester_models(
       if key in data:
         reason[field] = _label(data[key])
     return Trigger(
-      trigger_id=_id(data.get("triggerId", 0)),
-      subaccount_id=_id_or_empty(data, "subaccountId"),
+      trigger_id=_id(data.get("triggerId", 0), "trigger"),
+      subaccount_id=_id(data.get("subaccountId", 0), "account"),
       symbol_id=symbol_id,
       symbol=name,
       status=_label(data.get("status", 0)),
-      parent_order_id=_id_or_empty(data, "parentOrderId"),
-      order_list_id=_id_or_empty(data, "orderListId"),
+      parent_order_id=_id(data.get("parentOrderId", 0), "order"),
+      order_list_id=_id(data.get("orderListId", 0), "order_list"),
       client_list_id=data.get("clientListId", ""),
       qty=_Quantity.from_scaled(
         _qty_scaled(_num(data, "qtyScaled"), "Trigger.qty_scaled"), scale=scale, symbol=symbol, symbol_id=symbol_id

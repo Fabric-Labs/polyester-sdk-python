@@ -4,10 +4,10 @@ from datetime import UTC
 
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.proto_helpers import (
-    format_optional_uint64_id,
     optional_timestamp,
     proto_enum_name,
 )
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.auth.v1 import api_keys_pb2
 from polyester.models import ApiKeysList, ApiKeySummary
@@ -22,18 +22,18 @@ def api_key_from_proto(msg: api_keys_pb2.ApiKey) -> ApiKeySummary:
         created_by_actor=msg.created_by_actor,
         status=proto_enum_name(api_keys_pb2.ApiKeyStatus, msg.status),
         # "" for a key of the main account, unset or an explicit 0.
-        subaccount_id=format_optional_uint64_id(msg.subaccount_id),
+        subaccount_id=id_text(msg, "subaccount_id"),
         created_at=optional_timestamp(msg, "created_at"),
         last_used_at=optional_timestamp(msg, "last_used_at"),
         updated_at=optional_timestamp(msg, "updated_at"),
         revision=int(msg.revision),
         purpose=proto_enum_name(api_keys_pb2.ApiKeyPurpose, msg.purpose),
-        policy_id=format_optional_uint64_id(msg.policy_id),
+        policy_id=id_text(msg, "policy_id"),
         ip_whitelist=list(msg.ip_whitelist),
         # Integer arithmetic: the exact time to the microsecond.
         expires_at=msg.expires_at.ToDatetime(tzinfo=UTC) if msg.HasField("expires_at") else None,
         public_key_ed25519=msg.public_key_ed25519.hex(),
-        strategy_bot_id=format_optional_uint64_id(msg.strategy_bot_id),
+        strategy_bot_id=id_text(msg, "strategy_bot_id"),
     )
 
 

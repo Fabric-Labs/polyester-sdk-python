@@ -24,11 +24,10 @@ from websockets.datastructures import Headers as WsHeaders
 from websockets.exceptions import InvalidStatus
 from websockets.http11 import Response
 
-from polyester import _answer
+from polyester import _answer, format_public_id
 from polyester._answer import refused_upgrade, retry_after_from_headers
 from polyester.auth import ApiKeyCredentials
 from polyester.chain.rpc import JsonRpcClient, JsonRpcHttpError
-from polyester.codecs.scalars import format_id
 from polyester.errors import (
     PolyesterRateLimitError,
     PolyesterRealtimeError,
@@ -263,7 +262,7 @@ def _unavailable(httpserver: HTTPServer, path: str, retry_after: str) -> None:
 async def _get_trigger(httpserver: HTTPServer) -> None:
     triggers, transport = _service(httpserver)
     try:
-        await triggers.get(trigger_id=format_id(TRIGGER_ID))
+        await triggers.get(trigger_id=format_public_id("trigger", TRIGGER_ID))
     finally:
         await transport.aclose()
 

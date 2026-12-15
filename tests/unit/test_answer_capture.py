@@ -157,9 +157,9 @@ def _api_call(op: str):
         )
         try:
             if op == "read":
-                await client.triggers.get(trigger_id="9")
+                await client.triggers.get(trigger_id="trg_9")
             else:
-                await client.triggers.cancel(trigger_id="9")
+                await client.triggers.cancel(trigger_id="trg_9")
         finally:
             await client.aclose()
 

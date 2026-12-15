@@ -53,7 +53,7 @@ def test_standalone_trailing_stop_sends_the_tick_count(distance: Decimal, ticks:
 
 @pytest.mark.parametrize(("distance", "ticks"), CASES)
 def test_trigger_modify_sends_the_tick_count(distance: Decimal, ticks: int) -> None:
-    proto = modify_trigger_to_proto(trigger_id="7", trailing_distance_ticks=_ticks(distance))
+    proto = modify_trigger_to_proto(trigger_id="trg_7", trailing_distance_ticks=_ticks(distance))
     assert proto.trailing_distance_ticks == ticks
 
 

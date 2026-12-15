@@ -11,11 +11,11 @@ from pytest_httpserver import HTTPServer
 
 from polyester import (
     PolyesterServerError,
+    format_public_id,
     is_not_found,
     is_retryable_error,
     mutation_outcome_unknown,
 )
-from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from tests.unit.test_wait_batch_replace import STATUS_PATH, _orders_service, _status, _working
 
@@ -41,7 +41,9 @@ async def test_unavailable_is_a_server_error_with_outcome_unknown(httpserver: HT
     orders, transport = _orders_service(httpserver)
     try:
         with pytest.raises(PolyesterServerError) as caught:
-            await orders.get_batch_replace_status(batch_request_id=format_id(MAX_ID))
+            await orders.get_batch_replace_status(
+                batch_request_id=format_public_id("batch_request", MAX_ID)
+            )
     finally:
         await transport.aclose()
     # Orders UNAVAILABLE can follow a write the service already forwarded, so
@@ -60,7 +62,9 @@ async def test_not_found_is_not_found_and_not_retryable(httpserver: HTTPServer) 
     orders, transport = _orders_service(httpserver)
     try:
         with pytest.raises(Exception) as caught:
-            await orders.get_batch_replace_status(batch_request_id=format_id(MAX_ID))
+            await orders.get_batch_replace_status(
+                batch_request_id=format_public_id("batch_request", MAX_ID)
+            )
     finally:
         await transport.aclose()
     assert is_not_found(caught.value), repr(caught.value)
@@ -68,7 +72,7 @@ async def test_not_found_is_not_found_and_not_retryable(httpserver: HTTPServer) 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("given", [MAX_ID, format_id(MAX_ID)])
+@pytest.mark.parametrize("given", [MAX_ID, format_public_id("batch_request", MAX_ID)])
 async def test_batch_request_id_keeps_all_64_bits(httpserver: HTTPServer, given: str | int) -> None:
     seen: list[int] = []
 
@@ -88,4 +92,4 @@ async def test_batch_request_id_keeps_all_64_bits(httpserver: HTTPServer, given:
     finally:
         await transport.aclose()
     assert seen == [MAX_ID]
-    assert status.batch_request_id == format_id(MAX_ID)
+    assert status.batch_request_id == format_public_id("batch_request", MAX_ID)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from polyester.codecs.proto_helpers import format_uint64_id
+from polyester import format_public_id
 from polyester.codecs.realtime_decode import (
     decode_api_policy_bytes,
     decode_subaccount_policy_bytes,
@@ -16,7 +16,7 @@ def test_decode_api_policy_bytes() -> None:
         revision=4,
     ).SerializeToString()
     policy = decode_api_policy_bytes(payload)
-    assert policy.id == format_uint64_id(9)
+    assert policy.id == format_public_id("policy", 9)
     assert policy.name == "bots"
     assert policy.revision == 4
 
@@ -28,6 +28,6 @@ def test_decode_subaccount_policy_bytes() -> None:
         revision=3,
     ).SerializeToString()
     policy = decode_subaccount_policy_bytes(payload)
-    assert policy.id == format_uint64_id(7)
+    assert policy.id == format_public_id("policy", 7)
     assert policy.name == "trader"
     assert policy.revision == 3

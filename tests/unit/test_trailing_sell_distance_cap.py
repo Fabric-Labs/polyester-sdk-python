@@ -63,7 +63,7 @@ async def test_past_the_sides_largest_distance_is_refused(side: str, most: int) 
 
 async def test_a_modify_sends_10000_for_the_api_to_judge_by_side() -> None:
     async with capture_transport() as (transport, requests):
-        await triggers(transport).modify(trigger_id="5", trailing_distance_bps=10_000)
+        await triggers(transport).modify(trigger_id="trg_5", trailing_distance_bps=10_000)
     request = triggers_pb2.ModifyTriggerRequest.FromString(requests[0].body)
     assert request.trailing_distance_bps == 10_000
 

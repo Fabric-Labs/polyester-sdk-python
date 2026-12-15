@@ -29,12 +29,12 @@ from polyester.codecs.decode.ratelimit import (
 from polyester.codecs.proto_helpers import (
     UNPUBLISHED_ORDER_CODES,
     error_code_name,
-    format_uint64_id,
     optional_timestamp_ceil,
     order_error_code,
     rfc3339_ceil,
     u128_to_str,
 )
+from polyester.codecs.public_id import id_text, render_public_ids
 from polyester.codecs.timestamp_window import (
     deadline_horizon_from_json,
     deadline_horizon_from_proto,
@@ -109,11 +109,16 @@ def _service_code_name(detail: Message) -> str:
 
 
 def protobuf_to_public_dict(message: Message) -> dict[str, Any]:
-    return MessageToDict(
+    """``message`` as protobuf JSON (camelCase keys), every field the contract
+    marks as a public ID written as its public ID (``ord_`` and base58),
+    where protobuf JSON writes a ``fixed64`` as its decimal; "" when unset."""
+    rendered = MessageToDict(
         message,
         preserving_proto_field_name=False,
         always_print_fields_with_no_presence=True,
     )
+    render_public_ids(message, rendered)
+    return rendered
 
 
 _DETAIL_MESSAGES: tuple[type[Message], ...] = (
@@ -862,7 +867,7 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             code=code_name,
             raw=order_detail,
             existing_order_id=(
-                format_uint64_id(order_detail.existing_order_id)
+                id_text(order_detail, "existing_order_id")
                 if order_detail.existing_order_id
                 else None
             ),

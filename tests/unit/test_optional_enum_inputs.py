@@ -83,12 +83,12 @@ CALLS: dict[str, tuple[Call, str]] = {
     ),
     "orders.modify behavior": (
         lambda c, v: c.orders.modify(
-            key=OrderId("9"), symbol="BTC-USDT", new_price="100", behavior=v
+            key=OrderId("ord_9"), symbol="BTC-USDT", new_price="100", behavior=v
         ),
         "behavior must be amend_or_replace, amend_only, or replace_only",
     ),
     "triggers.list_events event_type": (
-        lambda c, v: c.triggers.list_events(trigger_id="9", event_type=v),
+        lambda c, v: c.triggers.list_events(trigger_id="trg_9", event_type=v),
         "invalid trigger event type",
     ),
     "social_verification.start method": (

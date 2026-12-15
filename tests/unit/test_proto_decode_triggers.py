@@ -1,5 +1,6 @@
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.decode.triggers import (
     get_trigger_from_proto,
     trigger_events_list_from_proto,
@@ -7,7 +8,6 @@ from polyester.codecs.decode.triggers import (
     trigger_mutation_from_proto,
     triggers_list_from_proto,
 )
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
@@ -32,7 +32,7 @@ def test_trigger_from_proto_maps_stop_price() -> None:
         client_trigger_id="ct-1",
     )
     trigger = trigger_from_proto(msg)
-    assert trigger.trigger_id == format_id(7)
+    assert trigger.trigger_id == format_public_id("trigger", 7)
     assert trigger.trigger_type == "stop_loss"
     assert trigger.status == "armed"
     assert trigger.side == "sell"
@@ -60,7 +60,7 @@ def test_trigger_from_proto_attached_trailing_surfaces_side_and_parent() -> None
     trigger = trigger_from_proto(msg)
     assert trigger.trigger_type == "trailing_stop"
     assert trigger.side == "buy"
-    assert trigger.parent_order_id == format_id(99)
+    assert trigger.parent_order_id == format_public_id("order", 99)
     assert trigger.order_type == "market"
     assert trigger.time_in_force == "ioc"
     assert trigger.details is not None and trigger.details.case == "trailing"
@@ -123,7 +123,7 @@ def test_get_trigger_from_proto() -> None:
     msg = triggers_pb2.GetTriggerResponse(trigger=triggers_pb2.Trigger(trigger_id=3, symbol_id=1))
     trigger = get_trigger_from_proto(msg)
     assert trigger is not None
-    assert trigger.trigger_id == format_id(3)
+    assert trigger.trigger_id == format_public_id("trigger", 3)
 
 
 def test_trigger_mutation_from_proto() -> None:
@@ -131,7 +131,7 @@ def test_trigger_mutation_from_proto() -> None:
     # "accepted".
     msg = triggers_pb2.CreateTriggerResponse(trigger_id=9)
     result = trigger_mutation_from_proto(msg)
-    assert result.trigger_id == format_id(9)
+    assert result.trigger_id == format_public_id("trigger", 9)
     assert result.status == "accepted"
 
 
@@ -166,9 +166,9 @@ def test_trigger_events_list_from_proto() -> None:
     event = result.events[0]
     assert event.event_type == "fired"
     assert event.trigger_type == "take_profit"
-    assert event.subaccount_id == format_id(9)
+    assert event.subaccount_id == format_public_id("account", 9)
     assert event.child_seq == 3
-    assert event.child_order_id == format_id(77)
+    assert event.child_order_id == format_public_id("order", 77)
     assert event.fire_price is not None and event.fire_price.ticks == 100
     assert event.cancel_reason == ""
     assert event.failure_reason == ""

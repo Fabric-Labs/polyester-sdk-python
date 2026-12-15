@@ -204,8 +204,9 @@ class AsyncPolyester:
         update_warning: bool = True,
     ) -> None:
         """``default_sub_account_id`` scopes every call that takes a sub-account
-        and names none: a base58 public ID string, bare or with the ``acc_``
-        prefix the API writes before it, or the numeric ID as an ``int``.
+        and names none: its public ID (``acc_`` and base58), as REST and the
+        app show it, or the numeric ID as an ``int``; a bare base58 ID is
+        refused.
         ``None`` means the main account. ``default_account_id`` takes an
         account ID the same ways. An empty or blank string, any
         other string that is not a public ID, 0, ``False`` and any other type

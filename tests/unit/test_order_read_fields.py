@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.decode.orders import get_order_from_proto, orders_list_from_proto
 from polyester.codecs.decode.private_orders import private_orders_from_proto
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.gen.orders.v1 import orders_read_pb2
 from polyester.models.trading import Order
 
@@ -83,7 +83,7 @@ _UNSET = {
                 "origin": {
                     "scope": "standalone_trigger",
                     "trigger_type": "twap",
-                    "trigger_id": format_uint64_id(77),
+                    "trigger_id": format_public_id("trigger", 77),
                     "parent_order_id": "",
                     "child_seq": 3,
                 },
@@ -112,8 +112,8 @@ _UNSET = {
                 "origin": {
                     "scope": "attached_risk",
                     "trigger_type": "stop_loss",
-                    "trigger_id": format_uint64_id(78),
-                    "parent_order_id": format_uint64_id(10),
+                    "trigger_id": format_public_id("trigger", 78),
+                    "parent_order_id": format_public_id("order", 10),
                     "child_seq": 0,
                 },
                 "market_client_ref_price": 50_000_000_000,

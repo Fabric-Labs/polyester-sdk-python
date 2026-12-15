@@ -142,3 +142,12 @@ jobs:
 
       - name: Build wheel
         run: python -m build
+
+      # The backend reads environments.json and manifest.json from inside each
+      # published sdist, so both must stay in it.
+      - name: The sdist carries environments.json and manifest.json
+        run: |
+          listing=$(tar tzf dist/*.tar.gz)
+          for f in environments.json manifest.json; do
+            grep -qx "[^/]*/$f" <<<"$listing" || { echo "sdist lacks $f" >&2; exit 1; }
+          done

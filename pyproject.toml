@@ -62,7 +62,9 @@ packages = ["src/polyester"]
 include = [
   "/.env.example",
   "/CHANGELOG.md",
+  "/environments.json",
   "/LICENSE",
+  "/manifest.json",
   "/NOTICE",
   "/README.md",
   "/SECURITY.md",

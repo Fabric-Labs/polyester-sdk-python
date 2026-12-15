@@ -15,11 +15,10 @@ from unittest.mock import MagicMock, patch
 import msgspec
 import pytest
 
-from polyester import Polyester
+from polyester import Polyester, format_public_id
 from polyester.catalogs import CatalogManager
 from polyester.codecs.orders import batch_create_orders_to_proto
 from polyester.codecs.realtime_decode import decode_trigger_event_batch_bytes
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
@@ -117,7 +116,11 @@ async def test_batch_create_keeps_each_rejections_field_violations() -> None:
     assert capture.calls == 1
     assert (result.accepted_count, result.rejected_count) == (1, 3)
     assert [_public(item) for item in result.results] == [
-        {"status": "accepted", "order_id": format_id(42), "client_order_id": "passive"},
+        {
+            "status": "accepted",
+            "order_id": format_public_id("order", 42),
+            "client_order_id": "passive",
+        },
         {
             "status": "rejected",
             "client_order_id": "off-tick",
@@ -201,13 +204,16 @@ async def test_batch_cancel_and_replace_keep_each_rejections_field_violations() 
     )
     with patch("polyester.services.orders.unary_auth_decoded", cancel):
         canceled = await service.batch_cancel(
-            items=[{"key": OrderId(format_id(42))}, {"key": OrderId(format_id(45))}]
+            items=[
+                {"key": OrderId(format_public_id("order", 42))},
+                {"key": OrderId(format_public_id("order", 45))},
+            ]
         )
     assert [_public(item) for item in canceled.results] == [
-        {"status": "accepted", "order_id": format_id(42)},
+        {"status": "accepted", "order_id": format_public_id("order", 42)},
         {
             "status": "rejected",
-            "order_id": format_id(45),
+            "order_id": format_public_id("order", 45),
             # Named from the typed detail, not the item's code string.
             "code": "ERROR_CODE_MIN_QTY",
             "violations": _violations(QTY_FIELD, "minimum", QTY_MESSAGE),
@@ -244,14 +250,17 @@ async def test_batch_cancel_and_replace_keep_each_rejections_field_violations() 
         replaced = await service.batch_replace(
             symbol="BTC-USDT",
             items=[
-                {"key": OrderId(format_id(42)), "new_price": "101"},
-                {"key": OrderId(format_id(44)), "new_price": "101"},
+                {"key": OrderId(format_public_id("order", 42)), "new_price": "101"},
+                {"key": OrderId(format_public_id("order", 44)), "new_price": "101"},
             ],
         )
     admitted, rejected = replaced.results
     assert _public(admitted).get("violations") is None
     assert _public(rejected)["violations"] == _violations(TICK_FIELD, "tick_size", TICK_MESSAGE)
-    assert (rejected.old_order_id, rejected.code) == (format_id(44), "ERROR_CODE_PRICE_TICK_SIZE")
+    assert (rejected.old_order_id, rejected.code) == (
+        format_public_id("order", 44),
+        "ERROR_CODE_PRICE_TICK_SIZE",
+    )
 
 
 @pytest.mark.asyncio
@@ -281,12 +290,16 @@ async def test_batch_cancel_keeps_an_unresolved_order_id_empty() -> None:
     with patch("polyester.services.orders.unary_auth_decoded", capture):
         result = await service.batch_cancel(
             items=[
-                {"key": OrderId(format_id(42))},
+                {"key": OrderId(format_public_id("order", 42))},
                 {"key": ClientOrderId("missing")},
-                {"key": OrderId(format_id(77))},
+                {"key": OrderId(format_public_id("order", 77))},
             ]
         )
-    assert [item.order_id for item in result.results] == [format_id(42), "", format_id(77)]
+    assert [item.order_id for item in result.results] == [
+        format_public_id("order", 42),
+        "",
+        format_public_id("order", 77),
+    ]
     assert (result.results[1].client_order_id, result.results[1].code) == (
         "missing",
         "ERROR_CODE_ORDER_UNKNOWN",
@@ -318,13 +331,13 @@ async def test_list_events_and_stream_keep_an_absent_fire_price_absent() -> None
     capture = CaptureUnary(triggers_pb2.ListTriggerEventsResponse(events=_scheduled_slices()))
     service = AsyncTriggersService(MagicMock(), _catalogs(), None)
     with patch("polyester.services.triggers.unary_auth_decoded_retry_unavailable", capture):
-        listed = (await service.list_events(trigger_id=format_id(9))).events
+        listed = (await service.list_events(trigger_id=format_public_id("trigger", 9))).events
     streamed = decode_trigger_event_batch_bytes(
         triggers_pb2.TriggerEventBatch(events=_scheduled_slices()).SerializeToString()
     )
     for events in (listed, streamed):
         scheduled, priced = events
-        assert scheduled.child_order_id == format_id(101)
+        assert scheduled.child_order_id == format_public_id("order", 101)
         assert scheduled.fire_price is None
         assert priced.fire_price is not None and priced.fire_price.ticks == 123
 

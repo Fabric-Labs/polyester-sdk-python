@@ -292,7 +292,7 @@ async def test_get_post_decodes_sections_and_base58_ids(public_client) -> None:
     assert [(s.heading, s.summary) for s in post.sections] == [("API", "API changes")]
     change = post.sections[0].changes[0]
     # 1002 in base58 is "JH"; the decimal form must never leak.
-    assert change.id == "JH"
+    assert change.id == "chg_JH"
     assert change.category == "improvement"
     assert change.audiences == ["developers"]
     assert change.surfaces == ["api"]
@@ -418,7 +418,7 @@ def test_sync_client_iterates_pages_and_runs_the_helpers(sync_client) -> None:
     assert len(fake.posts_calls) == 4
 
     breaking = client.changelog.breaking_changes_since(BASE - timedelta(days=4))
-    assert [entry.change.id for entry in breaking] == ["JF", "JK", "JP"]
+    assert [entry.change.id for entry in breaking] == ["chg_JF", "chg_JK", "chg_JP"]
     assert client.changelog.get_post("2026-10-31").summary.slug == "2026-10-31"
     with pytest.raises(PolyesterApiError) as caught:
         client.changelog.get_post("2001-01-01")

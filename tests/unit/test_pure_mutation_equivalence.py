@@ -37,16 +37,18 @@ from tests.unit.test_pure_create_equivalence import _RISK_VARIANTS
 _UNSET = object()
 _KEYS = [
     Key(WeirdInt(7)),
+    Key("ord_2gX"),
     Key("2gX"),
+    Key("trg_2gX"),
     Key(5),
     Key(2**64 - 1),
     Key(2**64),
     Key(0),
-    Key("1"),
-    Key("12gX"),
-    Key("0OIl"),
+    Key("ord_1"),
+    Key("ord_12gX"),
+    Key("ord_0OIl"),
     Key(""),
-    Key(" 2gX"),
+    Key(" ord_2gX"),
     Key(True),
     Key(None),
     Key("bot-1", client=True),
@@ -120,9 +122,9 @@ def _cases(
 
 
 MODIFY_BASES: dict[str, dict[str, Any]] = {
-    "price": dict(key=Key("2gX"), new_price="101.5"),
+    "price": dict(key=Key("ord_2gX"), new_price="101.5"),
     "qty": dict(key=Key("bot-1", client=True), new_qty="0.75", behavior="amend_only"),
-    "risk": dict(key=Key("2gX"), new_attached_risk={"take_profit": {"trigger_price": "120"}}),
+    "risk": dict(key=Key("ord_2gX"), new_attached_risk={"take_profit": {"trigger_price": "120"}}),
     "clear": dict(key=Key(77), new_price="99", clear_attached_risk=True),
 }
 MODIFY_MUTATIONS: list[tuple[str, Any]] = [
@@ -136,9 +138,9 @@ MODIFY_MUTATIONS: list[tuple[str, Any]] = [
 ]
 
 CANCEL_BASES: dict[str, dict[str, Any]] = {
-    "order_id": dict(key=Key("2gX")),
+    "order_id": dict(key=Key("ord_2gX")),
     "client_id": dict(key=Key("bot-1", client=True)),
-    "both": dict(key=Key("2gX"), symbol=SYMBOL, symbol_id=7),
+    "both": dict(key=Key("ord_2gX"), symbol=SYMBOL, symbol_id=7),
 }
 CANCEL_MUTATIONS: list[tuple[str, Any]] = [
     *[("key", value) for value in _KEYS],
@@ -187,9 +189,9 @@ OCO_MUTATIONS: list[tuple[str, Any]] = [
 ]
 
 TRIGGER_MODIFY_BASES: dict[str, dict[str, Any]] = {
-    "price": dict(trigger_id="2gX", trigger_price="95"),
+    "price": dict(trigger_id="trg_2gX", trigger_price="95"),
     "trailing": dict(trigger_id=99, trailing_distance_bps=40, max_slippage_ticks=0),
-    "activation": dict(trigger_id="2gX", activation_price="0", max_slippage_bps=0),
+    "activation": dict(trigger_id="trg_2gX", activation_price="0", max_slippage_bps=0),
     "by_name": dict(trigger_id=42, trigger_price="1", symbol=SYMBOL),
     "by_id": dict(trigger_id=42, trigger_price=P(5, symbol=SYMBOL), symbol_id=7),
     "by_both": dict(
@@ -199,7 +201,21 @@ TRIGGER_MODIFY_BASES: dict[str, dict[str, Any]] = {
 TRIGGER_MODIFY_MUTATIONS: list[tuple[str, Any]] = [
     *[
         ("trigger_id", value)
-        for value in ("2gX", 1, 0, "1", "0OIl", "", -1, 2**64, True, 1.5, WeirdInt(42))
+        for value in (
+            "trg_2gX",
+            "2gX",
+            "ord_2gX",
+            1,
+            0,
+            "trg_1",
+            "trg_0OIl",
+            "",
+            -1,
+            2**64,
+            True,
+            1.5,
+            WeirdInt(42),
+        )
     ],
     *[("symbol", value) for value in (SYMBOL, " BTC-USDT ", "ETH-USDT", "", "  ", 5, _UNSET)],
     *[("symbol_id", value) for value in (7, 8, 0, -1, 7.9, "7", True, WeirdInt(7), _UNSET)],
@@ -272,7 +288,23 @@ async def test_triggers_create_oco_matches_the_sdk(
     assert_same(sdk, built, generated=(("oco.client_list_id", "oco-"),))
 
 
-TRIGGER_CANCEL_IDS = ["2gX", 1, 2**64 - 1, 0, "1", "0OIl", "", " 2gX", -1, 2**64, True, 1.5, None]
+TRIGGER_CANCEL_IDS = [
+    "trg_2gX",
+    "2gX",
+    "ord_2gX",
+    1,
+    2**64 - 1,
+    0,
+    "trg_1",
+    "trg_0OIl",
+    "",
+    " trg_2gX",
+    -1,
+    2**64,
+    True,
+    1.5,
+    None,
+]
 
 
 @pytest.mark.parametrize("market", [MARKET, None], ids=["market", "no market"])
@@ -323,10 +355,10 @@ _HOST_OWNED = [
     ),
     (
         pure.orders.modify,
-        {"key": pure.OrderId("2gX"), "new_price": "1"},
+        {"key": pure.OrderId("ord_2gX"), "new_price": "1"},
         ("sub_account_id", "request_id", "new_client_order_id"),
     ),
-    (pure.orders.cancel, {"key": pure.OrderId("2gX")}, ("sub_account_id",)),
+    (pure.orders.cancel, {"key": pure.OrderId("ord_2gX")}, ("sub_account_id",)),
     (
         pure.triggers.create,
         {"trigger_type": "twap", "side": "buy", "qty": "1"},
@@ -342,7 +374,7 @@ _HOST_OWNED = [
         },
         ("sub_account_id", "client_list_id"),
     ),
-    (pure.triggers.modify, {"trigger_id": "2gX", "trigger_price": "1"}, ("sub_account_id",)),
+    (pure.triggers.modify, {"trigger_id": "trg_2gX", "trigger_price": "1"}, ("sub_account_id",)),
 ]
 
 
@@ -358,6 +390,6 @@ def test_host_owned_fields_are_refused(builder: Any, args: dict, field: str) -> 
 
 
 def test_trigger_cancel_refuses_a_sub_account() -> None:
-    assert pure.triggers.cancel(trigger_id="2gX") == {"triggerId": "5656"}
+    assert pure.triggers.cancel(trigger_id="trg_2gX") == {"triggerId": "5656"}
     with pytest.raises(ValueError, match="sub_account_id is assigned by the host"):
-        pure.triggers.cancel(trigger_id="2gX", sub_account_id="x")
+        pure.triggers.cancel(trigger_id="trg_2gX", sub_account_id="x")

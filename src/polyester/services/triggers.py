@@ -24,10 +24,10 @@ from polyester.codecs.orders import (
     parse_optional_subaccount_id,
     resolve_quantity_scale,
 )
+from polyester.codecs.public_id import id_text, id_value
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.realtime_decode import decode_trigger_bytes, decode_trigger_event_batch_bytes
 from polyester.codecs.refusal_codes import held_before, schema_before_market, validation_order
-from polyester.codecs.scalars import format_id, id_to_int
 from polyester.codecs.triggers import (
     batch_cancel_subaccount_id,
     batch_cancel_triggers_to_proto,
@@ -48,6 +48,7 @@ from polyester.gen.triggers.v1.triggers_pb2 import (
     GetTriggerRequest,
     ListTriggerEventsRequest,
     ListTriggersRequest,
+    ModifyTriggerRequest,
     PauseTriggerRequest,
     ResumeTriggerRequest,
     TriggerEventType,
@@ -241,7 +242,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``trigger_type`` keeps one strategy: ``stop_loss``, ``take_profit``,
         ``trailing_stop``, ``twap``, ``ladder`` or ``pov``, the labels
         :meth:`create` takes. ``parent_order_id`` keeps the attached-risk
-        triggers of one order (its base58 order ID, or the ID as an int).
+        triggers of one order (its public ID, ``ord_`` and base58, or the ID as an int).
         Either one that is not valid raises ``PolyesterValidationError``
         before sending; left out, the list is not filtered by it.
 
@@ -294,15 +295,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         if trigger_type is not None:
             request.trigger_type = trigger_type_to_proto(trigger_type)
         if parent_order_id is not None:
-            parent = id_to_int(parent_order_id, "parent_order_id")
-            if parent == 0:
-                raise PolyesterValidationError("parent_order_id must be a non-zero order ID")
-            request.parent_order_id = parent
+            request.parent_order_id = id_value(request, "parent_order_id", parent_order_id)
         if order_list_id is not None:
-            order_list = id_to_int(order_list_id, "order_list_id")
-            if order_list == 0:
-                raise PolyesterValidationError("order_list_id must be a non-zero OCO ID")
-            request.order_list_id = order_list
+            request.order_list_id = id_value(request, "order_list_id", order_list_id)
         if client_list_id is not None:
             request.client_list_id = validate_client_list_id(client_list_id)
         if client_trigger_id is not None:
@@ -339,7 +334,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         With the catalogs loaded, the trigger's ``symbol`` names its pair. A
         trigger that has ended stays readable with no expiry.
         """
-        request = GetTriggerRequest(trigger_id=id_to_int(trigger_id, "trigger_id"))
+        request = GetTriggerRequest(
+            trigger_id=id_value(GetTriggerRequest, "trigger_id", trigger_id)
+        )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
@@ -356,8 +353,8 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             echoed(
                 "GetTrigger",
                 "trigger_id",
-                format_id(request.trigger_id),
-                lambda msg: format_id(msg.trigger.trigger_id) if msg.HasField("trigger") else None,
+                id_text(request, "trigger_id"),
+                lambda msg: id_text(msg.trigger, "trigger_id") if msg.HasField("trigger") else None,
                 functools.partial(
                     get_trigger_from_proto, scales=self._order_scales, symbols=self._symbol
                 ),
@@ -715,7 +712,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``order_list_id``, or :meth:`get` by each leg's trigger ID) to tell an
         ended OCO from an ID that names none.
         """
-        request = CancelOcoRequest(order_list_id=id_to_int(order_list_id, "order_list_id"))
+        request = CancelOcoRequest(
+            order_list_id=id_value(CancelOcoRequest, "order_list_id", order_list_id)
+        )
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
@@ -933,7 +932,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         """
         # Request validation's trigger_id comes first, before the catalogs are
         # awaited and before the market is checked.
-        trigger_id_to_int(trigger_id)
+        trigger_id_to_int(trigger_id, ModifyTriggerRequest)
         # The handler authorises the sub-account first, then looks the market
         # up: a market the catalogs do not list gives way to a refused
         # sub-account, and request validation's refusals of a known market
@@ -997,7 +996,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         apart; ``TRIGGER_NOT_FOUND`` also names an ID that is none of the
         account's triggers, so the helper leaves it out.
         """
-        request = PauseTriggerRequest(trigger_id=trigger_id_to_int(trigger_id))
+        request = PauseTriggerRequest(trigger_id=trigger_id_to_int(trigger_id, PauseTriggerRequest))
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )
@@ -1039,7 +1038,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         parent order has a settled fill, else ``"created"``; an OCO leg
         ``"running"``. A TWAP, ladder or POV cannot be paused or resumed.
         """
-        request = ResumeTriggerRequest(trigger_id=trigger_id_to_int(trigger_id))
+        request = ResumeTriggerRequest(
+            trigger_id=trigger_id_to_int(trigger_id, ResumeTriggerRequest)
+        )
         # The handler authorises the sub-account before it looks the market up.
         scope, held_scope = self._held_sub_account_id(sub_account_id, account=account)
         with held_before(held_scope):
@@ -1075,7 +1076,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
 
         validated_limit = validate_limit(limit, ListTriggerEventsRequest)
         request = ListTriggerEventsRequest(
-            trigger_id=id_to_int(trigger_id, "trigger_id"),
+            trigger_id=id_value(ListTriggerEventsRequest, "trigger_id", trigger_id),
             limit=validated_limit,
         )
         parsed_sub = parse_optional_subaccount_id(
@@ -1103,7 +1104,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[Trigger]]:
         return await subscribe_account_proto(
             self._realtime,
-            channel_template="private:spot:triggers:acc_{account_id}:proto",
+            channel_template="private:spot:triggers:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode=self._decode_trigger,
@@ -1116,7 +1117,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[TriggerEvent]]:
         return await subscribe_account_proto_batch(
             self._realtime,
-            channel_template="private:spot:triggers:events:acc_{account_id}:proto",
+            channel_template="private:spot:triggers:events:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode_batch=functools.partial(decode_trigger_event_batch_bytes, symbols=self._symbol),

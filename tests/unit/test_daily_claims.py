@@ -20,10 +20,10 @@ from polyester import (
     PolyesterServerError,
     PolyesterValidationError,
     auth_error_code,
+    format_public_id,
     is_retryable_error,
     mutation_outcome_unknown,
 )
-from polyester.codecs.scalars import format_id
 from polyester.gen.auth.v1 import auth_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2
@@ -138,7 +138,7 @@ async def test_status_decodes_every_field(httpserver: HTTPServer) -> None:
     assert result.state == "payout_delayed"
     assert result.reset_at == RESET
     assert result.claim_id == "clm_1"
-    assert result.sub_account_id == format_id(SUB_ACCOUNT)
+    assert result.sub_account_id == format_public_id("account", SUB_ACCOUNT)
     assert result.payout_delay_reason == "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE"
     assert result.campaign is not None
     assert result.campaign.campaign_id == "daily-usdt"
@@ -175,7 +175,9 @@ async def test_claim_sends_the_destination_and_decodes_the_claim(httpserver: HTT
     httpserver.expect_request(CLAIM_PATH, method="POST").respond_with_handler(recorder)
 
     async with _client(httpserver) as client:
-        claim = await client.daily_claims.claim(sub_account_id=format_id(SUB_ACCOUNT))
+        claim = await client.daily_claims.claim(
+            sub_account_id=format_public_id("account", SUB_ACCOUNT)
+        )
 
     assert [r.subaccount_id for r in recorder.requests] == [SUB_ACCOUNT]
     assert recorder.signed == [True]
@@ -183,7 +185,7 @@ async def test_claim_sends_the_destination_and_decodes_the_claim(httpserver: HTT
     assert claim.state == "claimed"
     assert claim.claimed_at == CLAIMED_AT
     assert claim.reset_at == RESET
-    assert claim.sub_account_id == format_id(SUB_ACCOUNT)
+    assert claim.sub_account_id == format_public_id("account", SUB_ACCOUNT)
     assert [(t.asset_id, t.transfer_id) for t in claim.transfers] == [(2, "xfr_a"), (9, "xfr_b")]
     assert [r.asset_code for r in claim.rewards] == ["USDT", "PLY"]
 
@@ -220,7 +222,7 @@ async def test_repeated_claim_returns_the_same_claim(httpserver: HTTPServer) -> 
     assert len(recorder.requests) == 2
     assert again == first
     assert again.claim_id == "clm_1"
-    assert again.sub_account_id == format_id(SUB_ACCOUNT)
+    assert again.sub_account_id == format_public_id("account", SUB_ACCOUNT)
     assert [t.transfer_id for t in again.transfers] == ["xfr_a", "xfr_b"]
 
 

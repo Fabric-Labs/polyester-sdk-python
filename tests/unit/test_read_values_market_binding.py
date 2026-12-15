@@ -19,6 +19,7 @@ import msgspec
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import format_public_id
 from polyester.catalogs import CatalogManager
 from polyester.codecs import wire_decode
 from polyester.codecs.decode.market_data import market_trades_from_proto
@@ -40,7 +41,6 @@ from polyester.codecs.realtime_decode import (
     decode_trigger_event_batch_bytes,
     decode_user_trade_batch_bytes,
 )
-from polyester.codecs.scalars import format_id
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.gen.privatews.v1 import private_ws_pb2
@@ -324,7 +324,9 @@ async def test_services_bind_reads_to_the_catalog_market() -> None:
         "polyester.services.orders.unary_auth_decoded",
         CaptureUnary(orders_read_pb2.GetOrderResponse(order=_order(), trades=[_trade()])),
     ):
-        _assert_bound(await orders.get(key=OrderId(format_id(11))), count=ORDER_MONEY + 2)
+        _assert_bound(
+            await orders.get(key=OrderId(format_public_id("order", 11))), count=ORDER_MONEY + 2
+        )
     trades = AsyncTradesService(MagicMock(), catalogs, None)
     with patch(
         "polyester.services.trades.unary_auth_decoded",
@@ -344,4 +346,6 @@ async def test_services_bind_reads_to_the_catalog_market() -> None:
             )
         ),
     ):
-        _assert_bound(await triggers.list_events(trigger_id=format_id(7)), count=1)
+        _assert_bound(
+            await triggers.list_events(trigger_id=format_public_id("trigger", 7)), count=1
+        )

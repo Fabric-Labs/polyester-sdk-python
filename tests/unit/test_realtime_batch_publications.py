@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.realtime_decode import (
     _decode_batch_members,
     decode_ledger_transfer_batch_bytes,
@@ -128,7 +129,9 @@ def test_ledger_transfer_batch_decodes_both_legs_with_shared_transfer_id() -> No
     legs = decode_ledger_transfer_batch_bytes(payload)
 
     assert [leg.account_code for leg in legs] == [1, 2]  # type: ignore[union-attr]
-    assert {leg.transfer_id for leg in legs} == {transfer_id}  # type: ignore[union-attr]
+    # The 128-bit decimal the wire carries, shown as the transfer's public ID.
+    expected = format_public_id("transfer", 2**127 + 5)
+    assert {leg.transfer_id for leg in legs} == {expected}  # type: ignore[union-attr]
 
 
 def test_trigger_event_batch_decodes_every_event_with_exact_ts_ns() -> None:
@@ -244,7 +247,7 @@ async def test_private_event_subscriptions_use_batch_decoders(
     realtime.subscribe_proto_batch = AsyncMock(return_value="sub")
     service = object.__new__(getattr(module, service_class))
     service._realtime = realtime
-    service._default_account_id = "42"
+    service._default_account_id = "acc_42"
 
     assert await getattr(service, method)() == "sub"
 

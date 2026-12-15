@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from polyester import format_public_id
 from polyester.codecs.decode.orders import cancel_all_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.models import CancelledOrder
 
@@ -25,9 +25,9 @@ def test_cancel_all_lists_cancelled_orders_oldest_first() -> None:
         )
     )
     assert result.cancelled_orders == [
-        CancelledOrder(order_id=format_id(101), client_order_id="bot-1"),
-        CancelledOrder(order_id=format_id(102), client_order_id=""),
-        CancelledOrder(order_id=format_id(103), client_order_id="bot-3"),
+        CancelledOrder(order_id=format_public_id("order", 101), client_order_id="bot-1"),
+        CancelledOrder(order_id=format_public_id("order", 102), client_order_id=""),
+        CancelledOrder(order_id=format_public_id("order", 103), client_order_id="bot-3"),
     ]
     assert result.total_cancelled == 3
     assert result.truncated is False
@@ -46,7 +46,7 @@ def test_cancel_all_reports_a_truncated_list() -> None:
         )
     )
     assert len(result.cancelled_orders) == 200
-    assert result.cancelled_orders[0].order_id == format_id(1_000)
+    assert result.cancelled_orders[0].order_id == format_public_id("order", 1_000)
     assert result.total_cancelled == 250
     assert result.truncated is True
 

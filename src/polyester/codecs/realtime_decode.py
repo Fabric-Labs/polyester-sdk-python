@@ -23,7 +23,7 @@ from polyester.codecs.decode.triggers import (
     trigger_event_from_proto,
 )
 from polyester.codecs.proto_helpers import optional_timestamp
-from polyester.codecs.scalars import format_id
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterRealtimeError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.models import ApiData, LedgerTransfer, UserTrade
@@ -215,7 +215,7 @@ def decode_account_identity_bytes(payload: bytes) -> AccountIdentity:
 
     msg = _parse_proto(payload, AccountIdentityPb)
     return AccountIdentity(
-        account_id=format_id(int(msg.account_id)),
+        account_id=id_text(msg, "account_id"),
         username=msg.username,
         avatar_url=msg.avatar_url,
         root_smart_account_address=msg.root_smart_account_address,

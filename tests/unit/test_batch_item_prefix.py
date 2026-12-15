@@ -183,12 +183,25 @@ _ZERO_ID = "order_id must be a non-zero ID, not 0"
 # An item refusal that names no field, its code, and its message alone.
 _CANCEL_UNNAMED = {
     "order ID 0": ({"key": OrderId(0)}, "ERROR_CODE_INVALID_ORDER_ID", _ZERO_ID),
-    "order ID decoding to 0": ({"key": OrderId("1")}, "ERROR_CODE_INVALID_ORDER_ID", _ZERO_ID),
-    "order ID not base58": (
-        {"key": OrderId("0OIl")},
+    "order ID decoding to 0": (
+        {"key": OrderId("ord_1")},
         "ERROR_CODE_INVALID_ORDER_ID",
-        "order_id must be a base58 public ID: '0OIl' has '0', which is not base58; "
-        "pass an integer ID as an int",
+        f"{_ZERO_ID} (ord_1)",
+    ),
+    "order ID not base58": (
+        {"key": OrderId("ord_0OIl")},
+        "ERROR_CODE_INVALID_ORDER_ID",
+        "order_id must be a public ID, ord_ and base58: '0' is not base58",
+    ),
+    "order ID without its prefix": (
+        {"key": OrderId("2")},
+        "ERROR_CODE_INVALID_ORDER_ID",
+        "order_id must be a public ID, ord_ and base58, not '2'",
+    ),
+    "order ID of another kind": (
+        {"key": OrderId("trg_2")},
+        "ERROR_CODE_INVALID_ORDER_ID",
+        "order_id must be a public ID, ord_ and base58, not 'trg_2'",
     ),
     "order ID empty": (
         {"key": OrderId("")},
@@ -198,7 +211,7 @@ _CANCEL_UNNAMED = {
     "order ID of another type": (
         {"key": OrderId(True)},
         None,
-        "order_id must be a base58 string or an integer ID",
+        "order_id must be a public ID, ord_ and base58, or an int",
     ),
     "unsupported field": (
         {"key": ClientOrderId("cid-1"), "bogus": 1},

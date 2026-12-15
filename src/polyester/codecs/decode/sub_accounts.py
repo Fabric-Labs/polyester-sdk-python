@@ -2,22 +2,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.json_format import MessageToDict
-from google.protobuf.message import Message
 
 from polyester.codecs.decode.api_keys import api_key_from_proto
 from polyester.codecs.decode.balances import balances_list_from_proto
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.policies import subaccount_policy_from_proto
 from polyester.codecs.proto_helpers import (
-    format_optional_uint64_id,
-    format_uint64_id,
     has_field,
     optional_timestamp,
     proto_enum_name,
 )
-from polyester.codecs.scalars import format_id
+from polyester.codecs.public_id import id_text, is_id_field, render_public_ids
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.auth.v1 import subaccounts_pb2
 from polyester.models.sub_accounts import (
@@ -57,7 +53,7 @@ def _subaccount_status_from_proto(value: int) -> str:
 
 def subaccount_from_proto(msg: subaccounts_pb2.Subaccount) -> SubAccount:
     return SubAccount(
-        id=format_uint64_id(msg.id),
+        id=id_text(msg, "id"),
         role=_subaccount_role_from_proto(msg.role),
         label=msg.label,
         icon=msg.icon,
@@ -67,7 +63,7 @@ def subaccount_from_proto(msg: subaccounts_pb2.Subaccount) -> SubAccount:
         owner_username=msg.owner_username,
         owner_avatar_url=msg.owner_avatar_url,
         owner_root_smart_account_address=msg.owner_root_smart_account_address,
-        subaccount_policy_id=format_uint64_id(msg.subaccount_policy_id),
+        subaccount_policy_id=id_text(msg, "subaccount_policy_id"),
         require_member_mfa=bool(msg.require_member_mfa),
         smart_account_salt_nonce=int(msg.smart_account_salt_nonce),
         updated_at=optional_timestamp(msg, "updated_at"),
@@ -88,7 +84,7 @@ def subaccounts_list_from_proto(msg: subaccounts_pb2.ListSubaccountsResponse) ->
 
 def subaccount_member_from_proto(msg: subaccounts_pb2.SubaccountMemberView) -> SubAccountMember:
     return SubAccountMember(
-        account_id=format_uint64_id(msg.account_id),
+        account_id=id_text(msg, "account_id"),
         role=_subaccount_role_from_proto(msg.role),
         username=msg.username,
         smart_account_address=msg.smart_account_address,
@@ -109,10 +105,10 @@ def subaccount_members_list_from_proto(
 
 def subaccount_invite_from_proto(msg: subaccounts_pb2.SubaccountInvite) -> SubAccountInvite:
     return SubAccountInvite(
-        id=format_uint64_id(msg.id),
-        subaccount_id=format_uint64_id(msg.subaccount_id),
-        grantee_account_id=format_uint64_id(msg.grantee_account_id),
-        inviter_account_id=format_uint64_id(msg.inviter_account_id),
+        id=id_text(msg, "id"),
+        subaccount_id=id_text(msg, "subaccount_id"),
+        grantee_account_id=id_text(msg, "grantee_account_id"),
+        inviter_account_id=id_text(msg, "inviter_account_id"),
         role=_subaccount_role_from_proto(msg.role),
         status=_invite_status_from_proto(msg.status),
         created_at=optional_timestamp(msg, "created_at"),
@@ -157,7 +153,7 @@ def subaccount_activity_event_from_proto(
         ),
         ip=msg.ip,
         user_agent=msg.user_agent,
-        subaccount_id=format_optional_uint64_id(int(msg.subaccount_id)),
+        subaccount_id=id_text(msg, "subaccount_id"),
         actor=_activity_actor(msg.actor) if has_field(msg, "actor") else None,
         item=_activity_item(msg.item) if has_field(msg, "item") else None,
         details=_activity_details(msg.details) if has_field(msg, "details") else None,
@@ -169,7 +165,7 @@ def _activity_actor(msg: subaccounts_pb2.ActivityActor) -> ActivityActor:
         kind=proto_enum_name(subaccounts_pb2.ActivityActorKind, msg.kind).removeprefix(
             "activity_actor_"
         ),
-        account_id=format_optional_uint64_id(int(msg.account_id)),
+        account_id=id_text(msg, "account_id"),
         username=msg.username,
         api_key_id=msg.api_key_id,
         api_key_kind=proto_enum_name(
@@ -186,8 +182,8 @@ def _activity_item(msg: subaccounts_pb2.ActivityItem) -> ActivityItem:
     kind = msg.WhichOneof("id") or ""
     if not kind:
         item_id = ""
-    elif msg.DESCRIPTOR.fields_by_name[kind].type == FieldDescriptor.TYPE_FIXED64:
-        item_id = format_uint64_id(int(getattr(msg, kind)))
+    elif is_id_field(msg.DESCRIPTOR.fields_by_name[kind]):
+        item_id = id_text(msg, kind)
     else:
         item_id = str(getattr(msg, kind))
     return ActivityItem(kind=kind, id=item_id, name=msg.name)
@@ -198,29 +194,8 @@ def _activity_details(msg: subaccounts_pb2.ActivityDetails) -> dict[str, Any]:
     times, and every fixed64 field (an opaque ID) as its public ID rather than
     protobuf JSON's decimal string."""
     rendered = MessageToDict(msg)
-    _public_ids(msg, rendered)
+    render_public_ids(msg, rendered)
     return rendered
-
-
-def _public_ids(msg: Message, rendered: dict[str, Any]) -> None:
-    for field, value in msg.ListFields():
-        if field.json_name not in rendered:
-            continue
-        if field.type == FieldDescriptor.TYPE_FIXED64:
-            if field.is_repeated:
-                rendered[field.json_name] = [format_id(int(item)) for item in value]
-            else:
-                rendered[field.json_name] = format_id(int(value))
-        elif (
-            field.type == FieldDescriptor.TYPE_MESSAGE
-            and field.message_type is not None
-            and not field.message_type.GetOptions().map_entry
-        ):
-            if field.is_repeated:
-                for item, item_rendered in zip(value, rendered[field.json_name], strict=True):
-                    _public_ids(item, item_rendered)
-            elif isinstance(rendered[field.json_name], dict):
-                _public_ids(value, rendered[field.json_name])
 
 
 def subaccount_activity_list_from_proto(

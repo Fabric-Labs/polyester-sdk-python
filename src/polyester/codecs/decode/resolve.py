@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from polyester.codecs.decode.common import require_id
-from polyester.codecs.proto_helpers import format_uint64_id, proto_enum_name
+from polyester.codecs.proto_helpers import proto_enum_name
+from polyester.codecs.public_id import id_text
 from polyester.gen.auth.v1 import resolve_pb2
 from polyester.models import ResolvedAccount, ResolvedAccountsList
 
@@ -12,7 +13,7 @@ def resolved_account_from_proto(msg: resolve_pb2.ResolvedAccount) -> ResolvedAcc
         kind=proto_enum_name(resolve_pb2.ResolvedAccount.Kind, msg.kind),
         root_username=msg.root_username,
         subaccount_label=msg.subaccount_label,
-        account_id=format_uint64_id(msg.account_id),
+        account_id=id_text(msg, "account_id"),
     )
 
 

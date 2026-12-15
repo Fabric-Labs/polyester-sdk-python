@@ -13,12 +13,11 @@ from typing import Any
 import pytest
 
 import polyester.services.lifecycle as lifecycle_module
-from polyester import AsyncPolyester, Polyester
+from polyester import AsyncPolyester, Polyester, format_public_id
 from polyester.codecs.orders import (
     create_order_to_proto,
     parse_optional_subaccount_id,
 )
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterRouteNotFoundError, PolyesterValidationError
 from polyester.models import CreateOrderRequest
 from polyester.services._scope import resolve_account_id
@@ -33,6 +32,7 @@ from tests.hardening_support import make_test_credentials
 
 BLANKS = ["", " ", "\t", " ", " 23", "23 "]
 FLOW_BLANKS = ["", " ", "\t", " ", " flow_23", "flow_23 "]
+ACCOUNT_7 = format_public_id("account", 7)
 
 
 # --- sub-account scopes --------------------------------------------------------------------------
@@ -43,7 +43,10 @@ FLOW_BLANKS = ["", " ", "\t", " ", " flow_23", "flow_23 "]
 @pytest.mark.parametrize("name", sorted(SCOPED_CALLS))
 async def test_blank_sub_account_scope_is_refused_before_sending(name: str, blank: str) -> None:
     call = SCOPED_CALLS[name]
-    async with zero_id_client(default_sub_account_id=format_id(9)) as (client, http):
+    async with zero_id_client(default_sub_account_id=format_public_id("account", 9)) as (
+        client,
+        http,
+    ):
         for form, scope in _scopes(blank).items():
             try:
                 await _refused(call(client, scope), http, "sub_account_id")
@@ -66,7 +69,9 @@ def test_blank_default_sub_account_id_is_refused_when_the_client_is_made(
     client_cls: type, blank: str
 ) -> None:
     creds = make_test_credentials()
-    with pytest.raises(PolyesterValidationError, match="default_sub_account_id must be a base58"):
+    with pytest.raises(
+        PolyesterValidationError, match="default_sub_account_id must be a public ID"
+    ):
         client_cls(
             api_url="http://127.0.0.1:9",
             api_key_id=creds.key_id,
@@ -112,16 +117,17 @@ async def test_blank_account_id_is_refused_before_subscribing(name: str, blank: 
 
 @pytest.mark.parametrize("blank", BLANKS)
 def test_resolve_account_id_never_falls_back_from_a_blank_id(blank: str) -> None:
-    with pytest.raises(PolyesterValidationError, match="account_id must be a base58"):
-        resolve_account_id(blank, format_id(7))
-    with pytest.raises(PolyesterValidationError, match="account_id must be a base58"):
+    with pytest.raises(PolyesterValidationError, match="account_id must be a public ID"):
+        resolve_account_id(blank, ACCOUNT_7)
+    with pytest.raises(PolyesterValidationError, match="account_id must be a public ID"):
         resolve_account_id(None, blank)
 
 
 def test_resolve_account_id_takes_the_default_only_when_none_is_given() -> None:
-    assert resolve_account_id(None, format_id(7)) == format_id(7)
-    assert resolve_account_id(format_id(8), format_id(7)) == format_id(8)
-    assert resolve_account_id(8, None) == format_id(8)
+    account_8 = format_public_id("account", 8)
+    assert resolve_account_id(None, ACCOUNT_7) == ACCOUNT_7
+    assert resolve_account_id(account_8, ACCOUNT_7) == account_8
+    assert resolve_account_id(8, None) == account_8
 
 
 @pytest.mark.asyncio
@@ -145,14 +151,17 @@ async def test_open_flows_without_an_account_id_is_the_public_feed(monkeypatch) 
     async with zero_id_client() as (client, _http):
         assert await client.lifecycle.subscribe_open_flows() == "public"
         assert await client.lifecycle.subscribe_open_flows(account_id=None) == "public"
-        assert await client.lifecycle.subscribe_open_flows(account_id=format_id(7)) == "private"
+        assert (
+            await client.lifecycle.subscribe_open_flows(account_id=format_public_id("account", 7))
+            == "private"
+        )
         for blank in BLANKS:
             with pytest.raises(PolyesterValidationError, match="account_id"):
                 await client.lifecycle.subscribe_open_flows(account_id=blank)
     assert routed == [
         "public:chain:lifecycle:flows:proto",
         "public:chain:lifecycle:flows:proto",
-        f"private:chain:lifecycle:flows:acc_{format_id(7)}:proto",
+        f"private:chain:lifecycle:flows:{ACCOUNT_7}:proto",
     ]
 
 
@@ -160,8 +169,8 @@ def test_blank_account_id_environment_variable_is_unset(monkeypatch) -> None:
     # Configuration, not a caller's ID: trimmed, and blank means unset.
     monkeypatch.setenv("POLYESTER_ACCOUNT_ID", "   ")
     assert AsyncPolyester.from_env(hydrate_catalogs=False).default_account_id is None
-    monkeypatch.setenv("POLYESTER_ACCOUNT_ID", f"  {format_id(7)}\n")
-    assert AsyncPolyester.from_env(hydrate_catalogs=False).default_account_id == format_id(7)
+    monkeypatch.setenv("POLYESTER_ACCOUNT_ID", f"  {ACCOUNT_7}\n")
+    assert AsyncPolyester.from_env(hydrate_catalogs=False).default_account_id == ACCOUNT_7
 
 
 # --- order and trigger filters -------------------------------------------------------------------

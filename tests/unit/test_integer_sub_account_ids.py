@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from polyester import format_public_id, parse_public_id
 from polyester.catalogs import CatalogManager
-from polyester.codecs.scalars import format_id, id_to_int
 from polyester.errors import PolyesterValidationError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.orders.v1 import orders_pb2
@@ -19,9 +19,10 @@ from polyester.services._scope import (
 )
 from polyester.services.balances import AsyncBalancesService
 from polyester.services.orders import AsyncOrdersService
+from tests.ids import base58
 from tests.unit.support import CaptureUnary
 
-# 42 is a valid base58 string too ("42" decodes to 175); the large value is a
+# 42's digits are base58 too ("acc_42" decodes to 175); the large value is a
 # valid uint64 whose decimal digits are not.
 IDS = [42, 9876543219876543219, 1, 2**64 - 1]
 
@@ -35,7 +36,7 @@ class _Scoped(ScopedSubAccountMixin):
 def test_int_sub_account_id_keeps_its_value(value: int) -> None:
     resolved = _Scoped()._resolve_sub_account_id(value)
     assert resolved is not None
-    assert id_to_int(resolved) == value
+    assert parse_public_id("account", resolved) == value
 
 
 @pytest.mark.parametrize("value", IDS)
@@ -43,21 +44,23 @@ def test_int_sub_account_id_keeps_its_value(value: int) -> None:
 def test_int_account_selector_keeps_its_value(value: int, key: str) -> None:
     resolved = _Scoped()._resolve_sub_account_id(account={key: value})
     assert resolved is not None
-    assert id_to_int(resolved) == value
+    assert parse_public_id("account", resolved) == value
 
 
 @pytest.mark.parametrize("value", IDS)
 def test_int_scope_overrides_a_default(value: int) -> None:
     resolved = resolve_sub_account_from_scope(sub_account_id=value, default="ignored")
     assert resolved is not None
-    assert id_to_int(resolved) == value
+    assert parse_public_id("account", resolved) == value
 
 
 @pytest.mark.parametrize("value", IDS)
 def test_canonical_public_string_is_unchanged(value: int) -> None:
-    public = format_id(value)
+    public = format_public_id("account", value)
     assert _Scoped()._resolve_sub_account_id(public) == public
     assert _Scoped()._resolve_sub_account_id(account={"subaccountId": public}) == public
+    with pytest.raises(PolyesterValidationError, match="sub_account_id.*acc_"):
+        _Scoped()._resolve_sub_account_id(base58(value))
 
 
 @pytest.mark.parametrize("value", [True, False, -1, 2**64])
@@ -70,8 +73,8 @@ def test_invalid_int_scope_is_refused(value: int) -> None:
 
 @pytest.mark.parametrize("value", IDS)
 def test_int_account_id_keeps_its_value(value: int) -> None:
-    assert id_to_int(resolve_account_id(value, None)) == value
-    assert id_to_int(resolve_account_id(None, value)) == value
+    assert parse_public_id("account", resolve_account_id(value, None)) == value
+    assert parse_public_id("account", resolve_account_id(None, value)) == value
 
 
 @pytest.mark.asyncio
@@ -84,7 +87,7 @@ async def test_balances_list_sends_the_int_sub_account(value: int) -> None:
         assert capture.request.subaccount_id == value
         await service.list(account={"subaccountId": value})
         assert capture.request.subaccount_id == value
-        await service.list(sub_account_id=format_id(value))
+        await service.list(sub_account_id=format_public_id("account", value))
         assert capture.request.subaccount_id == value
 
 
@@ -105,7 +108,7 @@ async def test_balances_subscribe_uses_the_int_account_channel(value: int) -> No
     service = AsyncBalancesService(MagicMock(), realtime=realtime)
     await service.subscribe(account_id=value)
     channel = realtime.subscribe_proto.await_args.args[0]
-    assert channel == f"private:ledger:balances:acc_{format_id(value)}:proto"
+    assert channel == f"private:ledger:balances:acc_{base58(value)}:proto"
 
 
 # Sub-account 0 is not a sub-account: on the wire 0 means unset (the main

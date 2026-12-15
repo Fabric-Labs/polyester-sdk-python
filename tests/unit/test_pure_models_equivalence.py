@@ -195,12 +195,12 @@ def test_missing_fields_read_as_the_sdks_defaults() -> None:
     for message in (orders_read_pb2.Order(), triggers_pb2.Trigger()):
         assert sdk_decode(message, True) == file_decode(MODELS, message, True)
     order = MODELS.order({})
-    assert (order.order_id, order.symbol_id, order.side) == ("0", None, None)
+    assert (order.order_id, order.symbol_id, order.side) == ("", None, None)
     assert order.attached_risk is None
     assert order.orig_qty == PURE.Quantity(0)
     trigger = MODELS.trigger({})
     assert (trigger.trigger_id, trigger.symbol, trigger.details, trigger.created_at) == (
-        "0",
+        "",
         "",
         None,
         None,
@@ -211,11 +211,12 @@ def test_presence_is_kept() -> None:
     """A sent zero is not a missing field, where the contract tells them apart."""
     sent = MODELS.order({"submittedMaxQuoteDebitScaled": "0", "lineage": {"generation": 1}})
     assert sent.submitted_max_quote_debit_scaled == "0"
-    assert sent.lineage == MODELS.OrderLineage("0", 1)
+    assert sent.lineage == MODELS.OrderLineage("", 1)
     assert MODELS.order({}).submitted_max_quote_debit_scaled == ""
     state = {"policy": {}, "state": {"status": "ARMED", "triggerId": "0"}}
     risk = MODELS.order({"attachedRisk": {"stopLoss": state}}).attached_risk
-    assert risk.stop_loss.state.trigger_id == "0"
+    # A trigger ID of 0 names no trigger: it reads "", as unset.
+    assert risk.stop_loss.state.trigger_id == ""
     assert risk.stop_loss.state.child_order_id == ""
 
 

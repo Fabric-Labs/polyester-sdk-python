@@ -6,8 +6,7 @@ from __future__ import annotations
 import pytest
 import pytest_asyncio
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2 as orders
 from polyester.gen.orders.v1 import orders_read_pb2 as orders_read
@@ -98,7 +97,9 @@ async def _modify(client: AsyncPolyester) -> None:
 
 
 async def _status(client: AsyncPolyester) -> None:
-    await client.orders.get_batch_replace_status(batch_request_id=format_id(42))
+    await client.orders.get_batch_replace_status(
+        batch_request_id=format_public_id("batch_request", 42)
+    )
 
 
 async def _trigger(client: AsyncPolyester) -> None:
@@ -134,6 +135,6 @@ async def test_no_default_sends_no_scope_control(serve, call) -> None:
 @pytest.mark.parametrize("call", PATHS, ids=lambda call: call.__name__)
 async def test_real_default_still_scopes_control(serve, call) -> None:
     make, seen = serve
-    await call(make(format_id(SUB_ACCOUNT)))
+    await call(make(format_public_id("account", SUB_ACCOUNT)))
     assert len(seen) == 1
     assert _scope(seen[0]) == SUB_ACCOUNT

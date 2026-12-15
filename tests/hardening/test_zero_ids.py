@@ -1,8 +1,8 @@
 """Account and sub-account IDs that decode to 0 are refused before sending.
 
 On the wire 0 is unset: a sub-account ID of 0 is the main account, and an
-account ID of 0 names no account. ``"1"`` is the public ID of 0
-(``format_id(0)``), and ``"0"`` and ``"00"`` are no base58 ID at all. Each form an
+account ID of 0 names no account. ``"acc_1"`` is the public ID of 0,
+``"acc_11"`` another spelling of it, and a bare ``"1"`` no public ID at all. Each form an
 ID arrives in is passed to a client against a local server that counts every
 request, and nothing may reach it.
 """
@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.address_book import create_entry_to_proto
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import (
@@ -29,7 +29,6 @@ from polyester.codecs.orders import (
     parse_optional_subaccount_id,
     preview_order_to_proto,
 )
-from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import (
     batch_cancel_triggers_to_proto,
     create_trigger_to_proto,
@@ -39,10 +38,11 @@ from polyester.errors import PolyesterRouteNotFoundError, PolyesterValidationErr
 from polyester.models import CreateOrderRequest, OrderId
 from polyester.services._scope import resolve_account_id
 from tests.hardening_support import HttpScript, MockHttpServer, ParsedRequest, make_test_credentials
+from tests.ids import base58
 
-ZERO_STRINGS = ["0", "00", "1"]
-# A base58 ID that decodes to 0, or a string that is not base58.
-REFUSED = "must be a (?:non-zero|base58)"
+ZERO_STRINGS = ["acc_1", "acc_11", "1"]
+# A public ID that decodes to 0, or a string that is no public ID.
+REFUSED = "must be a (?:non-zero|public ID)"
 
 
 def _refuse_all(_req: ParsedRequest) -> HttpScript:
@@ -53,7 +53,7 @@ def _refuse_all(_req: ParsedRequest) -> HttpScript:
 async def zero_id_client(**config: Any) -> AsyncIterator[tuple[AsyncPolyester, MockHttpServer]]:
     http = await MockHttpServer.spawn(_refuse_all)
     creds = make_test_credentials()
-    config.setdefault("default_account_id", format_id(7))
+    config.setdefault("default_account_id", format_public_id("account", 7))
     client = AsyncPolyester(
         api_url=http.base_url,
         ws_url=http.base_url.replace("http", "ws", 1) + "/connection/websocket",
@@ -90,7 +90,8 @@ def _order(**fields: Any) -> CreateOrderRequest:
 
 
 Call = Callable[[AsyncPolyester, dict[str, Any]], Awaitable[Any]]
-TRIGGER = format_id(42)
+TRIGGER = format_public_id("trigger", 42)
+OCO = format_public_id("order_list", 42)
 
 # Every client method that takes a sub-account scope, called with ``scope``
 # (``sub_account_id=`` or ``account=``) added to its arguments.
@@ -120,7 +121,7 @@ SCOPED_CALLS: dict[str, Call] = {
         items=[{"key": OrderId(42), "new_price": "50001"}], symbol="BTC-USDT", **s
     ),
     "orders.get_batch_replace_status": lambda c, s: c.orders.get_batch_replace_status(
-        batch_request_id=format_id(42), **s
+        batch_request_id=format_public_id("batch_request", 42), **s
     ),
     "balances.list": lambda c, s: c.balances.list(**s),
     "balances.get_balance_history": lambda c, s: c.balances.get_balance_history(**s),
@@ -153,7 +154,7 @@ SCOPED_CALLS: dict[str, Call] = {
         stop_loss={"trigger_price": "49000"},
         **s,
     ),
-    "triggers.cancel_oco": lambda c, s: c.triggers.cancel_oco(order_list_id=TRIGGER, **s),
+    "triggers.cancel_oco": lambda c, s: c.triggers.cancel_oco(order_list_id=OCO, **s),
     "triggers.batch_cancel": lambda c, s: c.triggers.batch_cancel(trigger_ids=[TRIGGER], **s),
     "trades.list": lambda c, s: c.trades.list(**s),
     "transfers.list": lambda c, s: c.transfers.list(**s),
@@ -214,7 +215,7 @@ def test_zero_default_sub_account_id_is_refused_when_the_client_is_made(zero: st
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "scope", [{}, {"sub_account_id": None}, {"sub_account_id": format_id(42)}]
+    "scope", [{}, {"sub_account_id": None}, {"sub_account_id": format_public_id("account", 42)}]
 )
 async def test_omitted_and_non_zero_sub_accounts_still_send(scope: dict[str, Any]) -> None:
     async with zero_id_client() as (client, http):
@@ -322,11 +323,14 @@ def test_zero_address_book_entry_codec_is_refused() -> None:
 
 
 def test_non_zero_codec_ids_are_kept() -> None:
-    assert parse_optional_subaccount_id(format_id(42)) == 42
+    assert parse_optional_subaccount_id(format_public_id("account", 42)) == 42
+    with pytest.raises(PolyesterValidationError, match="sub_account_id.*acc_"):
+        parse_optional_subaccount_id(base58(42))  # a bare base58 ID
     assert parse_optional_subaccount_id(None) is None
     with pytest.raises(PolyesterValidationError, match="sub_account_id"):
         parse_optional_subaccount_id("")  # supplied, so not absent
-    assert cancel_all_orders_to_proto(sub_account_id=format_id(42)).subaccount_id == 42
+    proto = cancel_all_orders_to_proto(sub_account_id=format_public_id("account", 42))
+    assert proto.subaccount_id == 42
 
 
 SUBSCRIBES: dict[str, Callable[[AsyncPolyester, Any], Awaitable[Any]]] = {

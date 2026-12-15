@@ -20,6 +20,7 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import format_public_id
 from polyester.catalogs import CatalogManager
 from polyester.codecs import wire_decode
 from polyester.codecs.decode import api_keys as api_keys_decode
@@ -32,7 +33,6 @@ from polyester.codecs.decode import resolve as resolve_decode
 from polyester.codecs.decode import transfers as transfers_decode
 from polyester.codecs.decode import triggers as triggers_decode
 from polyester.codecs.decode import withdraw as withdraw_decode
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.auth.v1 import api_keys_pb2, resolve_pb2
 from polyester.gen.chain.deposit.v1 import deposit_pb2
@@ -42,6 +42,7 @@ from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.marketoverview.v1 import marketoverview_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
+from tests.ids import base58
 
 SYMBOL = "BTC-USDT"
 SYMBOL_ID = 1
@@ -118,7 +119,7 @@ def test_a_trigger_reads_its_side_type_symbol_and_times_from_protobuf_json() -> 
     )
     assert page == binary
     [trigger] = page.triggers
-    assert trigger.trigger_id == format_id(15847464114704763902)
+    assert trigger.trigger_id == format_public_id("trigger", 15847464114704763902)
     assert (trigger.status, trigger.side, trigger.trigger_type) == (
         "canceled",
         "sell",
@@ -273,21 +274,24 @@ def _transfer_source(account_id: Any) -> Any:
     return transfer.source
 
 
-@pytest.mark.parametrize("account_id", [23, "acc_" + format_id(23)], ids=["number", "rest"])
+@pytest.mark.parametrize(
+    "account_id", [23, format_public_id("account", 23)], ids=["number", "rest"]
+)
 def test_a_transfer_side_reads_its_account_as_the_public_id(account_id: Any) -> None:
     binary = transfers_decode.transfer_side_from_proto(
         ledger_read_pb2.TransferSide(kind=ledger_read_pb2.FUNDING_ACCOUNT, account_id=23)
     )
     source = _transfer_source(account_id)
     assert source == binary
-    assert source is not None and source.account_id == format_id(23) == "Q"
+    assert source is not None and source.account_id == format_public_id("account", 23) == "acc_Q"
 
 
-def test_a_transfer_side_keeps_an_all_digit_account_string_as_given() -> None:
-    # "23" is the bare public ID of account 60, never the account number 23.
-    assert format_id(60) == "23"
+def test_a_transfer_side_reads_an_all_digit_account_string_as_base58() -> None:
+    # "23" is the bare public ID of account 60, never the account number 23:
+    # it gains its prefix, as the binary row's account 60 reads.
+    assert base58(60) == "23"
     source = _transfer_source("23")
-    assert source is not None and source.account_id == "23"
+    assert source is not None and source.account_id == "acc_23"
     assert source == transfers_decode.transfer_side_from_proto(
         ledger_read_pb2.TransferSide(kind=ledger_read_pb2.FUNDING_ACCOUNT, account_id=60)
     )

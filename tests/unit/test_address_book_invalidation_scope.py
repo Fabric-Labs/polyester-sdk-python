@@ -12,7 +12,7 @@ from polyester.codecs.realtime_decode import decode_address_book_invalidation_by
 from polyester.gen.auth.v1 import account_scope_pb2, address_book_pb2
 from polyester.models.address_book import AccountScope
 
-# The Devnet account from the ticket: root Xiw8QFupu6d, sub-account 2nphEX67UQT.
+# The Devnet account from the ticket: root acc_Xiw8QFupu6d, sub-account acc_2nphEX67UQT.
 ROOT_ID = 13235591962976289070
 SUB_ID = 771156649032427868
 
@@ -37,7 +37,7 @@ def test_a_sub_account_change_names_the_sub_account_and_its_scope_type() -> None
         )
     )
     assert event.scope == AccountScope(
-        scope_type="subaccount", root_account_id="Xiw8QFupu6d", sub_account_id="2nphEX67UQT"
+        scope_type="subaccount", root_account_id="acc_Xiw8QFupu6d", sub_account_id="acc_2nphEX67UQT"
     )
     assert event.invalidated_at == "2026-11-09T15:01:23.123456789Z"
     assert event.view_revision == 1004932554200
@@ -52,7 +52,7 @@ def test_a_root_change_names_the_root_and_no_sub_account() -> None:
             1004923642104,
         )
     )
-    assert event.scope == AccountScope(scope_type="root", root_account_id="Xiw8QFupu6d")
+    assert event.scope == AccountScope(scope_type="root", root_account_id="acc_Xiw8QFupu6d")
     assert event.scope.sub_account_id == ""
     assert event.view_revision == 1004923642104
 

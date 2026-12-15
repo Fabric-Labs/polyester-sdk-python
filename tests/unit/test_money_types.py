@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from polyester import format_public_id
 from polyester.catalogs import CatalogManager
 from polyester.codecs.orders import (
     create_order_to_proto,
@@ -11,7 +12,6 @@ from polyester.codecs.orders import (
     preview_order_to_proto,
     resolve_quote_quantity_scale,
 )
-from polyester.codecs.scalars import format_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.types.money import (
@@ -131,7 +131,7 @@ def test_preview_order_wraps_order_intent() -> None:
         order_type="market",
         max_quote_debit=Decimal("12.34"),
         fee_asset="base",
-        sub_account_id=format_id(99),
+        sub_account_id=format_public_id("account", 99),
     )
     preview = preview_order_to_proto(req, quote_quantity_scale=2)
     assert preview.subaccount_id == 99

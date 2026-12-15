@@ -1,5 +1,6 @@
 import pytest
 
+from polyester import format_public_id, parse_public_id
 from polyester.codecs.decode.orders import (
     batch_cancel_from_proto,
     batch_replace_from_proto,
@@ -15,7 +16,6 @@ from polyester.codecs.orders import (
     normalize_create_order_request,
     validate_batch_size,
 )
-from polyester.codecs.scalars import format_id, id_to_int
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.models import (
@@ -52,12 +52,12 @@ def test_batch_create_orders_to_proto_from_dict_and_struct() -> None:
     )
     proto = batch_create_orders_to_proto(
         items=[dict_item, struct_item],
-        sub_account_id="23",
+        sub_account_id="acc_23",
         request_id="req-create-1",
         quantity_scale=8,
     )
     assert proto.request_id == "req-create-1"
-    assert proto.subaccount_id == id_to_int("23")
+    assert proto.subaccount_id == parse_public_id("account", "acc_23")
     assert len(proto.items) == 2
     assert proto.items[0].symbol_id == 1
     assert proto.items[0].side == orders_pb2.BUY
@@ -111,10 +111,10 @@ def test_batch_size_guard_follows_each_operation_limit() -> None:
     with pytest.raises(PolyesterValidationError, match="at most 20"):
         batch_create_orders_to_proto(items=[item] * 21, quantity_scale=8)
     with pytest.raises(PolyesterValidationError, match="at most 50"):
-        batch_cancel_orders_to_proto(items=[{"key": OrderId("2")}] * 51)
+        batch_cancel_orders_to_proto(items=[{"key": OrderId("ord_2")}] * 51)
     with pytest.raises(PolyesterValidationError, match="at most 50"):
         batch_replace_orders_to_proto(
-            items=[BatchReplaceItem(key=OrderId("2"), new_qty="0.1") for _ in range(51)],
+            items=[BatchReplaceItem(key=OrderId("ord_2"), new_qty="0.1") for _ in range(51)],
             symbol_id=1,
             quantity_scale=8,
         )
@@ -123,15 +123,15 @@ def test_batch_size_guard_follows_each_operation_limit() -> None:
 def test_batch_cancel_orders_to_proto() -> None:
     proto = batch_cancel_orders_to_proto(
         items=[
-            # The integer order ID 10 (a string ID is base58: "10" is refused).
+            # The integer order ID 10 (a string ID is ord_ and base58: "ord_10" is refused).
             {"key": OrderId(10), "symbol_id": 3},
             {"key": ClientOrderId("cid-9"), "symbol_id": 5},
         ],
-        sub_account_id="99",
+        sub_account_id="acc_99",
         request_id="req-cancel-1",
     )
     assert proto.request_id == "req-cancel-1"
-    assert proto.subaccount_id == id_to_int("99")
+    assert proto.subaccount_id == parse_public_id("account", "acc_99")
     assert len(proto.items) == 2
     assert proto.items[0].order_id == 10
     assert proto.items[0].symbol_id == 3
@@ -143,9 +143,9 @@ def test_batch_cancel_item_requires_order_key() -> None:
     with pytest.raises(PolyesterValidationError):
         batch_cancel_orders_to_proto(items=[{}])
     with pytest.raises(PolyesterValidationError, match="not accepted"):
-        batch_cancel_orders_to_proto(items=[{"order_id": "2", "client_order_id": "cid"}])
+        batch_cancel_orders_to_proto(items=[{"order_id": "ord_2", "client_order_id": "cid"}])
     with pytest.raises(PolyesterValidationError, match="not accepted"):
-        batch_cancel_orders_to_proto(items=[{"order_id": "2"}])
+        batch_cancel_orders_to_proto(items=[{"order_id": "ord_2"}])
 
 
 def test_batch_cancel_requires_items() -> None:
@@ -155,14 +155,14 @@ def test_batch_cancel_requires_items() -> None:
 
 def test_cancel_all_after_to_proto() -> None:
     proto = cancel_all_after_to_proto(
-        sub_account_id="7",
+        sub_account_id="acc_7",
         timeout_sec=60,
         symbol_id=1,
         side="sell",
         request_id="req-deadman-1",
     )
     assert proto.request_id == "req-deadman-1"
-    assert proto.subaccount_id == id_to_int("7")
+    assert proto.subaccount_id == parse_public_id("account", "acc_7")
     assert proto.timeout_sec == 60
     assert proto.symbol_id == 1
     assert proto.side == orders_pb2.SELL
@@ -195,7 +195,7 @@ def test_batch_create_from_proto() -> None:
     assert result.rejected_count == 1
     assert len(result.results) == 2
     assert result.results[0].status == "accepted"
-    assert result.results[0].order_id == format_id(101)
+    assert result.results[0].order_id == format_public_id("order", 101)
     assert result.results[0].client_order_id == "cid-a"
     assert result.results[1].status == "rejected"
     assert result.results[1].client_order_id == "cid-b"
@@ -251,7 +251,7 @@ def test_batch_cancel_from_proto() -> None:
     result = batch_cancel_from_proto(msg)
     assert result.accepted_count == 1
     assert result.rejected_count == 0
-    assert result.results[0].order_id == format_id(55)
+    assert result.results[0].order_id == format_public_id("order", 55)
     assert result.results[0].client_order_id == "cid-x"
 
 
@@ -284,13 +284,13 @@ def test_batch_replace_encodes_admission_request() -> None:
             )
         ],
         symbol_id=7,
-        sub_account_id="23",
+        sub_account_id="acc_23",
         request_id="request-1",
         quantity_scale=6,
     )
     assert proto.symbol_id == 7
     assert proto.request_id == "request-1"
-    assert proto.subaccount_id == id_to_int("23")
+    assert proto.subaccount_id == parse_public_id("account", "acc_23")
     assert proto.items[0].order_id == 10
     assert proto.items[0].new_price_ticks == 100_000_000_000
     assert proto.items[0].new_qty_scaled == 250_000
@@ -320,7 +320,7 @@ def test_batch_replace_reconciles_admission_counts() -> None:
     result = batch_replace_from_proto(valid)
     assert result.status == "partially_admitted"
     assert (result.accepted_count, result.rejected_count) == (1, 1)
-    assert result.results[0].old_order_id == format_id(10)
+    assert result.results[0].old_order_id == format_public_id("order", 10)
 
     valid.accepted_count = 2
     with pytest.raises(PolyesterResponseContractError, match="counts do not match"):
@@ -346,7 +346,7 @@ def test_batch_replace_status_decodes_phases() -> None:
             rejected_count=0,
         )
     )
-    assert result.batch_request_id == format_id(77)
+    assert result.batch_request_id == format_public_id("batch_request", 77)
     assert result.admission_status == "admitted"
     assert result.items[0].phase == "working"
     assert result.items[0].updated_ts_ns == 123
@@ -410,7 +410,7 @@ def test_cancel_all_after_reports_effective_scope() -> None:
         )
     )
     assert armed.effective_scope == DeadManSwitchScope(
-        account_id=format_id(77), symbol_id=2, side="sell"
+        account_id=format_public_id("account", 77), symbol_id=2, side="sell"
     )
 
     every_symbol = cancel_all_after_from_proto(
@@ -420,7 +420,9 @@ def test_cancel_all_after_reports_effective_scope() -> None:
             effective_scope=orders_pb2.DeadManSwitchScope(account_id=77),
         )
     )
-    assert every_symbol.effective_scope == DeadManSwitchScope(account_id=format_id(77))
+    assert every_symbol.effective_scope == DeadManSwitchScope(
+        account_id=format_public_id("account", 77)
+    )
 
     disabled = cancel_all_after_from_proto(
         orders_pb2.CancelAllAfterResponse(status=orders_pb2.CancelAllAfterResponse.DISABLED)

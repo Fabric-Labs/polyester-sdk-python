@@ -16,6 +16,7 @@ from polyester.codecs.correlation_id import (
     exact_request_id,
     refuse_trigger_child_prefix,
 )
+from polyester.codecs.public_id import PUBLIC_ID_PREFIXES, field_kind
 from polyester.codecs.pure_bridge import call, message, pure
 from polyester.codecs.refusal_codes import (
     BATCH_TOO_LARGE,
@@ -946,7 +947,12 @@ def _replace_target(item: BatchReplaceItem | dict[str, Any]) -> tuple[int, str] 
         order_id = value
     else:
         try:
-            order_id = call(pure._parse_id, value, "order_id")
+            order_id = call(
+                pure._parse_id,
+                value,
+                "order_id",
+                PUBLIC_ID_PREFIXES[field_kind(orders_pb2.BatchReplaceOrderItem, "order_id")],
+            )
         except PolyesterValidationError:
             return None
     return (order_id, "") if order_id > 0 else (0, "")

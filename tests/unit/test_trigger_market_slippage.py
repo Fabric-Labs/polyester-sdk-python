@@ -70,9 +70,9 @@ def test_limit_child_rejects_a_slippage_cap(cap: dict[str, int]) -> None:
 
 
 def test_modify_changes_and_clears_a_live_market_cap() -> None:
-    changed = modify_trigger_to_proto(trigger_id="5", symbol_id=1, max_slippage_bps=75)
+    changed = modify_trigger_to_proto(trigger_id="trg_5", symbol_id=1, max_slippage_bps=75)
     assert changed.WhichOneof("max_slippage") == "max_slippage_bps"
     assert changed.max_slippage_bps == 75
-    cleared = modify_trigger_to_proto(trigger_id="5", symbol_id=1, max_slippage_ticks=0)
+    cleared = modify_trigger_to_proto(trigger_id="trg_5", symbol_id=1, max_slippage_ticks=0)
     assert cleared.WhichOneof("max_slippage") == "max_slippage_ticks"
     assert cleared.max_slippage_ticks == 0

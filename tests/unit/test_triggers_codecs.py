@@ -154,7 +154,7 @@ def test_create_trigger_rejects_non_linear_ladder_distribution() -> None:
 
 def test_modify_trigger_omits_unset_fields_and_clears_with_zero() -> None:
     cleared = modify_trigger_to_proto(
-        trigger_id="2",
+        trigger_id="trg_2",
         symbol_id=7,
         activation_price=Price.from_ticks(0),
         max_slippage_bps=0,
@@ -166,7 +166,7 @@ def test_modify_trigger_omits_unset_fields_and_clears_with_zero() -> None:
     assert not cleared.HasField("trigger_price_ticks")
 
     preserved = modify_trigger_to_proto(
-        trigger_id="2",
+        trigger_id="trg_2",
         symbol_id=7,
         trigger_price="101",
     )
@@ -198,10 +198,10 @@ def test_trigger_slippage_bps_cap() -> None:
         )
     # Modify takes the contract's bound, any int32 from 0; the server refuses
     # 10000 for a trailing stop, and decides above it by type.
-    modified = modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=10000)
+    modified = modify_trigger_to_proto(trigger_id="trg_2", symbol_id=7, max_slippage_bps=10000)
     assert modified.max_slippage_bps == 10000
-    modified = modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=10001)
+    modified = modify_trigger_to_proto(trigger_id="trg_2", symbol_id=7, max_slippage_bps=10001)
     assert modified.max_slippage_bps == 10001
     with pytest.raises(PolyesterValidationError, match="0 and 2147483647"):
-        modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=-1)
-    modify_trigger_to_proto(trigger_id="2", symbol_id=7, max_slippage_bps=0)
+        modify_trigger_to_proto(trigger_id="trg_2", symbol_id=7, max_slippage_bps=-1)
+    modify_trigger_to_proto(trigger_id="trg_2", symbol_id=7, max_slippage_bps=0)

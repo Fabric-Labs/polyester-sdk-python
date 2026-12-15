@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from polyester.codecs.ledger_amounts import LEDGER_SCALE
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.transfer.v1 import internal_transfer_pb2
 from polyester.models import (
@@ -40,7 +41,7 @@ def internal_transfer_from_proto(
         )
     return InternalTransferResult(
         request_id=msg.request_id,
-        transfer_id=msg.transfer_id,
+        transfer_id=id_text(msg, "transfer_id"),
         asset_id=int(msg.asset_id),
         asset_code=msg.asset_code,
         quantity=AssetAmount.from_scaled(
@@ -113,7 +114,7 @@ def _batch_leg_from_proto(
     return InternalTransferBatchLegResult(
         leg_index=int(msg.leg_index),
         status=status,
-        transfer_id=msg.transfer_id,
+        transfer_id=id_text(msg, "transfer_id"),
         flow_id=msg.flow_id,
         credited_at_ts_ns=int(msg.credited_at_ts_ns) or None,
         asset_id=asset_id,
@@ -126,8 +127,8 @@ def _batch_leg_from_proto(
         ),
         destination=(
             ResolvedDestination(
-                root_account_public_id=msg.destination.root_account_public_id,
-                subaccount_public_id=msg.destination.subaccount_public_id,
+                root_account_public_id=id_text(msg.destination, "root_account_public_id"),
+                subaccount_public_id=id_text(msg.destination, "subaccount_public_id"),
                 smart_account_address=msg.destination.smart_account_address,
             )
             if msg.HasField("destination")

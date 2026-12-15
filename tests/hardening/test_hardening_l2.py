@@ -1131,7 +1131,7 @@ async def test_l2_batch_cancel_rejects_inconsistent_counts_via_public_service() 
             hydrate_catalogs=False,
         )
         with pytest.raises(PolyesterResponseContractError, match="counts do not match"):
-            await client.orders.batch_cancel(items=[{"key": OrderId("9")}])
+            await client.orders.batch_cancel(items=[{"key": OrderId("ord_9")}])
         await client.aclose()
     finally:
         await http.aclose()
@@ -1185,7 +1185,7 @@ async def test_l2_batch_replace_rejects_inconsistent_counts_via_public_service()
         await client.wait_for_catalogs()
         with pytest.raises(PolyesterResponseContractError, match="counts do not match"):
             await client.orders.batch_replace(
-                items=[{"key": OrderId("9"), "new_price": "1"}],
+                items=[{"key": OrderId("ord_9"), "new_price": "1"}],
                 symbol="BTC-USDT",
             )
         await client.aclose()

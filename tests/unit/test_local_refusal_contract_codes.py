@@ -19,7 +19,7 @@ import pytest
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from polyester import AsyncPolyester, Price, Quantity
+from polyester import AsyncPolyester, Price, Quantity, format_public_id
 from polyester.catalogs import CatalogManager
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import (
@@ -37,7 +37,6 @@ from polyester.codecs.orders import (
 )
 from polyester.codecs.pure_bridge import FractionalDigitsError, call
 from polyester.codecs.pure_bridge import pure as pure_rules
-from polyester.codecs.scalars import format_id
 from polyester.codecs.schema_text import schema_message
 from polyester.codecs.triggers import (
     batch_cancel_triggers_to_proto,
@@ -722,17 +721,17 @@ ROWS: dict[str, Row] = {
         [],
         False,
     ),
-    "triggers batch_cancel sub_account '11'": (
-        lambda: batch_cancel_triggers_to_proto(trigger_ids=[1], sub_account_id="11"),
+    "triggers batch_cancel sub_account 'acc_11'": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[1], sub_account_id="acc_11"),
         "ERROR_CODE_INVALID_ARGUMENT",
-        "sub_account_id must be a non-zero ID, not 0",
+        "sub_account_id must be a non-zero ID, not 0 (acc_1)",
         [],
         False,
     ),
-    "triggers batch_cancel sub_account '1'": (
-        lambda: batch_cancel_triggers_to_proto(trigger_ids=[1], sub_account_id="1"),
+    "triggers batch_cancel sub_account 'acc_1'": (
+        lambda: batch_cancel_triggers_to_proto(trigger_ids=[1], sub_account_id="acc_1"),
         "ERROR_CODE_INVALID_ARGUMENT",
-        "sub_account_id must be a non-zero ID, not 0",
+        "sub_account_id must be a non-zero ID, not 0 (acc_1)",
         [],
         False,
     ),
@@ -918,14 +917,14 @@ ROWS: dict[str, Row] = {
     "modify key OrderId(True)": (
         _modify(key=OrderId(True)),  # type: ignore[arg-type]
         None,
-        "order_id must be a base58 string or an integer ID",
+        "order_id must be a public ID, ord_ and base58, or an int",
         [],
         False,
     ),
     "modify key OrderId(1.5)": (
         _modify(key=OrderId(1.5)),  # type: ignore[arg-type]
         None,
-        "order_id must be a base58 string or an integer ID",
+        "order_id must be a public ID, ord_ and base58, or an int",
         [],
         False,
     ),
@@ -1373,6 +1372,8 @@ TRAILING_MAX = "attached_risk.trailing_stop.limit_price must be positive"
 RID_CHARS = "request_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -"
 RID_LENGTH = "request_id must be 1 to 64 characters"
 NON_ZERO_TRIGGER = "trigger_id must be a non-zero ID, not 0"
+# The same refusal of trg_1, the public ID of 0.
+NON_ZERO_TRG = f"{NON_ZERO_TRIGGER} (trg_1)"
 SIX_TYPES = ["stop_loss", "take_profit", "trailing_stop", "twap", "ladder", "pov"]
 
 
@@ -1792,11 +1793,11 @@ VALIDATION_ROWS: dict[str, Row] = {
         [("trigger_id", "fixed64.gt")],
         False,
     ),
-    "trigger modify trigger_id '1'": (
-        # "1" is the public form of 0.
-        lambda: modify_trigger_to_proto(trigger_id="1", trigger_price="5"),
+    "trigger modify trigger_id 'trg_1'": (
+        # "trg_1" is the public form of 0.
+        lambda: modify_trigger_to_proto(trigger_id="trg_1", trigger_price="5"),
         VALIDATION_ERROR,
-        NON_ZERO_TRIGGER,
+        NON_ZERO_TRG,
         [("trigger_id", "fixed64.gt")],
         False,
     ),
@@ -2745,15 +2746,16 @@ def test_a_rule_codes_only_a_refusal_marked_out_of_bounds() -> None:
 def test_a_zero_batch_cancel_sub_account_is_refused_by_one_helper() -> None:
     """One builder makes the coded refusal; the SDK does not read its message."""
     helper = pure._sdk["_batch_cancel_subaccount_id"]
-    for value in (0, "1", "11"):
+    for value, shown in ((0, "0"), ("acc_1", "0 (acc_1)"), ("acc_11", "0 (acc_1)")):
         with pytest.raises(ValueError) as caught:
             helper(value)
-        assert str(caught.value) == "sub_account_id must be a non-zero ID, not 0"
+        assert str(caught.value) == f"sub_account_id must be a non-zero ID, not {shown}"
         assert getattr(caught.value, "code", None) == "ERROR_CODE_INVALID_ARGUMENT"
-    assert helper("2") == 1
-    with pytest.raises(ValueError) as caught:
-        helper("0OO")
-    assert getattr(caught.value, "code", None) is None
+    assert helper("acc_2") == 1
+    for value in ("acc_0OO", "1", "2"):
+        with pytest.raises(ValueError) as caught:
+            helper(value)
+        assert getattr(caught.value, "code", None) is None
 
 
 def test_the_single_file_builders_code_an_unknown_symbol_only_with_a_market() -> None:
@@ -2853,33 +2855,33 @@ async def test_the_client_leaves_an_unknown_symbol_uncoded_without_catalogs(
         ),
         (
             lambda c: c.triggers.batch_cancel(trigger_ids=[1], account={"subaccountId": "1"}),
-            "ERROR_CODE_INVALID_ARGUMENT",
-            "sub_account_id must be a non-zero ID, not 0",
+            None,
+            "sub_account_id must be a public ID, acc_ and base58, not '1'",
         ),
         (
-            lambda c: c.triggers.batch_cancel(trigger_ids=["2"], account="1"),
-            "ERROR_CODE_INVALID_ARGUMENT",
-            "sub_account_id must be a non-zero ID, not 0",
+            lambda c: c.triggers.batch_cancel(trigger_ids=["trg_2"], account="1"),
+            None,
+            "sub_account_id must be a public ID, acc_ and base58, not '1'",
         ),
         (
-            lambda c: c.triggers.batch_cancel(trigger_ids=["2"], account="11"),
-            "ERROR_CODE_INVALID_ARGUMENT",
-            "sub_account_id must be a non-zero ID, not 0",
+            lambda c: c.triggers.batch_cancel(trigger_ids=["trg_2"], account="11"),
+            None,
+            "sub_account_id must be a public ID, acc_ and base58, not '11'",
         ),
         (
             lambda c: c.triggers.batch_cancel(trigger_ids=[1], sub_account_id="acc_1"),
             "ERROR_CODE_INVALID_ARGUMENT",
-            "sub_account_id must be a non-zero ID, not 0",
+            "sub_account_id must be a non-zero ID, not 0 (acc_1)",
         ),
         (
-            lambda c: c.triggers.batch_cancel(trigger_ids=["2"], account="acc_11"),
+            lambda c: c.triggers.batch_cancel(trigger_ids=["trg_2"], account="acc_11"),
             "ERROR_CODE_INVALID_ARGUMENT",
-            "sub_account_id must be a non-zero ID, not 0",
+            "sub_account_id must be a non-zero ID, not 0 (acc_1)",
         ),
         (
             lambda c: c.triggers.batch_cancel(trigger_ids=[1], account={"subaccountId": "acc_1"}),
             "ERROR_CODE_INVALID_ARGUMENT",
-            "sub_account_id must be a non-zero ID, not 0",
+            "sub_account_id must be a non-zero ID, not 0 (acc_1)",
         ),
         (
             lambda c: c.triggers.batch_cancel(trigger_ids=[1], sub_account_id=0, account="main"),
@@ -3022,9 +3024,9 @@ _DUPLICATE_TARGETS = [
             [("trigger_id", "fixed64.gt")],
         ),
         (
-            lambda c: c.triggers.pause(trigger_id="1"),
+            lambda c: c.triggers.pause(trigger_id="trg_1"),
             VALIDATION_ERROR,
-            NON_ZERO_TRIGGER,
+            NON_ZERO_TRG,
             [("trigger_id", "fixed64.gt")],
         ),
         (
@@ -3219,7 +3221,7 @@ _DUPLICATE_TARGETS = [
         "orders.batch_cancel item without a key",
         "orders.cancel_all request_id character",
         "triggers.cancel trigger_id 0",
-        "triggers.pause trigger_id '1'",
+        "triggers.pause trigger_id 'trg_1'",
         "triggers.resume trigger_id 0",
         "triggers.modify trigger_id 0",
         "triggers.batch_cancel repeated ID",
@@ -3324,8 +3326,8 @@ async def test_the_client_refuses_a_validation_mistake_before_sending(
             [("", "cancel_order.key_required")],
         ),
         (
-            lambda: pure.triggers.cancel(trigger_id="1"),
-            NON_ZERO_TRIGGER,
+            lambda: pure.triggers.cancel(trigger_id="trg_1"),
+            NON_ZERO_TRG,
             [("trigger_id", "fixed64.gt")],
         ),
         (
@@ -3342,7 +3344,7 @@ async def test_the_client_refuses_a_validation_mistake_before_sending(
         "orders.modify new_qty 0",
         "orders.modify without a key",
         "orders.cancel without a key",
-        "triggers.cancel trigger_id '1'",
+        "triggers.cancel trigger_id 'trg_1'",
         "triggers.modify trigger_id 0",
     ],
 )
@@ -3414,7 +3416,7 @@ async def test_a_request_with_no_held_refusal_still_waits_for_the_catalogs() -> 
         await orders.modify(key=ClientOrderId("cid-1"), symbol="BTC-USDT", new_price="1")
 
 
-_SUB = format_id(44)
+_SUB = format_public_id("account", 44)
 _STOP = {
     "symbol": "BTC-USDT",
     "trigger_type": "stop_loss",

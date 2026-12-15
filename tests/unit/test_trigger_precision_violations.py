@@ -38,7 +38,7 @@ def _oco(qty: str = "0.01", **legs: Any) -> Any:
 
 
 def _modify(**patch: Any) -> Any:
-    return lambda: pure.triggers.modify(MARKET, trigger_id="2", **patch)
+    return lambda: pure.triggers.modify(MARKET, trigger_id="trg_2", **patch)
 
 
 CASES: dict[str, tuple[Callable[[], Any], tuple[str, str], str]] = {
@@ -153,7 +153,9 @@ def test_a_value_finer_than_the_market_names_its_field(
             "trigger.qty_scaled",
         ),
         (
-            lambda: modify_trigger_to_proto(trigger_id="2", symbol="BTC-USDT", trigger_price=PRICE),
+            lambda: modify_trigger_to_proto(
+                trigger_id="trg_2", symbol="BTC-USDT", trigger_price=PRICE
+            ),
             TICK,
             "trigger_price_ticks",
         ),

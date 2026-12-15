@@ -1,5 +1,5 @@
+from polyester import format_public_id
 from polyester.codecs.decode.transfers import ledger_transfer_from_proto, transfer_side_from_proto
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2
 
@@ -26,7 +26,7 @@ def test_transfer_row_maps_external_side_chain_id() -> None:
     transfer = ledger_transfer_from_proto(msg)
     assert transfer.source is not None
     assert transfer.source.kind == "funding_account"
-    assert transfer.source.account_id == format_uint64_id(11)
+    assert transfer.source.account_id == format_public_id("account", 11)
     assert transfer.source.chain_id is None
     assert transfer.destination is not None
     assert transfer.destination.kind == "external_address"

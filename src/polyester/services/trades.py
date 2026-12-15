@@ -9,8 +9,9 @@ from polyester.codecs.orders import (
     catalog_order_scales,
     parse_optional_subaccount_id,
 )
+from polyester.codecs.public_id import id_value
 from polyester.codecs.realtime_decode import decode_user_trade_batch_bytes
-from polyester.codecs.scalars import UINT32_MAX, UINT64_MAX, ascii_int, id_to_int
+from polyester.codecs.scalars import UINT32_MAX, UINT64_MAX, ascii_int
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1.orders_read_connect import OrdersReadServiceClient
 from polyester.gen.orders.v1.orders_read_pb2 import GetUserTradesRequest
@@ -121,9 +122,9 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
         if end is not None:
             request.end_ts_ns = end
         if order_id is not None:
-            request.order_id = id_to_int(order_id, "order_id")
+            request.order_id = id_value(request, "order_id", order_id)
         if lineage_id is not None:
-            request.lineage_id = id_to_int(lineage_id, "lineage_id")
+            request.lineage_id = id_value(request, "lineage_id", lineage_id)
         if through_generation is not None:
             request.through_generation = through_generation
         if include_transfers:
@@ -188,7 +189,7 @@ class AsyncTradesService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[UserTrade]]:
         return await subscribe_account_proto_batch(
             self._realtime,
-            channel_template="private:spot:trades:acc_{account_id}:proto",
+            channel_template="private:spot:trades:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode_batch=functools.partial(

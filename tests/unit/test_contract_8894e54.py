@@ -15,9 +15,8 @@ import msgspec
 import pytest
 from google.protobuf import json_format
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.codecs.decode.orders import get_order_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.errors import (
     PolyesterAuthError,
     PolyesterValidationError,
@@ -108,7 +107,7 @@ def _refused_replacement_answer(req: ParsedRequest) -> HttpScript:
 
 @pytest.mark.parametrize("wire_format", ["binary", "json"])
 async def test_get_order_decodes_a_refused_batch_replacement_without_terms(wire_format) -> None:
-    order_id = format_id(_SUCCESSOR_ID)
+    order_id = format_public_id("order", _SUCCESSOR_ID)
     async with _client(_refused_replacement_answer, wire_format=wire_format) as (client, _):
         result = await client.orders.get(key=OrderId(order_id))
     order = result.order
@@ -118,7 +117,10 @@ async def test_get_order_decodes_a_refused_batch_replacement_without_terms(wire_
         "rejected",
         "modify_apply_expired",
     )
-    assert (order.version, order.batch_request_id) == (1, format_id(_BATCH_ID))
+    assert (order.version, order.batch_request_id) == (
+        1,
+        format_public_id("batch_request", _BATCH_ID),
+    )
     assert (order.created_ts_ns, order.terminal_ts_ns) == ("1763600000123456789", "")
     assert order.lineage is not None
     assert (order.lineage.id, order.lineage.generation) == (order_id, 1)
@@ -164,7 +166,7 @@ async def test_get_order_by_client_order_id_decodes_a_refused_batch_replacement(
         None,
         1,
     )
-    assert order.batch_request_id == format_id(_BATCH_ID)
+    assert order.batch_request_id == format_public_id("batch_request", _BATCH_ID)
 
 
 def test_a_refused_batch_replacement_looks_up_no_pair() -> None:

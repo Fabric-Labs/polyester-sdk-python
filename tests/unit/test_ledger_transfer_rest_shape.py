@@ -14,8 +14,8 @@ from __future__ import annotations
 import msgspec
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.decode.transfers import ledger_transfer_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.codecs.wire_decode import decode_ledger_transfer, decode_transfers_list
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.ledger.v1 import catalog_pb2
@@ -74,7 +74,10 @@ REST_ROW = {
     "flowId": "flow-7",
     "isDebit": False,
     "source": {"kind": "EXTERNAL_ADDRESS", "address": "0xabc", "chainId": 1},
-    "destination": {"kind": "FUNDING_ACCOUNT", "accountId": "acc_" + format_id(ACCOUNT_ID)},
+    "destination": {
+        "kind": "FUNDING_ACCOUNT",
+        "accountId": format_public_id("account", ACCOUNT_ID),
+    },
 }
 
 # (REST row, the binary row it is): the converter's spellings the base row

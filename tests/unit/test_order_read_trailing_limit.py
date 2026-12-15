@@ -13,10 +13,10 @@ from typing import Any
 import pytest
 from google.protobuf import json_format
 
+from polyester import format_public_id
 from polyester.codecs.decode.orders import get_order_from_proto, orders_list_from_proto
 from polyester.codecs.decode.private_orders import private_orders_from_proto
 from polyester.codecs.orders import modify_order_to_proto
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.gen.orders.v1 import orders_read_pb2
 from polyester.models import OrderId
 from polyester.models.trading import Order, TrailingStop
@@ -92,7 +92,7 @@ def _expected_unchanged(order_id: int) -> dict[str, Any]:
         "trigger_price_source": "last",
         "order_type": "",
         "status": "created",
-        "trigger_id": format_uint64_id(order_id + 100),
+        "trigger_id": format_public_id("trigger", order_id + 100),
     }
 
 

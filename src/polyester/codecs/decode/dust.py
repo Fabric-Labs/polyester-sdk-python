@@ -6,6 +6,7 @@ from polyester.codecs.decode.balances import ledger_amount
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.internal_transfers import transfer_error_label
 from polyester.codecs.proto_helpers import optional_timestamp
+from polyester.codecs.public_id import id_text
 from polyester.codecs.scalars import format_scaled
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.polyester.type.v1 import u128_pb2
@@ -128,7 +129,7 @@ def dust_conversion_from_proto(msg: dust_pb2.DustConversion, operation: str) -> 
     require_id(operation, "conversion_id", msg.conversion_id)
     target = int(msg.target_asset_id)
     return DustConversion(
-        conversion_id=msg.conversion_id,
+        conversion_id=id_text(msg, "conversion_id"),
         quote_id=msg.quote_id,
         state=_label(dust_pb2.DustConversionState, int(msg.state), "DUST_CONVERSION_STATE_"),
         refusal_code=transfer_error_label(int(msg.refusal_code)),

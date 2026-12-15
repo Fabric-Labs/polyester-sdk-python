@@ -206,14 +206,14 @@ PATCH_EMPTY_SEEN: Seen = (
 
 def test_the_codec_refuses_a_modify_with_no_field_to_change() -> None:
     with pytest.raises(PolyesterValidationError) as refused:
-        modify_trigger_to_proto(trigger_id="2", symbol_id=1)
+        modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1)
     assert type(refused.value) is PolyesterValidationError
     assert _seen(refused.value) == PATCH_EMPTY_SEEN
 
 
 def test_pure_refuses_a_modify_with_no_field_to_change() -> None:
     with pytest.raises(ValueError) as refused:
-        pure.triggers.modify(MARKET, trigger_id="2")
+        pure.triggers.modify(MARKET, trigger_id="trg_2")
     assert _pure_seen(refused.value) == PATCH_EMPTY_SEEN
 
 
@@ -242,7 +242,7 @@ async def test_the_async_client_refuses_them_and_sends_nothing() -> None:
                     await client.triggers.create(symbol="BTC-USDT", **_options(side, options))
                 assert _seen(refused.value) == seen
             with pytest.raises(PolyesterValidationError) as refused:
-                await client.triggers.modify(trigger_id="2", symbol="BTC-USDT")
+                await client.triggers.modify(trigger_id="trg_2", symbol="BTC-USDT")
             assert _seen(refused.value) == PATCH_EMPTY_SEEN
     assert capture.calls == 0
 
@@ -260,6 +260,6 @@ def test_the_sync_client_refuses_them_and_sends_nothing() -> None:
                 client.triggers.create(symbol="BTC-USDT", **_options(side, options))
             assert _seen(refused.value) == seen
         with pytest.raises(PolyesterValidationError) as refused:
-            client.triggers.modify(trigger_id="2", symbol="BTC-USDT")
+            client.triggers.modify(trigger_id="trg_2", symbol="BTC-USDT")
         assert _seen(refused.value) == PATCH_EMPTY_SEEN
     assert capture.calls == 0

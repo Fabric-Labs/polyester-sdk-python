@@ -19,12 +19,12 @@ from polyester import (
     AsyncPolyester,
     PolyesterApiError,
     PolyesterError,
+    format_public_id,
     is_request_deadline_exceeded,
     is_request_timestamp_ahead,
     is_retryable_error,
     mutation_outcome_unknown,
 )
-from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.models import DeadlineHorizon
 from polyester.models.order_key import OrderId
@@ -141,10 +141,11 @@ WRITES: dict[str, Callable[[AsyncPolyester], Any]] = {
     "orders.create": lambda c: c.orders.create(**_order()),
     "orders.batch_create": lambda c: c.orders.batch_create(items=[_order()]),
     "orders.modify": lambda c: c.orders.modify(
-        key=OrderId(format_id(9)), symbol="BTC-USDT", new_price="100"
+        key=OrderId(format_public_id("order", 9)), symbol="BTC-USDT", new_price="100"
     ),
     "orders.batch_replace": lambda c: c.orders.batch_replace(
-        items=[{"key": OrderId(format_id(9)), "new_price": "100"}], symbol="BTC-USDT"
+        items=[{"key": OrderId(format_public_id("order", 9)), "new_price": "100"}],
+        symbol="BTC-USDT",
     ),
     "triggers.create": lambda c: c.triggers.create(
         symbol="BTC-USDT", trigger_type="stop_loss", side="sell", qty="0.01", trigger_price="90"

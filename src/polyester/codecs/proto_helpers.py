@@ -11,7 +11,6 @@ from polyester import _unpublished
 from polyester.codecs.scalars import (
     aware_datetime,
     datetime_to_timestamp_dict,
-    format_id,
     timestamp_parts_to_datetime,
 )
 from polyester.gen.orders.v1 import orders_pb2
@@ -44,19 +43,6 @@ _ENUM_PREFIXES = (
     "TRANSFER_COUNTERPARTY_",
     "SUBACCOUNT_STATUS_",
 )
-
-
-def format_uint64_id(value: int) -> str:
-    if value == 0:
-        return "0"
-    return format_id(value)
-
-
-def format_optional_uint64_id(value: int) -> str:
-    """Public ID of ``value``, or "" for 0, the contract's "none"."""
-    if value == 0:
-        return ""
-    return format_id(value)
 
 
 def u128_to_str(hi: int, lo: int) -> str:

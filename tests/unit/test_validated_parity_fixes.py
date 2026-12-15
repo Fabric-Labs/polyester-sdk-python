@@ -148,7 +148,7 @@ async def test_internal_transfer_rescales_declared_input_scale(monkeypatch) -> N
         asset_id=7,
         quantity=AssetAmount.from_scaled(125, scale=2),
         quantity_scale=2,
-        destination_account_id="2",
+        destination_account_id="acc_2",
         idempotency_key="xfer",
     )
     assert _u128(captured["request"].amount_e18) == 1_250_000_000_000_000_000

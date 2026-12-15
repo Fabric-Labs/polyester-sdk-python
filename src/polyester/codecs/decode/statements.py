@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.proto_helpers import (
-    format_optional_uint64_id,
-    format_uint64_id,
     optional_timestamp,
     optional_timestamp_ceil,
 )
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.ledger.read.v1 import statement_export_pb2 as export_pb2
 from polyester.models.secret import Secret
@@ -31,12 +30,8 @@ def _label(enum, value: int, prefix: str) -> str:
 def statement_export_from_proto(msg: export_pb2.StatementExport, operation: str) -> StatementExport:
     require_id(operation, "export_id", msg.export_id)
     return StatementExport(
-        export_id=format_uint64_id(int(msg.export_id)),
-        subaccount_id=(
-            format_optional_uint64_id(int(msg.subaccount_id))
-            if msg.HasField("subaccount_id")
-            else ""
-        ),
+        export_id=id_text(msg, "export_id"),
+        subaccount_id=(id_text(msg, "subaccount_id")),
         start_time=optional_timestamp(msg, "start_time"),
         end_time=optional_timestamp(msg, "end_time"),
         asset_id=int(msg.asset_id),

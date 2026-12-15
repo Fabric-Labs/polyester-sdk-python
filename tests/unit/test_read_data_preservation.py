@@ -4,10 +4,9 @@ from decimal import Decimal
 import pytest
 from google.protobuf.json_format import MessageToDict, ParseDict
 
-from polyester import AsyncPolyester, Quantity
+from polyester import AsyncPolyester, Quantity, format_public_id
 from polyester.codecs.decode.balances import equity_history_from_proto
 from polyester.codecs.decode.transfers import transfers_list_from_proto
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.codecs.wire_decode import decode_equity_history, decode_transfers_list
 from polyester.gen.ledger.read.v1 import ledger_read_pb2 as ledger
 from polyester.gen.orders.v1 import orders_pb2 as orders
@@ -232,7 +231,7 @@ async def test_public_helpers_follow_opaque_token_with_unchanged_filters(operati
             "limit": 1,
             "reversed": True,
             "since": 100,
-            "sub_account_id": format_uint64_id(42),
+            "sub_account_id": format_public_id("account", 42),
         }
     elif operation == "overview":
         call = client.market_overview.list

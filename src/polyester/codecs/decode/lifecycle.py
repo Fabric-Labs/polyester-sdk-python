@@ -6,6 +6,7 @@ from typing import Any
 from polyester.codecs.decode.balances import ledger_amount
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.proto_helpers import has_field, proto_enum_name
+from polyester.codecs.public_id import id_text
 from polyester.codecs.scalars import unix_ms_to_datetime
 from polyester.errors import PolyesterResponseContractError, PolyesterTransportError
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2, types_pb2
@@ -323,7 +324,7 @@ def _flow_step_activity_from_proto(
         required_approvals=int(msg.required_approvals),
         required_rejections=int(msg.required_rejections),
         amount=_optional_ledger_amount(msg, unified_asset_id),
-        ledger_transfer_id=str(msg.ledger_transfer_id or ""),
+        ledger_transfer_id=id_text(msg, "ledger_transfer_id"),
     )
 
 

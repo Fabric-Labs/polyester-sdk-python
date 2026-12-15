@@ -16,8 +16,7 @@ import pytest
 import pytest_asyncio
 from google.protobuf.message import Message
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.errors import (
     PolyesterApiError,
     PolyesterResponseContractError,
@@ -42,6 +41,7 @@ from tests.hardening_support import (
     connect_proto_response,
     make_test_credentials,
 )
+from tests.ids import base58
 
 SERVICE = "/triggers.v1.TriggersService/"
 SUB = 77
@@ -155,7 +155,7 @@ async def test_create_oco_sends_the_intent_and_reads_the_legs(oco_client) -> Non
         client,
         client_list_id="my-oco-1",
         self_trade_prevention_mode="expire_both",
-        sub_account_id=format_id(SUB),
+        sub_account_id=format_public_id("account", SUB),
         stop_loss={
             "trigger_price": "90000",
             "order_type": "market",
@@ -163,10 +163,10 @@ async def test_create_oco_sends_the_intent_and_reads_the_legs(oco_client) -> Non
         },
     )
     assert result == CreateOcoResult(
-        order_list_id=format_id(LIST_ID),
+        order_list_id=format_public_id("order_list", LIST_ID),
         client_list_id="my-oco-1",
-        take_profit_trigger_id=format_id(TP_ID),
-        stop_loss_trigger_id=format_id(SL_ID),
+        take_profit_trigger_id=format_public_id("trigger", TP_ID),
+        stop_loss_trigger_id=format_public_id("trigger", SL_ID),
         accepted_ts_ns=1,
     )
     [request] = server.requests("CreateOco")
@@ -301,9 +301,12 @@ async def test_cancel_oco_sends_the_id_and_reads_the_status(oco_client) -> None:
         triggers.CancelOcoResponse(order_list_id=LIST_ID, status=triggers.STATUS_CANCELED, ts_ns=1)
     )
     result = await client.triggers.cancel_oco(
-        order_list_id=format_id(LIST_ID), sub_account_id=format_id(SUB)
+        order_list_id=format_public_id("order_list", LIST_ID),
+        sub_account_id=format_public_id("account", SUB),
     )
-    assert result == CancelOcoResult(order_list_id=format_id(LIST_ID), status="canceled", ts_ns=1)
+    assert result == CancelOcoResult(
+        order_list_id=format_public_id("order_list", LIST_ID), status="canceled", ts_ns=1
+    )
     [request] = server.requests("CancelOco")
     assert request.order_list_id == LIST_ID
     assert request.subaccount_id == SUB
@@ -367,9 +370,9 @@ async def test_batch_cancel_sends_the_ids_in_order_and_reads_each_result(oco_cli
     client, server = oco_client
     server.answers["BatchCancelTriggers"] = _batch_answer
     result = await client.triggers.batch_cancel(
-        trigger_ids=[format_id(TP_ID), SL_ID],
+        trigger_ids=[format_public_id("trigger", TP_ID), SL_ID],
         request_id="tpsl-cancel-all-7f3a",
-        sub_account_id=format_id(SUB),
+        sub_account_id=format_public_id("account", SUB),
     )
     [request] = server.requests("BatchCancelTriggers")
     assert list(request.trigger_ids) == [TP_ID, SL_ID]
@@ -379,9 +382,11 @@ async def test_batch_cancel_sends_the_ids_in_order_and_reads_each_result(oco_cli
     assert result.accepted_count == 1
     assert result.rejected_count == 1
     accepted, rejected = result.results
-    assert accepted == BatchCancelTriggerResultItem(status="accepted", trigger_id=format_id(TP_ID))
+    assert accepted == BatchCancelTriggerResultItem(
+        status="accepted", trigger_id=format_public_id("trigger", TP_ID)
+    )
     assert rejected.status == "rejected"
-    assert rejected.trigger_id == format_id(SL_ID)
+    assert rejected.trigger_id == format_public_id("trigger", SL_ID)
     assert rejected.code == "ERROR_CODE_RATE_LIMIT_EXCEEDED"
     assert rejected.rate_limit is not None
     assert rejected.rate_limit.retry_after_ms == 250
@@ -415,11 +420,17 @@ async def test_batch_cancel_takes_fifty_ids(oco_client) -> None:
     [
         ([], None, "at least one trigger ID"),
         (list(range(1, 52)), None, "at most 50 trigger IDs; received 51"),
-        ([TP_ID, format_id(TP_ID)], None, r"trigger_ids\[1\] repeats"),
+        ([TP_ID, format_public_id("trigger", TP_ID)], None, r"trigger_ids\[1\] repeats"),
         ([TP_ID, 0], None, r"trigger_ids\[1\] must be a non-zero"),
-        (["1"], None, r"trigger_ids\[0\] must be a non-zero"),
-        (["not base58!"], None, r"trigger_ids\[0\] must be a base58 public ID"),
-        ([str(SL_ID)], None, r"trigger_ids\[0\] must be a base58 public ID"),
+        (["trg_1"], None, r"trigger_ids\[0\] must be a non-zero"),
+        (["not base58!"], None, r"trigger_ids\[0\] must be a public ID"),
+        ([str(SL_ID)], None, r"trigger_ids\[0\] must be a public ID, trg_ and base58, not "),
+        ([base58(SL_ID)], None, r"trigger_ids\[0\] must be a public ID, trg_ and base58, not "),
+        (
+            [format_public_id("order", SL_ID)],
+            None,
+            r"trigger_ids\[0\] must be a public ID, trg_ and base58, not 'ord_",
+        ),
         (str(TP_ID), None, "trigger_ids must be a list"),
         ([TP_ID], "bad id", "request_id contains invalid characters"),
         ([TP_ID], "x" * 65, "request_id must be 1 to 64 characters"),
@@ -466,7 +477,7 @@ async def test_batch_cancel_refuses_an_inconsistent_answer(oco_client, response)
 async def test_list_filters_by_oco(oco_client) -> None:
     client, server = oco_client
     server.answers["ListTriggers"] = _ok(triggers.ListTriggersResponse())
-    await client.triggers.list(order_list_id=format_id(LIST_ID))
+    await client.triggers.list(order_list_id=format_public_id("order_list", LIST_ID))
     await client.triggers.list(client_list_id="my-oco-1")
     await client.triggers.list()
     by_id, by_client_id, unfiltered = server.requests("ListTriggers")
@@ -482,7 +493,8 @@ async def test_list_filters_by_oco(oco_client) -> None:
     ("kwargs", "message"),
     [
         ({"order_list_id": 0}, "order_list_id must be a non-zero"),
-        ({"order_list_id": "1"}, "order_list_id must be a non-zero"),
+        ({"order_list_id": "ol_1"}, "order_list_id must be a non-zero"),
+        ({"order_list_id": "2"}, "order_list_id must be a public ID, ol_ and base58, not '2'"),
         ({"client_list_id": ""}, "client_list_id must be 1 to 36 characters"),
         ({"client_list_id": "x" * 37}, "client_list_id must be 1 to 36 characters"),
         *(

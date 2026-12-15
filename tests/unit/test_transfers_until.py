@@ -101,9 +101,9 @@ async def test_an_until_before_since_breaks_the_requests_range_rule(since: int, 
         {"limit": 5000},  # a field rule: after the request's own rule
         {"transfer_code": -1},  # defined_only on a sendable int32
         {"sub_account_id": 0},  # the handler's: after request validation
-        {"sub_account_id": "1"},
-        {"sub_account_id": "11"},
-        {"account": "1"},
+        {"sub_account_id": "acc_1"},
+        {"sub_account_id": "acc_11"},
+        {"account": "acc_1"},
         {"account": {"subaccountId": 0}},
     ],
 )
@@ -129,7 +129,7 @@ async def test_the_range_rule_comes_before_the_other_refusals(other: dict[str, A
         ({"transfer_code": "1000"}, "transfer_code must be a ledger.v1.TransferCode value"),
         ({"limit": "50"}, "limit must be an integer"),
         ({"limit": None}, "limit must be an integer"),
-        ({"sub_account_id": "0OIl"}, "sub_account_id must be a base58 public ID"),
+        ({"sub_account_id": "0OIl"}, "sub_account_id must be a public ID"),
         ({"sub_account_id": -1}, "sub_account_id must be a uint64"),
         ({"sub_account_id": 0, "account": "main"}, "Pass account or sub_account_id, not both"),
     ],
@@ -148,7 +148,7 @@ async def test_what_the_request_cannot_carry_comes_before_the_range_rule(
         # limit (field 2) before transfer_code (field 6), both before the handler.
         ({"limit": 5000}, {"transfer_code": -1}, "limit 5000 is outside"),
         ({"limit": 5000}, {"sub_account_id": 0}, "limit 5000 is outside"),
-        ({"transfer_code": -1}, {"sub_account_id": "1"}, "transfer_code must be"),
+        ({"transfer_code": -1}, {"sub_account_id": "acc_1"}, "transfer_code must be"),
     ],
 )
 async def test_field_rules_come_in_order_before_the_handlers_sub_account(

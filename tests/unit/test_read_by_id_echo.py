@@ -12,8 +12,7 @@ from typing import Any
 import pytest
 from google.protobuf.message import Message
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.auth.v1 import api_keys_pb2, subaccounts_pb2
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
@@ -80,13 +79,15 @@ _CASES: list[tuple[str, Message, Message, Read]] = [
         "GetBatchReplaceStatus",
         orders_read_pb2.GetBatchReplaceStatusResponse(batch_request_id=8, admission_status=1),
         orders_read_pb2.GetBatchReplaceStatusResponse(batch_request_id=7, admission_status=1),
-        lambda c: c.orders.get_batch_replace_status(batch_request_id=format_id(7)),
+        lambda c: c.orders.get_batch_replace_status(
+            batch_request_id=format_public_id("batch_request", 7)
+        ),
     ),
     (
         "GetOrder by order ID",
         orders_read_pb2.GetOrderResponse(order={"order_id": 43, "client_order_id": "cid-1"}),
         orders_read_pb2.GetOrderResponse(order={"order_id": 42, "client_order_id": "cid-1"}),
-        lambda c: c.orders.get(key=OrderId(format_id(42))),
+        lambda c: c.orders.get(key=OrderId(format_public_id("order", 42))),
     ),
     (
         "GetOrder by client order ID",
@@ -98,13 +99,13 @@ _CASES: list[tuple[str, Message, Message, Read]] = [
         "GetTrigger",
         triggers_pb2.GetTriggerResponse(trigger={"trigger_id": 6}),
         triggers_pb2.GetTriggerResponse(trigger={"trigger_id": 5}),
-        lambda c: c.triggers.get(trigger_id=format_id(5)),
+        lambda c: c.triggers.get(trigger_id=format_public_id("trigger", 5)),
     ),
     (
         "GetDustConversion",
         dust_conversion_pb2.GetDustConversionResponse(conversion={"conversion_id": "124"}),
         dust_conversion_pb2.GetDustConversionResponse(conversion={"conversion_id": "123"}),
-        lambda c: c.dust_conversions.get(conversion_id="123"),
+        lambda c: c.dust_conversions.get(conversion_id=format_public_id("dust_conversion", 123)),
     ),
     (
         "GetFlowById",
@@ -122,7 +123,7 @@ _CASES: list[tuple[str, Message, Message, Read]] = [
         "GetSubaccount",
         subaccounts_pb2.GetSubaccountResponse(subaccount={"id": 10}),
         subaccounts_pb2.GetSubaccountResponse(subaccount={"id": 9}),
-        lambda c: c.sub_accounts.get(sub_account_id=format_id(9)),
+        lambda c: c.sub_accounts.get(sub_account_id=format_public_id("account", 9)),
     ),
     (
         "GetApiKey",
@@ -146,13 +147,13 @@ _CASES: list[tuple[str, Message, Message, Read]] = [
         "GetStatementExport",
         statement_export_pb2.GetStatementExportResponse(export=_export(78)),
         statement_export_pb2.GetStatementExportResponse(export=_export(77)),
-        lambda c: c.statements.get_export(export_id=format_id(77)),
+        lambda c: c.statements.get_export(export_id=format_public_id("statement_export", 77)),
     ),
     (
         "CancelStatementExport",
         statement_export_pb2.CancelStatementExportResponse(export=_export(78)),
         statement_export_pb2.CancelStatementExportResponse(export=_export(77)),
-        lambda c: c.statements.cancel_export(export_id=format_id(77)),
+        lambda c: c.statements.cancel_export(export_id=format_public_id("statement_export", 77)),
     ),
 ]
 

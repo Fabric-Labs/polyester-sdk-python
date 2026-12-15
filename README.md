@@ -88,7 +88,7 @@ sub-account's balances. When balances cannot be read right now the call raises
 retryable: retry, or omit `include_balances` for the rest of the view.
 
 <!-- readme-setup
-sub_id = "Bht3tfQZv8E"
+sub_id = "acc_Bht3tfQZv8E"
 -->
 ```python
 view = await client.sub_accounts.get(sub_account_id=sub_id, include_balances=True)
@@ -146,7 +146,7 @@ and statuses), an ID that changed a `{"fromId": ..., "toId": ...}` pair, and a
 list that changed an `{"added": [...], "removed": [...]}` or
 `{"addedIds": [...], "removedIds": [...]}` change; other fields are plain
 values, such as a sign-in `method` or a policy's `sourceTemplateId`. Keys are
-camelCase, enums their names, times RFC 3339, and IDs public IDs. A wallet
+camelCase, enums their names, times RFC 3339, and IDs public IDs (`acc_…`). A wallet
 sign-in is a `"session"` event, `"created"` or `"failed"`. Guard signer
 (`"guard_signer"`), withdraw and internal transfer whitelist
 (`"withdraw_whitelist"`, `"internal_transfer_whitelist"`), auto-withdraw rule
@@ -236,7 +236,7 @@ async def main() -> None:
         environment=POLYESTER_TESTNET_ENVIRONMENT,
         api_key_id="ak_...",           # from API key creation
         api_private_key="...",       # 64-char hex secret from API key creation
-        default_account_id="...",    # Profile → Account ID (see below)
+        default_account_id="acc_...",  # Profile → Account ID (see below)
     ) as client:
         overview = await client.market_overview.list(limit=5)
         for market in overview.markets:
@@ -322,11 +322,10 @@ argument you pass to `from_env()` takes precedence over its variable.
 `api_private_key` accepts the 64-character hex Ed25519 secret from key creation,
 or raw 32-byte key material.
 
-`default_account_id` is the **Account ID** string from your Profile page: its
-base58 public ID, bare or with the `acc_` prefix the API writes before it (as
-`GET /v1/auth/me` returns `accountId`); both name the same account. Do not use an
-internal numeric id. The SDK adds `acc_` itself where REST and private realtime
-channel names need it.
+`default_account_id` is the **Account ID** string from your Profile page, its
+public ID: `acc_` and base58, as `GET /v1/auth/me` returns `accountId` (see
+[Public IDs](#public-ids)). A bare base58 ID is refused. Do not use an internal
+numeric id.
 An account username is optional; Account-ID-based authentication and private
 channel scoping are valid without one.
 
@@ -422,7 +421,7 @@ client = AsyncPolyester(
     environment=POLYESTER_TESTNET_ENVIRONMENT,
     api_key_id="ak_...",
     api_private_key="...",
-    default_account_id="YOUR_ACCOUNT_ID",
+    default_account_id="acc_YOUR_ACCOUNT_ID",
 )
 ```
 
@@ -500,7 +499,7 @@ ID of the attached API policy as `ApiPolicy.id` (`""` when none is attached,
 and then the key has no permissions), `ip_whitelist` (`[]` for no IP
 restriction), `expires_at`, the exact UTC `datetime` after which the key cannot
 authenticate (`None` when it does not expire), and `public_key_ed25519` as hex.
-`subaccount_id` is the public ID of the sub-account the key is scoped to, and
+`subaccount_id` is the public ID (`acc_…`) of the sub-account the key is scoped to, and
 `""` for a key of the main account. `icon` and `color` are the user-chosen icon
 or emoji and color token, and `created_by_actor` is the read-only label of who
 created the key, all as sent and `""` when unset. `created_at`,
@@ -527,14 +526,50 @@ Calls that act on an account take `account=` and, on most calls, the legacy
 | `None` (unset) | the client's `default_sub_account_id`, or the main account when none is set |
 | `"active"` | the same as `None` |
 | `"main"` | always the main account, whatever `default_sub_account_id` is |
-| a sub-account ID, such as `"Bht3tfQZv8E"` | that sub-account |
-| `{"subaccountId": id}` or `{"sub_account_id": id}` | that sub-account (a base58 public ID string or the numeric ID) |
+| a sub-account ID, such as `"acc_Bht3tfQZv8E"` | that sub-account |
+| `{"subaccountId": id}` or `{"sub_account_id": id}` | that sub-account (an `acc_` public ID string or the numeric ID) |
 
 A `sub_account_id` names a sub-account; leave it out (`None`) for the account
 above. Only `None` means no ID: an empty or blank `account`, `sub_account_id`
-or `default_sub_account_id`, or any other string that is not a base58 public
-ID, raises `PolyesterValidationError` before sending, never reading as the main
-account. Pass `account` or `sub_account_id`, not both.
+or `default_sub_account_id`, or any other string that is not an `acc_` public
+ID (a bare base58 ID included), raises `PolyesterValidationError` before
+sending, never reading as the main account. Pass `account` or
+`sub_account_id`, not both.
+
+## Public IDs
+
+Every ID the SDK shows or takes as text is a public ID: its kind's prefix, `_`
+and the base58 of the number, as REST and the app show it. An order is
+`ord_RAi47sggXAD`, an account or sub-account `acc_GirjJWxGoSZ`, a trigger
+`trg_…`, an OCO `ol_…`, a statement export `exp_…`, a transfer `xfr_…`, a dust
+conversion `cnv_…`, and so on: an ID copied from REST, the app or another SDK
+works here as it is. Each field's kind and each kind's prefix come from the
+public contract (`polyester.api.IdKind`). IDs the server sends as finished
+text keep their own form: lifecycle flows (`flow_…`), API keys (`ak_…`), dust
+quotes, withdraw batches and daily claims, and client order and request IDs.
+
+A parameter takes the public ID of its kind, or the number as an `int`. A bare
+base58 ID, another kind's ID (`ord_…` as a `trigger_id`), a leading `1` after
+the prefix, zero (`ord_1`) and a value out of range raise
+`PolyesterValidationError` before sending, naming the parameter and the prefix
+it takes. An unset ID reads as `""`.
+
+`format_public_id(kind, number)` and `parse_public_id(kind, text)` convert
+between the two forms; `is_public_id(kind, text)` checks one, and
+`PUBLIC_ID_PREFIXES` maps each kind (`"order"`, `"statement_export"`) to its
+prefix:
+
+```pycon
+>>> from polyester import format_public_id, parse_public_id
+>>> format_public_id("order", 10411407366224533270)
+'ord_RAi47sggXAD'
+>>> parse_public_id("trigger", "trg_LcyS6x5DzfH")
+8452474945647567088
+>>> parse_public_id("trigger", "ord_RAi47sggXAD")
+Traceback (most recent call last):
+    ...
+polyester.errors.PolyesterValidationError: trigger ID must be a public ID, trg_ and base58, not 'ord_RAi47sggXAD'
+```
 
 ## Create and cancel orders
 
@@ -546,7 +581,7 @@ async with AsyncPolyester(
     environment=POLYESTER_TESTNET_ENVIRONMENT,
     api_key_id="ak_...",
     api_private_key="...",
-    default_account_id="YOUR_ACCOUNT_ID",
+    default_account_id="acc_YOUR_ACCOUNT_ID",
     # No default_sub_account_id: calls act on the main account.
 ) as client:
     result = await client.orders.create(
@@ -1064,7 +1099,7 @@ For example, to sell what a buy filled, less a share the bot keeps back:
 <!-- readme-setup
 from polyester.models import OrderId
 
-buy_order_id = "Bht3tfQZv8E"
+buy_order_id = "ord_Bht3tfQZv8E"
 -->
 ```python
 from decimal import Decimal
@@ -1177,7 +1212,7 @@ prices are 0 placeholders; take its terms from the batch you sent. After the
 always carry the terms.
 
 <!-- readme-setup
-order_id = "Bht3tfQZv8E"
+order_id = "ord_Bht3tfQZv8E"
 -->
 ```python
 from polyester.models import BatchReplaceItem, OrderId
@@ -1251,7 +1286,7 @@ again. Take the scales from the catalog
 (`catalogs.base_quantity_scale_for_symbol_id`, `quote_quantity_scale_for_symbol`).
 
 <!-- readme-setup
-order_id = "Bht3tfQZv8E"
+order_id = "ord_Bht3tfQZv8E"
 -->
 ```python
 from polyester.models import OrderId
@@ -1281,7 +1316,7 @@ recorded so far on an order that is still working, read it with `orders.get`
 and compare its trades to `cum_qty`.
 
 <!-- readme-setup
-order_id = "Bht3tfQZv8E"
+order_id = "ord_Bht3tfQZv8E"
 -->
 ```python
 from polyester.models import OrderId
@@ -1786,7 +1821,7 @@ value newer than this SDK reads as its number instead of failing. Each
 section's `surface` is the product area it covers, or `""` for a section not
 tied to one, such as the changes that need your attention; a change keeps its
 own `surfaces`, which the `surfaces` filter matches. `change.id` is the
-change's base58 public ID.
+change's public ID (`chg_…`).
 Datetimes must be timezone-aware. The service raises `PolyesterServerError`
 (`Unavailable`) while it is starting.
 
@@ -1859,7 +1894,7 @@ async for event in client.iter_status_events(kinds=["maintenance"]):
     print(event.id, event.state, event.title, event.start_time, event.end_time)
 ```
 
-Each `StatusEvent` has a base58 `id`, `kind`, `state`, `title`, `message`, the
+Each `StatusEvent` has a public `id` (`sev_…`), `kind`, `state`, `title`, `message`, the
 `start_time`/`end_time` window (`end_time` is `None` for an incident without an
 expected end), the affected `services` (`"trading"`, `"market_data"`,
 `"deposits"`, `"withdrawals"`, `"transfers"`, `"accounts"`, `"api"`,
@@ -1943,29 +1978,29 @@ store or log it.
 
 A statement's `entry_id` and a ledger's `transfer_id` are kept as the file
 writes them. A file generated from devnet 0.94.2 on names a transfer as REST
-does: `xfr_` and the base58 of its unsigned 128-bit transfer ID (`xfr_1` is 0).
-A file generated before that keeps the decimal, also when downloaded again.
-`transfers.list` and `LedgerTransfer.transfer_id` carry the decimal, so an
-`xfr_` row does not match a transfer as text. `parse_transfer_ref` turns
-`xfr_...` into the decimal and `format_transfer_ref` does the reverse (both in
-`polyester.models`); anything else raises `PolyesterValidationError`. A join
-that reads files of either kind converts only the `xfr_` rows:
+and the SDK do: `xfr_` and the base58 of its unsigned 128-bit transfer ID, as
+`transfers.list` and `LedgerTransfer.transfer_id` show it. A file generated
+before that keeps the decimal the ConnectRPC wire carries, also when
+downloaded again. `format_transfer_ref` turns that decimal into `xfr_...` and
+`parse_transfer_ref` does the reverse (both in `polyester.models`); anything
+else raises `PolyesterValidationError`. A join that reads files of either kind
+converts only the decimal rows:
 
 <!-- readme-setup
 from polyester.models import LedgerTransfer
 text = ""
-transfer = LedgerTransfer(transfer_id="0")
+transfer = LedgerTransfer(transfer_id="xfr_Ptc")
 -->
 ```python
-from polyester.models import TRANSFER_REF_PREFIX, parse_ledger_csv, parse_transfer_ref
+from polyester.models import TRANSFER_REF_PREFIX, format_transfer_ref, parse_ledger_csv
 
 
-def decimal_transfer_id(file_id: str) -> str:
-    # A file generated before devnet 0.94.2 already carries the decimal.
-    return parse_transfer_ref(file_id) if file_id.startswith(TRANSFER_REF_PREFIX) else file_id
+def transfer_ref(file_id: str) -> str:
+    # A file generated before devnet 0.94.2 carries the decimal.
+    return file_id if file_id.startswith(TRANSFER_REF_PREFIX) else format_transfer_ref(file_id)
 
 
-rows = {decimal_transfer_id(row.transfer_id): row for row in parse_ledger_csv(text)}
+rows = {transfer_ref(row.transfer_id): row for row in parse_ledger_csv(text)}
 row = rows.get(transfer.transfer_id)  # a LedgerTransfer from transfers.list
 ```
 
@@ -2090,7 +2125,7 @@ UTF-8) and raises `PolyesterValidationError` with
 `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID` before sending otherwise.
 
 <!-- readme-setup
-order_id = "Bht3tfQZv8E"
+order_id = "ord_Bht3tfQZv8E"
 -->
 ```python
 ladders = await client.triggers.list(trigger_type="ladder", status="running")
@@ -2152,7 +2187,7 @@ risk policy, which the server reads as "no attached risk". With a
 `new_attached_risk` it raises before sending.
 
 <!-- readme-setup
-order_id = "Bht3tfQZv8E"
+order_id = "ord_Bht3tfQZv8E"
 -->
 ```python
 from polyester.models import OrderId
@@ -2474,7 +2509,7 @@ again for their current IDs.
 must be that market, and an API key limited to specific markets must give it.
 
 <!-- readme-setup
-trigger_id = "Bht3tfQZv8E"
+trigger_id = "trg_Bht3tfQZv8E"
 -->
 ```python
 await client.triggers.modify(trigger_id=trigger_id, trigger_price="82500")
@@ -2677,7 +2712,7 @@ current epoch is at or past its `ts_ns`, or its leg arrived in an update of the
 current epoch.
 
 <!-- readme-setup
-main_account_id = "3gDmDv6tjHJ"
+main_account_id = "acc_3gDmDv6tjHJ"
 -->
 ```python
 import asyncio
@@ -2751,7 +2786,7 @@ from polyester.models import InternalTransferLeg
 legs = [
     InternalTransferLeg(asset_id=1, quantity="0.5", destination_smart_account_address="0x…"),
     InternalTransferLeg(
-        asset_id=3, quantity="0.001", destination_account_id="AAo8yKqygTg", account="main"
+        asset_id=3, quantity="0.001", destination_account_id="acc_AAo8yKqygTg", account="main"
     ),
 ]
 key = "rebalance-2026-11-19-1"
@@ -3327,15 +3362,14 @@ the list; a root key cannot subscribe to a sub-account's channels.
   channels; live orders use the private WebSocket (see Live orders below).
   ConnectRPC's optional JSON wire mode does not apply to realtime.
   Inbound WebSocket messages are capped at 4 MiB.
-- A private channel names its account or sub-account by its full REST ID,
-  `acc_` and the base58 public ID, as in
-  `private:ledger:balances:acc_6MSXSqCnTag:proto`; a channel with a bare ID is
-  refused when its token is minted. Pass `account_id` as the bare base58 ID,
-  the same ID with its `acc_` prefix, or an `int`: every service `subscribe`
-  and the live order stream build the channel for you, with one `acc_`. Any
-  other prefix, such as `ACC_` or a doubled `acc_acc_`, is refused before
-  subscribing. A private channel you subscribe to yourself with
-  `realtime.subscribe_proto(...)` needs the `acc_` spelling too.
+- A private channel names its account or sub-account by its public ID, `acc_`
+  and base58, as in `private:ledger:balances:acc_6MSXSqCnTag:proto`; a channel
+  with a bare ID is refused when its token is minted. Pass `account_id` as the
+  `acc_` public ID or an `int`: every service `subscribe` and the live order
+  stream build the channel for you. A bare base58 ID and any other prefix,
+  such as `ACC_` or a doubled `acc_acc_`, are refused before subscribing. A
+  private channel you subscribe to yourself with `realtime.subscribe_proto(...)`
+  needs the `acc_` spelling too.
 - Market trade, user fill (`trades.subscribe`), ledger transfer
   (`transfers.subscribe`) and trigger event (`triggers.subscribe_events`)
   channels publish batches. Each event of a batch is yielded on its own, in
@@ -3451,7 +3485,7 @@ A reconnect the token API or Centrifugo refuses for good (an error that is
 neither temporary nor an expired token) ends the subscription with that error.
 
 <!-- readme-setup
-main_account_id = "3gDmDv6tjHJ"
+main_account_id = "acc_3gDmDv6tjHJ"
 -->
 ```python
 from polyester.realtime import Disconnected, Publication, Resumed
@@ -3566,7 +3600,7 @@ async with subscription:
   `status_code` and `retry_after`, the delay as the server sent it.
 - `PrivateOrdersStale(stale=True)` means the account's live view is
   temporarily behind; it recovers by itself. When only some orders are
-  behind, `order_ids` lists them (public IDs, ascending) and the rest of the
+  behind, `order_ids` lists them (public IDs, by ascending ID) and the rest of the
   view is current; it is empty when the whole view is behind. A reconnect
   keeps it stale: `PrivateOrdersConnected` clears nothing, and the cached rows
   it named stay behind until `PrivateOrdersStale(stale=False)`. That comes
@@ -3700,7 +3734,7 @@ with Polyester(
     environment=POLYESTER_TESTNET_ENVIRONMENT,
     api_key_id="ak_...",
     api_private_key="...",
-    default_account_id="YOUR_ACCOUNT_ID",
+    default_account_id="acc_YOUR_ACCOUNT_ID",
 ) as client:
     balances = client.balances.list()
 ```

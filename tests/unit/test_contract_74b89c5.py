@@ -17,14 +17,13 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from google.protobuf import json_format
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, format_public_id
 from polyester.auth import ApiKeyCredentials
 from polyester.codecs.decode.api_keys import api_key_from_proto
 from polyester.codecs.decode.market_overview import market_overview_entry_from_proto
 from polyester.codecs.decode.pnl import profit_and_loss_from_proto
 from polyester.codecs.decode.transfers import ledger_transfer_from_proto
 from polyester.codecs.decode.triggers import cancel_all_triggers_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import cancel_all_triggers_to_proto
 from polyester.errors import (
     PolyesterResponseContractError,
@@ -173,7 +172,7 @@ async def test_balances_list_retries_unavailable_with_the_same_request(retry_clo
     def answer(req: ParsedRequest) -> HttpScript:
         return next(answers, None) or _reply(_balances_reply(), req)
 
-    sub = format_id(SUB_ID)
+    sub = format_public_id("account", SUB_ID)
     async with _client(answer) as (client, requests):
         result = await client.balances.list(sub_account_id=sub)
 
@@ -253,8 +252,8 @@ def _realtime(server: CentrifugoServer, api: ResumeApi) -> AsyncRealtimeClient:
 
 
 async def test_balance_stream_yields_each_update_as_published() -> None:
-    account = format_id(SUB_ID)
-    channel = f"private:ledger:balances:acc_{account}:proto"
+    account = format_public_id("account", SUB_ID)
+    channel = f"private:ledger:balances:{account}:proto"
     api = ResumeApi()
     async with CentrifugoServer() as server:
         realtime = _realtime(server, api)
@@ -431,7 +430,10 @@ async def test_pnl_get_sends_the_selection_and_keeps_exact_figures(wire_format) 
 
     async with _client(answer, wire_format=wire_format) as (client, requests):
         result = await client.pnl.get(
-            window="7d", product="spot", symbol_id=1, sub_account_id=format_id(SUB_ID)
+            window="7d",
+            product="spot",
+            symbol_id=1,
+            sub_account_id=format_public_id("account", SUB_ID),
         )
 
     request = _request(requests[0], pnl_pb2.GetProfitAndLossRequest)
@@ -648,7 +650,7 @@ async def test_pnl_list_daily_refuses_a_range_one_day_too_long_at_the_last_date(
 
 def test_cancel_all_triggers_encodes_the_criteria() -> None:
     request = cancel_all_triggers_to_proto(
-        sub_account_id=format_id(SUB_ID),
+        sub_account_id=format_public_id("account", SUB_ID),
         symbol_ids=[2, 1, 2],
         side="SELL",
         trigger_types=["stop_loss", "take-profit", "stop_loss"],
@@ -924,7 +926,7 @@ def test_api_key_names_its_strategy_bot() -> None:
         )
     )
     assert bot_key.purpose == "strategy_bot"
-    assert bot_key.strategy_bot_id == format_id(9_223_372_036_854_775_808)
+    assert bot_key.strategy_bot_id == format_public_id("bot", 9_223_372_036_854_775_808)
     standard = api_key_from_proto(api_keys_pb2.ApiKey(key_id="ak_1", purpose=api_keys_pb2.STANDARD))
     assert standard.strategy_bot_id == ""
 

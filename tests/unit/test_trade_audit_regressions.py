@@ -1,8 +1,8 @@
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.decode.orders import order_from_proto
 from polyester.codecs.orders import batch_create_orders_to_proto, risk_policy_from_dict
-from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import create_trigger_to_proto, modify_trigger_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
@@ -56,20 +56,22 @@ def test_standalone_trailing_slippage_cap_is_retained() -> None:
     # and type: a trailing stop answers MAX_SLIPPAGE_INVALID.
     assert (
         modify_trigger_to_proto(
-            trigger_id="2", symbol_id=1, max_slippage_bps=10_000
+            trigger_id="trg_2", symbol_id=1, max_slippage_bps=10_000
         ).max_slippage_bps
         == 10_000
     )
     assert (
         modify_trigger_to_proto(
-            trigger_id="2", symbol_id=1, max_slippage_bps=10_001
+            trigger_id="trg_2", symbol_id=1, max_slippage_bps=10_001
         ).max_slippage_bps
         == 10_001
     )
     with pytest.raises(PolyesterValidationError, match="max_slippage_bps.*0.*2147483647"):
-        modify_trigger_to_proto(trigger_id="2", symbol_id=1, max_slippage_bps=-1)
+        modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1, max_slippage_bps=-1)
     assert (
-        modify_trigger_to_proto(trigger_id="2", symbol_id=1, max_slippage_bps=0).max_slippage_bps
+        modify_trigger_to_proto(
+            trigger_id="trg_2", symbol_id=1, max_slippage_bps=0
+        ).max_slippage_bps
         == 0
     )
 
@@ -121,8 +123,8 @@ def test_attached_risk_preserves_fired_leg_runtime_state_and_ids() -> None:
     assert order.attached_risk.take_profit.state.status == "completed"
     assert order.attached_risk.take_profit.state.armed_ts_ns == "1700000000000000001"
     assert order.attached_risk.take_profit.state.terminal_ts_ns == "1700000000000000999"
-    assert order.attached_risk.take_profit.state.trigger_id == format_id(41)
-    assert order.attached_risk.take_profit.state.child_order_id == format_id(42)
+    assert order.attached_risk.take_profit.state.trigger_id == format_public_id("trigger", 41)
+    assert order.attached_risk.take_profit.state.child_order_id == format_public_id("order", 42)
 
 
 def test_malformed_response_preserves_stop_loss_and_trailing_stop() -> None:
@@ -160,11 +162,11 @@ def test_malformed_response_preserves_stop_loss_and_trailing_stop() -> None:
     assert order.attached_risk.trailing_stop is not None
     assert order.attached_risk.stop_loss.state is not None
     assert order.attached_risk.stop_loss.state.status == "armed"
-    assert order.attached_risk.stop_loss.state.trigger_id == format_id(43)
+    assert order.attached_risk.stop_loss.state.trigger_id == format_public_id("trigger", 43)
     assert order.attached_risk.trailing_stop.state is not None
     assert order.attached_risk.trailing_stop.state.status == "running"
-    assert order.attached_risk.trailing_stop.state.trigger_id == format_id(44)
-    assert order.attached_risk.trailing_stop.state.child_order_id == format_id(45)
+    assert order.attached_risk.trailing_stop.state.trigger_id == format_public_id("trigger", 44)
+    assert order.attached_risk.trailing_stop.state.child_order_id == format_public_id("order", 45)
 
 
 def _state_only_leg(status: int, *, seed: int) -> orders_read_pb2.AttachedRiskLegState:
@@ -203,8 +205,8 @@ def test_state_only_take_profit_is_preserved_without_fabricated_policy() -> None
     assert state.status == "completed"
     assert state.armed_ts_ns == "1700000000000000001"
     assert state.terminal_ts_ns == "1700000000000001001"
-    assert state.trigger_id == format_id(101)
-    assert state.child_order_id == format_id(201)
+    assert state.trigger_id == format_public_id("trigger", 101)
+    assert state.child_order_id == format_public_id("order", 201)
 
 
 def test_state_only_stop_loss_is_preserved_without_fabricated_policy() -> None:
@@ -233,8 +235,8 @@ def test_state_only_stop_loss_is_preserved_without_fabricated_policy() -> None:
     assert state.status == "failed"
     assert state.armed_ts_ns == "1700000000000000002"
     assert state.terminal_ts_ns == "1700000000000001002"
-    assert state.trigger_id == format_id(102)
-    assert state.child_order_id == format_id(202)
+    assert state.trigger_id == format_public_id("trigger", 102)
+    assert state.child_order_id == format_public_id("order", 202)
 
 
 def test_state_only_trailing_is_preserved_with_stop_loss() -> None:
@@ -270,8 +272,8 @@ def test_state_only_trailing_is_preserved_with_stop_loss() -> None:
     assert state.status == "running"
     assert state.armed_ts_ns == "1700000000000000004"
     assert state.terminal_ts_ns == "1700000000000001004"
-    assert state.trigger_id == format_id(104)
-    assert state.child_order_id == format_id(204)
+    assert state.trigger_id == format_public_id("trigger", 104)
+    assert state.child_order_id == format_public_id("order", 204)
 
 
 def test_stale_buffered_reset_does_not_rewind_newer_snapshot() -> None:
@@ -361,7 +363,7 @@ def test_standalone_create_distance_bps_is_capped(value: int) -> None:
 def test_standalone_modify_distance_bps_is_capped(value: int) -> None:
     # The contract takes 1 to 10000 on modify too: 0 does not clear a distance.
     with pytest.raises(PolyesterValidationError, match="trailing_distance_bps.*1.*10000"):
-        modify_trigger_to_proto(trigger_id="2", symbol_id=1, trailing_distance_bps=value)
+        modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1, trailing_distance_bps=value)
 
 
 @pytest.mark.parametrize(

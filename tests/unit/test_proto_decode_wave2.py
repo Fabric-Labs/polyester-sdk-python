@@ -1,6 +1,7 @@
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import format_public_id
 from polyester.codecs.decode.api_keys import api_key_from_proto, api_keys_list_from_proto
 from polyester.codecs.decode.deposit import (
     create_deposit_address_from_proto,
@@ -13,7 +14,6 @@ from polyester.codecs.decode.orderbook import orderbook_from_proto
 from polyester.codecs.decode.resolve import resolved_accounts_from_proto
 from polyester.codecs.decode.transfers import ledger_transfer_from_proto, transfers_list_from_proto
 from polyester.codecs.decode.withdraw import withdraw_intent_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.errors import (
     PolyesterResponseContractError,
     PolyesterTransportError,
@@ -139,7 +139,7 @@ def test_api_keys_from_proto() -> None:
     assert len(result.api_keys) == 1
     key = api_key_from_proto(msg.api_keys[0])
     assert key.status == "active"
-    assert key.subaccount_id == format_id(10)
+    assert key.subaccount_id == format_public_id("account", 10)
     assert key.created_at is not None and key.created_at.timestamp() == 1
     assert key.last_used_at is not None and key.last_used_at.timestamp() == 2
     assert key.updated_at is not None and key.updated_at.microsecond == 123_456
@@ -157,7 +157,7 @@ def test_resolved_accounts_from_proto() -> None:
     )
     result = resolved_accounts_from_proto(msg)
     assert len(result.matches) == 1
-    assert result.matches[0].account_id == format_id(99)
+    assert result.matches[0].account_id == format_public_id("account", 99)
     assert result.matches[0].kind == "sub"
 
 

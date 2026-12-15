@@ -30,7 +30,7 @@ def test_resolve_sub_account_from_scope_active_uses_default() -> None:
 
 
 def test_resolve_sub_account_from_scope_dict() -> None:
-    assert resolve_sub_account_from_scope(account={"subaccountId": "abc"}) == "abc"
+    assert resolve_sub_account_from_scope(account={"subaccountId": "acc_abc"}) == "acc_abc"
 
 
 def test_resolve_sub_account_from_scope_rejects_both() -> None:
@@ -41,19 +41,19 @@ def test_resolve_sub_account_from_scope_rejects_both() -> None:
 def test_scoped_sub_account_id_prefers_account_scope() -> None:
     assert (
         scoped_sub_account_id(
-            account={"subaccountId": "scoped"},
+            account={"subaccountId": "acc_scoped"},
             default="default",
         )
-        == "scoped"
+        == "acc_scoped"
     )
-    assert scoped_sub_account_id(sub_account_id="Legacy", default="default") == "Legacy"
+    assert scoped_sub_account_id(sub_account_id="acc_Legacy", default="default") == "acc_Legacy"
 
 
 def test_scoped_sub_account_mixin_on_service() -> None:
     service = _StubService()
     assert service._resolve_sub_account_id(account="active") == "default-sub"
     assert service._resolve_sub_account_id(account="main") is None
-    assert service._resolve_sub_account_id(account={"subaccountId": "x"}) == "x"
+    assert service._resolve_sub_account_id(account={"subaccountId": "acc_x"}) == "acc_x"
 
 
 @pytest.mark.parametrize(

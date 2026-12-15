@@ -4,12 +4,11 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from polyester import format_public_id, parse_public_id
 from polyester.codecs import (
     align_price_ticks,
     datetime_to_timestamp_dict,
-    format_id,
     format_price_ticks,
-    id_to_int,
     parse_price_ticks,
     parse_qty_scaled,
 )
@@ -24,6 +23,7 @@ from polyester.codecs.triggers import modify_trigger_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.models import ClientOrderId
+from tests.ids import base58
 
 
 def test_decimal_codecs_are_exact_integer_scaled() -> None:
@@ -79,9 +79,10 @@ def test_price_ticks_match_published_q9_scale() -> None:
         parse_price_ticks("0.0000000001")
 
 
-def test_ids_round_trip_as_base58() -> None:
-    encoded = format_id(123456)
-    assert id_to_int(encoded) == 123456
+def test_ids_round_trip_as_public_ids() -> None:
+    encoded = format_public_id("order", 123456)
+    assert encoded == f"ord_{base58(123456)}"
+    assert parse_public_id("order", encoded) == 123456
 
 
 def test_create_order_rejects_float_qty() -> None:
@@ -108,7 +109,7 @@ def test_ledger_range_codecs() -> None:
 
 
 def test_modify_trigger_to_proto() -> None:
-    proto = modify_trigger_to_proto(trigger_id="2", symbol_id=1, trigger_price="100")
+    proto = modify_trigger_to_proto(trigger_id="trg_2", symbol_id=1, trigger_price="100")
     assert proto.trigger_price_ticks == 100_000_000_000
 
 

@@ -15,9 +15,13 @@ from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
-from polyester import PolyesterAuthError, PolyesterRealtimeError, PolyesterValidationError
+from polyester import (
+    PolyesterAuthError,
+    PolyesterRealtimeError,
+    PolyesterValidationError,
+    format_public_id,
+)
 from polyester.codecs.decode.orders import order_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.gen.privatews.v1 import private_ws_pb2 as pb
 from polyester.gen.swap.v1 import swap_pb2
@@ -45,9 +49,11 @@ from polyester.services.orders import AsyncOrdersService
 from tests.hardening_support import make_test_credentials
 
 ACCOUNT = 42
-ACCOUNT_B58 = format_id(ACCOUNT)
-CHANNEL = f"private:spot:orders:acc_{ACCOUNT_B58}"
+# The account's public ID, acc_ and base58, as REST and the channel name it.
+ACCOUNT_B58 = format_public_id("account", ACCOUNT)
+CHANNEL = f"private:spot:orders:{ACCOUNT_B58}"
 EVENT_TIMEOUT = 3.0
+ORDER_1, ORDER_2, ORDER_3 = (format_public_id("order", n) for n in (1, 2, 3))
 
 
 def order(order_id: int, version: int = 1) -> orders_read_pb2.Order:
@@ -269,7 +275,7 @@ async def test_snapshot_is_staged_and_installed_only_at_snapshot_end(
 
     event = await next_event(sub)
     assert isinstance(event, PrivateOrdersSnapshot)
-    assert [o.order_id for o in event.orders] == [format_id(1), format_id(2)]
+    assert [o.order_id for o in event.orders] == [ORDER_1, ORDER_2]
     # The same Order model the order reads return.
     assert all(isinstance(o, Order) for o in event.orders)
     assert event.orders[0] == order_from_proto(order(1))
@@ -333,8 +339,8 @@ async def test_units_deliver_orders_removed_ids_and_events(
     )
     unit = await next_event(sub)
     assert isinstance(unit, PrivateOrdersUnit)
-    assert [(o.order_id, o.version) for o in unit.orders] == [(format_id(1), 2)]
-    assert unit.removed_order_ids == [format_id(2)]
+    assert [(o.order_id, o.version) for o in unit.orders] == [(format_public_id("order", 1), 2)]
+    assert unit.removed_order_ids == [format_public_id("order", 2)]
     filled, outcome = unit.events
     assert isinstance(filled, PrivateOrderEvent)
     assert filled.kind == "filled"
@@ -345,7 +351,7 @@ async def test_units_deliver_orders_removed_ids_and_events(
     assert filled.fill.price.format() == "2420"
     assert isinstance(outcome, PrivateOrderCommandOutcome)
     assert outcome.kind == "cancel_rejected"
-    assert outcome.order_id == format_id(3)
+    assert outcome.order_id == format_public_id("order", 3)
     assert outcome.reason == "order_already_terminal"
 
 
@@ -368,7 +374,7 @@ async def test_seq_gap_resubscribes_with_the_last_applied_cursor(
     await conn.send("s2", 1, unit=pb.Unit(prev_cursor="c1", next_cursor="c2", orders=[order(1)]))
     unit = await next_event(sub)
     assert isinstance(unit, PrivateOrdersUnit)
-    assert [o.order_id for o in unit.orders] == [format_id(1)]
+    assert [o.order_id for o in unit.orders] == [format_public_id("order", 1)]
 
 
 async def test_seq_repeat_resubscribes(
@@ -395,7 +401,7 @@ async def test_unknown_frame_kind_is_skipped_but_counts_in_seq(
 
     unit = await next_event(sub)
     assert isinstance(unit, PrivateOrdersUnit)
-    assert [o.order_id for o in unit.orders] == [format_id(3)]
+    assert [o.order_id for o in unit.orders] == [format_public_id("order", 3)]
     await settle()
     assert conn.ops("subscribe") and len(conn.ops("subscribe")) == 1
     assert conn.ops("unsubscribe") == []
@@ -414,7 +420,7 @@ async def test_swaps_in_a_page_or_a_unit_leave_the_orders_unchanged(
     await conn.send("s1", 4, snapshot_end=pb.SnapshotEnd(cursor="c1", count=1))
     snapshot = await next_event(sub)
     assert isinstance(snapshot, PrivateOrdersSnapshot)
-    assert [o.order_id for o in snapshot.orders] == [format_id(1)]
+    assert [o.order_id for o in snapshot.orders] == [format_public_id("order", 1)]
 
     await conn.send(
         "s1",
@@ -429,7 +435,7 @@ async def test_swaps_in_a_page_or_a_unit_leave_the_orders_unchanged(
     )
     unit = await next_event(sub)
     assert isinstance(unit, PrivateOrdersUnit)
-    assert [o.order_id for o in unit.orders] == [format_id(2)]
+    assert [o.order_id for o in unit.orders] == [format_public_id("order", 2)]
     assert unit.removed_order_ids == []
     await settle()
     assert len(conn.ops("subscribe")) == 1
@@ -452,14 +458,14 @@ async def test_resync_required_replaces_state_with_the_next_snapshot(
     await conn.send("s1", 7, snapshot_end=pb.SnapshotEnd(cursor="r1", count=1))
     event = await next_event(sub)
     assert isinstance(event, PrivateOrdersSnapshot)
-    assert [o.order_id for o in event.orders] == [format_id(3)]
+    assert [o.order_id for o in event.orders] == [format_public_id("order", 3)]
 
     # A consumer that joins now catches up on the replaced state only.
     late = await stream.subscribe(ACCOUNT_B58)
     assert isinstance(await next_event(late), PrivateOrdersConnected)
     catch_up = await next_event(late)
     assert isinstance(catch_up, PrivateOrdersSnapshot)
-    assert [o.order_id for o in catch_up.orders] == [format_id(3)]
+    assert [o.order_id for o in catch_up.orders] == [format_public_id("order", 3)]
     # One server subscription is shared by both consumers.
     await settle()
     assert len(conn.ops("subscribe")) == 1
@@ -716,7 +722,7 @@ async def test_late_joiner_of_a_ready_subscription_gets_snapshot_then_ready(
     assert isinstance(await next_event(late), PrivateOrdersConnected)
     catch_up = await next_event(late)
     assert isinstance(catch_up, PrivateOrdersSnapshot)
-    assert [o.order_id for o in catch_up.orders] == [format_id(1), format_id(2)]
+    assert [o.order_id for o in catch_up.orders] == [ORDER_1, ORDER_2]
     assert isinstance(await next_event(late), PrivateOrdersReady)
     assert late._queue.empty()
 
@@ -782,7 +788,7 @@ async def test_orders_subscribe_routes_through_the_private_socket(
     assert server.ws_paths == ["/v1/ws/private"]
     assert server.http_paths == [
         "/v1/rt/token",
-        f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3Aacc_{ACCOUNT_B58}",
+        f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3A{ACCOUNT_B58}",
     ]
     await realtime.aclose()
     with pytest.raises(StopAsyncIteration):
@@ -793,7 +799,7 @@ async def test_orders_subscribe_routes_through_the_private_socket(
 # the API writes it, ``acc_`` and the base58 ID: one ``acc_``, never two.
 PREFIXED_TOKEN_PATHS = [
     "/v1/rt/token",
-    f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3Aacc_{ACCOUNT_B58}",
+    f"/v1/rt/subscribe?channel=private%3Aspot%3Aorders%3A{ACCOUNT_B58}",
 ]
 
 
@@ -808,7 +814,7 @@ async def test_realtime_subscribe_private_orders_takes_a_prefixed_account(
         credentials=make_test_credentials(),
         timeout=5.0,
     )
-    task = asyncio.create_task(realtime.subscribe_private_orders(f"acc_{ACCOUNT_B58}"))
+    task = asyncio.create_task(realtime.subscribe_private_orders(ACCOUNT_B58))
     conn = await server.next_connection()
     await conn.expect("auth")
     request = await conn.confirm()
@@ -844,7 +850,7 @@ def test_sync_realtime_subscribe_private_orders_takes_a_prefixed_account() -> No
         hydrate_catalogs=False,
     )
     try:
-        client.realtime.subscribe_private_orders(f"acc_{ACCOUNT_B58}")
+        client.realtime.subscribe_private_orders(ACCOUNT_B58)
         assert confirmed.result(EVENT_TIMEOUT).account == ACCOUNT
         assert fake.http_paths == PREFIXED_TOKEN_PATHS
     finally:
@@ -982,7 +988,7 @@ async def test_unit_decoded_short_of_its_orders_applies_nothing_and_resumes_from
     # Nothing of the unit was applied: neither its cursor nor any of its orders.
     state = stream._subs[CHANNEL]
     assert state.cursor == "c1"
-    assert state.orders == {format_id(1): order(1)}
+    assert state.orders == {ORDER_1: order(1)}
 
     monkeypatch.setattr(private_orders, "private_orders_unit_from_proto", decode_unit)
     # A consumer joining during the recovery gets the last applied view.
@@ -994,7 +1000,7 @@ async def test_unit_decoded_short_of_its_orders_applies_nothing_and_resumes_from
     assert isinstance(await next_event(late), PrivateOrdersConnected)
     view = await next_event(late)
     assert isinstance(view, PrivateOrdersSnapshot)
-    assert [(o.order_id, o.version) for o in view.orders] == [(format_id(1), 1)]
+    assert [(o.order_id, o.version) for o in view.orders] == [(format_public_id("order", 1), 1)]
 
     # The undelivered unit arrives again and is applied once.
     await second.send("s2", 1, unit=unit)
@@ -1002,11 +1008,11 @@ async def test_unit_decoded_short_of_its_orders_applies_nothing_and_resumes_from
         delivered = await next_event(consumer)
         assert isinstance(delivered, PrivateOrdersUnit)
         assert [(o.order_id, o.version) for o in delivered.orders] == [
-            (format_id(1), 2),
-            (format_id(2), 1),
+            (ORDER_1, 2),
+            (ORDER_2, 1),
         ]
     assert state.cursor == "c2"
-    assert state.orders == {format_id(1): order(1, version=2), format_id(2): order(2)}
+    assert state.orders == {ORDER_1: order(1, version=2), ORDER_2: order(2)}
     await asyncio.sleep(0.05)
     assert first.close_code == 1011
     assert len(server.all) == 2
@@ -1029,7 +1035,7 @@ async def test_snapshot_decoded_short_of_its_orders_keeps_the_last_view_and_curs
     assert isinstance(error.__cause__, ValueError)
     state = stream._subs[CHANNEL]
     assert state.cursor == "c1"
-    assert state.orders == {format_id(1): order(1)}
+    assert state.orders == {ORDER_1: order(1)}
 
     monkeypatch.setattr(private_orders, "private_orders_from_proto", decode_orders)
     second, request = await reconnect(server, "s2")
@@ -1038,7 +1044,7 @@ async def test_snapshot_decoded_short_of_its_orders_keeps_the_last_view_and_curs
     await second.snapshot("s2", "c2", [order(1, 2), order(2)])
     snapshot = await next_event(sub)
     assert isinstance(snapshot, PrivateOrdersSnapshot)
-    assert [o.order_id for o in snapshot.orders] == [format_id(1), format_id(2)]
+    assert [o.order_id for o in snapshot.orders] == [ORDER_1, ORDER_2]
     assert state.cursor == "c2"
 
 
@@ -1061,7 +1067,7 @@ async def test_internal_handler_failure_reconnects_from_the_last_applied_cursor(
     await second.send("s2", 1, unit=pb.Unit(prev_cursor="c1", next_cursor="c2", orders=[order(2)]))
     unit = await next_event(sub)
     assert isinstance(unit, PrivateOrdersUnit)
-    assert [o.order_id for o in unit.orders] == [format_id(2)]
+    assert [o.order_id for o in unit.orders] == [format_public_id("order", 2)]
     assert sub.error is None
 
 
@@ -1110,7 +1116,7 @@ async def test_internal_failure_reaches_every_account_and_fails_pending_subscrib
     a, conn = await open_stream(server, stream)
     shared = await stream.subscribe(ACCOUNT_B58)
     assert isinstance(await next_event(shared), PrivateOrdersConnected)
-    opening = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    opening = asyncio.create_task(stream.subscribe(format_public_id("account", ACCOUNT_B)))
     request = await conn.expect("subscribe")
     assert request.account == ACCOUNT_B
     await conn.send("s2", subscribed=pb.Subscribed(id=request.id, account=ACCOUNT_B))
@@ -1122,7 +1128,7 @@ async def test_internal_failure_reaches_every_account_and_fails_pending_subscrib
         assert isinstance(await next_event(consumer), PrivateOrdersSnapshot)
 
     # A subscribe the server has not confirmed yet.
-    pending = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_C)))
+    pending = asyncio.create_task(stream.subscribe(format_public_id("account", ACCOUNT_C)))
     assert (await conn.expect("subscribe")).account == ACCOUNT_C
 
     fail_on_unit(stream, monkeypatch, times=1)
@@ -1194,7 +1200,7 @@ async def test_a_cancelled_subscribe_still_waiting_for_its_confirmation_stays_a_
 ) -> None:
     sub, conn = await open_stream(server, stream)
     # A new account, while connected: subscribe waits for the server's confirmation.
-    pending = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    pending = asyncio.create_task(stream.subscribe(format_public_id("account", ACCOUNT_B)))
     request = await conn.expect("subscribe")
     assert request.account == ACCOUNT_B
     channel_b = private_orders_channel(ACCOUNT_B)
@@ -1319,7 +1325,7 @@ async def test_unit_failing_after_its_first_removal_applies_none_of_it(
     assert isinstance(error.__cause__, RuntimeError)
     state = stream._subs[CHANNEL]
     assert state.cursor == "c1"
-    assert state.orders == {format_id(1): order(1), format_id(2): order(2), format_id(3): order(3)}
+    assert state.orders == {ORDER_1: order(1), ORDER_2: order(2), ORDER_3: order(3)}
 
     monkeypatch.setattr(private_orders, "private_orders_unit_from_proto", decode_unit)
     second, request = await reconnect(server, "s2")
@@ -1327,7 +1333,7 @@ async def test_unit_failing_after_its_first_removal_applies_none_of_it(
     assert isinstance(await next_event(sub), PrivateOrdersConnected)
     await second.send("s2", 1, unit=unit)
     assert isinstance(await next_event(sub), PrivateOrdersUnit)
-    assert state.orders == {format_id(1): order(1, version=2)}
+    assert state.orders == {ORDER_1: order(1, version=2)}
 
 
 async def confirm_accounts(conn: FakeConnection, subs: dict[int, str]) -> dict[int, pb.Subscribe]:
@@ -1349,7 +1355,7 @@ async def test_an_update_that_keeps_failing_ends_its_account_only(
     # Connection age and Ready are no evidence that the failed update applied.
     monkeypatch.setattr(private_orders, "STABLE_CONNECTION", 0.0)
     a, conn = await open_stream(server, stream)
-    opening = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    opening = asyncio.create_task(stream.subscribe(format_public_id("account", ACCOUNT_B)))
     await confirm_accounts(conn, {ACCOUNT_B: "b1"})
     b = await asyncio.wait_for(opening, EVENT_TIMEOUT)
     assert isinstance(await next_event(b), PrivateOrdersConnected)
@@ -1512,7 +1518,7 @@ async def test_a_joiner_waiting_through_a_failed_replay_still_gets_the_view(
     assert isinstance(await next_event(late), PrivateOrdersConnected)
     view = await next_event(late)
     assert isinstance(view, PrivateOrdersSnapshot)
-    assert [o.order_id for o in view.orders] == [format_id(1)]
+    assert [o.order_id for o in view.orders] == [format_public_id("order", 1)]
     assert isinstance(await next_event(late), PrivateOrdersReady)
     assert late._queue.empty()
 
@@ -1573,7 +1579,7 @@ async def test_unit_whose_commit_would_fail_is_refused_before_anything_applies(
     error = await expect_internal_failure(sub)
     state = stream._subs[CHANNEL]
     assert state.cursor == "c1"
-    assert state.orders == {format_id(1): order(1), format_id(2): order(2)}
+    assert state.orders == {ORDER_1: order(1), ORDER_2: order(2)}
     assert all(type(key) is str for key in state.orders)
     assert isinstance(error.__cause__, TypeError)
     _, request = await reconnect(server, "s2")
@@ -1698,7 +1704,7 @@ async def open_two_accounts(
     server: FakePrivateWsServer, stream: PrivateOrderStream
 ) -> tuple[AsyncSubscription[Any], AsyncSubscription[Any], FakeConnection]:
     a, conn = await open_stream(server, stream, "a0")
-    opening = asyncio.create_task(stream.subscribe(format_id(ACCOUNT_B)))
+    opening = asyncio.create_task(stream.subscribe(format_public_id("account", ACCOUNT_B)))
     await confirm_accounts(conn, {ACCOUNT_B: "b0"})
     b = await asyncio.wait_for(opening, EVENT_TIMEOUT)
     assert isinstance(await next_event(b), PrivateOrdersConnected)

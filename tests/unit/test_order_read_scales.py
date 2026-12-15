@@ -219,11 +219,11 @@ async def test_orders_subscribe_decodes_with_the_catalog_scales() -> None:
     realtime = MagicMock()
     realtime.subscribe_private_orders = AsyncMock(return_value="subscription")
     service = AsyncOrdersService(
-        MagicMock(), _catalogs(), None, default_account_id="j", realtime=realtime
+        MagicMock(), _catalogs(), None, default_account_id="acc_j", realtime=realtime
     )
     assert await service.subscribe() == "subscription"
     realtime.subscribe_private_orders.assert_awaited_once_with(
-        "j", order_scales=service._order_scales, order_symbols=service._symbol
+        "acc_j", order_scales=service._order_scales, order_symbols=service._symbol
     )
 
 

@@ -227,7 +227,7 @@ async def test_get_deployment_group_decodes_attention_and_highlights(public_clie
     assert group.summary.release_tag is None
     (attention,) = group.attention
     assert (attention.post_slug, attention.release_version) == ("v0.92.19", "0.92.19")
-    assert attention.change.id == "JH"
+    assert attention.change.id == "chg_JH"
     assert attention.change.category == "breaking_change"
     assert attention.change.action_required is True
     assert attention.change.environment_exceptions == [

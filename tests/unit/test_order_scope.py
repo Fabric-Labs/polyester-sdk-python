@@ -2,8 +2,7 @@ from contextlib import asynccontextmanager, suppress
 
 import pytest
 
-from polyester import AsyncPolyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, format_public_id
 from polyester.errors import PolyesterError, PolyesterValidationError
 from polyester.gen.chain.guard.v1 import guard_signer_pb2 as guard
 from polyester.gen.orders.v1 import orders_pb2 as orders
@@ -42,7 +41,7 @@ def order_input():
 
 
 def key_item():
-    return {"key": OrderId(format_id(9))}
+    return {"key": OrderId(format_public_id("order", 9))}
 
 
 def replace_item():
@@ -76,7 +75,7 @@ async def scope_client(default):
         api_url=http.base_url,
         api_key_id=creds.key_id,
         api_private_key=creds.private_key,
-        default_sub_account_id=format_id(default),
+        default_sub_account_id=format_public_id("account", default),
         hydrate_catalogs=False,
     )
     client.catalogs.hydrate_spot_config(
@@ -119,12 +118,12 @@ WRITE_HELPERS = {
     ),
     "orders.modify": (
         lambda c, scope: c.orders.modify(
-            key=OrderId(format_id(9)), symbol="BTC-USDT", new_price="100", **scope
+            key=OrderId(format_public_id("order", 9)), symbol="BTC-USDT", new_price="100", **scope
         ),
         ["ModifyOrder"],
     ),
     "orders.cancel": (
-        lambda c, scope: c.orders.cancel(key=OrderId(format_id(9)), **scope),
+        lambda c, scope: c.orders.cancel(key=OrderId(format_public_id("order", 9)), **scope),
         ["CancelOrder"],
     ),
     "orders.cancel_all": (
@@ -152,19 +151,21 @@ WRITE_HELPERS = {
         ["CreateTrigger"],
     ),
     "triggers.modify": (
-        lambda c, scope: c.triggers.modify(trigger_id=format_id(9), max_slippage_bps=100, **scope),
+        lambda c, scope: c.triggers.modify(
+            trigger_id=format_public_id("trigger", 9), max_slippage_bps=100, **scope
+        ),
         ["ModifyTrigger"],
     ),
     "triggers.cancel": (
-        lambda c, scope: c.triggers.cancel(trigger_id=format_id(9), **scope),
+        lambda c, scope: c.triggers.cancel(trigger_id=format_public_id("trigger", 9), **scope),
         ["CancelTrigger"],
     ),
     "triggers.pause": (
-        lambda c, scope: c.triggers.pause(trigger_id=format_id(9), **scope),
+        lambda c, scope: c.triggers.pause(trigger_id=format_public_id("trigger", 9), **scope),
         ["PauseTrigger"],
     ),
     "triggers.resume": (
-        lambda c, scope: c.triggers.resume(trigger_id=format_id(9), **scope),
+        lambda c, scope: c.triggers.resume(trigger_id=format_public_id("trigger", 9), **scope),
         ["ResumeTrigger"],
     ),
 }
@@ -179,9 +180,9 @@ WRITE_HELPERS = {
         ({"account": "main"}, None),
         ({"account": "active"}, "default"),
         ({"sub_account_id": None}, "default"),
-        ({"sub_account_id": format_id(44)}, 44),
-        ({"account": format_id(44)}, 44),
-        ({"account": {"subaccountId": format_id(44)}}, 44),
+        ({"sub_account_id": format_public_id("account", 44)}, 44),
+        ({"account": format_public_id("account", 44)}, 44),
+        ({"account": {"subaccountId": format_public_id("account", 44)}}, 44),
     ],
 )
 async def test_write_helpers_send_the_resolved_scope(default, helper, scope, expected):
@@ -203,9 +204,12 @@ async def test_write_helpers_send_the_resolved_scope(default, helper, scope, exp
     [
         {"account": "main", "sub_account_id": ""},
         {"account": "active", "sub_account_id": ""},
-        {"account": "main", "sub_account_id": format_id(44)},
-        {"account": "active", "sub_account_id": format_id(42)},
-        {"account": {"subaccountId": format_id(44)}, "sub_account_id": format_id(42)},
+        {"account": "main", "sub_account_id": format_public_id("account", 44)},
+        {"account": "active", "sub_account_id": format_public_id("account", 42)},
+        {
+            "account": {"subaccountId": format_public_id("account", 44)},
+            "sub_account_id": format_public_id("account", 42),
+        },
     ],
 )
 async def test_write_helpers_refuse_selector_conflicts(helper, scope):
@@ -231,14 +235,14 @@ async def test_write_helpers_refuse_selector_conflicts(helper, scope):
 async def test_write_helpers_refuse_whitespace_scope(helper, scope):
     call, _ = WRITE_HELPERS[helper]
     async with scope_client(42) as (client, seen):
-        with pytest.raises(PolyesterValidationError, match="must be a base58 public ID"):
+        with pytest.raises(PolyesterValidationError, match="must be a public ID"):
             await call(client, scope)
         assert seen == []
 
 
 @pytest.mark.parametrize("helper", ["create", "preview"])
 @pytest.mark.parametrize("account", ["main", "active"])
-@pytest.mark.parametrize("override", ["", format_id(44)])
+@pytest.mark.parametrize("override", ["", format_public_id("account", 44)])
 async def test_typed_order_requests_refuse_selector_conflicts(helper, account, override):
     async with scope_client(42) as (client, seen):
         request = CreateOrderRequest(**order_input(), sub_account_id=override)
@@ -254,8 +258,8 @@ async def test_typed_order_requests_refuse_selector_conflicts(helper, account, o
         (None, None, 42),
         (None, "main", None),
         (None, "active", 42),
-        (None, format_id(44), 44),
-        (format_id(44), None, 44),
+        (None, format_public_id("account", 44), 44),
+        (format_public_id("account", 44), None, 44),
     ],
 )
 async def test_typed_order_requests_send_the_resolved_scope(helper, request_scope, account, want):
@@ -268,8 +272,10 @@ async def test_typed_order_requests_send_the_resolved_scope(helper, request_scop
 
 
 @pytest.mark.parametrize("typed", [False, True])
-@pytest.mark.parametrize("override", ["", format_id(42), format_id(44)])
-@pytest.mark.parametrize("top", [None, format_id(44)])
+@pytest.mark.parametrize(
+    "override", ["", format_public_id("account", 42), format_public_id("account", 44)]
+)
+@pytest.mark.parametrize("top", [None, format_public_id("account", 44)])
 async def test_batch_refuses_item_scope(typed, override, top):
     async with scope_client(42) as (client, seen):
         item = dict(**order_input(), sub_account_id=override)
@@ -282,15 +288,15 @@ async def test_batch_refuses_item_scope(typed, override, top):
 
 ITEM_SCOPES = [
     {"sub_account_id": ""},
-    {"sub_account_id": format_id(44)},
-    {"subaccount_id": format_id(44)},
-    {"subaccountId": format_id(44)},
+    {"sub_account_id": format_public_id("account", 44)},
+    {"subaccount_id": format_public_id("account", 44)},
+    {"subaccountId": format_public_id("account", 44)},
     {"account": "main"},
 ]
 
 
 @pytest.mark.parametrize("item_scope", ITEM_SCOPES)
-@pytest.mark.parametrize("top", [None, format_id(44)])
+@pytest.mark.parametrize("top", [None, format_public_id("account", 44)])
 async def test_batch_cancel_refuses_item_scope(item_scope, top):
     async with scope_client(42) as (client, seen):
         with pytest.raises(PolyesterValidationError, match="batch-level sub_account_id"):
@@ -301,7 +307,7 @@ async def test_batch_cancel_refuses_item_scope(item_scope, top):
 
 
 @pytest.mark.parametrize("item_scope", ITEM_SCOPES)
-@pytest.mark.parametrize("top", [None, format_id(44)])
+@pytest.mark.parametrize("top", [None, format_public_id("account", 44)])
 async def test_batch_replace_refuses_item_scope(item_scope, top):
     async with scope_client(42) as (client, seen):
         with pytest.raises(PolyesterValidationError, match="batch-level sub_account_id"):
@@ -309,7 +315,7 @@ async def test_batch_replace_refuses_item_scope(item_scope, top):
             await client.orders.batch_replace(
                 items=[
                     replace_item(),
-                    {**replace_item(), "key": OrderId(format_id(10)), **item_scope},
+                    {**replace_item(), "key": OrderId(format_public_id("order", 10)), **item_scope},
                 ],
                 symbol="BTC-USDT",
                 sub_account_id=top,
@@ -318,7 +324,7 @@ async def test_batch_replace_refuses_item_scope(item_scope, top):
 
 
 @pytest.mark.parametrize("item_scope", ITEM_SCOPES)
-@pytest.mark.parametrize("top", [None, "", format_id(44)])
+@pytest.mark.parametrize("top", [None, "", format_public_id("account", 44)])
 async def test_batch_sign_refuses_action_scope(item_scope, top):
     async with scope_client(42) as (client, seen):
         with pytest.raises(PolyesterValidationError, match="batch-level sub_account_id"):

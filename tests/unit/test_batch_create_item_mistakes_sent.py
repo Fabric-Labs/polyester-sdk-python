@@ -454,7 +454,7 @@ async def test_an_item_the_api_rejects_alone_is_sent_beside_a_valid_one(case: st
     assert carries(request.items[1]), request.items[1]
     # Each item's outcome is the API's: the bad item's rejection unchanged.
     good, rejected = result.results
-    assert (good.status, good.order_id) == ("accepted", "2")
+    assert (good.status, good.order_id) == ("accepted", "ord_2")
     assert (rejected.status, rejected.code) == ("rejected", "ERROR_CODE_VALIDATION_ERROR")
     assert rejected.violations == [
         OrderFieldViolation(

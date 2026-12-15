@@ -13,9 +13,9 @@ from unittest.mock import MagicMock
 import pytest
 from google.protobuf.json_format import MessageToDict
 
+from polyester import format_public_id
 from polyester.codecs.decode.triggers import trigger_from_proto
 from polyester.codecs.realtime_decode import decode_trigger_bytes
-from polyester.codecs.scalars import format_id
 from polyester.codecs.wire_decode import decode_trigger
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models.trading import Trigger
@@ -35,7 +35,7 @@ def _leg(kind: str = "take_profit") -> triggers_pb2.Trigger:
 
 def _assert_leg(trigger: Trigger | None) -> None:
     assert trigger is not None
-    assert trigger.order_list_id == format_id(LIST_ID)
+    assert trigger.order_list_id == format_public_id("order_list", LIST_ID)
     assert trigger.client_list_id == CLIENT_LIST_ID
     assert trigger.parent_order_id == ""
 
@@ -67,7 +67,7 @@ def test_the_oco_fields_are_left_out_of_serialization_when_empty() -> None:
     encoded = msgspec.json.decode(msgspec.json.encode(trigger_from_proto(_stop("stop_loss"))))
     assert "order_list_id" not in encoded and "client_list_id" not in encoded
     encoded = msgspec.json.decode(msgspec.json.encode(trigger_from_proto(_leg())))
-    assert encoded["order_list_id"] == format_id(LIST_ID)
+    assert encoded["order_list_id"] == format_public_id("order_list", LIST_ID)
     assert encoded["client_list_id"] == CLIENT_LIST_ID
 
 

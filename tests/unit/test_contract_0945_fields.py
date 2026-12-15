@@ -3,8 +3,8 @@ prevention reduction, and a trade's integrator and its fee."""
 
 import pytest
 
+from polyester import format_public_id
 from polyester.codecs.decode.orders import order_from_proto, user_trade_from_proto
-from polyester.codecs.proto_helpers import format_uint64_id
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.orders.v1 import orders_read_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2
@@ -40,7 +40,7 @@ def test_user_trade_reads_the_integrator_and_its_fee():
             integrator_fee_amount_e18=u128_pb2.U128(hi=1, lo=5),
         )
     )
-    assert got.integrator_id == format_uint64_id(77)
+    assert got.integrator_id == format_public_id("account", 77)
     assert got.integrator_fee_amount_e18 == "18446744073709551621"
     assert got.fee_amount_e18 == "2500000000000000"
     plain = user_trade_from_proto(orders_read_pb2.UserTrade(order_id=1, symbol_id=3))

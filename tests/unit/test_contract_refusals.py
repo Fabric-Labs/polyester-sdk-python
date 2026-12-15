@@ -17,17 +17,11 @@ from unittest.mock import AsyncMock
 import pytest
 from google.protobuf.message import Message
 
-from polyester import AsyncPolyester
+from polyester import AsyncPolyester, parse_public_id
 from polyester.codecs.bps import validate_bps
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import create_order_to_proto
-from polyester.codecs.scalars import (
-    decimal_to_scaled,
-    format_id,
-    id_to_int,
-    parse_required_uint64_decimal,
-    tick_count,
-)
+from polyester.codecs.scalars import decimal_to_scaled, parse_required_uint64_decimal, tick_count
 from polyester.codecs.triggers import create_trigger_to_proto, modify_trigger_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
@@ -44,6 +38,7 @@ from tests.hardening_support import (
     ParsedRequest,
     make_test_credentials,
 )
+from tests.ids import base58
 
 _CREDS = make_test_credentials()
 
@@ -97,7 +92,7 @@ def test_page_limit_range_is_read_from_the_contract(
     assert contract_uint32_range(request_type, "limit") == (low, high)
 
 
-_ORDER = OrderId("2nsoduvuPJr")
+_ORDER = OrderId("ord_2nsoduvuPJr")
 
 _LIMIT_CALLS: list[tuple[str, Callable[[AsyncPolyester, int], Any], type[Message]]] = [
     (
@@ -124,7 +119,7 @@ _LIMIT_CALLS: list[tuple[str, Callable[[AsyncPolyester, int], Any], type[Message
     ("triggers.list", lambda c, n: c.triggers.list(limit=n), triggers_pb2.ListTriggersRequest),
     (
         "triggers.list_events",
-        lambda c, n: c.triggers.list_events(trigger_id="2", limit=n),
+        lambda c, n: c.triggers.list_events(trigger_id="trg_2", limit=n),
         triggers_pb2.ListTriggerEventsRequest,
     ),
 ]
@@ -193,7 +188,7 @@ async def test_an_omitted_optional_limit_is_not_sent() -> None:
         lambda c: c.address_book.get_view(limit=201),
         lambda c: c.lifecycle.list_flows(limit=501),
         lambda c: c.lifecycle.list_flows_by_tx(tx_hash="0x" + "a" * 64, limit=501),
-        lambda c: c.sub_accounts.list_activity(sub_account_id="2", limit=201),
+        lambda c: c.sub_accounts.list_activity(sub_account_id="acc_2", limit=201),
         lambda c: c.list_status_events(limit=201),
         lambda c: c.changelog.list_posts(limit=101),
         lambda c: c.changelog.list_deployment_groups(limit=101),
@@ -248,30 +243,30 @@ def test_positive_ladder_prices_still_encode() -> None:
 @pytest.mark.parametrize("distance", [0, -5])
 def test_modify_refuses_a_non_positive_trailing_distance(distance: int) -> None:
     with pytest.raises(PolyesterValidationError, match="trailing_distance_ticks"):
-        modify_trigger_to_proto(trigger_id="2", trailing_distance_ticks=distance)
+        modify_trigger_to_proto(trigger_id="trg_2", trailing_distance_ticks=distance)
 
 
 def test_modify_refuses_a_zero_trailing_distance_in_bps() -> None:
     with pytest.raises(PolyesterValidationError, match="trailing_distance_bps"):
-        modify_trigger_to_proto(trigger_id="2", trailing_distance_bps=0)
+        modify_trigger_to_proto(trigger_id="trg_2", trailing_distance_bps=0)
 
 
 @pytest.mark.parametrize("zero", _ZEROS)
 def test_modify_refuses_a_zero_trigger_price(zero: Any) -> None:
     with pytest.raises(PolyesterValidationError, match="trigger_price"):
-        modify_trigger_to_proto(trigger_id="2", trigger_price=zero)
+        modify_trigger_to_proto(trigger_id="trg_2", trigger_price=zero)
 
 
 def test_modify_keeps_a_zero_activation_price_which_clears_it() -> None:
-    proto = modify_trigger_to_proto(trigger_id="2", activation_price="0")
+    proto = modify_trigger_to_proto(trigger_id="trg_2", activation_price="0")
     assert proto.HasField("activation_price_ticks")
     assert proto.activation_price_ticks == 0
 
 
 def test_modify_still_sends_valid_patches() -> None:
-    proto = modify_trigger_to_proto(trigger_id="2", trailing_distance_ticks=1)
+    proto = modify_trigger_to_proto(trigger_id="trg_2", trailing_distance_ticks=1)
     assert proto.trailing_distance_ticks == 1
-    proto = modify_trigger_to_proto(trigger_id="2", trailing_distance_bps=1)
+    proto = modify_trigger_to_proto(trigger_id="trg_2", trailing_distance_bps=1)
     assert proto.trailing_distance_bps == 1
 
 
@@ -387,21 +382,23 @@ def test_oco_legs_refuse_a_zero_price(
 
 # --- ASCII-only public IDs and numbers -----------------------------------------------------------
 
-_NON_ASCII_IDS = ["٥", "５", "٢٣", "２３", "๒๓", " 23", "23　", "2​3"]
+_NON_ASCII_DIGITS = ["٥", "５", "٢٣", "２３", "๒๓", " 23", "23　", "2​3"]
 
 
-@pytest.mark.parametrize("value", _NON_ASCII_IDS)
-def test_public_id_with_a_non_ascii_character_is_refused(value: str) -> None:
+@pytest.mark.parametrize("digits", _NON_ASCII_DIGITS)
+def test_public_id_with_a_non_ascii_character_is_refused(digits: str) -> None:
     with pytest.raises(PolyesterValidationError, match="order_id"):
-        id_to_int(value, "order_id")
+        parse_public_id("order", f"ord_{digits}", "order_id")
+    with pytest.raises(PolyesterValidationError, match="order_id"):
+        parse_public_id("order", f"\uff4frd_{digits}", "order_id")
 
 
 def test_ascii_public_ids_decode_as_before() -> None:
-    assert id_to_int("23", "order_id") == 60
-    assert id_to_int("2nsoduvuPJr", "order_id") == id_to_int("2nsoduvuPJr", "x")
-    assert id_to_int(format_id(2**64 - 1), "order_id") == 2**64 - 1
-    assert id_to_int(2**64 - 1, "order_id") == 2**64 - 1
-    assert id_to_int(23, "order_id") == 23
+    assert parse_public_id("order", "ord_23", "order_id") == 60
+    assert parse_public_id("order", "ord_2nsoduvuPJr", "order_id") == parse_public_id(
+        "order", "ord_2nsoduvuPJr", "x"
+    )
+    assert parse_public_id("order", f"ord_{base58(2**64 - 1)}", "order_id") == 2**64 - 1
 
 
 @pytest.mark.parametrize(
@@ -409,7 +406,9 @@ def test_ascii_public_ids_decode_as_before() -> None:
     [
         lambda: create_order_to_proto(_order(sub_account_id="٢٣"), quantity_scale=8),
         lambda: modify_trigger_to_proto(trigger_id="٢٣", trailing_distance_ticks=1),
-        lambda: modify_trigger_to_proto(trigger_id="2", sub_account_id="２３", trigger_price="1"),
+        lambda: modify_trigger_to_proto(
+            trigger_id="trg_2", sub_account_id="２３", trigger_price="1"
+        ),
     ],
 )
 def test_public_id_paths_refuse_non_ascii_digits(call: Callable[[], Any]) -> None:
@@ -470,7 +469,7 @@ async def _wait(pages: dict[str | None, GetOrderResult]) -> GetOrderResult:
 
 def _filled() -> Order:
     return Order(
-        order_id="9", symbol_id=1, status="filled", cum_qty=Quantity.from_scaled(100, scale=6)
+        order_id="ord_9", symbol_id=1, status="filled", cum_qty=Quantity.from_scaled(100, scale=6)
     )
 
 

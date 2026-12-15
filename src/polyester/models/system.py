@@ -107,7 +107,7 @@ class StatusEvent(msgspec.Struct, kw_only=True, omit_defaults=True):
     """One scheduled maintenance or incident
     (``system.v1.SystemService/ListStatusEvents``).
 
-    ``id`` is the event's stable public ID in base58. ``kind``, ``state``,
+    ``id`` is the event's stable public ID (``sev_`` and base58). ``kind``, ``state``,
     ``impact`` and ``services`` are lowercase labels (``"maintenance"``,
     ``"in_progress"``, ``"degraded"``, ``"deposits"``); ``impact`` is "" for a
     maintenance and an incident not yet assessed. ``start_time`` and

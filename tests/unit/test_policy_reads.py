@@ -17,8 +17,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from polyester import AsyncPolyester, Polyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, Polyester, format_public_id
 from polyester.errors import (
     PolyesterAuthError,
     PolyesterResponseContractError,
@@ -61,7 +60,9 @@ def _api_policy(policy_id: int = POLICY_ID) -> policies_pb2.ApiPolicyView:
 def _service(default_sub: int | None = None) -> AsyncPoliciesService:
     return AsyncPoliciesService(
         MagicMock(),
-        default_sub_account_id=None if default_sub is None else format_id(default_sub),
+        default_sub_account_id=None
+        if default_sub is None
+        else format_public_id("account", default_sub),
     )
 
 
@@ -92,9 +93,12 @@ async def test_list_subaccount_policies_sends_no_sub_account_when_none_is_select
     request, result = await _capture(response, "list_subaccount_policies")
     assert not request.HasField("subaccount_id")
     assert isinstance(result, SubaccountPoliciesList)
-    assert [p.id for p in result.policies] == [format_id(POLICY_ID), format_id(8)]
+    assert [p.id for p in result.policies] == [
+        format_public_id("policy", POLICY_ID),
+        format_public_id("policy", 8),
+    ]
     assert result.policies[0] == SubaccountPolicy(
-        id=format_id(POLICY_ID),
+        id=format_public_id("policy", POLICY_ID),
         name="desk",
         actions=["read_api_policies"],
         max_open_orders=5,
@@ -106,12 +110,12 @@ async def test_list_subaccount_policies_sends_no_sub_account_when_none_is_select
 @pytest.mark.parametrize(
     ("default_sub", "kwargs", "want"),
     [
-        (None, {"sub_account_id": format_id(SUB_ID)}, SUB_ID),
+        (None, {"sub_account_id": format_public_id("account", SUB_ID)}, SUB_ID),
         (None, {"sub_account_id": SUB_ID}, SUB_ID),
         (DEFAULT_SUB_ID, {}, DEFAULT_SUB_ID),
         (DEFAULT_SUB_ID, {"account": "active"}, DEFAULT_SUB_ID),
         (DEFAULT_SUB_ID, {"account": "main"}, None),
-        (DEFAULT_SUB_ID, {"sub_account_id": format_id(SUB_ID)}, SUB_ID),
+        (DEFAULT_SUB_ID, {"sub_account_id": format_public_id("account", SUB_ID)}, SUB_ID),
     ],
     ids=["explicit", "explicit-int", "default", "active", "main", "explicit-over-default"],
 )
@@ -128,7 +132,7 @@ async def test_subaccount_policy_reads_send_the_call_s_sub_account(
         policies_pb2.GetSubaccountPolicyResponse(policy=_sub_policy()),
         "get_subaccount_policy",
         default_sub,
-        policy_id=format_id(POLICY_ID),
+        policy_id=format_public_id("policy", POLICY_ID),
         **kwargs,
     )
     for request in (listed, got):
@@ -139,7 +143,7 @@ async def test_subaccount_policy_reads_send_the_call_s_sub_account(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("policy_id", [format_id(POLICY_ID), POLICY_ID])
+@pytest.mark.parametrize("policy_id", [format_public_id("policy", POLICY_ID), POLICY_ID])
 async def test_get_subaccount_policy_sends_its_policy_id_and_reads_the_policy(
     policy_id: str | int,
 ) -> None:
@@ -151,7 +155,7 @@ async def test_get_subaccount_policy_sends_its_policy_id_and_reads_the_policy(
     assert request.policy_id == POLICY_ID
     assert not request.HasField("subaccount_id")
     assert isinstance(result, SubaccountPolicy)
-    assert result.id == format_id(POLICY_ID)
+    assert result.id == format_public_id("policy", POLICY_ID)
 
 
 # --- API-key policies ------------------------------------------------------
@@ -165,7 +169,10 @@ async def test_list_api_policies_sends_no_key_when_none_is_named() -> None:
     assert isinstance(result, ApiPoliciesList)
     assert result.policies == [
         ApiPolicy(
-            id=format_id(POLICY_ID), name="bot", actions=["read_subaccount_policies"], revision=2
+            id=format_public_id("policy", POLICY_ID),
+            name="bot",
+            actions=["read_subaccount_policies"],
+            revision=2,
         )
     ]
 
@@ -180,11 +187,11 @@ async def test_api_policy_reads_send_the_key_named_and_never_the_default_sub_acc
         policies_pb2.GetApiPolicyResponse(policy=_api_policy()),
         "get_api_policy",
         DEFAULT_SUB_ID,
-        policy_id=format_id(POLICY_ID),
+        policy_id=format_public_id("policy", POLICY_ID),
         key_id=KEY_ID,
     )
     assert (got.policy_id, got.key_id) == (POLICY_ID, KEY_ID)
-    assert isinstance(result, ApiPolicy) and result.id == format_id(POLICY_ID)
+    assert isinstance(result, ApiPolicy) and result.id == format_public_id("policy", POLICY_ID)
     plain, _ = await _capture(
         policies_pb2.GetApiPolicyResponse(policy=_api_policy()),
         "get_api_policy",
@@ -211,7 +218,9 @@ async def test_a_policy_id_the_request_cannot_carry_is_refused_before_sending(
 async def test_a_sub_account_selector_the_request_cannot_carry_is_refused(call: str) -> None:
     extra = {"policy_id": POLICY_ID} if call.startswith("get") else {}
     await _refused(call, sub_account_id="not base58!", **extra)
-    await _refused(call, sub_account_id=format_id(SUB_ID), account="main", **extra)
+    await _refused(
+        call, sub_account_id=format_public_id("account", SUB_ID), account="main", **extra
+    )
 
 
 @pytest.mark.asyncio
@@ -278,7 +287,7 @@ async def _server(answer: str) -> tuple[MockHttpServer, list[str]]:
 
 
 def _kwargs(call: str) -> dict[str, Any]:
-    return {"policy_id": format_id(POLICY_ID)} if call.startswith("get") else {}
+    return {"policy_id": format_public_id("policy", POLICY_ID)} if call.startswith("get") else {}
 
 
 @pytest.mark.asyncio
@@ -299,7 +308,7 @@ async def test_each_read_calls_its_rpc_with_an_api_key(call: str) -> None:
         await http.aclose()
     assert seen == [PATHS[call][0]]
     policies = getattr(result, "policies", [result])
-    assert [p.id for p in policies] == [format_id(POLICY_ID)]
+    assert [p.id for p in policies] == [format_public_id("policy", POLICY_ID)]
 
 
 @pytest.mark.asyncio
@@ -334,14 +343,14 @@ def test_the_sync_client_reads_policies_alike() -> None:
         Polyester(
             api_url="http://127.0.0.1:9",
             hydrate_catalogs=False,
-            default_sub_account_id=format_id(DEFAULT_SUB_ID),
+            default_sub_account_id=format_public_id("account", DEFAULT_SUB_ID),
         ) as client,
     ):
         listed = client.policies.list_subaccount_policies()
         assert capture.request.subaccount_id == DEFAULT_SUB_ID
-        assert [p.id for p in listed.policies] == [format_id(POLICY_ID)]
+        assert [p.id for p in listed.policies] == [format_public_id("policy", POLICY_ID)]
         capture.response = policies_pb2.GetApiPolicyResponse(policy=_api_policy())
         got = client.policies.get_api_policy(policy_id=POLICY_ID, key_id=KEY_ID)
-        assert capture.request.key_id == KEY_ID and got.id == format_id(POLICY_ID)
+        assert capture.request.key_id == KEY_ID and got.id == format_public_id("policy", POLICY_ID)
         for name in ("get_subaccount_policy", "list_api_policies"):
             assert callable(getattr(client.policies, name))

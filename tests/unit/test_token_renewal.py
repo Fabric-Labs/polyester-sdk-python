@@ -6,13 +6,13 @@ import asyncio
 import contextlib
 
 from polyester.codecs.realtime_decode import decode_ledger_transfer_batch_bytes
-from polyester.codecs.scalars import format_id
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.realtime import Publication, Resumed
+from tests.ids import base58
 from tests.unit.renewal_support import RenewalServer
 
 RENEWAL_ACCOUNT = 2305843009213693953
-TRANSFERS_CHANNEL = f"private:ledger:transfers:{format_id(RENEWAL_ACCOUNT)}:proto"
+TRANSFERS_CHANNEL = f"private:ledger:transfers:{base58(RENEWAL_ACCOUNT)}:proto"
 
 
 def transfer_publication() -> bytes:

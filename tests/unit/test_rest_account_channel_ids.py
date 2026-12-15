@@ -2,10 +2,10 @@
 
 From devnet 0.94.2 the ID in a private channel name is exactly the account ID
 REST returns: ``acc_`` and the base58 public ID. A channel with a bare ID is
-refused when its subscription token is minted. Callers pass the bare base58
-ID, the same ID with its ``acc_`` prefix, or an ``int``; the SDK builds
-``private:...:acc_<id>`` itself, with one ``acc_``, on ``AsyncPolyester`` and
-``Polyester`` alike.
+refused when its subscription token is minted. Callers pass that public ID,
+``acc_`` and base58, or an ``int``; a bare base58 ID is refused. The SDK
+builds ``private:...:acc_<id>`` itself, with one ``acc_``, on
+``AsyncPolyester`` and ``Polyester`` alike.
 """
 
 from __future__ import annotations
@@ -16,15 +16,17 @@ from typing import Any
 
 import pytest
 
-from polyester import AsyncPolyester, Polyester
-from polyester.codecs.scalars import format_id
+from polyester import AsyncPolyester, Polyester, format_public_id
 from polyester.errors import PolyesterValidationError
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
 from polyester.realtime.private_orders import private_orders_channel
 from polyester.realtime.resubscribe import subaccount_channel_id
+from tests.ids import base58
 
 ACCOUNT = 2305843009213693953
-B58 = format_id(ACCOUNT)
+# The base58 digits, which the channel names after ``acc_``, and the public ID.
+B58 = base58(ACCOUNT)
+PREFIXED = format_public_id("account", ACCOUNT)
 
 Subscribe = Callable[[Any, Any], Awaitable[Any]]
 
@@ -95,7 +97,7 @@ def channels(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return seen
 
 
-@pytest.mark.parametrize("account", [B58, ACCOUNT, f"acc_{B58}"], ids=["base58", "int", "acc"])
+@pytest.mark.parametrize("account", [PREFIXED, ACCOUNT], ids=["acc", "int"])
 @pytest.mark.parametrize("name", CHANNELS)
 async def test_service_subscribe_names_the_rest_account_id(
     channels: list[str], name: str, account: str | int
@@ -110,7 +112,7 @@ async def test_service_subscribe_names_the_rest_account_id(
 
 
 async def test_default_account_names_the_rest_account_id(channels: list[str]) -> None:
-    client = AsyncPolyester(hydrate_catalogs=False, default_account_id=B58)
+    client = AsyncPolyester(hydrate_catalogs=False, default_account_id=PREFIXED)
     try:
         await client.balances.subscribe()
     finally:
@@ -121,7 +123,7 @@ async def test_default_account_names_the_rest_account_id(channels: list[str]) ->
 def test_sync_subscribe_names_the_rest_account_id(channels: list[str]) -> None:
     client = Polyester(hydrate_catalogs=False)
     try:
-        client.balances.subscribe(account_id=B58)
+        client.balances.subscribe(account_id=PREFIXED)
         client.triggers.subscribe_events(account_id=ACCOUNT)
     finally:
         client.close()
@@ -132,7 +134,7 @@ def test_sync_subscribe_names_the_rest_account_id(channels: list[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    "account", ["acc_", f"acc_acc_{B58}", f"ACC_{B58}", "", "1", "acc_1"], ids=repr
+    "account", [B58, "acc_", f"acc_acc_{B58}", f"ACC_{B58}", "", "1", "acc_1"], ids=repr
 )
 async def test_an_account_that_is_no_public_id_is_refused(
     channels: list[str], account: str
@@ -146,7 +148,7 @@ async def test_an_account_that_is_no_public_id_is_refused(
     assert channels == []
 
 
-@pytest.mark.parametrize("account", [B58, ACCOUNT], ids=["base58", "int"])
+@pytest.mark.parametrize("account", [PREFIXED, ACCOUNT], ids=["acc", "int"])
 def test_private_orders_token_names_the_rest_account_id(account: str | int) -> None:
     # The private WebSocket still subscribes with the fixed64 account; only the
     # channel its token is minted for carries the REST ID.

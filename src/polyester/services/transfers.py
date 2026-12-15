@@ -4,6 +4,7 @@ from polyester.codecs.contract_limits import contract_string_length
 from polyester.codecs.decode.transfers import transfers_list_from_proto
 from polyester.codecs.orderbook import exact_int
 from polyester.codecs.orders import parse_optional_subaccount_id
+from polyester.codecs.public_id import PUBLIC_ID_PREFIXES
 from polyester.codecs.pure_bridge import call, pure
 from polyester.codecs.realtime_decode import decode_ledger_transfer_batch_bytes
 from polyester.codecs.schema_text import schema_violation
@@ -95,7 +96,16 @@ def _names_sub_account_zero(sub_account_id: object, account: object) -> bool:
     if isinstance(selector, bool) or not isinstance(selector, (str, int)):
         return False
     try:
-        return call(pure._parse_id, selector, "sub_account_id", pure._INVALID_ARGUMENT) == 0
+        return (
+            call(
+                pure._parse_id,
+                selector,
+                "sub_account_id",
+                PUBLIC_ID_PREFIXES["account"],
+                pure._INVALID_ARGUMENT,
+            )
+            == 0
+        )
     except PolyesterValidationError as exc:
         return exc.code == pure._INVALID_ARGUMENT
 
@@ -240,7 +250,7 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
     ) -> AsyncSubscription[SubscriptionEvent[LedgerTransfer]]:
         return await subscribe_account_proto_batch(
             self._realtime,
-            channel_template="private:ledger:transfers:acc_{account_id}:proto",
+            channel_template="private:ledger:transfers:{account_id}:proto",
             account_id=account_id,
             default_account_id=self._default_account_id,
             decode_batch=decode_ledger_transfer_batch_bytes,

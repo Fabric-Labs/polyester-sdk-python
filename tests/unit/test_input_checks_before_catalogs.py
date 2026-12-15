@@ -79,7 +79,7 @@ CALLS: dict[str, tuple[str, Call, str]] = {
     "orders.modify behavior": (
         "orders",
         lambda c, v: c.orders.modify(
-            key=OrderId("9"), symbol="BTC-USDT", new_price="100", behavior=v
+            key=OrderId("ord_9"), symbol="BTC-USDT", new_price="100", behavior=v
         ),
         "behavior must be amend_or_replace, amend_only, or replace_only",
     ),

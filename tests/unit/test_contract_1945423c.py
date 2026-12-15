@@ -15,11 +15,10 @@ import pytest
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
-from polyester import AsyncPolyester, Polyester
+from polyester import AsyncPolyester, Polyester, format_public_id
 from polyester.codecs.decode.balances import balance_history_from_proto
 from polyester.codecs.decode.lifecycle import flow_summary_from_proto
 from polyester.codecs.decode.policies import api_policy_from_proto, subaccount_policy_from_proto
-from polyester.codecs.scalars import format_id
 from polyester.codecs.wire_decode import decode_balance_history
 from polyester.errors import (
     AUTH_SOCIAL_CHANGE_LIMIT_REACHED,
@@ -196,7 +195,10 @@ async def test_list_account_flows_is_signed_and_scoped_to_the_default_sub_accoun
         flows=[lr.FlowSummaryView(flow_id="flow_1", participation=lr.PARTICIPATION_RECIPIENT)],
         next_page_token="next",
     )
-    async with _client(_ok(page), default_sub_account_id=format_id(SUB)) as (client, requests):
+    async with _client(_ok(page), default_sub_account_id=format_public_id("account", SUB)) as (
+        client,
+        requests,
+    ):
         result = await client.lifecycle.list_account_flows(
             participation="recipient", scope="open_only", limit=500
         )
@@ -288,7 +290,10 @@ async def test_batch_create_sends_every_leg_exactly_and_reads_each_outcome() -> 
         status=it_pb2.BATCH_ACCEPTED,
         legs=[_credited(0), _credited(1, asset_id=3), _credited(2, asset_id=4)],
     )
-    async with _client(_ok(reply), default_sub_account_id=format_id(SUB)) as (client, requests):
+    async with _client(_ok(reply), default_sub_account_id=format_public_id("account", SUB)) as (
+        client,
+        requests,
+    ):
         result = await client.internal_transfers.batch_create(
             idempotency_key="rebalance-1",
             legs=[
@@ -298,7 +303,7 @@ async def test_batch_create_sends_every_leg_exactly_and_reads_each_outcome() -> 
                 {
                     "asset_id": 3,
                     "quantity": Decimal("1844674407370.955161549999999999"),
-                    "destination_account_id": format_id(42),
+                    "destination_account_id": format_public_id("account", 42),
                     "account": "main",
                 },
                 InternalTransferLeg(
@@ -306,7 +311,7 @@ async def test_batch_create_sends_every_leg_exactly_and_reads_each_outcome() -> 
                     quantity="1.234567",
                     quantity_scale=6,
                     destination_subaccount_id=77,
-                    sub_account_id=format_id(SUB + 1),
+                    sub_account_id=format_public_id("account", SUB + 1),
                 ),
             ],
         )
@@ -545,7 +550,10 @@ async def test_dust_list_balances_reads_exact_values_and_labels() -> None:
         payout_e18=_u128(2_450_000_000_000_000_000),
         target_available=True,
     )
-    async with _client(_ok(reply), default_sub_account_id=format_id(SUB)) as (client, requests):
+    async with _client(_ok(reply), default_sub_account_id=format_public_id("account", SUB)) as (
+        client,
+        requests,
+    ):
         result = await client.dust_conversions.list_balances()
     sent = dust_pb2.ListDustBalancesRequest.FromString(requests[0].body)
     assert requests[0].path == "/transfer.v1.DustConversionService/ListDustBalances"
@@ -618,7 +626,9 @@ async def test_dust_conversion_reads_a_refusal_code_as_a_label() -> None:
         )
     )
     async with _client(_ok(reply)) as (client, requests):
-        conversion = await client.dust_conversions.get(conversion_id="123")
+        conversion = await client.dust_conversions.get(
+            conversion_id=format_public_id("dust_conversion", 123)
+        )
     assert dust_pb2.GetDustConversionRequest.FromString(requests[0].body).conversion_id == "123"
     assert (conversion.state, conversion.refusal_code) == ("refused", "dust_price_moved")
     assert conversion.completed_at is None
@@ -651,7 +661,7 @@ async def test_dust_list_conversions_pages_and_refuses_a_conversion_without_its_
 
     async with _client(answer) as (client, requests):
         ids = [c.conversion_id async for c in client.dust_conversions.iter_conversions(limit=100)]
-    assert ids == ["2", "1"]
+    assert ids == [format_public_id("dust_conversion", 2), format_public_id("dust_conversion", 1)]
     assert [dust_pb2.ListDustConversionsRequest.FromString(r.body).limit for r in requests] == [
         100,
         100,
@@ -712,7 +722,10 @@ async def test_create_export_sends_the_period_and_reads_the_export() -> None:
     reply = export_pb2.CreateStatementExportResponse(
         export=_export(subaccount_id=SUB, type=export_pb2.LEDGER)
     )
-    async with _client(_ok(reply), default_sub_account_id=format_id(SUB)) as (client, requests):
+    async with _client(_ok(reply), default_sub_account_id=format_public_id("account", SUB)) as (
+        client,
+        requests,
+    ):
         export = await client.statements.create_export(
             type="ledger",
             start_time=_START,
@@ -728,8 +741,8 @@ async def test_create_export_sends_the_period_and_reads_the_export() -> None:
     assert (sent.idempotency_key, sent.asset_id, sent.subaccount_id) == ("statement-2026", 7, SUB)
     assert sent.type == export_pb2.LEDGER
     assert export.type == "ledger"
-    assert export.export_id == format_id((1 << 63) + 9)
-    assert export.subaccount_id == format_id(SUB)
+    assert export.export_id == format_public_id("statement_export", (1 << 63) + 9)
+    assert export.subaccount_id == format_public_id("account", SUB)
     assert (export.status, export.failure_reason) == ("ready", "")
     assert (export.movements, export.bytes) == (2**40, 2**41)
     assert export.expires_at == _END + timedelta(days=7)
@@ -746,7 +759,9 @@ async def test_get_export_reads_a_failed_export() -> None:
         )
     )
     async with _client(_ok(reply)) as (client, requests):
-        export = await client.statements.get_export(export_id=format_id(5))
+        export = await client.statements.get_export(
+            export_id=format_public_id("statement_export", 5)
+        )
     assert export_pb2.GetStatementExportRequest.FromString(requests[0].body).export_id == 5
     assert (export.status, export.failure_reason) == ("failed", "too_large")
     assert (export.subaccount_id, export.ready_at, export.expires_at) == ("", None, None)
@@ -762,7 +777,7 @@ async def test_get_export_reads_a_failed_export() -> None:
 async def test_get_export_refuses_a_reply_without_its_export(reply) -> None:
     async with _client(_ok(reply)) as (client, _requests):
         with pytest.raises(PolyesterResponseContractError):
-            await client.statements.get_export(export_id=format_id(5))
+            await client.statements.get_export(export_id=format_public_id("statement_export", 5))
 
 
 async def test_iter_exports_follows_pages() -> None:
@@ -779,7 +794,7 @@ async def test_iter_exports_follows_pages() -> None:
 
     async with _client(answer) as (client, requests):
         ids = [e.export_id async for e in client.statements.iter_exports(limit=100)]
-    assert ids == [format_id(2), format_id(3)]
+    assert ids == [format_public_id("statement_export", 2), format_public_id("statement_export", 3)]
     assert all(
         export_pb2.ListStatementExportsRequest.FromString(r.body).limit == 100 for r in requests
     )
@@ -872,7 +887,9 @@ async def test_get_export_reads_known_and_unknown_types(value, label) -> None:
     # More types will come: one newer than this SDK reads as UNKNOWN(n).
     reply = export_pb2.GetStatementExportResponse(export=_export(type=value))
     async with _client(_ok(reply)) as (client, _requests):
-        export = await client.statements.get_export(export_id=format_id((1 << 63) + 9))
+        export = await client.statements.get_export(
+            export_id=format_public_id("statement_export", (1 << 63) + 9)
+        )
     assert export.type == label
 
 
@@ -1189,8 +1206,9 @@ async def test_batch_create_reads_each_legs_resolved_destination() -> None:
         result = await client.internal_transfers.batch_create(legs=_legs(2), idempotency_key="k")
     got = result.legs[0].destination
     assert got is not None
-    assert got.root_account_public_id == "AAo8yKqygTg"
-    assert got.subaccount_public_id == "AAo8yKqygTh"
+    # Sent as bare base58, shown as the account's public ID.
+    assert got.root_account_public_id == "acc_AAo8yKqygTg"
+    assert got.subaccount_public_id == "acc_AAo8yKqygTh"
     assert got.smart_account_address == _ADDRESS
     assert result.legs[1].destination is None
 
@@ -1305,7 +1323,9 @@ async def test_balances_export_before_the_history_names_where_it_starts() -> Non
             ledger_read_pb2.ErrorDetail(code=ledger_read_pb2.ERROR_CODE_STATEMENT_EXPORT_NOT_READY),
             400,
         ),
-        lambda c: c.statements.get_export_download_url(export_id=format_id(5)),
+        lambda c: c.statements.get_export_download_url(
+            export_id=format_public_id("statement_export", 5)
+        ),
     )
     assert type(other) is PolyesterApiError
 
@@ -1321,7 +1341,9 @@ async def test_failed_balances_export_reads_history_available_from() -> None:
         )
     )
     async with _client(_ok(reply)) as (client, _requests):
-        export = await client.statements.get_export(export_id=format_id((1 << 63) + 9))
+        export = await client.statements.get_export(
+            export_id=format_public_id("statement_export", (1 << 63) + 9)
+        )
     assert (export.type, export.status, export.failure_reason) == (
         "balances",
         "failed",
@@ -1330,7 +1352,9 @@ async def test_failed_balances_export_reads_history_available_from() -> None:
     assert export.history_available_from == available
     plain = export_pb2.GetStatementExportResponse(export=_export())
     async with _client(_ok(plain)) as (client, _requests):
-        export = await client.statements.get_export(export_id=format_id((1 << 63) + 9))
+        export = await client.statements.get_export(
+            export_id=format_public_id("statement_export", (1 << 63) + 9)
+        )
     assert export.history_available_from is None
 
 
@@ -1360,7 +1384,9 @@ async def test_failed_balances_export_rounds_history_available_from_up() -> None
         )
     )
     async with _client(_ok(reply)) as (client, _requests):
-        export = await client.statements.get_export(export_id=format_id((1 << 63) + 9))
+        export = await client.statements.get_export(
+            export_id=format_public_id("statement_export", (1 << 63) + 9)
+        )
     assert export.history_available_from == _HISTORY_CEIL
 
 
@@ -1453,7 +1479,9 @@ async def test_failed_export_at_the_max_timestamp_reads_without_a_start() -> Non
         )
     )
     async with _client(_ok(reply)) as (client, _requests):
-        export = await client.statements.get_export(export_id=format_id((1 << 63) + 9))
+        export = await client.statements.get_export(
+            export_id=format_public_id("statement_export", (1 << 63) + 9)
+        )
     assert (export.status, export.failure_reason) == ("failed", "history_unavailable")
     assert export.history_available_from is None
 

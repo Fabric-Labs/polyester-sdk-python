@@ -6,9 +6,9 @@ from polyester.services._realtime_subscribe import subscribe_account_proto, subs
 @pytest.mark.parametrize(
     ("template", "expected"),
     [
-        ("private:spot:trades:{account_id}:proto", "private:spot:trades:acct:proto"),
-        ("private:ledger:balances:{account_id}:proto", "private:ledger:balances:acct:proto"),
-        ("private:auth:api-keys:{account_id}:proto", "private:auth:api-keys:acct:proto"),
+        ("private:spot:trades:{account_id}:proto", "private:spot:trades:acc_acct:proto"),
+        ("private:ledger:balances:{account_id}:proto", "private:ledger:balances:acc_acct:proto"),
+        ("private:auth:api-keys:{account_id}:proto", "private:auth:api-keys:acc_acct:proto"),
     ],
 )
 @pytest.mark.asyncio
@@ -20,7 +20,7 @@ async def test_subscribe_account_proto_formats_channel(template: str, expected: 
     result = await subscribe_account_proto(
         realtime,
         channel_template=template,
-        account_id="acct",
+        account_id="acc_acct",
         default_account_id=None,
         decode=lambda payload: payload,
     )

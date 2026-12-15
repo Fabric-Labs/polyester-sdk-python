@@ -1278,12 +1278,13 @@ class LedgerTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     is_debit: bool = False
     source: TransferSide | None = None
     destination: TransferSide | None = None
-    # Unsigned 128-bit decimal shared by both legs of one transfer; with
-    # ``account_code`` and ``is_debit`` it identifies a leg, so a repeated leg
-    # replaces the earlier copy. An order's settlement legs carry it as
-    # ``OrderTransfer.tx_id``. Statement and ledger files generated from
-    # devnet 0.94.2 on spell it ``xfr_`` and base58: ``parse_transfer_ref`` and
-    # ``format_transfer_ref`` (``polyester.models``) convert between the two.
+    # Public ID (``xfr_`` and base58 of an unsigned 128-bit ID) shared by both
+    # legs of one transfer; with ``account_code`` and ``is_debit`` it
+    # identifies a leg, so a repeated leg replaces the earlier copy. An
+    # order's settlement legs carry it as ``OrderTransfer.tx_id``. Statement
+    # and ledger files generated before devnet 0.94.2 carry the decimal:
+    # ``format_transfer_ref`` and ``parse_transfer_ref`` (``polyester.models``)
+    # convert between the two.
     transfer_id: str = ""
     # The account bucket's balance after this transfer, an exact integer at the
     # fixed 18-decimal ledger scale like ``amount``. None when the server sent

@@ -15,7 +15,8 @@ from polyester.codecs.decode.alerts import (
     price_alerts_page_from_proto,
     required_price_alert,
 )
-from polyester.codecs.scalars import UINT64_MAX, id_to_int
+from polyester.codecs.public_id import id_value
+from polyester.codecs.scalars import UINT64_MAX
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.alerts.v1 import price_alerts_pb2 as pb
 from polyester.gen.alerts.v1.price_alerts_connect import PriceAlertServiceClient
@@ -321,7 +322,7 @@ class AsyncAlertsService(BaseService):
         :class:`~polyester.errors.PolyesterResponseContractError` whatever its
         ``outcome``: the update may have applied, so read the alert back.
         """
-        parsed_id = id_to_int(alert_id, "alert_id")
+        parsed_id = id_value(pb.UpdateAlertRequest, "alert_id", alert_id)
         if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
             raise PolyesterValidationError("expected_revision must be an integer")
         if expected_revision <= 0:
@@ -368,7 +369,9 @@ class AsyncAlertsService(BaseService):
         to set it again). A response without the alert raises
         :class:`~polyester.errors.PolyesterResponseContractError`: cancel
         again (it is idempotent) or read the alert back."""
-        request = pb.CancelAlertRequest(alert_id=id_to_int(alert_id, "alert_id"))
+        request = pb.CancelAlertRequest(
+            alert_id=id_value(pb.CancelAlertRequest, "alert_id", alert_id)
+        )
         await self._ensure_catalogs(required=False)
         return await unary_auth_decoded(
             self._transport,

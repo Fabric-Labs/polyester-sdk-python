@@ -3,11 +3,10 @@ from __future__ import annotations
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.decode.sub_accounts import _subaccount_role_from_proto
 from polyester.codecs.proto_helpers import (
-    format_optional_uint64_id,
-    format_uint64_id,
     proto_enum_name,
     timestamp_to_ms,
 )
+from polyester.codecs.public_id import id_text, id_texts
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.auth.v1 import account_scope_pb2, address_book_pb2
 from polyester.models.address_book import (
@@ -43,8 +42,8 @@ def account_scope_from_proto(msg: address_book_pb2.AccountScopeRef) -> AccountSc
     # every read and on the change event alike, so their scopes compare equal.
     return AccountScope(
         scope_type=proto_enum_name(account_scope_pb2.AccountScopeType, msg.scope_type),
-        root_account_id=format_uint64_id(msg.root_account_id),
-        sub_account_id=format_optional_uint64_id(msg.subaccount_id),
+        root_account_id=id_text(msg, "root_account_id"),
+        sub_account_id=id_text(msg, "subaccount_id"),
     )
 
 
@@ -61,8 +60,8 @@ def internal_transfer_account_from_proto(
     msg: address_book_pb2.InternalTransferAccount,
 ) -> InternalTransferAccount:
     return InternalTransferAccount(
-        root_account_id=format_uint64_id(msg.root_account_id),
-        target_account_id=format_uint64_id(msg.target_account_id),
+        root_account_id=id_text(msg, "root_account_id"),
+        target_account_id=id_text(msg, "target_account_id"),
         target_scope_type=proto_enum_name(
             account_scope_pb2.AccountScopeType, msg.target_scope_type
         ),
@@ -77,7 +76,7 @@ def address_book_tag_from_proto(msg: address_book_pb2.AddressBookTag) -> Address
     if msg.HasField("scope"):
         scope = account_scope_from_proto(msg.scope)
     return AddressBookTag(
-        tag_id=format_uint64_id(msg.tag_id),
+        tag_id=id_text(msg, "tag_id"),
         scope=scope,
         name=msg.name,
         color=msg.color,
@@ -90,7 +89,7 @@ def address_book_tag_summary_from_proto(
     msg: address_book_pb2.AddressBookTagSummary,
 ) -> AddressBookTagSummary:
     return AddressBookTagSummary(
-        tag_id=format_uint64_id(msg.tag_id),
+        tag_id=id_text(msg, "tag_id"),
         name=msg.name,
         color=msg.color,
     )
@@ -107,7 +106,7 @@ def address_book_entry_from_proto(msg: address_book_pb2.AddressBookEntry) -> Add
     if msg.HasField("internal"):
         internal = internal_transfer_account_from_proto(msg.internal)
     return AddressBookEntry(
-        address_book_entry_id=format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id=id_text(msg, "address_book_entry_id"),
         scope=scope,
         kind=proto_enum_name(address_book_pb2.AddressBookEntryKind, msg.kind),
         label=msg.label,
@@ -168,7 +167,7 @@ def transfer_counterparty_from_proto(
     if msg.HasField("internal"):
         internal = internal_transfer_account_from_proto(msg.internal)
     return TransferCounterparty(
-        counterparty_id=format_uint64_id(msg.counterparty_id),
+        counterparty_id=id_text(msg, "counterparty_id"),
         scope=scope,
         direction=proto_enum_name(
             address_book_pb2.TransferCounterpartyDirection,
@@ -176,7 +175,7 @@ def transfer_counterparty_from_proto(
         ),
         kind=proto_enum_name(address_book_pb2.AddressBookEntryKind, msg.kind),
         saved=bool(msg.saved),
-        address_book_entry_id=format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id=id_text(msg, "address_book_entry_id"),
         use_count=int(msg.use_count),
         first_seen_at_ms=timestamp_to_ms(msg.first_seen_at),
         last_seen_at_ms=timestamp_to_ms(msg.last_seen_at),
@@ -246,10 +245,10 @@ def internal_whitelist_entry_from_proto(
     if msg.HasField("scope"):
         scope = account_scope_from_proto(msg.scope)
     return InternalTransferWhitelistEntry(
-        entry_id=format_uint64_id(msg.entry_id),
+        entry_id=id_text(msg, "entry_id"),
         scope=scope,
-        root_account_id=format_uint64_id(msg.root_account_id),
-        target_account_id=format_uint64_id(msg.target_account_id),
+        root_account_id=id_text(msg, "root_account_id"),
+        target_account_id=id_text(msg, "target_account_id"),
         target_scope_type=proto_enum_name(
             account_scope_pb2.AccountScopeType,
             msg.target_scope_type,
@@ -317,11 +316,11 @@ def external_entry_view_from_proto(
     if msg.HasField("scope"):
         scope = account_scope_from_proto(msg.scope)
     return ExternalAddressBookEntryView(
-        address_book_entry_id=format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id=id_text(msg, "address_book_entry_id"),
         scope=scope,
         label=msg.label,
         note=msg.note,
-        tag_ids=[format_uint64_id(item) for item in msg.tag_ids],
+        tag_ids=id_texts(msg, "tag_ids"),
         whitelist_status=proto_enum_name(
             address_book_pb2.DestinationWhitelistStatus,
             msg.whitelist_status,
@@ -341,17 +340,17 @@ def internal_entry_view_from_proto(
     if msg.HasField("scope"):
         scope = account_scope_from_proto(msg.scope)
     return InternalAddressBookEntryView(
-        address_book_entry_id=format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id=id_text(msg, "address_book_entry_id"),
         scope=scope,
         label=msg.label,
         note=msg.note,
-        tag_ids=[format_uint64_id(item) for item in msg.tag_ids],
+        tag_ids=id_texts(msg, "tag_ids"),
         whitelist_status=proto_enum_name(
             address_book_pb2.DestinationWhitelistStatus,
             msg.whitelist_status,
         ),
-        root_account_id=format_uint64_id(msg.root_account_id),
-        target_account_id=format_uint64_id(msg.target_account_id),
+        root_account_id=id_text(msg, "root_account_id"),
+        target_account_id=id_text(msg, "target_account_id"),
         target_scope_type=proto_enum_name(
             account_scope_pb2.AccountScopeType,
             msg.target_scope_type,
@@ -385,7 +384,7 @@ def external_recent_from_proto(
             msg.last_direction,
         ),
         saved=bool(msg.saved),
-        address_book_entry_id=format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id=id_text(msg, "address_book_entry_id"),
         use_count=int(msg.use_count),
         last_seen_at_ms=timestamp_to_ms(msg.last_seen_at),
         polychain_chain_id=int(msg.polychain_chain_id),
@@ -406,11 +405,11 @@ def internal_recent_from_proto(
             msg.last_direction,
         ),
         saved=bool(msg.saved),
-        address_book_entry_id=format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id=id_text(msg, "address_book_entry_id"),
         use_count=int(msg.use_count),
         last_seen_at_ms=timestamp_to_ms(msg.last_seen_at),
-        root_account_id=format_uint64_id(msg.root_account_id),
-        target_account_id=format_uint64_id(msg.target_account_id),
+        root_account_id=id_text(msg, "root_account_id"),
+        target_account_id=id_text(msg, "target_account_id"),
         target_scope_type=proto_enum_name(
             account_scope_pb2.AccountScopeType,
             msg.target_scope_type,

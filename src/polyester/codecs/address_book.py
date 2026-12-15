@@ -3,7 +3,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from polyester.codecs.scalars import UINT32_MAX, exact_integer, id_to_int, parse_account_id
+from google.protobuf.message import Message
+
+from polyester.codecs.public_id import id_value
+from polyester.codecs.scalars import UINT32_MAX, exact_integer, parse_account_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.auth.v1 import address_book_pb2
 from polyester.models.address_book import AddressBookTagInput
@@ -53,10 +56,12 @@ def transfer_counterparty_direction_from_label(direction: str) -> Any:
     return value
 
 
-def tag_ids_from_public(values: list[str | int] | None) -> list[int]:
+def tag_ids_from_public(values: list[str | int] | None, message: Message) -> list[int]:
+    """The tag IDs of ``message``'s ``tag_ids`` for ``values``, each a public
+    ID of an address book tag or an ``int``."""
     if values is None:
         return []
-    return [id_to_int(item, "tag_id") for item in values]
+    return [id_value(message, "tag_ids", item, "tag_id") for item in values]
 
 
 def tag_input_from_public(
@@ -107,7 +112,7 @@ def create_entry_to_proto(
     request = address_book_pb2.CreateAddressBookEntryRequest(
         label=label,
         note=note,
-        tag_ids=tag_ids_from_public(tag_ids),
+        tag_ids=tag_ids_from_public(tag_ids, address_book_pb2.CreateAddressBookEntryRequest()),
         new_tags=tag_inputs_from_public(new_tags),
     )
     if subaccount_id is not None:
@@ -165,7 +170,7 @@ def update_entry_to_proto(
             raise PolyesterValidationError("tag_ids must be a list when selected")
         if not isinstance(tag_ids, list):
             raise PolyesterValidationError("tag_ids must be a list")
-        spec.tag_ids.extend(tag_ids_from_public(tag_ids))
+        spec.tag_ids.extend(tag_ids_from_public(tag_ids, spec))
         paths.append("tag_ids")
     if is_set(new_tags):
         if new_tags is None:
@@ -175,7 +180,11 @@ def update_entry_to_proto(
         spec.new_tags.extend(tag_inputs_from_public(new_tags))
         paths.append("new_tags")
     return address_book_pb2.UpdateAddressBookEntryRequest(
-        address_book_entry_id=id_to_int(address_book_entry_id, "address_book_entry_id"),
+        address_book_entry_id=id_value(
+            address_book_pb2.UpdateAddressBookEntryRequest,
+            "address_book_entry_id",
+            address_book_entry_id,
+        ),
         entry=spec,
         update_mask=field_mask(paths),
         expected_revision=expected_revision,

@@ -12,10 +12,10 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
+from polyester import format_public_id
 from polyester._wire import map_connect_error
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import create_order_to_proto
-from polyester.codecs.scalars import format_id
 from polyester.codecs.triggers import create_trigger_to_proto, modify_trigger_to_proto
 from polyester.errors import (
     PolyesterApiError,
@@ -222,15 +222,15 @@ def test_shape_refusals_carry_the_contracts_code() -> None:
     ],
 )
 def test_trigger_modify_refusal_carries_the_fields_code(overrides, code) -> None:
-    assert _code(lambda: modify_trigger_to_proto(trigger_id="9", **overrides)) == code
+    assert _code(lambda: modify_trigger_to_proto(trigger_id="trg_9", **overrides)) == code
 
 
 def test_trigger_modify_still_clears_caps_with_zero() -> None:
-    proto = modify_trigger_to_proto(trigger_id="9", max_slippage_ticks=0, max_slippage_bps=None)
+    proto = modify_trigger_to_proto(trigger_id="trg_9", max_slippage_ticks=0, max_slippage_bps=None)
     assert proto.max_slippage_ticks == 0
-    proto = modify_trigger_to_proto(trigger_id="9", max_slippage_bps=10_000)
+    proto = modify_trigger_to_proto(trigger_id="trg_9", max_slippage_bps=10_000)
     assert proto.max_slippage_bps == 10_000
-    proto = modify_trigger_to_proto(trigger_id="9", max_slippage_bps=10_001)
+    proto = modify_trigger_to_proto(trigger_id="trg_9", max_slippage_bps=10_001)
     assert proto.max_slippage_bps == 10_001
 
 
@@ -755,7 +755,7 @@ async def test_round4_no_answer_carries_no_metadata() -> None:
     )
     try:
         with pytest.raises(Exception) as raised:
-            await client.triggers.get(trigger_id=format_id(9))
+            await client.triggers.get(trigger_id=format_public_id("trigger", 9))
     finally:
         await client.aclose()
     from polyester.errors import PolyesterError

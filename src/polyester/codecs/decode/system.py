@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from polyester.codecs.decode.common import require_id
 from polyester.codecs.proto_helpers import (
-    format_uint64_id,
     has_field,
     optional_timestamp,
     proto_enum_name,
 )
+from polyester.codecs.public_id import id_text
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.system.v1 import system_pb2
 from polyester.models.system import ServerTime, StatusEvent, StatusEventsPage, StatusEventUpdate
@@ -21,7 +21,7 @@ def status_event_from_proto(msg: system_pb2.StatusEvent) -> StatusEvent:
     this SDK read as their number. Optional times and ``details_url`` stay
     ``None`` when the server omits them."""
     return StatusEvent(
-        id=format_uint64_id(int(msg.id)),
+        id=id_text(msg, "id"),
         kind=proto_enum_name(system_pb2.StatusEventKind, int(msg.kind)),
         state=proto_enum_name(system_pb2.StatusEventState, int(msg.state)),
         title=msg.title,

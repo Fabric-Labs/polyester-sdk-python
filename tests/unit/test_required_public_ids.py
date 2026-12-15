@@ -255,3 +255,32 @@ def test_a_rest_transfer_row_shows_its_prefixed_id() -> None:
 
     assert decode_ledger_transfer({"transferId": "xfr_Ptc"}).transfer_id == "xfr_Ptc"
     assert decode_ledger_transfer({"transferId": "77001"}).transfer_id == "xfr_Ptc"
+
+
+# --- A 128-bit ID already spelled as a public ID of zero names none too -------
+
+
+@pytest.mark.parametrize("zero", ["xfr_1", "0", ""])
+def test_a_rest_transfer_row_whose_id_is_a_prefixed_zero_is_refused(zero: str) -> None:
+    from polyester.codecs.wire_decode import decode_ledger_transfer, decode_transfers_list
+
+    with pytest.raises(PolyesterResponseContractError, match="transfer_id"):
+        decode_ledger_transfer({"transferId": zero})
+    with pytest.raises(PolyesterResponseContractError, match="transfer_id"):
+        decode_transfers_list({"transfers": [{"transferId": zero}]})
+
+
+@pytest.mark.parametrize(("kind", "text"), [("transfer", "xfr_1"), ("dust_conversion", "cnv_1")])
+def test_a_prefixed_128_bit_zero_shows_as_no_id(kind: str, text: str) -> None:
+    from polyester.codecs.public_id import render_id
+
+    assert render_id(kind, text) == ""
+
+
+def test_an_optional_transfer_id_of_a_prefixed_zero_reads_empty() -> None:
+    from polyester.codecs.public_id import id_text
+    from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2 as lifecycle_pb2
+
+    assert id_text(orders_read_pb2.OrderTransfer(tx_id="xfr_1"), "tx_id") == ""
+    activity = lifecycle_pb2.FlowStepActivityView(ledger_transfer_id="xfr_1")
+    assert id_text(activity, "ledger_transfer_id") == ""

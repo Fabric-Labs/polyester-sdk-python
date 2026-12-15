@@ -1874,7 +1874,8 @@ change it.
 ## Account statements
 
 `client.statements` produces an account's balance movements for a period as one
-CSV file in the background, for reconciliation and tax reporting: an account
+file in the background, CSV unless `format` asks for XLSX or PDF, for
+reconciliation and tax reporting: an account
 statement (`type="account_statement"`, one row per entry with its fees), a
 ledger (`type="ledger"`, one row per transfer leg) or the account's balances
 (`type="balances"`, one row per account bucket and asset with its opening and
@@ -1987,10 +1988,16 @@ fractional digits. With no price in that window, the price and price time are
 `None`, and so are the values and the sums that depend on them (`credits_value`,
 `debits_value` and `revaluation` on balances), never zero. A zero amount still
 values at `"0"` even without a price. A valued export stays `"queued"` until the
-prices of its whole period are final. `format="pdf"` produces an account
-statement as a PDF (another type with `"pdf"` raises `PolyesterValidationError`
-before sending); save the download under the download URL's `filename`, which
-ends `.csv` or `.pdf`.
+prices of its whole period are final. `format` picks the file: `"csv"` (the
+default), `"xlsx"` (`STATEMENT_EXPORT_FORMAT_XLSX`) or `"pdf"`, and
+`export.format` echoes it. CSV and XLSX are for every type. An XLSX file is one
+worksheet with the CSV file's fields in the same order, each stored as text so
+identifiers, decimals and times stay exact, and holds at most 1,048,575 data
+rows; an export with more ends `"failed"` with `failure_reason` `"too_large"`.
+The `parse_*_csv` functions read the CSV file only.
+`format="pdf"` produces an account statement as a PDF (another type with `"pdf"`
+raises `PolyesterValidationError` before sending); save the download under the
+download URL's `filename`, which ends `.csv`, `.xlsx` or `.pdf`.
 
 ## Price alerts
 

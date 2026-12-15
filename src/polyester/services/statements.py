@@ -31,6 +31,7 @@ from polyester.gen.ledger.read.v1.statement_export_connect import StatementExpor
 from polyester.models.statements import (
     STATEMENT_EXPORT_FORMAT_CSV,
     STATEMENT_EXPORT_FORMAT_PDF,
+    STATEMENT_EXPORT_FORMAT_XLSX,
     STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT,
     STATEMENT_EXPORT_TYPE_BALANCES,
     STATEMENT_EXPORT_TYPE_LEDGER,
@@ -73,10 +74,11 @@ _EXPORT_TYPES = {
     STATEMENT_EXPORT_TYPE_LEDGER: export_pb2.LEDGER,
     STATEMENT_EXPORT_TYPE_BALANCES: export_pb2.BALANCES,
 }
-# The file formats a create may ask for; unset is CSV. A PDF is an account
-# statement only.
+# The file formats a create may ask for; unset is CSV. CSV and XLSX are for
+# every type, a PDF is an account statement only.
 _EXPORT_FORMATS = {
     STATEMENT_EXPORT_FORMAT_CSV: export_pb2.CSV,
+    STATEMENT_EXPORT_FORMAT_XLSX: export_pb2.XLSX,
     STATEMENT_EXPORT_FORMAT_PDF: export_pb2.PDF,
 }
 _EXPORT_POLL_INITIAL = 1.0
@@ -86,8 +88,8 @@ _EXPORT_POLL_MAX = 15.0
 class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
     """Account statements (``ledger.read.v1.StatementExportService``): an
     account's balance movements for a period, produced in the background as
-    one CSV file, an account statement, a ledger or the account's balances,
-    for reconciliation and tax reporting.
+    one CSV, XLSX or PDF file, an account statement, a ledger or the
+    account's balances, for reconciliation and tax reporting.
 
     Signed like the other ledger reads; an API key needs ``READ_STATEMENTS``
     on its policy (``READ_BALANCES`` does not grant it). A statement covers
@@ -112,10 +114,11 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         sub_account_id: str | int | None = None,
         asset_id: int | None = None,
         reporting_currency: str | None = None,
-        format: Literal["csv", "pdf"] | None = None,
+        format: Literal["csv", "xlsx", "pdf"] | None = None,
     ) -> StatementExport:
         """Ask for the whole statement of ``start_time`` (inclusive) to
-        ``end_time`` (exclusive) as one CSV file, produced in the background
+        ``end_time`` (exclusive) as one file, CSV unless ``format`` says
+        otherwise, produced in the background
         (``StatementExportService/CreateStatementExport``).
 
         ``type`` is the kind of file, and is required:
@@ -161,9 +164,13 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         sending. A valued export stays queued until the prices of its whole
         period are final.
 
-        ``format`` is ``"csv"`` (the default when ``None``) or ``"pdf"``, an
-        account statement only: a PDF of another type, or any other value,
-        raises :class:`PolyesterValidationError` before sending. Both are part
+        ``format`` is ``"csv"`` (the default when ``None``), ``"xlsx"`` (one
+        worksheet with the CSV file's fields, each stored as text), both for
+        every type, or ``"pdf"``, an account statement only: a PDF of another
+        type, or any other value, raises :class:`PolyesterValidationError`
+        before sending. An XLSX file holds at most 1,048,575 data rows; an
+        export with more ends ``"failed"`` with ``failure_reason``
+        ``"too_large"``. Both are part
         of the request: the same ``idempotency_key`` with another currency or
         format is refused with ``ERROR_CODE_IDEMPOTENCY_KEY_REUSED``.
         """
@@ -209,7 +216,8 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
             export_format = _EXPORT_FORMATS.get(format) if isinstance(format, str) else None
             if export_format is None:
                 raise PolyesterValidationError(
-                    f"format must be {STATEMENT_EXPORT_FORMAT_CSV!r} or "
+                    f"format must be {STATEMENT_EXPORT_FORMAT_CSV!r}, "
+                    f"{STATEMENT_EXPORT_FORMAT_XLSX!r} or "
                     f"{STATEMENT_EXPORT_FORMAT_PDF!r}, not {format!r}"
                 )
             if export_format == export_pb2.PDF and type != STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT:

@@ -258,7 +258,9 @@ def test_batch_cancel_from_proto() -> None:
 def test_batch_cancel_rejects_count_mismatch_and_unknown_status() -> None:
     mismatch = orders_pb2.BatchCancelOrdersResponse(
         results=[
-            orders_pb2.BatchCancelResultItem(status=orders_pb2.BatchCancelResultItem.ACCEPTED)
+            orders_pb2.BatchCancelResultItem(
+                status=orders_pb2.BatchCancelResultItem.ACCEPTED, order_id=55
+            )
         ],
         rejected_count=1,
     )

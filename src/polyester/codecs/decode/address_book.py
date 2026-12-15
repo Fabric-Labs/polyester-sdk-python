@@ -440,10 +440,14 @@ def address_book_view_from_proto(
             require_id(
                 "GetAddressBookView", "address_book_entry_id", external_entry.address_book_entry_id
             )
+            for tag_id in external_entry.tag_ids:
+                require_id("GetAddressBookView", "tag_ids", tag_id)
         for internal_entry in msg.entries.internal:
             require_id(
                 "GetAddressBookView", "address_book_entry_id", internal_entry.address_book_entry_id
             )
+            for tag_id in internal_entry.tag_ids:
+                require_id("GetAddressBookView", "tag_ids", tag_id)
         entries = entries_view_from_proto(msg.entries)
     for tag in msg.tags:
         require_id("GetAddressBookView", "tag_id", tag.tag_id)

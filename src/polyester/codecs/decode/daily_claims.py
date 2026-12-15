@@ -3,7 +3,7 @@ from __future__ import annotations
 from google.protobuf.message import Message
 
 from polyester.codecs.decode.balances import ledger_amount
-from polyester.codecs.decode.common import require_id
+from polyester.codecs.decode.common import require_id, required_id_text
 from polyester.codecs.proto_helpers import (
     error_code_name,
     optional_timestamp,
@@ -83,7 +83,9 @@ def daily_claim_from_proto(msg: claims_pb2.ClaimDailyRewardResponse) -> DailyCla
         rewards=[_reward(item) for item in msg.rewards],
         transfers=[
             DailyClaimTransfer(
-                asset_id=int(item.asset_id), transfer_id=id_text(item, "transfer_id")
+                asset_id=int(item.asset_id),
+                # A paid transfer names its ledger transfer ("0" names none).
+                transfer_id=required_id_text("ClaimDailyReward", item, "transfer_id"),
             )
             for item in msg.transfers
         ],

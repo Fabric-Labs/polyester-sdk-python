@@ -621,7 +621,10 @@ parent or without a side (the wire reads 0 as none; a buy parent's 0 is sent as
 no maximum, which the API accepts), a `display_qty` that is not positive, an unknown symbol or a symbol
 name with `symbol_id` 0, an item with no market, and a decimal or quote amount
 on an item whose `symbol_id` is 0. A `market_client_ref_price` that is not
-positive keeps its `ERROR_CODE_BAD_PRICE` refusal, as on a single create.
+positive keeps its `ERROR_CODE_BAD_PRICE` refusal, as on a single create, and a
+negative decimal `qty`, `price`, `max_quote_debit` or `quote_proceeds` its
+`ERROR_CODE_BAD_QTY` or `ERROR_CODE_BAD_PRICE` refusal with the field's
+`positive` violation under `items[i].` (`items[i].base_qty_scaled`).
 `batch_replace` sends a trailing stop with no distance or with a
 `max_slippage_bps` of 10000, and a `mark` trigger price source, the same way.
 `batch_create`

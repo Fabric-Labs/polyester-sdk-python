@@ -235,3 +235,23 @@ def test_a_realtime_trade_or_trigger_event_batch_keeps_a_member_without_its_id_a
     first, second = decode_trigger_event_batch_bytes(events)
     assert isinstance(first, PolyesterRealtimeError)
     assert not isinstance(second, PolyesterRealtimeError)
+
+
+# --- The REST view's transfer rows read as the binary rows do ----------------
+
+
+@pytest.mark.parametrize("row", [{"transferId": "0"}, {"transferId": ""}, {"assetId": 1}])
+def test_a_rest_transfer_row_without_its_id_is_refused(row: dict[str, Any]) -> None:
+    from polyester.codecs.wire_decode import decode_ledger_transfer, decode_transfers_list
+
+    with pytest.raises(PolyesterResponseContractError):
+        decode_ledger_transfer(row)
+    with pytest.raises(PolyesterResponseContractError):
+        decode_transfers_list({"transfers": [row]})
+
+
+def test_a_rest_transfer_row_shows_its_prefixed_id() -> None:
+    from polyester.codecs.wire_decode import decode_ledger_transfer
+
+    assert decode_ledger_transfer({"transferId": "xfr_Ptc"}).transfer_id == "xfr_Ptc"
+    assert decode_ledger_transfer({"transferId": "77001"}).transfer_id == "xfr_Ptc"

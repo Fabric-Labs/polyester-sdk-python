@@ -20,8 +20,10 @@ on:
     branches: [main]
     tags:
       - "v*"
-      # Devnet tags never take the stable path.
+      # Devnet tags never take the stable path, nor a build's own tag,
+      # v<next>.dev<timestamp>.
       - "!v*-devnet*"
+      - "!v*.dev*"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -276,6 +278,17 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python scripts/devnet_release.py check-registry --version "$VERSION"
+
+      # This build's own immutable tag, v<version> (lightweight, at the built
+      # commit), which the backend reads manifest.json at. Only once PyPI
+      # serves the version; an existing tag is never moved: at this commit a
+      # re-run keeps it, at another the run fails. The rolling v<next>-devnet
+      # tag and its pre-release are the last step's.
+      - name: Tag this build v<version>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.devnet-build.outputs.version }}
+        run: python scripts/devnet_release.py build-tag --version "$VERSION"
 
       # What a devnet user gets: the version installs from PyPI alone, with
       # --pre, in a clean environment on each supported Python, imports, and

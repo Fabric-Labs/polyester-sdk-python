@@ -120,8 +120,10 @@ class DailyProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``start_equity_usd`` and ``end_equity_usd`` are the account's equity at
     the 00:00 UTC that starts and ends the day; ``net_flow_usd`` its deposits
     and transfers in minus withdrawals and transfers out. A day's return is
-    ``(end - start - flow) / (start + flow / 2)``. Each is ``None`` when a
-    price it needs is not available (``end_equity_usd`` also for today).
+    ``(end - start - flow) / (start + flow / 2)``; a day that starts with no
+    equity starts at its first deposit, with return ``(end - flow) / flow``.
+    Each is ``None`` when a price it needs is not available
+    (``end_equity_usd`` also for today).
 
     The day's completed sells are counted as for :class:`TradingStatistics`,
     each ``None`` until the closed figures are published.

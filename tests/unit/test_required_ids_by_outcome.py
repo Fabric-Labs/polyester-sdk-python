@@ -184,3 +184,62 @@ def test_an_address_book_entry_names_each_tag(kind: str) -> None:
         address_book_view_from_proto(view([5, 0]))
     decoded = address_book_view_from_proto(view([5]))
     assert decoded.entries is not None
+
+
+# --- A transfer leg names its ledger transfer -------------------------------
+# A leg exists only once its ledger transfer does: an order's or trade's
+# transfer leg (tx_id, the ledger transfer_id) and a daily claim's transfer
+# each name it. "0" names none, as "" does.
+
+
+def _user_trades(tx_id: str) -> Any:
+    from polyester.codecs.decode.orders import user_trades_list_from_proto
+
+    return user_trades_list_from_proto(
+        orders_read_pb2.GetUserTradesResponse(
+            trades=[orders_read_pb2.UserTrade(match_id=1, order_id=2, symbol_id=3)],
+            transfers=[orders_read_pb2.OrderTransfer(tx_id=tx_id, asset_id=1)],
+        )
+    )
+
+
+def _get_order(tx_id: str) -> Any:
+    from polyester.codecs.decode.orders import get_order_from_proto
+
+    return get_order_from_proto(
+        orders_read_pb2.GetOrderResponse(
+            order={"order_id": 7},
+            transfers=[orders_read_pb2.OrderTransfer(tx_id=tx_id, asset_id=1)],
+        )
+    )
+
+
+def _daily_claim(transfer_id: str) -> Any:
+    from polyester.codecs.decode.daily_claims import daily_claim_from_proto
+    from polyester.gen.claims.v1 import claims_pb2
+
+    return daily_claim_from_proto(
+        claims_pb2.ClaimDailyRewardResponse(
+            claim_id="dcl_0123456789abcdef0123456789abcdef",
+            transfers=[claims_pb2.DailyClaimTransfer(asset_id=1, transfer_id=transfer_id)],
+        )
+    )
+
+
+_TRANSFER_LEGS = {
+    "get_user_trades": _user_trades,
+    "get_order": _get_order,
+    "daily claim": _daily_claim,
+}
+
+
+@pytest.mark.parametrize("wire", ["0", ""])
+@pytest.mark.parametrize("name", _TRANSFER_LEGS)
+def test_a_transfer_leg_names_its_ledger_transfer(name: str, wire: str) -> None:
+    with pytest.raises(PolyesterResponseContractError, match="transfer_id|tx_id"):
+        _TRANSFER_LEGS[name](wire)
+
+
+@pytest.mark.parametrize("name", _TRANSFER_LEGS)
+def test_a_transfer_leg_shows_its_ledger_transfer_prefixed(name: str) -> None:
+    assert _TRANSFER_LEGS[name]("77001").transfers[0] is not None

@@ -930,8 +930,10 @@ def _batch_replace_phase(value: object) -> str:
 
 
 def _require_replacement(operation: str, item) -> None:
-    """An admitted or working batch replace item whose order was replaced
-    names its replacement; an amended one keeps its order and names none."""
+    """A batch replace item past admission (admitted, working or terminal)
+    names the order it targeted, and one whose order was replaced names its
+    replacement; an amended one keeps its order and names no successor."""
+    require_id(operation, "old_order_id", item.old_order_id)
     if item.action_taken == orders_pb2.REPLACED:
         require_id(operation, "replacement_order_id", item.replacement_order_id)
 
@@ -1025,7 +1027,7 @@ def batch_replace_status_from_proto(msg) -> BatchReplaceStatusResult:
             raise PolyesterResponseContractError(
                 "GetBatchReplaceStatus", f"unknown batch replace phase: {item.phase}"
             )
-        if phase in ("admitted", "working"):
+        if phase in ("admitted", "working", "terminal"):
             _require_replacement("GetBatchReplaceStatus", item)
         items.append(
             BatchReplaceStatusItem(

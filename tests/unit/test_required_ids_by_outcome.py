@@ -243,3 +243,100 @@ def test_a_transfer_leg_names_its_ledger_transfer(name: str, wire: str) -> None:
 @pytest.mark.parametrize("name", _TRANSFER_LEGS)
 def test_a_transfer_leg_shows_its_ledger_transfer_prefixed(name: str) -> None:
     assert _TRANSFER_LEGS[name]("77001").transfers[0] is not None
+
+
+# --- Batch replace items name their order in every phase but rejection ------
+# An admitted, working or terminal item names the order it targeted, amended
+# or replaced; a terminal item whose order was replaced names its successor
+# too (terminal is the successor or the amended order reaching an end). A
+# rejected item may name neither.
+
+_PHASES = {
+    "admitted": orders_read_pb2.BATCH_REPLACE_PHASE_ADMITTED,
+    "working": orders_read_pb2.BATCH_REPLACE_PHASE_WORKING,
+    "terminal": orders_read_pb2.BATCH_REPLACE_PHASE_TERMINAL,
+    "rejected": orders_read_pb2.BATCH_REPLACE_PHASE_REJECTED,
+}
+
+
+def _status_item(phase: str, action: int, old: int, replacement: int) -> Any:
+    rejected = phase == "rejected"
+    return batch_replace_status_from_proto(
+        orders_read_pb2.GetBatchReplaceStatusResponse(
+            batch_request_id=9,
+            admission_status=(
+                orders_pb2.BATCH_REPLACE_ADMISSION_STATUS_REJECTED
+                if rejected
+                else orders_pb2.BATCH_REPLACE_ADMISSION_STATUS_ADMITTED
+            ),
+            items=[
+                orders_read_pb2.BatchReplaceStatusItem(
+                    phase=_PHASES[phase],
+                    old_order_id=old,
+                    replacement_order_id=replacement,
+                    action_taken=action,
+                )
+            ],
+            accepted_count=int(not rejected),
+            rejected_count=int(rejected),
+        )
+    )
+
+
+def _admitted_reply_item(action: int, old: int, replacement: int) -> Any:
+    return batch_replace_from_proto(
+        orders_pb2.BatchReplaceOrdersResponse(
+            batch_request_id=9,
+            status=orders_pb2.BATCH_REPLACE_ADMISSION_STATUS_ADMITTED,
+            results=[
+                orders_pb2.BatchReplaceAdmissionItem(
+                    status=_ADMITTED,
+                    old_order_id=old,
+                    replacement_order_id=replacement,
+                    action_taken=action,
+                )
+            ],
+            accepted_count=1,
+        )
+    )
+
+
+def test_a_terminal_replaced_item_names_its_successor() -> None:
+    with pytest.raises(PolyesterResponseContractError, match="replacement_order_id"):
+        _status_item("terminal", orders_pb2.REPLACED, 7, 0)
+
+
+@pytest.mark.parametrize("phase", ["admitted", "working", "terminal"])
+@pytest.mark.parametrize(
+    ("action", "replacement"), [(orders_pb2.AMENDED, 0), (orders_pb2.REPLACED, 9)]
+)
+def test_a_status_item_past_admission_names_its_order(
+    phase: str, action: int, replacement: int
+) -> None:
+    with pytest.raises(PolyesterResponseContractError, match="old_order_id"):
+        _status_item(phase, action, 0, replacement)
+
+
+@pytest.mark.parametrize(
+    ("action", "replacement"), [(orders_pb2.AMENDED, 0), (orders_pb2.REPLACED, 9)]
+)
+def test_an_admitted_reply_item_names_its_order(action: int, replacement: int) -> None:
+    with pytest.raises(PolyesterResponseContractError, match="old_order_id"):
+        _admitted_reply_item(action, 0, replacement)
+
+
+def test_a_terminal_amended_item_names_its_order_and_no_successor() -> None:
+    item = _status_item("terminal", orders_pb2.AMENDED, 7, 0).items[0]
+    assert (item.old_order_id, item.replacement_order_id) == ("ord_8", "")
+
+
+def test_a_terminal_replaced_item_names_its_order_and_successor() -> None:
+    item = _status_item("terminal", orders_pb2.REPLACED, 7, 9).items[0]
+    assert (item.old_order_id, item.replacement_order_id) == ("ord_8", "ord_A")
+
+
+def test_a_rejected_item_may_name_neither_order() -> None:
+    item = _status_item("rejected", orders_pb2.REPLACED, 0, 0).items[0]
+    assert (item.old_order_id, item.replacement_order_id) == ("", "")
+    rejected = batch_replace_from_proto(_admission(_ITEM_REJECTED, orders_pb2.REPLACED, 0))
+    assert rejected.results[0].replacement_order_id == ""

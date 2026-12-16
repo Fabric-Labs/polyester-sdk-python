@@ -34,7 +34,7 @@ async def test_overflow_during_the_first_fetch_fails_start_at_once() -> None:
         server.keep_history(CHANNEL, "e1")
         rt = AsyncRealtimeClient(server.url)
         log: list[str] = []
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=CHANNEL,
             decode=lambda data: data,
@@ -84,7 +84,7 @@ async def test_close_after_a_dropped_connection_during_the_first_fetch_is_no_fai
     async with HistoryServer() as server:
         server.keep_history(CHANNEL, "e1")
         rt = AsyncRealtimeClient(server.url)
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=CHANNEL,
             decode=lambda data: data,
@@ -140,7 +140,7 @@ async def test_close_during_a_first_fetch_that_ignores_the_cancel_is_no_failure(
     async with HistoryServer() as server:
         server.keep_history(CHANNEL, "e1")
         rt = AsyncRealtimeClient(server.url)
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=CHANNEL,
             decode=lambda data: data,

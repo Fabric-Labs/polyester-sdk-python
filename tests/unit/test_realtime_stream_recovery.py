@@ -563,7 +563,7 @@ class Managed:
         def reconnected() -> None:
             self.reconnects += 1
 
-        self.stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        self.stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=self.rt,
             channel=CHANNEL,
             decode=lambda data: data,
@@ -756,7 +756,7 @@ async def test_managed_stream_reports_a_drop_closed_once() -> None:
         async def fetch() -> str:
             return "snapshot"
 
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=channel,
             decode=lambda data: data,
@@ -802,7 +802,7 @@ class LoggedStream:
                 await block_second.wait()
             return "snapshot"
 
-        self.stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        self.stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=channel,
             decode=lambda data: data,
@@ -999,7 +999,7 @@ async def test_managed_stream_whose_token_is_refused_during_its_first_fetch_fail
         rt = realtime_client(
             server.url, api_url="https://api.test", credentials=credentials, http=http
         )
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=channel,
             decode=lambda data: data,
@@ -1098,7 +1098,7 @@ async def test_managed_stream_whose_token_is_redirected_during_its_first_fetch_f
             await never.wait()
             return "snapshot"
 
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=PRIVATE_CHANNEL,
             decode=lambda data: data,
@@ -1132,7 +1132,7 @@ async def test_managed_stream_refused_during_a_gap_refresh_ends() -> None:
         rt = AsyncRealtimeClient(server.url)
         fetch = HangingFetches()
         log: list[str] = []
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=CHANNEL,
             decode=lambda data: data,
@@ -1188,7 +1188,7 @@ async def test_managed_stream_that_fails_cancels_a_requested_refresh_fetch() -> 
         server.keep_history(CHANNEL, "e1")
         rt = AsyncRealtimeClient(server.url)
         fetch = HangingFetches()
-        stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=CHANNEL,
             decode=lambda data: data,

@@ -150,7 +150,7 @@ async def test_a_failed_worker_leaves_other_coroutines_frames(
         async def snapshot() -> str:
             return "snapshot"
 
-        coordinator: AsyncSnapshotThenStreamSubscription[str, bytes] = (
+        coordinator: AsyncSnapshotThenStreamSubscription[str, bytes, bytes] = (
             AsyncSnapshotThenStreamSubscription(
                 realtime=realtime,
                 channel=first,

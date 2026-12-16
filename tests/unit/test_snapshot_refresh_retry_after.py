@@ -88,7 +88,7 @@ MAX_BUFFERED = 2
 
 def managed_stream(
     reads: Reads, on_error: Callable[[Exception], None] | None = None
-) -> AsyncSnapshotThenStreamSubscription[str, str]:
+) -> AsyncSnapshotThenStreamSubscription[str, str, str]:
     return AsyncSnapshotThenStreamSubscription(
         realtime=AsyncRealtimeClient("wss://example.invalid"),
         channel="public:test",
@@ -102,13 +102,13 @@ def managed_stream(
     )
 
 
-def overflow(stream: AsyncSnapshotThenStreamSubscription[str, str]) -> None:
+def overflow(stream: AsyncSnapshotThenStreamSubscription[str, str, str]) -> None:
     """Publish one more publication than the stream's recovery buffer holds."""
     for _ in range(MAX_BUFFERED + 1):
         stream._handle_publication("publication")
 
 
-async def requested_refresh(stream: AsyncSnapshotThenStreamSubscription[str, str]) -> None:
+async def requested_refresh(stream: AsyncSnapshotThenStreamSubscription[str, str, str]) -> None:
     stream.request_refresh()
     task = stream._request_refresh_task
     assert task is not None

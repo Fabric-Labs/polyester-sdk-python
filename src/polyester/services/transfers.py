@@ -140,15 +140,16 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
 
         ``reversed=True`` lists newest first; the default lists oldest first.
         ``since`` and ``until`` are inclusive lower and upper bounds on a
-        transfer's time, in UTC epoch microseconds. One call reads at most 31
-        days: without ``since`` (or with 0) the server reads the 7 days before
-        ``until``, and without ``until`` the window ends at its clock, which
-        refuses a ``since`` alone more than 31 days back with
-        ``ERROR_CODE_TIME_RANGE_TOO_LONG``. Bounds more than 31 days apart
-        raise :class:`PolyesterValidationError` with that code before sending;
-        step the range back to read older transfers, and send the same bounds
-        with every page token. ``until=0`` lists nothing (an empty page, which the server
-        answers with no page token and refuses to continue from one), and an
+        transfer's time, in UTC epoch microseconds. Without ``since`` (or with
+        0) the pages lead through the whole transfer history up to ``until``,
+        so follow ``next_page_token`` until it is empty. A set ``since`` limits
+        the range to at most 31 days: without ``until`` the range ends at the
+        server's clock, which refuses a ``since`` alone more than 31 days back
+        with ``ERROR_CODE_TIME_RANGE_TOO_LONG``, and bounds more than 31 days
+        apart raise :class:`PolyesterValidationError` with that code before
+        sending. Send the same bounds with every page token. ``until=0`` lists
+        nothing (an empty page, which the server answers with no page token
+        and refuses to continue from one), and an
         ``until`` before ``since`` raises :class:`PolyesterValidationError` before
         sending, with the request's rule
         ``list_transfers.timestamp_range_valid`` as its violation and no code,

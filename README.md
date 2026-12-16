@@ -1480,14 +1480,22 @@ days must pass a start, and older history is read by stepping 31-day windows
 back. Bounds further apart than 31 days raise `PolyesterValidationError` before
 sending with `ERROR_CODE_TIME_RANGE_TOO_LONG`, an explicit `end_ts_ns=0`
 returns an empty page, and a start after any other end raises
-`PolyesterValidationError` before sending. `transfers.list` reads its `since=`
-/ `until=` the same way.
+`PolyesterValidationError` before sending.
 
-They also filter by side and market: `side=` (`"buy"` or `"sell"`) on
-`orders.list_open`, `orders.list_history` and `trades.list`, `symbols=` or
-`symbol_ids=` (several markets, at most 100) on the two order reads, and
-`status=` (`"filled"`, `"canceled"` or `"rejected"`) on the history. A page
-token is bound to its filters, so pass the same ones with each
+`transfers.list` takes `since=` / `until=` (inclusive, UTC epoch microseconds)
+under another rule: without `since` (or with 0) its pages lead through the whole
+transfer history up to `until` (the server's clock without one), so follow
+`next_page_token` until it is empty. A set `since` limits one call to at most 31
+days: bounds further apart raise `PolyesterValidationError` before sending with
+`ERROR_CODE_TIME_RANGE_TOO_LONG`, and the server refuses a `since` alone more
+than 31 days back with the same code. Send the same bounds with every page
+token. `until=0` returns an empty page.
+
+The order and trade reads also filter by side and market: `side=` (`"buy"` or
+`"sell"`) on `orders.list_open`, `orders.list_history` and `trades.list`,
+`symbols=` or `symbol_ids=` (several markets, at most 100) on the two order
+reads, and `status=` (`"filled"`, `"canceled"` or `"rejected"`) on the history.
+A page token is bound to its filters, so pass the same ones with each
 `next_page_token`. Another side or status, a blank or unknown market name, a
 market of 0, or the history's single `symbol=` together with a list raises
 `PolyesterValidationError` before sending.
@@ -1988,8 +1996,9 @@ and the SDK do: `xfr_` and the base58 of its unsigned 128-bit transfer ID, as
 before that keeps the decimal the ConnectRPC wire carries, also when
 downloaded again. `format_transfer_ref` turns that decimal into `xfr_...` and
 `parse_transfer_ref` does the reverse (both in `polyester.models`); anything
-else raises `PolyesterValidationError`. A join that reads files of either kind
-converts only the decimal rows:
+else raises `PolyesterValidationError`. A transfer can have more than one row in
+the file, one per account and side, so a join keeps every row of a transfer. One
+that reads files of either kind converts only the decimal rows:
 
 <!-- readme-setup
 from polyester.models import LedgerTransfer
@@ -1997,7 +2006,12 @@ text = ""
 transfer = LedgerTransfer(transfer_id="xfr_Ptc")
 -->
 ```python
-from polyester.models import TRANSFER_REF_PREFIX, format_transfer_ref, parse_ledger_csv
+from polyester.models import (
+    TRANSFER_REF_PREFIX,
+    LedgerRow,
+    format_transfer_ref,
+    parse_ledger_csv,
+)
 
 
 def transfer_ref(file_id: str) -> str:
@@ -2005,8 +2019,11 @@ def transfer_ref(file_id: str) -> str:
     return file_id if file_id.startswith(TRANSFER_REF_PREFIX) else format_transfer_ref(file_id)
 
 
-rows = {transfer_ref(row.transfer_id): row for row in parse_ledger_csv(text)}
-row = rows.get(transfer.transfer_id)  # a LedgerTransfer from transfers.list
+# A Funding <-> Trading move is two rows: a trading debit and a funding credit.
+legs: dict[str, list[LedgerRow]] = {}
+for row in parse_ledger_csv(text):
+    legs.setdefault(transfer_ref(row.transfer_id), []).append(row)
+rows = legs.get(transfer.transfer_id, [])  # a LedgerTransfer from transfers.list
 ```
 
 `create_export(..., reporting_currency="USD")` also values every row in USD: the

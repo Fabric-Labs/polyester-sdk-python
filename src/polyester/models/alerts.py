@@ -8,7 +8,7 @@ from polyester.types.money import Price
 
 
 class PriceAlert(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """A durable price alert (``alerts.v1.PriceAlert``; devnet only).
+    """A durable price alert (``alerts.v1.PriceAlert``).
 
     It watches one market's last traded price (``price_source`` ``"last"``)
     or index price (``"index"``) and fires once when that price crosses

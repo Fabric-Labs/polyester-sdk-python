@@ -1,4 +1,4 @@
-"""alerts.v1.PriceAlertService (devnet): create, list, update, cancel and refusals."""
+"""alerts.v1.PriceAlertService: create, list, update, cancel and refusals."""
 
 from __future__ import annotations
 

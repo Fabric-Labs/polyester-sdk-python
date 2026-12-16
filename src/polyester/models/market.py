@@ -120,6 +120,18 @@ class LivePriceBand(msgspec.Struct, kw_only=True, omit_defaults=True):
     greater ``epoch``, then ``update_id``, is newer. Times are nanoseconds
     since the Unix epoch. After ``valid_until_ts_ns`` the band is unknown: see
     :meth:`is_fresh`.
+
+    ``updated_ts_ns`` is when the band last changed: its first setting, a
+    change of its settings, or a move of its reference price, even to the same
+    price. ``as_of_ts_ns`` is when it was last confirmed current. From
+    ``reanchor_eligible_ts_ns`` on (set while ``active`` or ``empty``), the
+    next order operation on the pair may move the reference price to a newer
+    trade's price or to the index price. Nothing moves at that time by itself.
+    ``reanchor_pending`` is true when a trade newer than the reference price is
+    waiting. Once ``reanchor_eligible_ts_ns`` has passed, the next order
+    operation moves the reference to it, unless the index price moves it
+    instead. False does not promise that the band stays, since a move to the
+    index price needs no trade.
     """
 
     symbol_id: int

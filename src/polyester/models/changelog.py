@@ -148,8 +148,10 @@ class ChangelogPostArtwork(msgspec.Struct, kw_only=True, omit_defaults=True):
 class ChangelogPostSummary(msgspec.Struct, kw_only=True, omit_defaults=True):
     """A changelog post without its sections, with change counts by kind.
 
-    ``slug`` is the post's coverage cutoff date, ``YYYY-MM-DD``, with a ``-2``
-    or ``-3`` suffix for a later post on the same day.
+    ``slug`` is a release post's ``v<version>``, such as ``v0.94.9``, when
+    ``release_version`` is set. Another post's slug is its coverage cutoff
+    date, ``YYYY-MM-DD``, with a ``-2`` or ``-3`` suffix for a later post on
+    the same day.
 
     A published post can be republished, for example to correct its copy or
     withdraw a change. Its ``slug`` and its changes' ``id`` values stay the

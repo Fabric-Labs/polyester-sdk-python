@@ -206,12 +206,14 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         period are final.
 
         ``format`` is ``"csv"`` (the default when ``None``), ``"xlsx"`` (one
-        worksheet with the CSV file's fields, each stored as text), both for
-        every type, or ``"pdf"``, an account statement only: a PDF of another
-        type, or any other value, raises :class:`PolyesterValidationError`
-        before sending. An XLSX file holds at most 1,048,575 data rows; an
-        export with more ends ``"failed"`` with ``failure_reason``
-        ``"too_large"``. Both are part
+        worksheet with the CSV file's fields, with amounts as numbers of up to
+        15 significant digits, times as UTC date-times and IDs as text), both
+        for every type, or ``"pdf"``, an account statement only: a PDF of
+        another type, or any other value, raises
+        :class:`PolyesterValidationError` before sending. An XLSX file holds at
+        most 1,048,575 data rows and a PDF file at most 20,000 rows. An export
+        with more ends ``"failed"`` with ``failure_reason`` ``"too_large"``.
+        Both are part
         of the request: the same ``idempotency_key`` with another currency or
         format is refused with ``ERROR_CODE_IDEMPOTENCY_KEY_REUSED``.
         """

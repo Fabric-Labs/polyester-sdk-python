@@ -1774,10 +1774,11 @@ needs no API key, and the server rate-limits it per client address.
   its first publication time. For a release post, `updated_at` is independent
   of `published_at`. To follow edits, read a post again when its `revision`
   differs from the one you hold, and drop a post that is no longer listed.
-- `get_post(slug)` returns one full post with its sections and changes. A slug
-  is the post's coverage cutoff date, `YYYY-MM-DD`; a second or third post on
-  the same day gets `-2` or `-3`. An unknown slug raises `PolyesterApiError`
-  with code `not_found` (`is_not_found(err)` is true).
+- `get_post(slug)` returns one full post with its sections and changes. A
+  release post's slug (`release_version` set) is `v<version>`, such as
+  `v0.94.9`. Another post's slug is its coverage cutoff date, `YYYY-MM-DD`,
+  and a second or third post on the same day gets `-2` or `-3`. An unknown
+  slug raises `PolyesterApiError` with code `not_found` (`is_not_found(err)` is true).
 - A release post's summary, listed or read whole, carries its banner as
   `artwork` (`ChangelogPostArtwork`, `None` when it has none): `preset_id`,
   `seed` (the published decimal string; `seed_u32()` reads it as an `int`,
@@ -2003,8 +2004,9 @@ print(trades.export_id, trades.symbol_id)
 A ready file is downloadable for 7 days. Servers and scripts download it with
 an authenticated `GET /v1/statements/exports/{export_id}/file`: `text/csv`,
 with `Range` and `If-Range` support, saved as
-`account-statement-<export_id>.csv`, `ledger-<export_id>.csv` or
-`balances-<export_id>.csv` by type. This SDK does not wrap the download;
+`account-statement-<export_id>.csv`, `ledger-<export_id>.csv`,
+`balances-<export_id>.csv`, `order-history-<export_id>.csv` or
+`trade-history-<export_id>.csv` by type. This SDK does not wrap the download;
 `parse_statement_csv(text)` reads an account statement,
 `parse_balances_csv(text)` balances (`BalancesRow`: `opening_balance`,
 `credits`, `debits`, `closing_balance`, `movements`) and
@@ -2078,12 +2080,15 @@ values at `"0"` even without a price. A valued export stays `"queued"` until the
 prices of its whole period are final. `format` picks the file: `"csv"` (the
 default), `"xlsx"` (`STATEMENT_EXPORT_FORMAT_XLSX`) or `"pdf"`, and
 `export.format` echoes it. CSV and XLSX are for every type. An XLSX file is one
-worksheet with the CSV file's fields in the same order, each stored as text so
-identifiers, decimals and times stay exact, and holds at most 1,048,575 data
-rows; an export with more ends `"failed"` with `failure_reason` `"too_large"`.
-The `parse_*_csv` functions read the CSV file only.
-`format="pdf"` produces an account statement as a PDF (another type with `"pdf"`
-raises `PolyesterValidationError` before sending); save the download under the
+worksheet with the CSV file's fields in the same order. Amounts are numbers
+with up to 15 significant digits, times are UTC date-times truncated to
+milliseconds, and IDs are text, so use CSV for exact amounts and times. It
+holds at most 1,048,575 data rows, and an export with more ends `"failed"` with
+`failure_reason` `"too_large"`. The `parse_*_csv` functions read the CSV file
+only. `format="pdf"` produces an account statement as a PDF (another type with
+`"pdf"` raises `PolyesterValidationError` before sending). A PDF holds at most
+20,000 rows, and an export with more ends `"failed"` with `failure_reason`
+`"too_large"`. Save the download under the
 download URL's `filename`, which ends `.csv`, `.xlsx` or `.pdf`.
 
 ## Price alerts
@@ -2419,7 +2424,7 @@ quantity scale, a decimal string exact past 64 bits like
 `Order.cum_notional_scaled`), `slices_placed`, `beyond_limit` (the market
 trades beyond its limit) and `expires_at`. No target quantity is published:
 `details.participation()` (also `details.pov.participation()`) is executed /
-(executed + eligible) as a `float`, `None` before both are nonzero and for
+(executed + eligible) as a `float`, `None` while both are 0 and for
 other details. A POV that ends with its duration is canceled with reason
 `expired`, one whose market was disabled `pair_drain_pov`. Its slice orders
 carry `origin.trigger_type == "pov"`.

@@ -38,7 +38,10 @@ STATEMENT_EXPORT_TYPE_TRADE_HISTORY = "trade_history"
 
 # Statement export formats: the file an export produces. A CSV file of any
 # type (the default), an XLSX workbook of any type (one worksheet with the CSV
-# file's fields, each stored as text), or an account statement as one PDF file.
+# file's fields), or an account statement as one PDF file of at most 20,000
+# rows. In XLSX, amounts are numbers with up to 15 significant digits, times
+# are UTC date-times truncated to milliseconds, and IDs are text. Use CSV for
+# exact amounts and times.
 STATEMENT_EXPORT_FORMAT_CSV = "csv"
 STATEMENT_EXPORT_FORMAT_PDF = "pdf"
 STATEMENT_EXPORT_FORMAT_XLSX = "xlsx"
@@ -477,15 +480,12 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     period and no other export of the account is being produced),
     ``"processing"`` (``movements`` and ``bytes`` count its progress),
     ``"ready"`` (downloadable until ``expires_at``), ``"failed"``
-    (``failure_reason`` says why: ``"too_large"``, the period holds more than
-    4,000,000 ledger movements of the account, counting every asset's even
-    when the export keeps one, so split the period, or its XLSX file would
-    hold more than 1,048,575 data rows; or ``"unavailable"``,
-    create a new export), ``"expired"`` (the file was deleted; create a new
-    export) or ``"canceled"`` (stopped by ``statements.cancel_export``; any
-    partial file was deleted). The last four are final. A balances export
-    also fails with ``failure_reason`` ``"history_unavailable"`` when the
-    account history moved later than its start after it was created:
+    (``failure_reason`` says why, see below), ``"expired"`` (the file was
+    deleted; create a new export) or ``"canceled"`` (stopped by
+    ``statements.cancel_export``; any partial file was deleted). The last
+    four are final. A balances export also fails with ``failure_reason``
+    ``"history_unavailable"`` when the account history moved later than its
+    start after it was created:
     ``history_available_from`` then says where a new export must start: the
     earliest acceptable ``start_time``, rounded up to the next microsecond
     when the server's instant has sub-microsecond digits; ``None`` when no
@@ -493,12 +493,23 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     when the server names none; ``"UNKNOWN(n)"`` for a value this SDK does
     not know.
 
+    ``failure_reason`` ``"too_large"`` means the period holds more than
+    4,000,000 ledger movements of the account, counting every asset's even
+    when the export keeps one. For an order or trade history the limit is
+    4,000,000 matching orders or fills. A PDF also fails so above 20,000 rows,
+    or more than a PDF can print, and an XLSX file above 1,048,575 data rows.
+    Split the period, or create a CSV export instead of a PDF.
+    ``"unavailable"`` means the file could not be produced in time. Create a
+    new export.
+
     ``reporting_currency`` is the currency the file values every row in
     (``"USD"``), or "" for none. ``format`` is ``STATEMENT_EXPORT_FORMAT_CSV``
     (``"csv"``), ``STATEMENT_EXPORT_FORMAT_XLSX`` (``"xlsx"``, one worksheet
-    with the CSV file's fields in the same order, each stored as text, of at
-    most 1,048,575 data rows) or ``STATEMENT_EXPORT_FORMAT_PDF`` (``"pdf"``,
-    an account statement only), "" when the server names none (a CSV file),
+    with the CSV file's fields in the same order, of at most 1,048,575 data
+    rows. Amounts are numbers with up to 15 significant digits, times are UTC
+    date-times truncated to milliseconds, and IDs are text) or
+    ``STATEMENT_EXPORT_FORMAT_PDF`` (``"pdf"``, an account statement only, of
+    at most 20,000 rows), "" when the server names none (a CSV file),
     and ``"UNKNOWN(n)"`` for a format this SDK does not know.
 
     ``export_id`` and ``subaccount_id`` are public IDs; ``subaccount_id`` is
@@ -569,9 +580,10 @@ class StatementExportDownloadUrl(msgspec.Struct, kw_only=True):
     store or log it. ``expires_at`` is when the link stops working, at most
     60 seconds after it was signed; request a new one after it.
     ``filename`` is the name the download saves the file as, by the export's
-    type: ``account-statement-<export_id>.csv``, ``ledger-<export_id>.csv`` or
-    ``balances-<export_id>.csv``. An XLSX export's names end in ``.xlsx``, and
-    a PDF is ``account-statement-<export_id>.pdf``.
+    type: ``account-statement-<export_id>.csv``, ``ledger-<export_id>.csv``,
+    ``balances-<export_id>.csv``, ``order-history-<export_id>.csv`` or
+    ``trade-history-<export_id>.csv``. An XLSX export's names end in
+    ``.xlsx``, and a PDF is ``account-statement-<export_id>.pdf``.
     """
 
     url: Secret[str]

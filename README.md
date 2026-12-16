@@ -1975,6 +1975,31 @@ export = await client.statements.wait_export(export_id=export.export_id)
 print(export.status, export.movements, export.bytes, export.expires_at)
 ```
 
+The same calls export the account's spot order history
+(`type="order_history"`, one row per terminal order, selected by terminal time)
+or trade history (`type="trade_history"`, one row per settled fill, selected by
+execution time). Both come oldest first. `symbol` or `symbol_id` keeps one
+market, sent as `symbol_id`. Neither keeps every market. A `symbol` is resolved
+through the loaded catalogs, and a `symbol_id` is sent as given.
+`export.symbol_id` reads the market back, 0 for every market and for the other
+types. The contract keeps the market filter to these two types, and `asset_id`
+and `reporting_currency` to the others. The SDK refuses another mix before
+sending, with `PolyesterValidationError`. This SDK has no parser for these two
+files.
+
+```python
+from datetime import UTC, datetime
+
+trades = await client.statements.create_export(
+    type="trade_history",  # or "order_history"
+    start_time=datetime(2026, 11, 1, tzinfo=UTC),
+    end_time=datetime(2026, 12, 1, tzinfo=UTC),
+    idempotency_key="trades-btc-2026-11",
+    symbol="BTC-USDT",  # or symbol_id=... Neither keeps every market.
+)
+print(trades.export_id, trades.symbol_id)
+```
+
 A ready file is downloadable for 7 days. Servers and scripts download it with
 an authenticated `GET /v1/statements/exports/{export_id}/file`: `text/csv`,
 with `Range` and `If-Range` support, saved as

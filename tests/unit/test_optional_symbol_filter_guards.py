@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -124,12 +125,19 @@ _CALLS: dict[str, Callable[[AsyncPolyester, str], Awaitable[Any]]] = {
         window="days_7", symbol=s
     ),
     "alerts.list": lambda c, s: c.alerts.list(symbol=s),
+    "statements.create_export": lambda c, s: c.statements.create_export(
+        type="trade_history",
+        start_time=datetime(2026, 11, 1, tzinfo=UTC),
+        end_time=datetime(2026, 12, 1, tzinfo=UTC),
+        idempotency_key="history-blank",
+        symbol=s,
+    ),
     "triggers.list": lambda c, s: c.triggers.list(symbol=s),
     "triggers.resume": lambda c, s: c.triggers.resume(trigger_id=9, symbol=s),
     "triggers.modify": lambda c, s: c.triggers.modify(trigger_id=9, symbol=s, max_slippage_bps=50),
 }
 
-_SERVICES = ("orders", "pnl", "alerts", "triggers")
+_SERVICES = ("orders", "pnl", "alerts", "triggers", "statements")
 
 
 @pytest.mark.parametrize("catalogs", ["failed", "pending"])

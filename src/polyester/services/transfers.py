@@ -30,6 +30,7 @@ _RANGE_MESSAGE = "until must not be before since (UTC epoch microseconds); 0 lis
 _TRANSFER_CODE_MESSAGE = (
     "transfer_code must be a ledger.v1.TransferCode value, or 0 for every reason"
 )
+_LEDGER_MESSAGE = "ledger must be an integer from 0 to 2**32 - 1: an asset ID, or 0 for every asset"
 # The page token's string.max_len, a field rule of request validation.
 _PAGE_TOKEN_MAX_LEN = contract_string_length(ListTransfersRequest, "page_token")[1]
 # The handler's own bound check, after request validation and before it
@@ -134,6 +135,7 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         since: int | None = None,
         until: int | None = None,
         transfer_code: int | None = None,
+        ledger: int | None = None,
         page_token: str = "",
     ) -> TransfersList:
         """Read a page; reuse its token with the same scope, filters and direction.
@@ -163,8 +165,13 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         ``LedgerTransfer.transfer_type`` (for example 1000 for ``DEPOSIT``, or
         1083 for ``LENDING_SUPPLY``; ``catalog_pb2.TransferCode`` in
         ``polyester.gen.ledger.v1`` names them all). ``None`` or 0 lists every
-        reason. A page token is bound to its filters and bounds, so continue
-        a listing with the same ``since``, ``until`` and ``transfer_code``.
+        reason. ``ledger`` lists only transfers in that asset: its ledger ID,
+        the number a row carries in ``LedgerTransfer.asset_id``, an integer
+        from 0 to 2**32 - 1 (another value raises
+        :class:`PolyesterValidationError` before sending). ``None`` or 0
+        lists every asset. A page token is bound to its filters and bounds,
+        so continue a listing with the same ``since``, ``until``,
+        ``transfer_code`` and ``ledger``.
         An empty ``next_page_token`` marks the terminal page. A
         ``page_token`` over 512 characters raises
         :class:`PolyesterValidationError` before sending, with its
@@ -172,8 +179,8 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         answers it.
         """
         # The server's order. First what the request cannot carry: a bound
-        # outside uint64, a transfer_code outside int32, a limit that is no
-        # integer, a sub-account that is no ID.
+        # outside uint64, a transfer_code outside int32, a ledger outside
+        # uint32, a limit that is no integer, a sub-account that is no ID.
         since_us = _epoch_us(since, "since")
         until_us = _epoch_us(until, "until")
         if transfer_code is not None and (
@@ -182,6 +189,10 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
             or not -(2**31) <= transfer_code < 2**31
         ):
             raise PolyesterValidationError(_TRANSFER_CODE_MESSAGE)
+        if ledger is not None and (
+            isinstance(ledger, bool) or not isinstance(ledger, int) or not 0 <= ledger < 2**32
+        ):
+            raise PolyesterValidationError(_LEDGER_MESSAGE)
         if exact_int(limit) is None:
             validate_limit(limit, ListTransfersRequest)
         held_sub: PolyesterValidationError | None = None
@@ -209,6 +220,8 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
             if transfer_code < 0:
                 raise PolyesterValidationError(_TRANSFER_CODE_MESSAGE)
             request.transfer_code = transfer_code  # type: ignore[assignment]
+        if ledger is not None:
+            request.ledger = ledger
         if (refusal := _page_token_refusal(page_token)) is not None:
             raise refusal
         if held_sub is not None:

@@ -173,6 +173,11 @@ def _flow_list_filters(
     participation: str | None,
     flow_kinds: Sequence[str] | None,
     flow_states: Sequence[str] | None,
+    tx_ref: str | None,
+    polyester_chain_ids: Sequence[int] | None,
+    zipped_asset_ids: Sequence[int] | None,
+    unified_asset_ids: Sequence[int] | None,
+    order_by: str | None,
 ) -> None:
     """Set the filters ``list_flows`` and ``list_account_flows`` share."""
     # _enum_labels reads each label with the enum's own Value(): its numbers.
@@ -203,6 +208,16 @@ def _flow_list_filters(
                 "scope must be one of 'all', 'open_only', or 'terminal_only'"
             )
         request.scope = scope_enum
+    request.order_by = _enum_label(  # type: ignore[assignment]
+        order_by, lifecycle_read_pb2.ListOrderBy, "ORDER_BY_", "order_by", _ORDER_BY_LABELS
+    )
+    if tx_ref is not None:
+        if not isinstance(tx_ref, str):
+            raise PolyesterValidationError("tx_ref must be a string")
+        request.tx_ref = tx_ref
+    request.polyester_chain_ids.extend(_filter_ids("polyester_chain_ids", polyester_chain_ids))
+    request.zipped_asset_ids.extend(_filter_ids("zipped_asset_ids", zipped_asset_ids))
+    request.unified_asset_ids.extend(_filter_ids("unified_asset_ids", unified_asset_ids))
 
 
 # Each flow list's own rule refusing a start after its end.
@@ -282,6 +297,11 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         participation: str | None = None,
         flow_kinds: Sequence[str] | None = None,
         flow_states: Sequence[str] | None = None,
+        tx_ref: str | None = None,
+        polyester_chain_ids: Sequence[int] | None = None,
+        zipped_asset_ids: Sequence[int] | None = None,
+        unified_asset_ids: Sequence[int] | None = None,
+        order_by: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
     ) -> LifecycleFlowsList:
@@ -296,10 +316,13 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         other accounts sent to it; each row's ``participation`` says which.
         ``participation`` (``"owner"`` or ``"recipient"``) narrows it to one
         side; ``None`` or ``""`` returns both, and the server refuses it
-        without an account. ``flow_kinds`` and ``flow_states`` select kinds
-        and states as for :meth:`list_account_flows`. A ``page_token`` is
-        bound to the request it was returned for: keep the same account,
-        participation, filters, scope and order; only ``limit`` may change.
+        without an account. ``flow_kinds``, ``flow_states``, ``tx_ref``,
+        ``polyester_chain_ids``, ``zipped_asset_ids``, ``unified_asset_ids``
+        and ``order_by`` filter and order the list as for
+        :meth:`list_account_flows`, and are checked the same way before
+        sending. A ``page_token`` is bound to the request it was returned
+        for: keep the same account, participation, filters, scope and order;
+        only ``limit`` may change.
         ``start`` and ``end`` bound the time range as for
         :meth:`list_account_flows`.
         """
@@ -313,6 +336,11 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
             participation=participation,
             flow_kinds=flow_kinds,
             flow_states=flow_states,
+            tx_ref=tx_ref,
+            polyester_chain_ids=polyester_chain_ids,
+            zipped_asset_ids=zipped_asset_ids,
+            unified_asset_ids=unified_asset_ids,
+            order_by=order_by,
         )
         if smart_account_address is not None:
             # Only None lists every flow: a supplied address that is not one,
@@ -410,17 +438,12 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
             participation=participation,
             flow_kinds=flow_kinds,
             flow_states=flow_states,
+            tx_ref=tx_ref,
+            polyester_chain_ids=polyester_chain_ids,
+            zipped_asset_ids=zipped_asset_ids,
+            unified_asset_ids=unified_asset_ids,
+            order_by=order_by,
         )
-        request.order_by = _enum_label(  # type: ignore[assignment]
-            order_by, lifecycle_read_pb2.ListOrderBy, "ORDER_BY_", "order_by", _ORDER_BY_LABELS
-        )
-        if tx_ref is not None:
-            if not isinstance(tx_ref, str):
-                raise PolyesterValidationError("tx_ref must be a string")
-            request.tx_ref = tx_ref
-        request.polyester_chain_ids.extend(_filter_ids("polyester_chain_ids", polyester_chain_ids))
-        request.zipped_asset_ids.extend(_filter_ids("zipped_asset_ids", zipped_asset_ids))
-        request.unified_asset_ids.extend(_filter_ids("unified_asset_ids", unified_asset_ids))
         parsed_sub = parse_optional_subaccount_id(
             self._resolve_sub_account_id(sub_account_id, account=account)
         )

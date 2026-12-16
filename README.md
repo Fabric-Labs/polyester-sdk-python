@@ -1288,6 +1288,8 @@ is left of its `submitted_max_quote_debit_scaled`. Both are `None` until
 `fee_total` covers every fill (`fee_total.qty == cum_qty`): read the order
 again. Take the scales from the catalog
 (`catalogs.base_quantity_scale_for_symbol_id`, `quote_quantity_scale_for_symbol`).
+An order with no fills needs no base scale: `cum_quote()` and `quote_used()`
+are zero, also when it was read with `hydrate_catalogs=False`.
 
 <!-- readme-setup
 order_id = "ord_Bht3tfQZv8E"
@@ -1489,7 +1491,11 @@ transfer history up to `until` (the server's clock without one), so follow
 days: bounds further apart raise `PolyesterValidationError` before sending with
 `ERROR_CODE_TIME_RANGE_TOO_LONG`, and the server refuses a `since` alone more
 than 31 days back with the same code. Send the same bounds with every page
-token. `until=0` returns an empty page.
+token. `until=0` returns an empty page. `ledger=` lists one asset's transfers:
+its ledger ID, the number a row carries in `LedgerTransfer.asset_id` (`None` or
+0 lists every asset. A value outside 0 to 2**32 - 1 raises
+`PolyesterValidationError` before sending). `transfer_code=` lists one reason.
+A page token is bound to both, so pass the same ones with each page token.
 
 The order and trade reads also filter by side and market: `side=` (`"buy"` or
 `"sell"`) on `orders.list_open`, `orders.list_history` and `trades.list`,
@@ -3922,7 +3928,7 @@ and `flow_states` (lists of up to 100 labels: a flow matches one of the kinds
 and one of the states, within `scope`), `tx_ref`, `polyester_chain_ids`,
 `zipped_asset_ids` and `unified_asset_ids` (each at most 100 unique positive
 IDs), ordered by `order_by` (`"last_activity"` or `"started_at"`). The public
-`list_flows` takes `flow_kinds` and `flow_states` too.
+`list_flows` takes every one of these filters too, checked the same way.
 
 ```python
 page = await client.lifecycle.list_account_flows(

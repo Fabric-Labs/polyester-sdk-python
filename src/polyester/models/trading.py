@@ -174,13 +174,27 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
 
         ``base_quantity_scale`` is the pair's base quantity scale
         (``CatalogManager.base_quantity_scale_for_symbol_id``); it defaults to
-        ``cum_qty.scale``. Zero without fills. Exactly the settled quote when
+        ``cum_qty.scale``. Zero without fills, with no scale needed (an order
+        read with ``hydrate_catalogs=False``). Exactly the settled quote when
         ``base_quantity_scale`` is at most 9; above that it can exceed the
         settled quote by less than 1e-18 per fill. ``base_quantity_scale``
         must be from 0 to 36.
         """
-        scale = self._require_base_scale(base_quantity_scale)
-        return Decimal(format_scaled(int(self.cum_notional_scaled or 0), 9 + scale))
+        notional = int(self.cum_notional_scaled or 0)
+        return Decimal(format_scaled(notional, self._notional_scale(base_quantity_scale)))
+
+    def _notional_scale(self, base_quantity_scale: int | None) -> int:
+        """The scale of ``cum_notional_scaled``, ``9 + base_quantity_scale``.
+        Without fills its zero needs none: with no scale known it is 0, where
+        a filled order raises :class:`PolyesterValidationError`."""
+        filled = self.cum_qty.scaled if self.cum_qty is not None else 0
+        if (
+            self._base_scale(base_quantity_scale) is None
+            and filled == 0
+            and int(self.cum_notional_scaled or 0) == 0
+        ):
+            return 0
+        return 9 + self._require_base_scale(base_quantity_scale)
 
     def _require_base_scale(self, base_quantity_scale: int | None) -> int:
         scale = self._base_scale(base_quantity_scale)
@@ -194,9 +208,8 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     def _quote_used_scaled(self, base_quantity_scale: int | None) -> tuple[int, int] | None:
         """``(amount, scale)`` of the quote the fills used, or ``None``."""
-        base_scale = self._require_base_scale(base_quantity_scale)
         notional = int(self.cum_notional_scaled or 0)
-        notional_scale = 9 + base_scale
+        notional_scale = self._notional_scale(base_quantity_scale)
         filled = self.cum_qty.scaled if self.cum_qty is not None else 0
         fee = self.fee_total
         if fee is None:
@@ -219,8 +232,10 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
 
         ``cum_quote`` plus the quote fee (less a rebate) when ``fee_asset`` is
         ``quote``; ``cum_quote`` alone when the fee was taken from the base
-        received. ``None`` until ``fee_total`` covers every fill (read the
-        order again), and for an open-order read, which carries no fee total.
+        received. Zero without fills, with no scale needed, as for
+        :meth:`cum_quote`. ``None`` until ``fee_total`` covers every fill
+        (read the order again), and for an open-order read, which carries no
+        fee total.
         Exact when the pair's ``base_quantity_scale`` is at most 9; above that
         it can exceed the settled debit by less than 1e-18 per fill (see
         :meth:`cum_quote`).

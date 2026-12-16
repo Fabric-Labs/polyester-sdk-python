@@ -23,6 +23,7 @@ from polyester.realtime.client import (
 from polyester.realtime.events import Disconnected, Publication, Resumed, SubscriptionEvent
 
 TSnapshot = TypeVar("TSnapshot")
+TDecoded = TypeVar("TDecoded")
 TPublication = TypeVar("TPublication")
 
 # Indirection so tests can record the reconnect and snapshot retry delays.
@@ -64,7 +65,7 @@ _RECONNECT_SNAPSHOT_BACKOFF = 0.05
 _SNAPSHOT_RETRY_AFTER_MAX_DELAY = 30.0
 
 
-class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
+class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TDecoded, TPublication]):
     """Fetch a snapshot, buffer publications until ready, and refresh after a
     gap.
 
@@ -78,9 +79,9 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         *,
         realtime: AsyncRealtimeClient,
         channel: str,
-        decode: Callable[[bytes], TPublication],
+        decode: Callable[[bytes], TDecoded],
         fetch_snapshot: Callable[[], Awaitable[TSnapshot]],
-        read_publication: Callable[[TPublication], list[TPublication]],
+        read_publication: Callable[[TDecoded], list[TPublication]],
         apply_snapshot: Callable[[TSnapshot, list[TPublication]], None],
         apply_live_publications: Callable[[list[TPublication]], None],
         apply_drained_publications: Callable[[list[TPublication]], None] | None = None,
@@ -127,7 +128,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._pending: list[TPublication] = []
         self._lock = asyncio.Lock()
         self._state_lock = threading.Lock()
-        self._ws_sub: AsyncSubscription[SubscriptionEvent[TPublication]] | None = None
+        self._ws_sub: AsyncSubscription[SubscriptionEvent[TDecoded]] | None = None
         self._runner_task: asyncio.Task[None] | None = None
         self._request_refresh_task: asyncio.Task[None] | None = None
         self._refresh_requested = False
@@ -391,7 +392,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
             self._ready = True
             return []
 
-    def _handle_publication(self, message: TPublication) -> None:
+    def _handle_publication(self, message: TDecoded) -> None:
         try:
             publications = self._read_publication(message)
         except Exception as exc:
@@ -544,7 +545,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         first = True
         backoff = _ReconnectBackoff()
         while not self._disposed:
-            sub: AsyncSubscription[SubscriptionEvent[TPublication]] | None = None
+            sub: AsyncSubscription[SubscriptionEvent[TDecoded]] | None = None
             # The failure this subscription ended with, whose answer paces
             # the next subscribe.
             refused: BaseException | None = None
@@ -632,8 +633,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
 
     async def _handle_event(
         self,
-        event: SubscriptionEvent[TPublication],
-        sub: AsyncSubscription[SubscriptionEvent[TPublication]],
+        event: SubscriptionEvent[TDecoded],
+        sub: AsyncSubscription[SubscriptionEvent[TDecoded]],
     ) -> bool:
         """Apply one event of the reconnecting subscription: a resume that
         recovered every missed publication continues as is, and only a gap
@@ -645,7 +646,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         self._apply_event(event)
         return False
 
-    def _apply_event(self, event: SubscriptionEvent[TPublication]) -> None:
+    def _apply_event(self, event: SubscriptionEvent[TDecoded]) -> None:
         if isinstance(event, Publication):
             self._handle_publication(event.value)
         elif isinstance(event, Disconnected):
@@ -663,7 +664,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
                 self._last_error = None
 
     async def _refresh_while_draining(
-        self, sub: AsyncSubscription[SubscriptionEvent[TPublication]]
+        self, sub: AsyncSubscription[SubscriptionEvent[TDecoded]]
     ) -> bool:
         """Refresh the snapshot after a gap while ``sub`` keeps being read:
         publications that arrive meanwhile are buffered and merged into it, a
@@ -673,7 +674,7 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TPublication]):
         in flight rather than waiting for it; the end is raised, or True
         returned for a clean one, once the refresh is done. Nothing of the
         stream runs once it stopped."""
-        read: asyncio.Future[SubscriptionEvent[TPublication]] | None = None
+        read: asyncio.Future[SubscriptionEvent[TDecoded]] | None = None
         refresh: asyncio.Future[None] | None = None
         ended = False
         failure: BaseException | None = None

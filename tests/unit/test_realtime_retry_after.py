@@ -283,14 +283,16 @@ async def test_managed_stream_resubscribe_waits_a_refusals_retry_after(
     async def snapshot() -> str:
         return "snapshot"
 
-    stream: AsyncSnapshotThenStreamSubscription[str, bytes] = AsyncSnapshotThenStreamSubscription(
-        realtime=realtime,  # type: ignore[arg-type]
-        channel="public:spot:market:depth:1:proto",
-        decode=lambda data: data,
-        fetch_snapshot=snapshot,
-        read_publication=lambda item: [item],
-        apply_snapshot=lambda _snapshot, _buffered: None,
-        apply_live_publications=lambda _items: None,
+    stream: AsyncSnapshotThenStreamSubscription[str, bytes, bytes] = (
+        AsyncSnapshotThenStreamSubscription(
+            realtime=realtime,  # type: ignore[arg-type]
+            channel="public:spot:market:depth:1:proto",
+            decode=lambda data: data,
+            fetch_snapshot=snapshot,
+            read_publication=lambda item: [item],
+            apply_snapshot=lambda _snapshot, _buffered: None,
+            apply_live_publications=lambda _items: None,
+        )
     )
     await stream.start()
     async with asyncio.timeout(5):

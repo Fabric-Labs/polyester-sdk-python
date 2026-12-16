@@ -89,7 +89,7 @@ class Recorded:
         def apply(items: list[bytes]) -> None:
             self.log.extend(p.decode() for p in items)
 
-        self.stream = AsyncSnapshotThenStreamSubscription[str, bytes](
+        self.stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
             realtime=rt,
             channel=CHANNEL,
             decode=lambda data: data,

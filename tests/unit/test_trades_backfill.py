@@ -14,7 +14,7 @@ from polyester.models.market import TradeEpochEnd
 from polyester.services.market_data import AsyncMarketDataService
 from tests.unit.support import CaptureUnary
 
-EPOCH_2_START = 2**40  # trade IDs of epoch 2 are greater than 2**40
+EPOCH_2_START = 2**47  # trade IDs of epoch 2 are greater than 2**47
 
 
 def _service() -> AsyncMarketDataService:

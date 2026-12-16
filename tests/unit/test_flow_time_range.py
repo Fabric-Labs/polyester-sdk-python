@@ -1,6 +1,7 @@
-"""Flow lists read one time range of at most 31 days (``start`` and ``end``).
-Without ``start`` the server reads the 7 days before the end, so an older
-flow is read only by naming its range."""
+"""Flow lists read one time range (``start`` and ``end``), at most 31 days
+when ``start`` is set. Without ``start`` a list in last-activity order covers
+the whole flow history up to the end, and one in started-at order the 7 days
+before the end."""
 
 from __future__ import annotations
 

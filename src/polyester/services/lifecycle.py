@@ -54,9 +54,10 @@ FLOW_FILTER_MAX_VALUES = contract_repeated_items(
     lifecycle_read_pb2.ListAccountFlowsRequest, "flow_kinds"
 )[1]
 
-# The longest time range one flow list reads, from the contract: a longer one
-# is refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Without a start, the server
-# reads the 7 days before the end.
+# The longest time range one flow list reads when it has a start, from the
+# contract: a longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
+# Without a start, a list in last-activity order covers the whole flow history
+# up to the end, and one in started-at order the 7 days before the end.
 FLOWS_MAX_RANGE = timedelta(days=31)
 _TIME_RANGE_TOO_LONG = "ERROR_CODE_TIME_RANGE_TOO_LONG"
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -414,14 +415,16 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
 
         ``start`` and ``end``, timezone-aware datetimes, bound the time range
         the list reads, both inclusive, on the ``order_by`` time; every other
-        filter reads within it. Without ``start`` the server reads the 7 days
-        before the end, so an older flow is listed only by naming a range
-        that holds it. Without ``end`` the range ends now. A range is at most
-        ``FLOWS_MAX_RANGE`` (31 days): a longer one raises
-        :class:`PolyesterValidationError` with code
+        filter reads within it. Without ``end`` the range ends now. Without
+        ``start`` a list in ``"last_activity"`` order, the default, covers the
+        whole flow history up to the end, and ``next_page_token`` leads
+        through all of it. In ``"started_at"`` order the server then reads
+        only the 7 days before the end. A set ``start`` limits the range to
+        at most ``FLOWS_MAX_RANGE`` (31 days) in either order: a longer one
+        raises :class:`PolyesterValidationError` with code
         ``ERROR_CODE_TIME_RANGE_TOO_LONG`` before sending, and ``start``
         alone more than 31 days ago is refused by the server with the same
-        code; step the range back to read older history. Both are sent in
+        code. Step such a range back to read older history. Both are sent in
         whole milliseconds, ``start`` rounded up and ``end`` down; a
         ``start`` after ``end``, a naive datetime, any other type, or a time
         not after 1970 is refused before sending.

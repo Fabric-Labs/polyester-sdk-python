@@ -13,7 +13,8 @@ from polyester.models import OrderFieldViolation
 # The longest time range one history list reads (order history, user trades,
 # transfers and flows), both bounds inclusive: a longer one is refused with
 # TIME_RANGE_TOO_LONG. Without a start, order history, user trades and flows
-# read the 7 days before the end, and transfers the whole history up to it.
+# in started-at order read the 7 days before the end. Transfers, and flows in
+# last-activity order, read the whole history up to it.
 HISTORY_MAX_RANGE_S = 31 * 24 * 60 * 60
 TIME_RANGE_TOO_LONG = "ERROR_CODE_TIME_RANGE_TOO_LONG"
 

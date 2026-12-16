@@ -3938,12 +3938,15 @@ page = await client.lifecycle.list_account_flows(
 
 A list reads one time range, `start` to `end` (timezone-aware datetimes, both
 inclusive, on the `order_by` time), and every filter reads within it. Without
-`start` the server reads the 7 days before the end, and without `end` the range
-ends now. A range is at most 31 days (`FLOWS_MAX_RANGE` in
-`polyester.services.lifecycle`): a longer one raises
-`PolyesterValidationError` with code `ERROR_CODE_TIME_RANGE_TOO_LONG` before
-sending. To read older flows, step the range back. `iter_account_flows` and
-the public `list_flows` take `start` and `end` too.
+`end` the range ends now. Without `start` a list in `"last_activity"` order, the
+default, covers the whole flow history up to the end, so follow
+`next_page_token` until it is empty. In `"started_at"` order the server then
+reads only the 7 days before the end. A set `start` limits the range to at most
+31 days (`FLOWS_MAX_RANGE` in `polyester.services.lifecycle`) in either order.
+A longer one raises `PolyesterValidationError` with code
+`ERROR_CODE_TIME_RANGE_TOO_LONG` before sending. To read older flows in
+`"started_at"` order, step the range back. `iter_account_flows` and the public
+`list_flows` take `start` and `end` too.
 
 ```python
 from datetime import UTC, datetime, timedelta

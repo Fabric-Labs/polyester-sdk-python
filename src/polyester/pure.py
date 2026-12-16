@@ -1085,11 +1085,14 @@ def polyester(
 
   # s 1: a batch create item, sent as given where the API rejects it alone.
   def _order_intent(request, quantity_scale=None, quote_quantity_scale=None, now=None, s=0):
+    given, request = request, dict(request)
+    for k in "side", "order_type", "tif":
+      if isinstance(given.get(k), str):
+        request[k] = given[k].lower()
     symbol, symbol_id = request.get("symbol"), request.get("symbol_id")
     side, order_type, tif = request.get("side"), request.get("order_type"), request.get("tif")
-    # The create handler's order: the market, the side, the sizing, the IDs and
-    # labels, the execution, then the price. A label naming nothing has no
-    # wire form: it is refused where it is read.
+    # The create handler's order: the market, the side, the sizing, the IDs and labels, the execution, then the
+    # price. A label naming nothing (any case, untrimmed) has no wire form: it is refused where it is read.
     sizes = _create_head(request, s)
     if order_type is not None and order_type not in _ORDER_TYPES:
       raise _label_err(order_type, "order_type must be 'limit' or 'market'", _INVALID_ORDER_TYPE)
@@ -1216,7 +1219,7 @@ def polyester(
     if order_type == "market":
       # The only market execution is market_ioc; another tif is refused.
       if request.get("tif") not in (None, "ioc"):
-        raise _err(f"tif='{request['tif']}' is only valid for limit orders", _INVALID_TIF)
+        raise _err(f"tif='{given['tif']}' is only valid for limit orders", _INVALID_TIF)
       if post_only:
         raise _err("post_only is only valid for limit GTC or GTD orders", _POST_ONLY_LIMIT_ONLY)
       market = {}

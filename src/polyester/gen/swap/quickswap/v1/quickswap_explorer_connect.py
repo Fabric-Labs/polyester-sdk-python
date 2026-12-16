@@ -27,6 +27,9 @@ class QuickSwapExplorerService(Protocol):
     async def get_quick_swap_stats(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetQuickSwapStatsRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetQuickSwapStatsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def get_referral_code_status(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class QuickSwapExplorerServiceASGIApplication(ConnectASGIApplication[QuickSwapExplorerService]):
     def __init__(self, service: QuickSwapExplorerService | AsyncGenerator[QuickSwapExplorerService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
@@ -62,6 +65,16 @@ class QuickSwapExplorerServiceASGIApplication(ConnectASGIApplication[QuickSwapEx
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.get_quick_swap_stats,
+                ),
+                "/swap.quickswap.v1.QuickSwapExplorerService/GetReferralCodeStatus": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetReferralCodeStatus",
+                        service_name="swap.quickswap.v1.QuickSwapExplorerService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_referral_code_status,
                 ),
             },
             interceptors=interceptors,
@@ -137,6 +150,26 @@ class QuickSwapExplorerServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def get_referral_code_status(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetReferralCodeStatus",
+                service_name="swap.quickswap.v1.QuickSwapExplorerService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
 
 
 
@@ -147,6 +180,8 @@ class QuickSwapExplorerServiceSync(Protocol):
     def get_completed_quick_swap(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetCompletedQuickSwapRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetCompletedQuickSwapResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_quick_swap_stats(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetQuickSwapStatsRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetQuickSwapStatsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_referral_code_status(self, request: swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest, ctx: RequestContext) -> swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -183,6 +218,16 @@ class QuickSwapExplorerServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.get_quick_swap_stats,
+                ),
+                "/swap.quickswap.v1.QuickSwapExplorerService/GetReferralCodeStatus": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetReferralCodeStatus",
+                        service_name="swap.quickswap.v1.QuickSwapExplorerService",
+                        input=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest,
+                        output=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_referral_code_status,
                 ),
             },
             interceptors=interceptors,
@@ -252,6 +297,26 @@ class QuickSwapExplorerServiceClientSync(ConnectClientSync):
                 service_name="swap.quickswap.v1.QuickSwapExplorerService",
                 input=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetQuickSwapStatsRequest,
                 output=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetQuickSwapStatsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_referral_code_status(
+        self,
+        request: swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetReferralCodeStatus",
+                service_name="swap.quickswap.v1.QuickSwapExplorerService",
+                input=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusRequest,
+                output=swap_dot_quickswap_dot_v1_dot_quickswap__explorer__pb2.GetReferralCodeStatusResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

@@ -20,6 +20,8 @@ class StatementExportType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ACCOUNT_STATEMENT: _ClassVar[StatementExportType]
     LEDGER: _ClassVar[StatementExportType]
     BALANCES: _ClassVar[StatementExportType]
+    ORDER_HISTORY: _ClassVar[StatementExportType]
+    TRADE_HISTORY: _ClassVar[StatementExportType]
 
 class StatementExportFormat(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -48,6 +50,8 @@ STATEMENT_EXPORT_TYPE_UNSPECIFIED: StatementExportType
 ACCOUNT_STATEMENT: StatementExportType
 LEDGER: StatementExportType
 BALANCES: StatementExportType
+ORDER_HISTORY: StatementExportType
+TRADE_HISTORY: StatementExportType
 STATEMENT_EXPORT_FORMAT_UNSPECIFIED: StatementExportFormat
 CSV: StatementExportFormat
 PDF: StatementExportFormat
@@ -65,7 +69,7 @@ STATEMENT_EXPORT_FAILURE_REASON_UNAVAILABLE: StatementExportFailureReason
 STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE: StatementExportFailureReason
 
 class StatementExport(_message.Message):
-    __slots__ = ("export_id", "subaccount_id", "start_time", "end_time", "asset_id", "idempotency_key", "status", "complete_through", "movements", "bytes", "created_at", "ready_at", "expires_at", "failure_reason", "format", "type", "history_available_from", "reporting_currency")
+    __slots__ = ("export_id", "subaccount_id", "start_time", "end_time", "asset_id", "idempotency_key", "status", "complete_through", "movements", "bytes", "created_at", "ready_at", "expires_at", "failure_reason", "format", "type", "history_available_from", "reporting_currency", "symbol_id")
     EXPORT_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     START_TIME_FIELD_NUMBER: _ClassVar[int]
@@ -84,6 +88,7 @@ class StatementExport(_message.Message):
     TYPE_FIELD_NUMBER: _ClassVar[int]
     HISTORY_AVAILABLE_FROM_FIELD_NUMBER: _ClassVar[int]
     REPORTING_CURRENCY_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     export_id: int
     subaccount_id: int
     start_time: _timestamp_pb2.Timestamp
@@ -102,10 +107,11 @@ class StatementExport(_message.Message):
     type: StatementExportType
     history_available_from: _timestamp_pb2.Timestamp
     reporting_currency: str
-    def __init__(self, export_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., asset_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., status: _Optional[_Union[StatementExportStatus, str]] = ..., complete_through: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., movements: _Optional[int] = ..., bytes: _Optional[int] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ready_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure_reason: _Optional[_Union[StatementExportFailureReason, str]] = ..., format: _Optional[_Union[StatementExportFormat, str]] = ..., type: _Optional[_Union[StatementExportType, str]] = ..., history_available_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., reporting_currency: _Optional[str] = ...) -> None: ...
+    symbol_id: int
+    def __init__(self, export_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., asset_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., status: _Optional[_Union[StatementExportStatus, str]] = ..., complete_through: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., movements: _Optional[int] = ..., bytes: _Optional[int] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ready_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure_reason: _Optional[_Union[StatementExportFailureReason, str]] = ..., format: _Optional[_Union[StatementExportFormat, str]] = ..., type: _Optional[_Union[StatementExportType, str]] = ..., history_available_from: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., reporting_currency: _Optional[str] = ..., symbol_id: _Optional[int] = ...) -> None: ...
 
 class CreateStatementExportRequest(_message.Message):
-    __slots__ = ("subaccount_id", "start_time", "end_time", "asset_id", "idempotency_key", "format", "type", "reporting_currency")
+    __slots__ = ("subaccount_id", "start_time", "end_time", "asset_id", "idempotency_key", "format", "type", "symbol_id", "reporting_currency")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     START_TIME_FIELD_NUMBER: _ClassVar[int]
     END_TIME_FIELD_NUMBER: _ClassVar[int]
@@ -113,6 +119,7 @@ class CreateStatementExportRequest(_message.Message):
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
     FORMAT_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     REPORTING_CURRENCY_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     start_time: _timestamp_pb2.Timestamp
@@ -121,8 +128,9 @@ class CreateStatementExportRequest(_message.Message):
     idempotency_key: str
     format: StatementExportFormat
     type: StatementExportType
+    symbol_id: int
     reporting_currency: str
-    def __init__(self, subaccount_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., asset_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., format: _Optional[_Union[StatementExportFormat, str]] = ..., type: _Optional[_Union[StatementExportType, str]] = ..., reporting_currency: _Optional[str] = ...) -> None: ...
+    def __init__(self, subaccount_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., asset_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., format: _Optional[_Union[StatementExportFormat, str]] = ..., type: _Optional[_Union[StatementExportType, str]] = ..., symbol_id: _Optional[int] = ..., reporting_currency: _Optional[str] = ...) -> None: ...
 
 class CreateStatementExportResponse(_message.Message):
     __slots__ = ("export",)

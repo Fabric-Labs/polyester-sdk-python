@@ -34,6 +34,11 @@ class VaultStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VAULT_ACTIVE: _ClassVar[VaultStatus]
     VAULT_DISABLED: _ClassVar[VaultStatus]
 
+class QuickSwapOrder(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    ORDER_UNSPECIFIED: _ClassVar[QuickSwapOrder]
+    OLDEST_UPDATED_FIRST: _ClassVar[QuickSwapOrder]
+
 class FeeTotalsGrouping(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     GROUPING_UNSPECIFIED: _ClassVar[FeeTotalsGrouping]
@@ -130,6 +135,8 @@ VIEWER: BrokerRole
 VAULT_STATUS_UNSPECIFIED: VaultStatus
 VAULT_ACTIVE: VaultStatus
 VAULT_DISABLED: VaultStatus
+ORDER_UNSPECIFIED: QuickSwapOrder
+OLDEST_UPDATED_FIRST: QuickSwapOrder
 GROUPING_UNSPECIFIED: FeeTotalsGrouping
 BY_VAULT: FeeTotalsGrouping
 BY_DAY: FeeTotalsGrouping
@@ -537,7 +544,7 @@ class SetVaultStatusResponse(_message.Message):
     def __init__(self, vault: _Optional[_Union[AffiliateVault, _Mapping]] = ...) -> None: ...
 
 class QuickSwapSummary(_message.Message):
-    __slots__ = ("swap_id", "idempotency_key", "status", "reason", "is_terminal", "terms", "fees", "charged_fees", "created_at", "updated_at", "deposited_value_usd", "delivered_value_usd", "terminal_at", "deposited_zipped_asset_id", "deposited_amount", "deposit_network_fee")
+    __slots__ = ("swap_id", "idempotency_key", "status", "reason", "is_terminal", "terms", "fees", "charged_fees", "created_at", "updated_at", "deposited_value_usd", "delivered_value_usd", "terminal_at", "deposited_zipped_asset_id", "deposited_amount", "deposit_network_fee", "version")
     SWAP_ID_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -554,6 +561,7 @@ class QuickSwapSummary(_message.Message):
     DEPOSITED_ZIPPED_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     DEPOSITED_AMOUNT_FIELD_NUMBER: _ClassVar[int]
     DEPOSIT_NETWORK_FEE_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     swap_id: int
     idempotency_key: str
     status: _quickswap_pb2.QuickSwapStatus
@@ -570,7 +578,8 @@ class QuickSwapSummary(_message.Message):
     deposited_zipped_asset_id: int
     deposited_amount: _quickswap_pb2.TokenAmount
     deposit_network_fee: _quickswap_pb2.TokenAmount
-    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., status: _Optional[_Union[_quickswap_pb2.QuickSwapStatus, str]] = ..., reason: _Optional[_Union[_quickswap_pb2.QuickSwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., terms: _Optional[_Union[_quickswap_pb2.QuickSwapTerms, _Mapping]] = ..., fees: _Optional[_Union[_quickswap_pb2.RequestedFees, _Mapping]] = ..., charged_fees: _Optional[_Iterable[_Union[_quickswap_pb2.ChargedFee, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deposited_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., delivered_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., terminal_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deposited_zipped_asset_id: _Optional[int] = ..., deposited_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., deposit_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ...) -> None: ...
+    version: int
+    def __init__(self, swap_id: _Optional[int] = ..., idempotency_key: _Optional[str] = ..., status: _Optional[_Union[_quickswap_pb2.QuickSwapStatus, str]] = ..., reason: _Optional[_Union[_quickswap_pb2.QuickSwapReason, str]] = ..., is_terminal: _Optional[bool] = ..., terms: _Optional[_Union[_quickswap_pb2.QuickSwapTerms, _Mapping]] = ..., fees: _Optional[_Union[_quickswap_pb2.RequestedFees, _Mapping]] = ..., charged_fees: _Optional[_Iterable[_Union[_quickswap_pb2.ChargedFee, _Mapping]]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deposited_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., delivered_value_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., terminal_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., deposited_zipped_asset_id: _Optional[int] = ..., deposited_amount: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., deposit_network_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., version: _Optional[int] = ...) -> None: ...
 
 class QuickSwapBrokerServiceGetQuickSwapRequest(_message.Message):
     __slots__ = ("broker", "swap_id")
@@ -587,7 +596,7 @@ class QuickSwapBrokerServiceGetQuickSwapResponse(_message.Message):
     def __init__(self, quick_swap: _Optional[_Union[_quickswap_pb2.QuickSwap, _Mapping]] = ...) -> None: ...
 
 class ListQuickSwapsRequest(_message.Message):
-    __slots__ = ("broker", "vault_account_id", "statuses", "start_time", "end_time", "limit", "page_token")
+    __slots__ = ("broker", "vault_account_id", "statuses", "start_time", "end_time", "limit", "page_token", "updated_after", "order")
     BROKER_FIELD_NUMBER: _ClassVar[int]
     VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     STATUSES_FIELD_NUMBER: _ClassVar[int]
@@ -595,6 +604,8 @@ class ListQuickSwapsRequest(_message.Message):
     END_TIME_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AFTER_FIELD_NUMBER: _ClassVar[int]
+    ORDER_FIELD_NUMBER: _ClassVar[int]
     broker: str
     vault_account_id: int
     statuses: _containers.RepeatedScalarFieldContainer[_quickswap_pb2.QuickSwapStatus]
@@ -602,7 +613,9 @@ class ListQuickSwapsRequest(_message.Message):
     end_time: _timestamp_pb2.Timestamp
     limit: int
     page_token: str
-    def __init__(self, broker: _Optional[str] = ..., vault_account_id: _Optional[int] = ..., statuses: _Optional[_Iterable[_Union[_quickswap_pb2.QuickSwapStatus, str]]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
+    updated_after: _timestamp_pb2.Timestamp
+    order: QuickSwapOrder
+    def __init__(self, broker: _Optional[str] = ..., vault_account_id: _Optional[int] = ..., statuses: _Optional[_Iterable[_Union[_quickswap_pb2.QuickSwapStatus, str]]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., updated_after: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., order: _Optional[_Union[QuickSwapOrder, str]] = ...) -> None: ...
 
 class ListQuickSwapsResponse(_message.Message):
     __slots__ = ("quick_swaps", "next_page_token")
@@ -719,7 +732,7 @@ class FeeSplit(_message.Message):
     def __init__(self, asset_id: _Optional[int] = ..., service_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., broker_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., affiliate_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., referral_fee: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., service_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., broker_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., affiliate_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., referral_fee_usd: _Optional[_Union[_quickswap_pb2.TokenAmount, _Mapping]] = ..., unvalued_count: _Optional[int] = ...) -> None: ...
 
 class BrokerStatsSeries(_message.Message):
-    __slots__ = ("totals", "route", "vault_account_id", "source_zipped_asset_id", "destination_zipped_asset_id", "others", "created_count", "status_counts", "deposited", "delivered", "fees", "deposited_usd_q4", "delivered_usd_q4", "fees_usd_q4", "unvalued_count", "created", "completed", "deposited_usd", "delivered_usd", "fees_usd", "unvalued", "service_fee_usd", "broker_fee_usd", "affiliate_fee_usd", "referral_fee_usd", "cell_bucket", "cell_asset", "cell_deposited", "cell_delivered", "cell_service_fee", "cell_broker_fee", "cell_affiliate_fee", "cell_referral_fee", "funded_count", "funded", "deposited_usd_coverage", "delivered_usd_coverage", "fees_usd_coverage")
+    __slots__ = ("totals", "route", "vault_account_id", "source_zipped_asset_id", "destination_zipped_asset_id", "others", "created_count", "status_counts", "deposited", "delivered", "fees", "deposited_usd_q4", "delivered_usd_q4", "fees_usd_q4", "unvalued_count", "created", "completed", "deposited_usd", "delivered_usd", "fees_usd", "unvalued", "service_fee_usd", "broker_fee_usd", "affiliate_fee_usd", "referral_fee_usd", "cell_bucket", "cell_asset", "cell_deposited", "cell_delivered", "cell_service_fee", "cell_broker_fee", "cell_affiliate_fee", "cell_referral_fee", "funded_count", "funded", "deposited_usd_coverage", "delivered_usd_coverage", "fees_usd_coverage", "broker_fees", "affiliate_fees", "broker_fees_usd_q4", "affiliate_fees_usd_q4")
     TOTALS_FIELD_NUMBER: _ClassVar[int]
     ROUTE_FIELD_NUMBER: _ClassVar[int]
     VAULT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -758,6 +771,10 @@ class BrokerStatsSeries(_message.Message):
     DEPOSITED_USD_COVERAGE_FIELD_NUMBER: _ClassVar[int]
     DELIVERED_USD_COVERAGE_FIELD_NUMBER: _ClassVar[int]
     FEES_USD_COVERAGE_FIELD_NUMBER: _ClassVar[int]
+    BROKER_FEES_FIELD_NUMBER: _ClassVar[int]
+    AFFILIATE_FEES_FIELD_NUMBER: _ClassVar[int]
+    BROKER_FEES_USD_Q4_FIELD_NUMBER: _ClassVar[int]
+    AFFILIATE_FEES_USD_Q4_FIELD_NUMBER: _ClassVar[int]
     totals: bool
     route: StatsRoute
     vault_account_id: int
@@ -796,7 +813,11 @@ class BrokerStatsSeries(_message.Message):
     deposited_usd_coverage: StatsValuationCoverage
     delivered_usd_coverage: StatsValuationCoverage
     fees_usd_coverage: StatsValuationCoverage
-    def __init__(self, totals: _Optional[bool] = ..., route: _Optional[_Union[StatsRoute, _Mapping]] = ..., vault_account_id: _Optional[int] = ..., source_zipped_asset_id: _Optional[int] = ..., destination_zipped_asset_id: _Optional[int] = ..., others: _Optional[bool] = ..., created_count: _Optional[int] = ..., status_counts: _Optional[_Iterable[int]] = ..., deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., fees: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., deposited_usd_q4: _Optional[int] = ..., delivered_usd_q4: _Optional[int] = ..., fees_usd_q4: _Optional[int] = ..., unvalued_count: _Optional[int] = ..., created: _Optional[_Iterable[int]] = ..., completed: _Optional[_Iterable[int]] = ..., deposited_usd: _Optional[_Iterable[int]] = ..., delivered_usd: _Optional[_Iterable[int]] = ..., fees_usd: _Optional[_Iterable[int]] = ..., unvalued: _Optional[_Iterable[int]] = ..., service_fee_usd: _Optional[_Iterable[int]] = ..., broker_fee_usd: _Optional[_Iterable[int]] = ..., affiliate_fee_usd: _Optional[_Iterable[int]] = ..., referral_fee_usd: _Optional[_Iterable[int]] = ..., cell_bucket: _Optional[_Iterable[int]] = ..., cell_asset: _Optional[_Iterable[int]] = ..., cell_deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_service_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_broker_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_affiliate_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_referral_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., funded_count: _Optional[int] = ..., funded: _Optional[_Iterable[int]] = ..., deposited_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ..., delivered_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ..., fees_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ...) -> None: ...
+    broker_fees: _containers.RepeatedCompositeFieldContainer[_u128_pb2.U128]
+    affiliate_fees: _containers.RepeatedCompositeFieldContainer[_u128_pb2.U128]
+    broker_fees_usd_q4: int
+    affiliate_fees_usd_q4: int
+    def __init__(self, totals: _Optional[bool] = ..., route: _Optional[_Union[StatsRoute, _Mapping]] = ..., vault_account_id: _Optional[int] = ..., source_zipped_asset_id: _Optional[int] = ..., destination_zipped_asset_id: _Optional[int] = ..., others: _Optional[bool] = ..., created_count: _Optional[int] = ..., status_counts: _Optional[_Iterable[int]] = ..., deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., fees: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., deposited_usd_q4: _Optional[int] = ..., delivered_usd_q4: _Optional[int] = ..., fees_usd_q4: _Optional[int] = ..., unvalued_count: _Optional[int] = ..., created: _Optional[_Iterable[int]] = ..., completed: _Optional[_Iterable[int]] = ..., deposited_usd: _Optional[_Iterable[int]] = ..., delivered_usd: _Optional[_Iterable[int]] = ..., fees_usd: _Optional[_Iterable[int]] = ..., unvalued: _Optional[_Iterable[int]] = ..., service_fee_usd: _Optional[_Iterable[int]] = ..., broker_fee_usd: _Optional[_Iterable[int]] = ..., affiliate_fee_usd: _Optional[_Iterable[int]] = ..., referral_fee_usd: _Optional[_Iterable[int]] = ..., cell_bucket: _Optional[_Iterable[int]] = ..., cell_asset: _Optional[_Iterable[int]] = ..., cell_deposited: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_delivered: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_service_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_broker_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_affiliate_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., cell_referral_fee: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., funded_count: _Optional[int] = ..., funded: _Optional[_Iterable[int]] = ..., deposited_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ..., delivered_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ..., fees_usd_coverage: _Optional[_Union[StatsValuationCoverage, _Mapping]] = ..., broker_fees: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., affiliate_fees: _Optional[_Iterable[_Union[_u128_pb2.U128, _Mapping]]] = ..., broker_fees_usd_q4: _Optional[int] = ..., affiliate_fees_usd_q4: _Optional[int] = ...) -> None: ...
 
 class StatsValuationCoverage(_message.Message):
     __slots__ = ("valued_count", "unvalued_count", "valued", "unvalued")

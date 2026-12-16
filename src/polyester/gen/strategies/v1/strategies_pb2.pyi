@@ -1211,6 +1211,7 @@ class Bot(_message.Message):
         REPLACED_ORDER_UNTRACKED: _ClassVar[Bot.PauseReason]
         ORDER_UPDATE_UNREADABLE: _ClassVar[Bot.PauseReason]
         START_FAILED: _ClassVar[Bot.PauseReason]
+        MISSING_EXIT_ORDER: _ClassVar[Bot.PauseReason]
     PAUSE_REASON_UNSPECIFIED: Bot.PauseReason
     BOT_DECIDED: Bot.PauseReason
     ENVIRONMENT_RESET: Bot.PauseReason
@@ -1219,6 +1220,7 @@ class Bot(_message.Message):
     REPLACED_ORDER_UNTRACKED: Bot.PauseReason
     ORDER_UPDATE_UNREADABLE: Bot.PauseReason
     START_FAILED: Bot.PauseReason
+    MISSING_EXIT_ORDER: Bot.PauseReason
     BOT_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1464,7 +1466,7 @@ class GetBotFundsReturnResponse(_message.Message):
     def __init__(self, funds_return: _Optional[_Union[BotFundsReturn, _Mapping]] = ...) -> None: ...
 
 class BotFundingChange(_message.Message):
-    __slots__ = ("change_id", "bot_id", "status", "funding", "refusal", "requested_at", "completed_at", "delivery", "total_budget_before", "total_budget_requested")
+    __slots__ = ("change_id", "bot_id", "status", "funding", "refusal", "requested_at", "completed_at", "delivery", "total_budget_before", "total_budget_requested", "total_budget_applied", "settings_revision", "budget_decline_reason")
     class Status(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         STATUS_UNSPECIFIED: _ClassVar[BotFundingChange.Status]
@@ -1509,6 +1511,9 @@ class BotFundingChange(_message.Message):
     DELIVERY_FIELD_NUMBER: _ClassVar[int]
     TOTAL_BUDGET_BEFORE_FIELD_NUMBER: _ClassVar[int]
     TOTAL_BUDGET_REQUESTED_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_BUDGET_APPLIED_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_REVISION_FIELD_NUMBER: _ClassVar[int]
+    BUDGET_DECLINE_REASON_FIELD_NUMBER: _ClassVar[int]
     change_id: int
     bot_id: int
     status: BotFundingChange.Status
@@ -1519,7 +1524,10 @@ class BotFundingChange(_message.Message):
     delivery: BotFundingChange.Delivery
     total_budget_before: Money
     total_budget_requested: Money
-    def __init__(self, change_id: _Optional[int] = ..., bot_id: _Optional[int] = ..., status: _Optional[_Union[BotFundingChange.Status, str]] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., refusal: _Optional[_Union[BotFundingChange.Refusal, str]] = ..., requested_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., delivery: _Optional[_Union[BotFundingChange.Delivery, str]] = ..., total_budget_before: _Optional[_Union[Money, _Mapping]] = ..., total_budget_requested: _Optional[_Union[Money, _Mapping]] = ...) -> None: ...
+    total_budget_applied: Money
+    settings_revision: int
+    budget_decline_reason: ErrorCode
+    def __init__(self, change_id: _Optional[int] = ..., bot_id: _Optional[int] = ..., status: _Optional[_Union[BotFundingChange.Status, str]] = ..., funding: _Optional[_Iterable[_Union[Money, _Mapping]]] = ..., refusal: _Optional[_Union[BotFundingChange.Refusal, str]] = ..., requested_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., delivery: _Optional[_Union[BotFundingChange.Delivery, str]] = ..., total_budget_before: _Optional[_Union[Money, _Mapping]] = ..., total_budget_requested: _Optional[_Union[Money, _Mapping]] = ..., total_budget_applied: _Optional[_Union[Money, _Mapping]] = ..., settings_revision: _Optional[int] = ..., budget_decline_reason: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...
 
 class AddBotFundsRequest(_message.Message):
     __slots__ = ("bot_id", "funding", "idempotency_key", "total_budget", "validate_only")
@@ -1576,20 +1584,22 @@ class ListBotFundingChangesResponse(_message.Message):
     def __init__(self, changes: _Optional[_Iterable[_Union[BotFundingChange, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class GetBotResponse(_message.Message):
-    __slots__ = ("bot", "money_card", "settings", "decisions", "errors", "version")
+    __slots__ = ("bot", "money_card", "settings", "decisions", "errors", "version", "settings_revision")
     BOT_FIELD_NUMBER: _ClassVar[int]
     MONEY_CARD_FIELD_NUMBER: _ClassVar[int]
     SETTINGS_FIELD_NUMBER: _ClassVar[int]
     DECISIONS_FIELD_NUMBER: _ClassVar[int]
     ERRORS_FIELD_NUMBER: _ClassVar[int]
     VERSION_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_REVISION_FIELD_NUMBER: _ClassVar[int]
     bot: Bot
     money_card: MoneyCard
     settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
     decisions: _containers.RepeatedCompositeFieldContainer[BotDecision]
     errors: _containers.RepeatedCompositeFieldContainer[BotError]
     version: int
-    def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., decisions: _Optional[_Iterable[_Union[BotDecision, _Mapping]]] = ..., errors: _Optional[_Iterable[_Union[BotError, _Mapping]]] = ..., version: _Optional[int] = ...) -> None: ...
+    settings_revision: int
+    def __init__(self, bot: _Optional[_Union[Bot, _Mapping]] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., decisions: _Optional[_Iterable[_Union[BotDecision, _Mapping]]] = ..., errors: _Optional[_Iterable[_Union[BotError, _Mapping]]] = ..., version: _Optional[int] = ..., settings_revision: _Optional[int] = ...) -> None: ...
 
 class BotUpdate(_message.Message):
     __slots__ = ("bot", "decisions", "errors", "version")

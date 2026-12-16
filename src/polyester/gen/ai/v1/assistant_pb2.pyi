@@ -4,6 +4,7 @@ from polyester.gen.alerts.v1 import price_alerts_pb2 as _price_alerts_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.chain.deposit.v1 import deposit_pb2 as _deposit_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
+from google.protobuf import field_mask_pb2 as _field_mask_pb2
 from google.protobuf import struct_pb2 as _struct_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2 as _ledger_read_pb2
@@ -51,6 +52,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     UI_TOOL_SESSION_MISMATCH: _ClassVar[ErrorCode]
     UI_TOOL_RESULT_TOO_LARGE: _ClassVar[ErrorCode]
     PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
+    TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT: _ClassVar[ErrorCode]
 
 class MessageRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -233,6 +235,7 @@ UI_TOOL_ALREADY_RESOLVED: ErrorCode
 UI_TOOL_SESSION_MISMATCH: ErrorCode
 UI_TOOL_RESULT_TOO_LARGE: ErrorCode
 PAGE_TOKEN_INVALID: ErrorCode
+TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT: ErrorCode
 ROLE_UNSPECIFIED: MessageRole
 USER: MessageRole
 ASSISTANT: MessageRole
@@ -1676,24 +1679,32 @@ class GetTelegramApprovalLimitsRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class GetTelegramApprovalLimitsResponse(_message.Message):
-    __slots__ = ("limits", "approved_last_24h_usd")
+    __slots__ = ("limits", "approved_last_24h_usd", "revision")
     LIMITS_FIELD_NUMBER: _ClassVar[int]
     APPROVED_LAST_24H_USD_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
     limits: TelegramApprovalLimits
     approved_last_24h_usd: str
-    def __init__(self, limits: _Optional[_Union[TelegramApprovalLimits, _Mapping]] = ..., approved_last_24h_usd: _Optional[str] = ...) -> None: ...
+    revision: int
+    def __init__(self, limits: _Optional[_Union[TelegramApprovalLimits, _Mapping]] = ..., approved_last_24h_usd: _Optional[str] = ..., revision: _Optional[int] = ...) -> None: ...
 
 class SetTelegramApprovalLimitsRequest(_message.Message):
-    __slots__ = ("limits",)
+    __slots__ = ("limits", "update_mask", "expected_revision")
     LIMITS_FIELD_NUMBER: _ClassVar[int]
+    UPDATE_MASK_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     limits: TelegramApprovalLimits
-    def __init__(self, limits: _Optional[_Union[TelegramApprovalLimits, _Mapping]] = ...) -> None: ...
+    update_mask: _field_mask_pb2.FieldMask
+    expected_revision: int
+    def __init__(self, limits: _Optional[_Union[TelegramApprovalLimits, _Mapping]] = ..., update_mask: _Optional[_Union[_field_mask_pb2.FieldMask, _Mapping]] = ..., expected_revision: _Optional[int] = ...) -> None: ...
 
 class SetTelegramApprovalLimitsResponse(_message.Message):
-    __slots__ = ("limits",)
+    __slots__ = ("limits", "revision")
     LIMITS_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
     limits: TelegramApprovalLimits
-    def __init__(self, limits: _Optional[_Union[TelegramApprovalLimits, _Mapping]] = ...) -> None: ...
+    revision: int
+    def __init__(self, limits: _Optional[_Union[TelegramApprovalLimits, _Mapping]] = ..., revision: _Optional[int] = ...) -> None: ...
 
 class SetModelKeyRequest(_message.Message):
     __slots__ = ("api_key",)

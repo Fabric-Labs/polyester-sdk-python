@@ -29,6 +29,14 @@ class QuickSwapStatsBucketSize(int, metaclass=_enum_type_wrapper.EnumTypeWrapper
     HOURLY: _ClassVar[QuickSwapStatsBucketSize]
     DAILY: _ClassVar[QuickSwapStatsBucketSize]
     WEEKLY: _ClassVar[QuickSwapStatsBucketSize]
+
+class ReferralCodeStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    CODE_STATUS_UNSPECIFIED: _ClassVar[ReferralCodeStatus]
+    CODE_STATUS_VALID: _ClassVar[ReferralCodeStatus]
+    CODE_STATUS_UNKNOWN: _ClassVar[ReferralCodeStatus]
+    CODE_STATUS_INVALID_FORMAT: _ClassVar[ReferralCodeStatus]
+    CODE_STATUS_PARTNER_NOT_ACTIVE: _ClassVar[ReferralCodeStatus]
 STATS_WINDOW_UNSPECIFIED: QuickSwapStatsWindow
 LAST_24_HOURS: QuickSwapStatsWindow
 LAST_7_DAYS: QuickSwapStatsWindow
@@ -39,6 +47,11 @@ BUCKET_SIZE_UNSPECIFIED: QuickSwapStatsBucketSize
 HOURLY: QuickSwapStatsBucketSize
 DAILY: QuickSwapStatsBucketSize
 WEEKLY: QuickSwapStatsBucketSize
+CODE_STATUS_UNSPECIFIED: ReferralCodeStatus
+CODE_STATUS_VALID: ReferralCodeStatus
+CODE_STATUS_UNKNOWN: ReferralCodeStatus
+CODE_STATUS_INVALID_FORMAT: ReferralCodeStatus
+CODE_STATUS_PARTNER_NOT_ACTIVE: ReferralCodeStatus
 
 class ExplorerRouteLeg(_message.Message):
     __slots__ = ("symbol_id",)
@@ -227,3 +240,15 @@ class GetQuickSwapStatsResponse(_message.Message):
     routes: QuickSwapStatsRoutes
     as_of: _timestamp_pb2.Timestamp
     def __init__(self, window: _Optional[_Union[QuickSwapStatsWindow, str]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., bucket_size: _Optional[_Union[QuickSwapStatsBucketSize, str]] = ..., zipped_asset_ids: _Optional[_Iterable[int]] = ..., zipped_asset_decimals: _Optional[_Iterable[int]] = ..., fee_asset_ids: _Optional[_Iterable[int]] = ..., totals: _Optional[_Union[QuickSwapStatsTotals, _Mapping]] = ..., previous_totals: _Optional[_Union[QuickSwapStatsTotals, _Mapping]] = ..., buckets: _Optional[_Union[QuickSwapStatsBuckets, _Mapping]] = ..., routes: _Optional[_Union[QuickSwapStatsRoutes, _Mapping]] = ..., as_of: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class GetReferralCodeStatusRequest(_message.Message):
+    __slots__ = ("code",)
+    CODE_FIELD_NUMBER: _ClassVar[int]
+    code: str
+    def __init__(self, code: _Optional[str] = ...) -> None: ...
+
+class GetReferralCodeStatusResponse(_message.Message):
+    __slots__ = ("status",)
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    status: ReferralCodeStatus
+    def __init__(self, status: _Optional[_Union[ReferralCodeStatus, str]] = ...) -> None: ...

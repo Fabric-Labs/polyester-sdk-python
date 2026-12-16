@@ -23,23 +23,25 @@ class ConnectedAppClient(_message.Message):
     def __init__(self, client_id: _Optional[str] = ..., name: _Optional[str] = ..., client_id_host: _Optional[str] = ...) -> None: ...
 
 class AppConnectionRequest(_message.Message):
-    __slots__ = ("client", "scopes", "resource", "redirect_host", "expires_at", "redirect_loopback")
+    __slots__ = ("client", "scopes", "resource", "redirect_host", "expires_at", "redirect_loopback", "lending_positions_consent_version")
     CLIENT_FIELD_NUMBER: _ClassVar[int]
     SCOPES_FIELD_NUMBER: _ClassVar[int]
     RESOURCE_FIELD_NUMBER: _ClassVar[int]
     REDIRECT_HOST_FIELD_NUMBER: _ClassVar[int]
     EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
     REDIRECT_LOOPBACK_FIELD_NUMBER: _ClassVar[int]
+    LENDING_POSITIONS_CONSENT_VERSION_FIELD_NUMBER: _ClassVar[int]
     client: ConnectedAppClient
     scopes: _containers.RepeatedScalarFieldContainer[str]
     resource: str
     redirect_host: str
     expires_at: _timestamp_pb2.Timestamp
     redirect_loopback: bool
-    def __init__(self, client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., redirect_host: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., redirect_loopback: _Optional[bool] = ...) -> None: ...
+    lending_positions_consent_version: str
+    def __init__(self, client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., redirect_host: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., redirect_loopback: _Optional[bool] = ..., lending_positions_consent_version: _Optional[str] = ...) -> None: ...
 
 class ConnectedApp(_message.Message):
-    __slots__ = ("connected_app_id", "client", "scopes", "resource", "connected_at", "last_used_at", "expires_at", "redirect_host", "redirect_loopback")
+    __slots__ = ("connected_app_id", "client", "scopes", "resource", "connected_at", "last_used_at", "expires_at", "redirect_host", "redirect_loopback", "lending_positions_granted")
     CONNECTED_APP_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_FIELD_NUMBER: _ClassVar[int]
     SCOPES_FIELD_NUMBER: _ClassVar[int]
@@ -49,6 +51,7 @@ class ConnectedApp(_message.Message):
     EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
     REDIRECT_HOST_FIELD_NUMBER: _ClassVar[int]
     REDIRECT_LOOPBACK_FIELD_NUMBER: _ClassVar[int]
+    LENDING_POSITIONS_GRANTED_FIELD_NUMBER: _ClassVar[int]
     connected_app_id: int
     client: ConnectedAppClient
     scopes: _containers.RepeatedScalarFieldContainer[str]
@@ -58,7 +61,8 @@ class ConnectedApp(_message.Message):
     expires_at: _timestamp_pb2.Timestamp
     redirect_host: str
     redirect_loopback: bool
-    def __init__(self, connected_app_id: _Optional[int] = ..., client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., connected_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., last_used_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., redirect_host: _Optional[str] = ..., redirect_loopback: _Optional[bool] = ...) -> None: ...
+    lending_positions_granted: bool
+    def __init__(self, connected_app_id: _Optional[int] = ..., client: _Optional[_Union[ConnectedAppClient, _Mapping]] = ..., scopes: _Optional[_Iterable[str]] = ..., resource: _Optional[str] = ..., connected_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., last_used_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., redirect_host: _Optional[str] = ..., redirect_loopback: _Optional[bool] = ..., lending_positions_granted: _Optional[bool] = ...) -> None: ...
 
 class GetAppConnectionRequestRequest(_message.Message):
     __slots__ = ("request_id",)
@@ -73,10 +77,12 @@ class GetAppConnectionRequestResponse(_message.Message):
     def __init__(self, connection_request: _Optional[_Union[AppConnectionRequest, _Mapping]] = ...) -> None: ...
 
 class ApproveAppConnectionRequestRequest(_message.Message):
-    __slots__ = ("request_id",)
+    __slots__ = ("request_id", "lending_positions_consent_version")
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    LENDING_POSITIONS_CONSENT_VERSION_FIELD_NUMBER: _ClassVar[int]
     request_id: str
-    def __init__(self, request_id: _Optional[str] = ...) -> None: ...
+    lending_positions_consent_version: str
+    def __init__(self, request_id: _Optional[str] = ..., lending_positions_consent_version: _Optional[str] = ...) -> None: ...
 
 class ApproveAppConnectionRequestResponse(_message.Message):
     __slots__ = ("redirect_url",)

@@ -131,8 +131,9 @@ class DailyProfitAndLoss(msgspec.Struct, kw_only=True, omit_defaults=True):
     return since the requested ``start``, through this day's close
     (``None`` before a final close, before funding, or without equity or net
     flow). ``sharpe`` is the annualized Sharpe ratio at this close over the
-    trailing 30 UTC days from ``start`` on, and ``sharpe_days`` the usable
-    daily returns in its sample (0 to 30); it needs at least 14
+    trailing 30 UTC days from ``start`` on, computed as for
+    :class:`TradingStatistics`, and ``sharpe_days`` the usable daily returns
+    in its sample (0 to 30), counted the same way. It needs at least 14
     (``"sharpe_insufficient_days"``), and is ``None`` with
     ``"sharpe_zero_variance"`` when they are all equal. Today's row lists
     neither closing figure until the day closes, and ``"mark_unavailable"``
@@ -190,11 +191,15 @@ class TradingStatistics(msgspec.Struct, kw_only=True, omit_defaults=True):
     the largest fall from a previous peak, both in percent (``1.25`` is
     1.25%). ``sharpe`` is the annualized Sharpe ratio, a plain ratio, over
     the trailing 30 UTC days ending at the last final close (never before a
-    range's ``start``), and ``sharpe_days`` counts the usable daily returns
-    in its sample (0 to 30): below 14 it is ``None`` with notice
-    ``"sharpe_insufficient_days"``, and a full sample of identical daily
-    returns leaves it ``None`` with notice ``"sharpe_zero_variance"``: show it
-    as undefined, the returns did not vary. Each is ``None`` when it cannot
+    range's ``start``). It is the mean daily return over its sample standard
+    deviation, times the square root of 365, with a zero risk-free rate.
+    ``sharpe_days`` counts the usable daily returns in its sample (0 to 30).
+    A funded day with a zero return counts, and days before the first funding
+    do not. For ``today`` no sample is computed and the count is 0. Below 14
+    it is ``None`` with notice ``"sharpe_insufficient_days"``, and a full
+    sample of identical daily returns leaves it ``None`` with notice
+    ``"sharpe_zero_variance"``: show it as undefined, the returns did not
+    vary. Each is ``None`` when it cannot
     be computed. Without a market filter, the trading figures include dust
     conversions, as sales.
 

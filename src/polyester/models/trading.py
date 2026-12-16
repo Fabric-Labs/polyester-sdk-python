@@ -206,22 +206,32 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
             )
         return validate_protocol_scale(scale, field_name="base_quantity_scale")
 
-    def _quote_used_scaled(self, base_quantity_scale: int | None) -> tuple[int, int] | None:
-        """``(amount, scale)`` of the quote the fills used, or ``None``."""
-        notional = int(self.cum_notional_scaled or 0)
-        notional_scale = self._notional_scale(base_quantity_scale)
+    def _quote_used_pending(self, base_quantity_scale: int | None) -> bool:
+        """Whether :meth:`quote_used` has no answer yet. Decided before any
+        missing scale is demanded, though a scale passed is still checked."""
+        if self._base_scale(base_quantity_scale) is not None:
+            self._require_base_scale(base_quantity_scale)
         filled = self.cum_qty.scaled if self.cum_qty is not None else 0
         fee = self.fee_total
         if fee is None:
             # No fills, so no fee to wait for.
-            return (0, notional_scale) if filled == 0 and notional == 0 else None
+            return filled != 0 or int(self.cum_notional_scaled or 0) != 0
         if (fee.qty.scaled if fee.qty is not None else 0) != filled:
+            return True
+        return self.fee_asset not in ("base", "quote")
+
+    def _quote_used_scaled(self, base_quantity_scale: int | None) -> tuple[int, int] | None:
+        """``(amount, scale)`` of the quote the fills used, or ``None``."""
+        if self._quote_used_pending(base_quantity_scale):
             return None
+        notional = int(self.cum_notional_scaled or 0)
+        notional_scale = self._notional_scale(base_quantity_scale)
+        fee = self.fee_total
+        if fee is None:
+            return 0, notional_scale
         if self.fee_asset == "base":
             # The fee came out of the base received.
             return notional, notional_scale
-        if self.fee_asset != "quote":
-            return None
         scale = max(notional_scale, 18)
         fee_amount = int(fee.amount_e18 or 0) * 10 ** (scale - 18)
         used = notional * 10 ** (scale - notional_scale)
@@ -265,13 +275,16 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
             return None
         if quote_quantity_scale is None:
             quote_quantity_scale = self.quote_quantity_scale
+        if quote_quantity_scale is not None:
+            validate_protocol_scale(quote_quantity_scale, field_name="quote_quantity_scale")
+        if self._quote_used_pending(base_quantity_scale):
+            return None
         if quote_quantity_scale is None:
             from polyester.errors import PolyesterValidationError
 
             raise PolyesterValidationError(
                 "quote_quantity_scale is required: pass the pair's quote quantity scale"
             )
-        validate_protocol_scale(quote_quantity_scale, field_name="quote_quantity_scale")
         used = self._quote_used_scaled(base_quantity_scale)
         if used is None:
             return None

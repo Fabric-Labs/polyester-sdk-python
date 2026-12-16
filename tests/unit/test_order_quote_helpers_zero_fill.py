@@ -59,6 +59,8 @@ def test_a_filled_order_still_needs_the_base_scale() -> None:
         symbol_id=1,
         cum_qty=Quantity.from_scaled(1500),
         cum_notional_scaled="15000000000000000",
+        fee_total=OrderFeeTotal(amount_e18="0", qty=Quantity.from_scaled(1500)),
+        fee_asset="quote",
     )
     with pytest.raises(PolyesterValidationError, match="base_quantity_scale is required"):
         order.cum_quote()

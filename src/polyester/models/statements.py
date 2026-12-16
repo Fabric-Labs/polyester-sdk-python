@@ -27,6 +27,14 @@ STATEMENT_EXPORT_TYPE_LEDGER = "ledger"
 # start inside the account history, or the create raises
 # :class:`~polyester.errors.PolyesterStatementHistoryUnavailableError`.
 STATEMENT_EXPORT_TYPE_BALANCES = "balances"
+# The account's spot order history: one row per terminal order, selected by
+# terminal time, oldest first. ``statements.create_export`` keeps one market
+# of it with ``symbol`` or ``symbol_id``. This SDK has no parser for it.
+STATEMENT_EXPORT_TYPE_ORDER_HISTORY = "order_history"
+# The account's spot trade history: one row per settled fill, selected by
+# execution time, oldest first. ``statements.create_export`` keeps one market
+# of it with ``symbol`` or ``symbol_id``. This SDK has no parser for it.
+STATEMENT_EXPORT_TYPE_TRADE_HISTORY = "trade_history"
 
 # Statement export formats: the file an export produces. A CSV file of any
 # type (the default), an XLSX workbook of any type (one worksheet with the CSV
@@ -458,8 +466,11 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     read with :func:`parse_statement_csv`) or ``STATEMENT_EXPORT_TYPE_LEDGER``
     (``"ledger"``, read with :func:`parse_ledger_csv`) or
     ``STATEMENT_EXPORT_TYPE_BALANCES`` (``"balances"``, read with
-    :func:`parse_balances_csv`); ``"UNKNOWN(n)"`` for
-    a type this SDK does not know, which never fails the read. Exports created
+    :func:`parse_balances_csv`) or ``STATEMENT_EXPORT_TYPE_ORDER_HISTORY``
+    (``"order_history"``) or ``STATEMENT_EXPORT_TYPE_TRADE_HISTORY``
+    (``"trade_history"``), which this SDK does not parse. It is
+    ``"UNKNOWN(n)"`` for a type this SDK does not know, which never fails the
+    read. Exports created
     before types existed are account statements.
 
     ``status`` is ``"queued"`` (waiting until account history covers the
@@ -491,7 +502,9 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     and ``"UNKNOWN(n)"`` for a format this SDK does not know.
 
     ``export_id`` and ``subaccount_id`` are public IDs; ``subaccount_id`` is
-    "" for a root account. ``asset_id`` is 0 for every asset. The file covers
+    "" for a root account. ``asset_id`` is 0 for every asset. ``symbol_id``
+    is the one market an order or trade history file keeps, as requested. It
+    is 0 for every market, and for every other type. The file covers
     ``start_time`` up to ``complete_through``, exclusive: the earlier of
     ``end_time`` and the instant the export was created. ``ready_at`` and
     ``expires_at`` (7 days after ``ready_at``) are ``None`` before the file is
@@ -526,6 +539,7 @@ class StatementExport(msgspec.Struct, kw_only=True, omit_defaults=True):
     history_available_from: datetime | None = None
     reporting_currency: str = ""
     format: str = ""
+    symbol_id: int = 0
 
 
 class StatementExportsPage(msgspec.Struct, kw_only=True, omit_defaults=True):

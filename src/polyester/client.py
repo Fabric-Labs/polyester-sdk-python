@@ -356,7 +356,12 @@ class AsyncPolyester:
         self.internal_transfers = AsyncInternalTransfersService(
             self._transport, self.catalogs, default_sub_account_id
         )
-        self.statements = AsyncStatementsService(self._transport, default_sub_account_id)
+        self.statements = AsyncStatementsService(
+            self._transport,
+            default_sub_account_id,
+            catalogs=self.catalogs,
+            wait_for_catalogs=catalog_wait,
+        )
         self.deposit = AsyncDepositService(self._transport, default_sub_account_id)
         self.dust_conversions = AsyncDustConversionsService(self._transport, default_sub_account_id)
         self.fees = AsyncFeeService(
@@ -786,9 +791,7 @@ class Polyester:
     def get_version(self) -> ServerVersion:
         """The build the API serves: its ``version``, source ``commit`` and
         ``environment``. Needs no API key and sends none."""
-        return run_on_loop(
-            self._loop, self._client.get_version, what="Polyester.get_version()"
-        )
+        return run_on_loop(self._loop, self._client.get_version, what="Polyester.get_version()")
 
     def get_time(self) -> ServerTime:
         """The API's clock, the one that checks signed request timestamps.

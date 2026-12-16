@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from polyester.catalogs import CatalogManager
 from polyester.codecs.contract_limits import (
     contract_string_in,
     contract_string_length,
@@ -36,16 +37,19 @@ from polyester.models.statements import (
     STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT,
     STATEMENT_EXPORT_TYPE_BALANCES,
     STATEMENT_EXPORT_TYPE_LEDGER,
+    STATEMENT_EXPORT_TYPE_ORDER_HISTORY,
+    STATEMENT_EXPORT_TYPE_TRADE_HISTORY,
     StatementExport,
     StatementExportDownloadUrl,
     StatementExportsPage,
     StatementHistory,
 )
-from polyester.services._base import BaseService
+from polyester.services._base import BaseService, CatalogWait
 from polyester.services._echo import echoed
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._poll import poll_until_final
 from polyester.services._scope import AccountScope, ScopedSubAccountMixin
+from polyester.services._symbols import check_optional_symbol, resolve_optional_symbol_id
 
 # Statement export request limits, from the contract's validation rules.
 EXPORT_IDEMPOTENCY_KEY_MIN_LEN, EXPORT_IDEMPOTENCY_KEY_MAX_LEN = contract_string_length(
@@ -74,7 +78,13 @@ _EXPORT_TYPES = {
     STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT: export_pb2.ACCOUNT_STATEMENT,
     STATEMENT_EXPORT_TYPE_LEDGER: export_pb2.LEDGER,
     STATEMENT_EXPORT_TYPE_BALANCES: export_pb2.BALANCES,
+    STATEMENT_EXPORT_TYPE_ORDER_HISTORY: export_pb2.ORDER_HISTORY,
+    STATEMENT_EXPORT_TYPE_TRADE_HISTORY: export_pb2.TRADE_HISTORY,
 }
+# The types that take a market filter. The contract's
+# create_statement_export.history_filters rule keeps symbol_id to them, and
+# asset_id and reporting_currency to the other types.
+_HISTORY_EXPORT_TYPES = frozenset({export_pb2.ORDER_HISTORY, export_pb2.TRADE_HISTORY})
 # The file formats a create may ask for; unset is CSV. CSV and XLSX are for
 # every type, a PDF is an account statement only.
 _EXPORT_FORMATS = {
@@ -90,7 +100,9 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
     """Account statements (``ledger.read.v1.StatementExportService``): an
     account's balance movements for a period, produced in the background as
     one CSV, XLSX or PDF file, an account statement, a ledger or the
-    account's balances, for reconciliation and tax reporting.
+    account's balances, for reconciliation and tax reporting. It also exports
+    the account's spot order history or trade history, of every market or of
+    one.
 
     Signed like the other ledger reads; an API key needs ``READ_STATEMENTS``
     on its policy (``READ_BALANCES`` does not grant it). A statement covers
@@ -100,14 +112,23 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
     key is scoped to.
     """
 
-    def __init__(self, transport, default_sub_account_id: str | None) -> None:
+    def __init__(
+        self,
+        transport,
+        default_sub_account_id: str | None,
+        catalogs: CatalogManager | None = None,
+        *,
+        wait_for_catalogs: CatalogWait | None = None,
+    ) -> None:
         super().__init__(transport)
         self._default_sub_account_id = default_sub_account_id
+        self._catalogs = catalogs or CatalogManager()
+        self._wait_for_catalogs = wait_for_catalogs
 
     async def create_export(
         self,
         *,
-        type: Literal["account_statement", "ledger", "balances"],
+        type: Literal["account_statement", "ledger", "balances", "order_history", "trade_history"],
         start_time: datetime,
         end_time: datetime,
         idempotency_key: str,
@@ -116,6 +137,8 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         asset_id: int | None = None,
         reporting_currency: str | None = None,
         format: Literal["csv", "xlsx", "pdf"] | None = None,
+        symbol: str | None = None,
+        symbol_id: int | None = None,
     ) -> StatementExport:
         """Ask for the whole statement of ``start_time`` (inclusive) to
         ``end_time`` (exclusive) as one file, CSV unless ``format`` says
@@ -127,8 +150,12 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         one row per entry with its fees), ``STATEMENT_EXPORT_TYPE_LEDGER``
         (``"ledger"``, one row per transfer leg) or
         ``STATEMENT_EXPORT_TYPE_BALANCES`` (``"balances"``, one row per account
-        bucket and asset with its opening and closing balance). Every type has
-        the same period, asset filter, limits and lifecycle. A balances period
+        bucket and asset with its opening and closing balance),
+        ``STATEMENT_EXPORT_TYPE_ORDER_HISTORY`` (``"order_history"``, one row
+        per terminal spot order, selected by terminal time) or
+        ``STATEMENT_EXPORT_TYPE_TRADE_HISTORY`` (``"trade_history"``, one row
+        per settled spot fill, selected by execution time). Every type has the
+        same period, limits and lifecycle. A balances period
         must also start inside the account history: an earlier start raises
         :class:`~polyester.errors.PolyesterStatementHistoryUnavailableError`,
         whose ``history_available_from`` says where to start. Any other value raises
@@ -144,6 +171,19 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         ``asset_id`` keeps one asset; ``None`` or 0 covers every asset. The
         account resolves as described on the class. Signed; an API key needs
         ``READ_STATEMENTS``.
+
+        ``symbol`` or ``symbol_id`` keeps one market of an order or trade
+        history export, sent as ``symbol_id``. Neither keeps every market, and
+        a ``symbol_id`` of 0 is refused, as every optional market filter
+        refuses it. Given both, they must name the same market,
+        which needs the loaded catalogs to check. A ``symbol`` is resolved
+        through the loaded catalogs, and a name they don't list raises
+        :class:`PolyesterValidationError` before sending. A ``symbol_id`` is
+        sent as given, and the API refuses an unknown one. The contract keeps
+        the market filter to these two types, and ``asset_id`` and
+        ``reporting_currency`` to the others. Another mix raises
+        :class:`PolyesterValidationError` before sending. The market is part of
+        the request, as ``format`` is.
 
         ``idempotency_key`` is 1 to 64 letters, digits, ``.``, ``_``, ``:`` or
         ``-``, unique per root account, sent exactly as given: repeating the
@@ -179,8 +219,9 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         if export_type is None:
             raise PolyesterValidationError(
                 f"type must be {STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT!r}, "
-                f"{STATEMENT_EXPORT_TYPE_LEDGER!r} or {STATEMENT_EXPORT_TYPE_BALANCES!r}, "
-                f"not {type!r}"
+                f"{STATEMENT_EXPORT_TYPE_LEDGER!r}, {STATEMENT_EXPORT_TYPE_BALANCES!r}, "
+                f"{STATEMENT_EXPORT_TYPE_ORDER_HISTORY!r} or "
+                f"{STATEMENT_EXPORT_TYPE_TRADE_HISTORY!r}, not {type!r}"
             )
         start_ts = datetime_to_timestamp(start_time, "start_time")
         end_ts = datetime_to_timestamp(end_time, "end_time")
@@ -226,8 +267,11 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
                     f"format {STATEMENT_EXPORT_FORMAT_PDF!r} is for type "
                     f"{STATEMENT_EXPORT_TYPE_ACCOUNT_STATEMENT!r} only, not {type!r}"
                 )
+        market = await self._history_symbol_id(
+            export_type, type, symbol, symbol_id, asset_id, reporting_currency
+        )
         request = export_pb2.CreateStatementExportRequest(
-            type=export_type, idempotency_key=idempotency_key
+            type=export_type, idempotency_key=idempotency_key, symbol_id=market
         )
         if reporting_currency:
             request.reporting_currency = reporting_currency
@@ -250,6 +294,39 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
             lambda client, req: client.create_statement_export(req),
             request,
             created_statement_export_from_proto,
+        )
+
+    async def _history_symbol_id(
+        self,
+        export_type: int,
+        type_name: str,
+        symbol: str | None,
+        symbol_id: int | None,
+        asset_id: int | None,
+        reporting_currency: str | None,
+    ) -> int:
+        """The market an order or trade history export keeps, 0 for every
+        market. A mix the contract's history rule refuses is refused here,
+        before any catalog wait."""
+        if export_type not in _HISTORY_EXPORT_TYPES:
+            if symbol is not None or symbol_id is not None:
+                raise PolyesterValidationError(
+                    f"symbol and symbol_id are for type {STATEMENT_EXPORT_TYPE_ORDER_HISTORY!r} "
+                    f"or {STATEMENT_EXPORT_TYPE_TRADE_HISTORY!r} only, not {type_name!r}"
+                )
+            return 0
+        if asset_id or reporting_currency:
+            raise PolyesterValidationError(
+                f"type {type_name!r} takes no asset_id or reporting_currency"
+            )
+        label = "statements.create_export symbol"
+        if check_optional_symbol(symbol, label=label) is not None:
+            await self._ensure_catalogs()
+        return (
+            resolve_optional_symbol_id(
+                self._catalogs, symbol=symbol, symbol_id=symbol_id, label=label
+            )
+            or 0
         )
 
     async def get_export(self, *, export_id: str) -> StatementExport:

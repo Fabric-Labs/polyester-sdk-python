@@ -20,8 +20,8 @@ class MarketTrade(msgspec.Struct, kw_only=True, omit_defaults=True):
 class TradeEpochEnd(msgspec.Struct, kw_only=True, omit_defaults=True):
     """Where one epoch of a market's trade IDs ended.
 
-    Trade IDs of epoch ``e`` lie between ``(e-1) * 2**40`` and ``e * 2**40``;
-    ``last_trade_id`` is ``(epoch-1) * 2**40`` for an epoch without trades.
+    Trade IDs of epoch ``e`` lie between ``(e-1) * 2**47`` and ``e * 2**47``;
+    ``last_trade_id`` is ``(epoch-1) * 2**47`` for an epoch without trades.
     """
 
     epoch: int

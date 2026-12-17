@@ -83,6 +83,24 @@ class OrderTriggerType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TWAP: _ClassVar[OrderTriggerType]
     LADDER: _ClassVar[OrderTriggerType]
     POV: _ClassVar[OrderTriggerType]
+
+class OrderListRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    LIST_ROLE_UNSPECIFIED: _ClassVar[OrderListRole]
+    LIST_WORKING: _ClassVar[OrderListRole]
+    LIST_PENDING: _ClassVar[OrderListRole]
+
+class OrderListFundingPolicy(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    LIST_FUNDING_UNSPECIFIED: _ClassVar[OrderListFundingPolicy]
+    ON_ACTIVATION: _ClassVar[OrderListFundingPolicy]
+
+class OrderListFailureStage(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    LIST_FAILURE_UNSPECIFIED: _ClassVar[OrderListFailureStage]
+    LIST_WORKING_REFUSED: _ClassVar[OrderListFailureStage]
+    LIST_ACTIVATION_REFUSED: _ClassVar[OrderListFailureStage]
+    LIST_PENDING_REFUSED: _ClassVar[OrderListFailureStage]
 ORDER_STATUS_UNSPECIFIED: OrderStatus
 PENDING: OrderStatus
 PENDING_CANCEL: OrderStatus
@@ -133,6 +151,15 @@ TRAILING_STOP: OrderTriggerType
 TWAP: OrderTriggerType
 LADDER: OrderTriggerType
 POV: OrderTriggerType
+LIST_ROLE_UNSPECIFIED: OrderListRole
+LIST_WORKING: OrderListRole
+LIST_PENDING: OrderListRole
+LIST_FUNDING_UNSPECIFIED: OrderListFundingPolicy
+ON_ACTIVATION: OrderListFundingPolicy
+LIST_FAILURE_UNSPECIFIED: OrderListFailureStage
+LIST_WORKING_REFUSED: OrderListFailureStage
+LIST_ACTIVATION_REFUSED: OrderListFailureStage
+LIST_PENDING_REFUSED: OrderListFailureStage
 
 class OrderOrigin(_message.Message):
     __slots__ = ("scope", "trigger_type", "trigger_id", "parent_order_id", "child_seq", "swap_id")
@@ -238,8 +265,17 @@ class OrderFeeTotal(_message.Message):
     qty_scaled: int
     def __init__(self, amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., is_rebate: _Optional[bool] = ..., qty_scaled: _Optional[int] = ...) -> None: ...
 
+class OrderListMembership(_message.Message):
+    __slots__ = ("order_list_id", "role")
+    ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    ROLE_FIELD_NUMBER: _ClassVar[int]
+    order_list_id: int
+    role: OrderListRole
+    def __init__(self, order_list_id: _Optional[int] = ..., role: _Optional[_Union[OrderListRole, str]] = ...) -> None: ...
+
 class Order(_message.Message):
-    __slots__ = ("order_id", "symbol_id", "client_order_id", "side", "status", "order_type", "time_in_force", "self_trade_prevention_mode", "fee_asset", "post_only", "orig_qty_scaled", "cum_qty_scaled", "inherited_cum_qty_scaled", "leaves_qty_scaled", "display_qty_scaled", "hidden_qty_scaled", "stp_reduced_quantity", "avg_price_ticks", "avg_price_e18", "cum_notional", "fee_total", "price_ticks", "created_ts_ns", "terminal_ts_ns", "reject_reason", "cancel_reason", "attached_risk", "origin", "market_client_ref_price_ticks", "market_max_slippage_ticks", "market_max_slippage_bps", "version", "batch_request_id", "submitted_max_quote_debit_scaled", "submitted_quote_proceeds_scaled", "lineage", "expire_at")
+    __slots__ = ("order_list", "order_id", "symbol_id", "client_order_id", "side", "status", "order_type", "time_in_force", "self_trade_prevention_mode", "fee_asset", "post_only", "orig_qty_scaled", "cum_qty_scaled", "inherited_cum_qty_scaled", "leaves_qty_scaled", "display_qty_scaled", "hidden_qty_scaled", "stp_reduced_quantity", "avg_price_ticks", "avg_price_e18", "cum_notional", "fee_total", "price_ticks", "created_ts_ns", "terminal_ts_ns", "reject_reason", "cancel_reason", "attached_risk", "origin", "market_client_ref_price_ticks", "market_max_slippage_ticks", "market_max_slippage_bps", "version", "batch_request_id", "submitted_max_quote_debit_scaled", "submitted_quote_proceeds_scaled", "lineage", "expire_at")
+    ORDER_LIST_FIELD_NUMBER: _ClassVar[int]
     ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
@@ -277,6 +313,7 @@ class Order(_message.Message):
     SUBMITTED_QUOTE_PROCEEDS_SCALED_FIELD_NUMBER: _ClassVar[int]
     LINEAGE_FIELD_NUMBER: _ClassVar[int]
     EXPIRE_AT_FIELD_NUMBER: _ClassVar[int]
+    order_list: OrderListMembership
     order_id: int
     symbol_id: int
     client_order_id: str
@@ -314,7 +351,7 @@ class Order(_message.Message):
     submitted_quote_proceeds_scaled: int
     lineage: OrderLineage
     expire_at: _timestamp_pb2.Timestamp
-    def __init__(self, order_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., client_order_id: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., status: _Optional[_Union[OrderStatus, str]] = ..., order_type: _Optional[_Union[_orders_pb2.OrderType, str]] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., self_trade_prevention_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., post_only: _Optional[bool] = ..., orig_qty_scaled: _Optional[int] = ..., cum_qty_scaled: _Optional[int] = ..., inherited_cum_qty_scaled: _Optional[int] = ..., leaves_qty_scaled: _Optional[int] = ..., display_qty_scaled: _Optional[int] = ..., hidden_qty_scaled: _Optional[int] = ..., stp_reduced_quantity: _Optional[int] = ..., avg_price_ticks: _Optional[int] = ..., avg_price_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., cum_notional: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., fee_total: _Optional[_Union[OrderFeeTotal, _Mapping]] = ..., price_ticks: _Optional[int] = ..., created_ts_ns: _Optional[int] = ..., terminal_ts_ns: _Optional[int] = ..., reject_reason: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., cancel_reason: _Optional[_Union[CancelReason, str]] = ..., attached_risk: _Optional[_Union[AttachedRisk, _Mapping]] = ..., origin: _Optional[_Union[OrderOrigin, _Mapping]] = ..., market_client_ref_price_ticks: _Optional[int] = ..., market_max_slippage_ticks: _Optional[int] = ..., market_max_slippage_bps: _Optional[int] = ..., version: _Optional[int] = ..., batch_request_id: _Optional[int] = ..., submitted_max_quote_debit_scaled: _Optional[int] = ..., submitted_quote_proceeds_scaled: _Optional[int] = ..., lineage: _Optional[_Union[OrderLineage, _Mapping]] = ..., expire_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, order_list: _Optional[_Union[OrderListMembership, _Mapping]] = ..., order_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., client_order_id: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., status: _Optional[_Union[OrderStatus, str]] = ..., order_type: _Optional[_Union[_orders_pb2.OrderType, str]] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., self_trade_prevention_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., post_only: _Optional[bool] = ..., orig_qty_scaled: _Optional[int] = ..., cum_qty_scaled: _Optional[int] = ..., inherited_cum_qty_scaled: _Optional[int] = ..., leaves_qty_scaled: _Optional[int] = ..., display_qty_scaled: _Optional[int] = ..., hidden_qty_scaled: _Optional[int] = ..., stp_reduced_quantity: _Optional[int] = ..., avg_price_ticks: _Optional[int] = ..., avg_price_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., cum_notional: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., fee_total: _Optional[_Union[OrderFeeTotal, _Mapping]] = ..., price_ticks: _Optional[int] = ..., created_ts_ns: _Optional[int] = ..., terminal_ts_ns: _Optional[int] = ..., reject_reason: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., cancel_reason: _Optional[_Union[CancelReason, str]] = ..., attached_risk: _Optional[_Union[AttachedRisk, _Mapping]] = ..., origin: _Optional[_Union[OrderOrigin, _Mapping]] = ..., market_client_ref_price_ticks: _Optional[int] = ..., market_max_slippage_ticks: _Optional[int] = ..., market_max_slippage_bps: _Optional[int] = ..., version: _Optional[int] = ..., batch_request_id: _Optional[int] = ..., submitted_max_quote_debit_scaled: _Optional[int] = ..., submitted_quote_proceeds_scaled: _Optional[int] = ..., lineage: _Optional[_Union[OrderLineage, _Mapping]] = ..., expire_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class UserTrade(_message.Message):
     __slots__ = ("symbol_id", "match_id", "order_id", "side", "is_maker", "price_ticks", "qty_scaled", "fee_amount_e18", "fee_asset", "referral_share_amount_e18", "ts_ns", "fee_is_rebate", "lineage", "integrator_id", "integrator_fee_amount_e18")
@@ -579,3 +616,85 @@ class GetBatchReplaceStatusResponse(_message.Message):
     accepted_ts_ns: int
     updated_ts_ns: int
     def __init__(self, batch_request_id: _Optional[int] = ..., admission_status: _Optional[_Union[_orders_pb2.BatchReplaceAdmissionStatus, str]] = ..., items: _Optional[_Iterable[_Union[BatchReplaceStatusItem, _Mapping]]] = ..., accepted_count: _Optional[int] = ..., rejected_count: _Optional[int] = ..., accepted_ts_ns: _Optional[int] = ..., updated_ts_ns: _Optional[int] = ...) -> None: ...
+
+class OrderList(_message.Message):
+    __slots__ = ("order_list_id", "client_list_id", "symbol_id", "created_at_ts_ns", "updated_at_ts_ns", "revision", "phase", "drained", "working", "pending_order", "working_order_id", "pending_order_id", "stp_mode", "failure", "canceled_by_cancel_all", "funding_policy", "failure_stage")
+    ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    CREATED_AT_TS_NS_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AT_TS_NS_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    DRAINED_FIELD_NUMBER: _ClassVar[int]
+    WORKING_FIELD_NUMBER: _ClassVar[int]
+    PENDING_ORDER_FIELD_NUMBER: _ClassVar[int]
+    WORKING_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    PENDING_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    STP_MODE_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_FIELD_NUMBER: _ClassVar[int]
+    CANCELED_BY_CANCEL_ALL_FIELD_NUMBER: _ClassVar[int]
+    FUNDING_POLICY_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_STAGE_FIELD_NUMBER: _ClassVar[int]
+    order_list_id: int
+    client_list_id: str
+    symbol_id: int
+    created_at_ts_ns: int
+    updated_at_ts_ns: int
+    revision: int
+    phase: _orders_pb2.OrderListPhase
+    drained: bool
+    working: _orders_pb2.OrderListLimit
+    pending_order: _orders_pb2.OrderListLimit
+    working_order_id: int
+    pending_order_id: int
+    stp_mode: _orders_pb2.SelfTradePreventionMode
+    failure: _orders_pb2.ErrorCode
+    canceled_by_cancel_all: bool
+    funding_policy: OrderListFundingPolicy
+    failure_stage: OrderListFailureStage
+    def __init__(self, order_list_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., created_at_ts_ns: _Optional[int] = ..., updated_at_ts_ns: _Optional[int] = ..., revision: _Optional[int] = ..., phase: _Optional[_Union[_orders_pb2.OrderListPhase, str]] = ..., drained: _Optional[bool] = ..., working: _Optional[_Union[_orders_pb2.OrderListLimit, _Mapping]] = ..., pending_order: _Optional[_Union[_orders_pb2.OrderListLimit, _Mapping]] = ..., working_order_id: _Optional[int] = ..., pending_order_id: _Optional[int] = ..., stp_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., failure: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., canceled_by_cancel_all: _Optional[bool] = ..., funding_policy: _Optional[_Union[OrderListFundingPolicy, str]] = ..., failure_stage: _Optional[_Union[OrderListFailureStage, str]] = ...) -> None: ...
+
+class GetOrderListRequest(_message.Message):
+    __slots__ = ("subaccount_id", "order_list_id", "client_list_id")
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    subaccount_id: int
+    order_list_id: int
+    client_list_id: str
+    def __init__(self, subaccount_id: _Optional[int] = ..., order_list_id: _Optional[int] = ..., client_list_id: _Optional[str] = ...) -> None: ...
+
+class GetOrderListResponse(_message.Message):
+    __slots__ = ("order_list",)
+    ORDER_LIST_FIELD_NUMBER: _ClassVar[int]
+    order_list: OrderList
+    def __init__(self, order_list: _Optional[_Union[OrderList, _Mapping]] = ...) -> None: ...
+
+class ListOrderListsRequest(_message.Message):
+    __slots__ = ("subaccount_id", "symbol_id", "phase", "start_time", "end_time", "limit", "page_token", "open_only")
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    START_TIME_FIELD_NUMBER: _ClassVar[int]
+    END_TIME_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    OPEN_ONLY_FIELD_NUMBER: _ClassVar[int]
+    subaccount_id: int
+    symbol_id: int
+    phase: _orders_pb2.OrderListPhase
+    start_time: _timestamp_pb2.Timestamp
+    end_time: _timestamp_pb2.Timestamp
+    limit: int
+    page_token: str
+    open_only: bool
+    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., phase: _Optional[_Union[_orders_pb2.OrderListPhase, str]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ..., open_only: _Optional[bool] = ...) -> None: ...
+
+class ListOrderListsResponse(_message.Message):
+    __slots__ = ("order_lists", "next_page_token")
+    ORDER_LISTS_FIELD_NUMBER: _ClassVar[int]
+    NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    order_lists: _containers.RepeatedCompositeFieldContainer[OrderList]
+    next_page_token: str
+    def __init__(self, order_lists: _Optional[_Iterable[_Union[OrderList, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...

@@ -45,9 +45,8 @@ class UnresolvedReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     UNRESOLVED_REASON_UNSPECIFIED: _ClassVar[UnresolvedReason]
     DEADLINE_NOT_PASSED: _ClassVar[UnresolvedReason]
     TERMS_REQUIRED: _ClassVar[UnresolvedReason]
-    EVIDENCE_PENDING: _ClassVar[UnresolvedReason]
-    HISTORY_GAP: _ClassVar[UnresolvedReason]
-    WINDOW_NOT_PROVED: _ClassVar[UnresolvedReason]
+    CONFIRMATION_PENDING: _ClassVar[UnresolvedReason]
+    CONFIRMATION_BLOCKED: _ClassVar[UnresolvedReason]
     REQUEST_ID_REUSED: _ClassVar[UnresolvedReason]
 
 class LendingRequestResult(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
@@ -74,8 +73,8 @@ class PoolRefusal(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SUPPLY_NOT_SETTLED: _ClassVar[PoolRefusal]
     WITHDRAWAL_PAYS_NOTHING: _ClassVar[PoolRefusal]
     POOL_CHANGED: _ClassVar[PoolRefusal]
-    SHARES_REISSUED: _ClassVar[PoolRefusal]
-    NOT_TAKEN_AFTER_RESTART: _ClassVar[PoolRefusal]
+    POSITION_OUTDATED: _ClassVar[PoolRefusal]
+    NOT_PROCESSED: _ClassVar[PoolRefusal]
     POOL_QUEUE_FULL: _ClassVar[PoolRefusal]
 POOL_STATUS_UNSPECIFIED: PoolStatus
 ENABLED: PoolStatus
@@ -93,9 +92,8 @@ UNRESOLVED: LendingRequestAnswer
 UNRESOLVED_REASON_UNSPECIFIED: UnresolvedReason
 DEADLINE_NOT_PASSED: UnresolvedReason
 TERMS_REQUIRED: UnresolvedReason
-EVIDENCE_PENDING: UnresolvedReason
-HISTORY_GAP: UnresolvedReason
-WINDOW_NOT_PROVED: UnresolvedReason
+CONFIRMATION_PENDING: UnresolvedReason
+CONFIRMATION_BLOCKED: UnresolvedReason
 REQUEST_ID_REUSED: UnresolvedReason
 RESULT_UNSPECIFIED: LendingRequestResult
 PENDING: LendingRequestResult
@@ -116,17 +114,9 @@ SHARE_PRICE_UNAVAILABLE: PoolRefusal
 SUPPLY_NOT_SETTLED: PoolRefusal
 WITHDRAWAL_PAYS_NOTHING: PoolRefusal
 POOL_CHANGED: PoolRefusal
-SHARES_REISSUED: PoolRefusal
-NOT_TAKEN_AFTER_RESTART: PoolRefusal
+POSITION_OUTDATED: PoolRefusal
+NOT_PROCESSED: PoolRefusal
 POOL_QUEUE_FULL: PoolRefusal
-
-class PoolRecordPosition(_message.Message):
-    __slots__ = ("epoch", "sequence")
-    EPOCH_FIELD_NUMBER: _ClassVar[int]
-    SEQUENCE_FIELD_NUMBER: _ClassVar[int]
-    epoch: int
-    sequence: int
-    def __init__(self, epoch: _Optional[int] = ..., sequence: _Optional[int] = ...) -> None: ...
 
 class PoolCurve(_message.Message):
     __slots__ = ("base_borrow_apr_percent", "kink_utilization_percent", "kink_borrow_apr_percent", "full_borrow_apr_percent", "utilization_cap_percent", "borrow_apr_ceiling_percent")
@@ -153,7 +143,7 @@ class PoolCovering(_message.Message):
     def __init__(self, pending_loss_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., next_cut_decision_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class Pool(_message.Message):
-    __slots__ = ("asset_id", "pool_kind", "status", "supply_available", "borrow_available", "supplied_e18", "borrowed_e18", "utilization_percent", "borrow_apr_percent", "lender_apy_percent", "supply_cap_e18", "borrow_cap_e18", "supply_headroom_e18", "borrow_headroom_e18", "withdrawable_now_e18", "withdrawal_queue_entries", "withdrawal_queue_amount_e18", "curve", "interest_charged_undistributed_e18", "covering", "position", "lender_ratio")
+    __slots__ = ("asset_id", "pool_kind", "status", "supply_available", "borrow_available", "supplied_e18", "borrowed_e18", "utilization_percent", "borrow_apr_percent", "lender_apy_percent", "supply_cap_e18", "borrow_cap_e18", "supply_headroom_e18", "borrow_headroom_e18", "withdrawable_now_e18", "withdrawal_queue_entries", "withdrawal_queue_amount_e18", "curve", "interest_charged_undistributed_e18", "covering", "version", "lender_ratio")
     ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     POOL_KIND_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -174,7 +164,7 @@ class Pool(_message.Message):
     CURVE_FIELD_NUMBER: _ClassVar[int]
     INTEREST_CHARGED_UNDISTRIBUTED_E18_FIELD_NUMBER: _ClassVar[int]
     COVERING_FIELD_NUMBER: _ClassVar[int]
-    POSITION_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     LENDER_RATIO_FIELD_NUMBER: _ClassVar[int]
     asset_id: int
     pool_kind: _lending_pb2.PoolKind
@@ -196,9 +186,9 @@ class Pool(_message.Message):
     curve: PoolCurve
     interest_charged_undistributed_e18: _u128_pb2.U128
     covering: PoolCovering
-    position: PoolRecordPosition
+    version: str
     lender_ratio: str
-    def __init__(self, asset_id: _Optional[int] = ..., pool_kind: _Optional[_Union[_lending_pb2.PoolKind, str]] = ..., status: _Optional[_Union[PoolStatus, str]] = ..., supply_available: _Optional[bool] = ..., borrow_available: _Optional[bool] = ..., supplied_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., utilization_percent: _Optional[str] = ..., borrow_apr_percent: _Optional[str] = ..., lender_apy_percent: _Optional[str] = ..., supply_cap_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrow_cap_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., supply_headroom_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrow_headroom_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., withdrawable_now_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., withdrawal_queue_entries: _Optional[int] = ..., withdrawal_queue_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., curve: _Optional[_Union[PoolCurve, _Mapping]] = ..., interest_charged_undistributed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., covering: _Optional[_Union[PoolCovering, _Mapping]] = ..., position: _Optional[_Union[PoolRecordPosition, _Mapping]] = ..., lender_ratio: _Optional[str] = ...) -> None: ...
+    def __init__(self, asset_id: _Optional[int] = ..., pool_kind: _Optional[_Union[_lending_pb2.PoolKind, str]] = ..., status: _Optional[_Union[PoolStatus, str]] = ..., supply_available: _Optional[bool] = ..., borrow_available: _Optional[bool] = ..., supplied_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., utilization_percent: _Optional[str] = ..., borrow_apr_percent: _Optional[str] = ..., lender_apy_percent: _Optional[str] = ..., supply_cap_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrow_cap_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., supply_headroom_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrow_headroom_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., withdrawable_now_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., withdrawal_queue_entries: _Optional[int] = ..., withdrawal_queue_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., curve: _Optional[_Union[PoolCurve, _Mapping]] = ..., interest_charged_undistributed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., covering: _Optional[_Union[PoolCovering, _Mapping]] = ..., version: _Optional[str] = ..., lender_ratio: _Optional[str] = ...) -> None: ...
 
 class ListPoolsRequest(_message.Message):
     __slots__ = ("pool_kind",)
@@ -365,31 +355,37 @@ class ListLendingRequestsResponse(_message.Message):
     def __init__(self, requests: _Optional[_Iterable[_Union[LendingRequest, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class LendingPosition(_message.Message):
-    __slots__ = ("asset_id", "pool_kind", "shares", "value_e18", "principal_e18", "interest_e18", "position")
+    __slots__ = ("asset_id", "pool_kind", "supplied_e18", "supplied_principal_e18", "supplied_interest_e18", "supply_shares", "borrowed_e18", "borrowed_unbooked_e18", "pool_version")
     ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     POOL_KIND_FIELD_NUMBER: _ClassVar[int]
-    SHARES_FIELD_NUMBER: _ClassVar[int]
-    VALUE_E18_FIELD_NUMBER: _ClassVar[int]
-    PRINCIPAL_E18_FIELD_NUMBER: _ClassVar[int]
-    INTEREST_E18_FIELD_NUMBER: _ClassVar[int]
-    POSITION_FIELD_NUMBER: _ClassVar[int]
+    SUPPLIED_E18_FIELD_NUMBER: _ClassVar[int]
+    SUPPLIED_PRINCIPAL_E18_FIELD_NUMBER: _ClassVar[int]
+    SUPPLIED_INTEREST_E18_FIELD_NUMBER: _ClassVar[int]
+    SUPPLY_SHARES_FIELD_NUMBER: _ClassVar[int]
+    BORROWED_E18_FIELD_NUMBER: _ClassVar[int]
+    BORROWED_UNBOOKED_E18_FIELD_NUMBER: _ClassVar[int]
+    POOL_VERSION_FIELD_NUMBER: _ClassVar[int]
     asset_id: int
     pool_kind: _lending_pb2.PoolKind
-    shares: _u128_pb2.U128
-    value_e18: _u128_pb2.U128
-    principal_e18: _u128_pb2.U128
-    interest_e18: _u128_pb2.U128
-    position: PoolRecordPosition
-    def __init__(self, asset_id: _Optional[int] = ..., pool_kind: _Optional[_Union[_lending_pb2.PoolKind, str]] = ..., shares: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., value_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., principal_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., interest_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., position: _Optional[_Union[PoolRecordPosition, _Mapping]] = ...) -> None: ...
+    supplied_e18: _u128_pb2.U128
+    supplied_principal_e18: _u128_pb2.U128
+    supplied_interest_e18: _u128_pb2.U128
+    supply_shares: _u128_pb2.U128
+    borrowed_e18: _u128_pb2.U128
+    borrowed_unbooked_e18: _u128_pb2.U128
+    pool_version: str
+    def __init__(self, asset_id: _Optional[int] = ..., pool_kind: _Optional[_Union[_lending_pb2.PoolKind, str]] = ..., supplied_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., supplied_principal_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., supplied_interest_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., supply_shares: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_unbooked_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., pool_version: _Optional[str] = ...) -> None: ...
 
-class ListLendingPositionsRequest(_message.Message):
+class GetLendingAccountRequest(_message.Message):
     __slots__ = ("subaccount_id",)
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     def __init__(self, subaccount_id: _Optional[int] = ...) -> None: ...
 
-class ListLendingPositionsResponse(_message.Message):
-    __slots__ = ("positions",)
+class GetLendingAccountResponse(_message.Message):
+    __slots__ = ("version", "positions")
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     POSITIONS_FIELD_NUMBER: _ClassVar[int]
+    version: str
     positions: _containers.RepeatedCompositeFieldContainer[LendingPosition]
-    def __init__(self, positions: _Optional[_Iterable[_Union[LendingPosition, _Mapping]]] = ...) -> None: ...
+    def __init__(self, version: _Optional[str] = ..., positions: _Optional[_Iterable[_Union[LendingPosition, _Mapping]]] = ...) -> None: ...

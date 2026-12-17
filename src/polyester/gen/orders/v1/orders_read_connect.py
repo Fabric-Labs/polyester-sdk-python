@@ -18,6 +18,12 @@ import polyester.gen.orders.v1.orders_read_pb2 as orders_dot_v1_dot_orders__read
 
 
 class OrdersReadService(Protocol):
+    async def get_order_list(self, request: orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def list_order_lists(self, request: orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def get_open_orders(self, request: orders_dot_v1_dot_orders__read__pb2.GetOpenOrdersRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetOpenOrdersResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -42,6 +48,26 @@ class OrdersReadServiceASGIApplication(ConnectASGIApplication[OrdersReadService]
         super().__init__(
             service=service,
             endpoints=lambda svc: {
+                "/orders.v1.OrdersReadService/GetOrderList": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetOrderList",
+                        service_name="orders.v1.OrdersReadService",
+                        input=orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest,
+                        output=orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_order_list,
+                ),
+                "/orders.v1.OrdersReadService/ListOrderLists": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListOrderLists",
+                        service_name="orders.v1.OrdersReadService",
+                        input=orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest,
+                        output=orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.list_order_lists,
+                ),
                 "/orders.v1.OrdersReadService/GetOpenOrders": Endpoint.unary(
                     method=MethodInfo(
                         name="GetOpenOrders",
@@ -116,6 +142,46 @@ class OrdersReadServiceASGIApplication(ConnectASGIApplication[OrdersReadService]
 
 
 class OrdersReadServiceClient(ConnectClient):
+    async def get_order_list(
+        self,
+        request: orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetOrderList",
+                service_name="orders.v1.OrdersReadService",
+                input=orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest,
+                output=orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def list_order_lists(
+        self,
+        request: orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListOrderLists",
+                service_name="orders.v1.OrdersReadService",
+                input=orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest,
+                output=orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def get_open_orders(
         self,
         request: orders_dot_v1_dot_orders__read__pb2.GetOpenOrdersRequest,
@@ -241,6 +307,10 @@ class OrdersReadServiceClient(ConnectClient):
 
 
 class OrdersReadServiceSync(Protocol):
+    def get_order_list(self, request: orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_order_lists(self, request: orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_open_orders(self, request: orders_dot_v1_dot_orders__read__pb2.GetOpenOrdersRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetOpenOrdersResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_order_history(self, request: orders_dot_v1_dot_orders__read__pb2.GetOrderHistoryRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__read__pb2.GetOrderHistoryResponse:
@@ -259,6 +329,26 @@ class OrdersReadServiceWSGIApplication(ConnectWSGIApplication):
     def __init__(self, service: OrdersReadServiceSync, interceptors: Iterable[InterceptorSync]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
         super().__init__(
             endpoints={
+                "/orders.v1.OrdersReadService/GetOrderList": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetOrderList",
+                        service_name="orders.v1.OrdersReadService",
+                        input=orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest,
+                        output=orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_order_list,
+                ),
+                "/orders.v1.OrdersReadService/ListOrderLists": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListOrderLists",
+                        service_name="orders.v1.OrdersReadService",
+                        input=orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest,
+                        output=orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.list_order_lists,
+                ),
                 "/orders.v1.OrdersReadService/GetOpenOrders": EndpointSync.unary(
                     method=MethodInfo(
                         name="GetOpenOrders",
@@ -333,6 +423,46 @@ class OrdersReadServiceWSGIApplication(ConnectWSGIApplication):
 
 
 class OrdersReadServiceClientSync(ConnectClientSync):
+    def get_order_list(
+        self,
+        request: orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetOrderList",
+                service_name="orders.v1.OrdersReadService",
+                input=orders_dot_v1_dot_orders__read__pb2.GetOrderListRequest,
+                output=orders_dot_v1_dot_orders__read__pb2.GetOrderListResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def list_order_lists(
+        self,
+        request: orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListOrderLists",
+                service_name="orders.v1.OrdersReadService",
+                input=orders_dot_v1_dot_orders__read__pb2.ListOrderListsRequest,
+                output=orders_dot_v1_dot_orders__read__pb2.ListOrderListsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     def get_open_orders(
         self,
         request: orders_dot_v1_dot_orders__read__pb2.GetOpenOrdersRequest,

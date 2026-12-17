@@ -15,6 +15,7 @@ from connectrpc.method import IdempotencyLevel, MethodInfo
 from connectrpc.request import Headers, RequestContext
 from connectrpc.server import ConnectASGIApplication, ConnectWSGIApplication, Endpoint, EndpointSync
 import polyester.gen.auth.v1.auth_pb2 as auth_dot_v1_dot_auth__pb2
+import polyester.gen.auth.v1.sessions_pb2 as auth_dot_v1_dot_sessions__pb2
 
 
 class AuthService(Protocol):
@@ -25,6 +26,15 @@ class AuthService(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
     async def accept_terms(self, request: auth_dot_v1_dot_auth__pb2.AcceptTermsRequest, ctx: RequestContext) -> auth_dot_v1_dot_auth__pb2.AcceptTermsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def list_sessions(self, request: auth_dot_v1_dot_sessions__pb2.ListSessionsRequest, ctx: RequestContext) -> auth_dot_v1_dot_sessions__pb2.ListSessionsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def sign_out(self, request: auth_dot_v1_dot_sessions__pb2.SignOutRequest, ctx: RequestContext) -> auth_dot_v1_dot_sessions__pb2.SignOutResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def end_sessions(self, request: auth_dot_v1_dot_sessions__pb2.EndSessionsRequest, ctx: RequestContext) -> auth_dot_v1_dot_sessions__pb2.EndSessionsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
     async def me(self, request: auth_dot_v1_dot_auth__pb2.MeRequest, ctx: RequestContext) -> auth_dot_v1_dot_auth__pb2.MeResponse:
@@ -65,6 +75,36 @@ class AuthServiceASGIApplication(ConnectASGIApplication[AuthService]):
                         idempotency_level=IdempotencyLevel.IDEMPOTENT,
                     ),
                     function=svc.accept_terms,
+                ),
+                "/auth.v1.AuthService/ListSessions": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListSessions",
+                        service_name="auth.v1.AuthService",
+                        input=auth_dot_v1_dot_sessions__pb2.ListSessionsRequest,
+                        output=auth_dot_v1_dot_sessions__pb2.ListSessionsResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.list_sessions,
+                ),
+                "/auth.v1.AuthService/SignOut": Endpoint.unary(
+                    method=MethodInfo(
+                        name="SignOut",
+                        service_name="auth.v1.AuthService",
+                        input=auth_dot_v1_dot_sessions__pb2.SignOutRequest,
+                        output=auth_dot_v1_dot_sessions__pb2.SignOutResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=svc.sign_out,
+                ),
+                "/auth.v1.AuthService/EndSessions": Endpoint.unary(
+                    method=MethodInfo(
+                        name="EndSessions",
+                        service_name="auth.v1.AuthService",
+                        input=auth_dot_v1_dot_sessions__pb2.EndSessionsRequest,
+                        output=auth_dot_v1_dot_sessions__pb2.EndSessionsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.end_sessions,
                 ),
                 "/auth.v1.AuthService/Me": Endpoint.unary(
                     method=MethodInfo(
@@ -150,6 +190,68 @@ class AuthServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def list_sessions(
+        self,
+        request: auth_dot_v1_dot_sessions__pb2.ListSessionsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> auth_dot_v1_dot_sessions__pb2.ListSessionsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListSessions",
+                service_name="auth.v1.AuthService",
+                input=auth_dot_v1_dot_sessions__pb2.ListSessionsRequest,
+                output=auth_dot_v1_dot_sessions__pb2.ListSessionsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    async def sign_out(
+        self,
+        request: auth_dot_v1_dot_sessions__pb2.SignOutRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> auth_dot_v1_dot_sessions__pb2.SignOutResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SignOut",
+                service_name="auth.v1.AuthService",
+                input=auth_dot_v1_dot_sessions__pb2.SignOutRequest,
+                output=auth_dot_v1_dot_sessions__pb2.SignOutResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def end_sessions(
+        self,
+        request: auth_dot_v1_dot_sessions__pb2.EndSessionsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> auth_dot_v1_dot_sessions__pb2.EndSessionsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="EndSessions",
+                service_name="auth.v1.AuthService",
+                input=auth_dot_v1_dot_sessions__pb2.EndSessionsRequest,
+                output=auth_dot_v1_dot_sessions__pb2.EndSessionsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def me(
         self,
         request: auth_dot_v1_dot_auth__pb2.MeRequest,
@@ -180,6 +282,12 @@ class AuthServiceSync(Protocol):
     def login_with_wallet(self, request: auth_dot_v1_dot_auth__pb2.LoginWithWalletRequest, ctx: RequestContext) -> auth_dot_v1_dot_auth__pb2.LoginWithWalletResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def accept_terms(self, request: auth_dot_v1_dot_auth__pb2.AcceptTermsRequest, ctx: RequestContext) -> auth_dot_v1_dot_auth__pb2.AcceptTermsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_sessions(self, request: auth_dot_v1_dot_sessions__pb2.ListSessionsRequest, ctx: RequestContext) -> auth_dot_v1_dot_sessions__pb2.ListSessionsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def sign_out(self, request: auth_dot_v1_dot_sessions__pb2.SignOutRequest, ctx: RequestContext) -> auth_dot_v1_dot_sessions__pb2.SignOutResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def end_sessions(self, request: auth_dot_v1_dot_sessions__pb2.EndSessionsRequest, ctx: RequestContext) -> auth_dot_v1_dot_sessions__pb2.EndSessionsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def me(self, request: auth_dot_v1_dot_auth__pb2.MeRequest, ctx: RequestContext) -> auth_dot_v1_dot_auth__pb2.MeResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
@@ -218,6 +326,36 @@ class AuthServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.IDEMPOTENT,
                     ),
                     function=service.accept_terms,
+                ),
+                "/auth.v1.AuthService/ListSessions": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListSessions",
+                        service_name="auth.v1.AuthService",
+                        input=auth_dot_v1_dot_sessions__pb2.ListSessionsRequest,
+                        output=auth_dot_v1_dot_sessions__pb2.ListSessionsResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.list_sessions,
+                ),
+                "/auth.v1.AuthService/SignOut": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="SignOut",
+                        service_name="auth.v1.AuthService",
+                        input=auth_dot_v1_dot_sessions__pb2.SignOutRequest,
+                        output=auth_dot_v1_dot_sessions__pb2.SignOutResponse,
+                        idempotency_level=IdempotencyLevel.IDEMPOTENT,
+                    ),
+                    function=service.sign_out,
+                ),
+                "/auth.v1.AuthService/EndSessions": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="EndSessions",
+                        service_name="auth.v1.AuthService",
+                        input=auth_dot_v1_dot_sessions__pb2.EndSessionsRequest,
+                        output=auth_dot_v1_dot_sessions__pb2.EndSessionsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.end_sessions,
                 ),
                 "/auth.v1.AuthService/Me": EndpointSync.unary(
                     method=MethodInfo(
@@ -298,6 +436,68 @@ class AuthServiceClientSync(ConnectClientSync):
                 input=auth_dot_v1_dot_auth__pb2.AcceptTermsRequest,
                 output=auth_dot_v1_dot_auth__pb2.AcceptTermsResponse,
                 idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def list_sessions(
+        self,
+        request: auth_dot_v1_dot_sessions__pb2.ListSessionsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> auth_dot_v1_dot_sessions__pb2.ListSessionsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListSessions",
+                service_name="auth.v1.AuthService",
+                input=auth_dot_v1_dot_sessions__pb2.ListSessionsRequest,
+                output=auth_dot_v1_dot_sessions__pb2.ListSessionsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def sign_out(
+        self,
+        request: auth_dot_v1_dot_sessions__pb2.SignOutRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> auth_dot_v1_dot_sessions__pb2.SignOutResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SignOut",
+                service_name="auth.v1.AuthService",
+                input=auth_dot_v1_dot_sessions__pb2.SignOutRequest,
+                output=auth_dot_v1_dot_sessions__pb2.SignOutResponse,
+                idempotency_level=IdempotencyLevel.IDEMPOTENT,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def end_sessions(
+        self,
+        request: auth_dot_v1_dot_sessions__pb2.EndSessionsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> auth_dot_v1_dot_sessions__pb2.EndSessionsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="EndSessions",
+                service_name="auth.v1.AuthService",
+                input=auth_dot_v1_dot_sessions__pb2.EndSessionsRequest,
+                output=auth_dot_v1_dot_sessions__pb2.EndSessionsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,
             timeout_ms=timeout_ms,

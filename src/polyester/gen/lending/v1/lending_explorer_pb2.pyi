@@ -4,7 +4,6 @@ from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.lending.v1 import lending_pb2 as _lending_pb2
-from polyester.gen.lending.v1 import lending_read_pb2 as _lending_read_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
 from google.protobuf.internal import containers as _containers
@@ -147,7 +146,7 @@ BUY: FillSide
 SELL: FillSide
 
 class EmergencyFund(_message.Message):
-    __slots__ = ("asset_id", "pool_kind", "cash_e18", "treasury_backstop_cash_e18", "borrowed_e18", "target_percent_of_borrows", "target_e18", "progress_percent", "spread_share_percent", "covering_loss_id", "value_usd_e18", "position")
+    __slots__ = ("asset_id", "pool_kind", "cash_e18", "treasury_backstop_cash_e18", "borrowed_e18", "target_percent_of_borrows", "target_e18", "progress_percent", "spread_share_percent", "covering_loss_id", "value_usd_e18", "pool_version")
     ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     POOL_KIND_FIELD_NUMBER: _ClassVar[int]
     CASH_E18_FIELD_NUMBER: _ClassVar[int]
@@ -159,7 +158,7 @@ class EmergencyFund(_message.Message):
     SPREAD_SHARE_PERCENT_FIELD_NUMBER: _ClassVar[int]
     COVERING_LOSS_ID_FIELD_NUMBER: _ClassVar[int]
     VALUE_USD_E18_FIELD_NUMBER: _ClassVar[int]
-    POSITION_FIELD_NUMBER: _ClassVar[int]
+    POOL_VERSION_FIELD_NUMBER: _ClassVar[int]
     asset_id: int
     pool_kind: _lending_pb2.PoolKind
     cash_e18: _u128_pb2.U128
@@ -171,8 +170,8 @@ class EmergencyFund(_message.Message):
     spread_share_percent: str
     covering_loss_id: int
     value_usd_e18: _u128_pb2.U128
-    position: _lending_read_pb2.PoolRecordPosition
-    def __init__(self, asset_id: _Optional[int] = ..., pool_kind: _Optional[_Union[_lending_pb2.PoolKind, str]] = ..., cash_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., treasury_backstop_cash_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., target_percent_of_borrows: _Optional[str] = ..., target_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., progress_percent: _Optional[str] = ..., spread_share_percent: _Optional[str] = ..., covering_loss_id: _Optional[int] = ..., value_usd_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., position: _Optional[_Union[_lending_read_pb2.PoolRecordPosition, _Mapping]] = ...) -> None: ...
+    pool_version: str
+    def __init__(self, asset_id: _Optional[int] = ..., pool_kind: _Optional[_Union[_lending_pb2.PoolKind, str]] = ..., cash_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., treasury_backstop_cash_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., borrowed_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., target_percent_of_borrows: _Optional[str] = ..., target_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., progress_percent: _Optional[str] = ..., spread_share_percent: _Optional[str] = ..., covering_loss_id: _Optional[int] = ..., value_usd_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., pool_version: _Optional[str] = ...) -> None: ...
 
 class GetEmergencyFundRequest(_message.Message):
     __slots__ = ()

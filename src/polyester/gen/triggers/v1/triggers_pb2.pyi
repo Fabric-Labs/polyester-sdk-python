@@ -179,9 +179,11 @@ class TriggerFailureReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
 class LadderDistribution(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     LADDER_DISTRIBUTION_UNSPECIFIED: _ClassVar[LadderDistribution]
-    LINEAR: _ClassVar[LadderDistribution]
-    GEOMETRIC: _ClassVar[LadderDistribution]
-    WEIGHTED_FAVORABLE: _ClassVar[LadderDistribution]
+    EVEN: _ClassVar[LadderDistribution]
+    LINEAR_INCREASING: _ClassVar[LadderDistribution]
+    LINEAR_DECREASING: _ClassVar[LadderDistribution]
+    EXPONENTIAL: _ClassVar[LadderDistribution]
+    CUSTOM: _ClassVar[LadderDistribution]
 
 class LadderOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -334,9 +336,11 @@ TRIGGER_FAILURE_REASON_CELL_BOOK_FULL: TriggerFailureReason
 TRIGGER_FAILURE_REASON_MISSING_REASON_CODE: TriggerFailureReason
 TRIGGER_FAILURE_REASON_INTERNAL_ERROR: TriggerFailureReason
 LADDER_DISTRIBUTION_UNSPECIFIED: LadderDistribution
-LINEAR: LadderDistribution
-GEOMETRIC: LadderDistribution
-WEIGHTED_FAVORABLE: LadderDistribution
+EVEN: LadderDistribution
+LINEAR_INCREASING: LadderDistribution
+LINEAR_DECREASING: LadderDistribution
+EXPONENTIAL: LadderDistribution
+CUSTOM: LadderDistribution
 LADDER_OUTCOME_UNSPECIFIED: LadderOutcome
 ALL_ADMITTED: LadderOutcome
 MIXED_REJECTIONS: LadderOutcome
@@ -442,19 +446,39 @@ class TwapTrigger(_message.Message):
     limit_gtc: TwapLimitGtc
     def __init__(self, side: _Optional[_Union[_orders_pb2.Side, str]] = ..., duration_ms: _Optional[int] = ..., slice_interval_ms: _Optional[int] = ..., market_ioc: _Optional[_Union[TwapMarketIoc, _Mapping]] = ..., limit_gtc: _Optional[_Union[TwapLimitGtc, _Mapping]] = ...) -> None: ...
 
-class LadderTrigger(_message.Message):
-    __slots__ = ("side", "price_min_ticks", "price_max_ticks", "levels", "post_only")
-    SIDE_FIELD_NUMBER: _ClassVar[int]
+class LadderRange(_message.Message):
+    __slots__ = ("price_min_ticks", "price_max_ticks", "levels")
     PRICE_MIN_TICKS_FIELD_NUMBER: _ClassVar[int]
     PRICE_MAX_TICKS_FIELD_NUMBER: _ClassVar[int]
     LEVELS_FIELD_NUMBER: _ClassVar[int]
-    POST_ONLY_FIELD_NUMBER: _ClassVar[int]
-    side: _orders_pb2.Side
     price_min_ticks: int
     price_max_ticks: int
     levels: int
+    def __init__(self, price_min_ticks: _Optional[int] = ..., price_max_ticks: _Optional[int] = ..., levels: _Optional[int] = ...) -> None: ...
+
+class LadderPrices(_message.Message):
+    __slots__ = ("price_ticks",)
+    PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
+    price_ticks: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, price_ticks: _Optional[_Iterable[int]] = ...) -> None: ...
+
+class LadderTrigger(_message.Message):
+    __slots__ = ("side", "post_only", "range", "custom_prices", "size_distribution", "ratio_bps", "weights_bps")
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    POST_ONLY_FIELD_NUMBER: _ClassVar[int]
+    RANGE_FIELD_NUMBER: _ClassVar[int]
+    CUSTOM_PRICES_FIELD_NUMBER: _ClassVar[int]
+    SIZE_DISTRIBUTION_FIELD_NUMBER: _ClassVar[int]
+    RATIO_BPS_FIELD_NUMBER: _ClassVar[int]
+    WEIGHTS_BPS_FIELD_NUMBER: _ClassVar[int]
+    side: _orders_pb2.Side
     post_only: bool
-    def __init__(self, side: _Optional[_Union[_orders_pb2.Side, str]] = ..., price_min_ticks: _Optional[int] = ..., price_max_ticks: _Optional[int] = ..., levels: _Optional[int] = ..., post_only: _Optional[bool] = ...) -> None: ...
+    range: LadderRange
+    custom_prices: LadderPrices
+    size_distribution: LadderDistribution
+    ratio_bps: int
+    weights_bps: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, side: _Optional[_Union[_orders_pb2.Side, str]] = ..., post_only: _Optional[bool] = ..., range: _Optional[_Union[LadderRange, _Mapping]] = ..., custom_prices: _Optional[_Union[LadderPrices, _Mapping]] = ..., size_distribution: _Optional[_Union[LadderDistribution, str]] = ..., ratio_bps: _Optional[int] = ..., weights_bps: _Optional[_Iterable[int]] = ...) -> None: ...
 
 class PovTrigger(_message.Message):
     __slots__ = ("side", "limit_price_ticks", "participation_rate_bps", "duration_ms")
@@ -915,7 +939,7 @@ class TwapDetails(_message.Message):
     def __init__(self, twap_duration_ms: _Optional[int] = ..., twap_slice_interval_ms: _Optional[int] = ..., slice_idx: _Optional[int] = ..., slice_count: _Optional[int] = ..., executed_qty_scaled: _Optional[int] = ...) -> None: ...
 
 class LadderDetails(_message.Message):
-    __slots__ = ("ladder_price_min_ticks", "ladder_price_max_ticks", "ladder_levels", "ladder_distribution", "executed_qty_scaled", "executed_levels", "requested_levels", "placed_levels", "rejected_levels", "canceled_levels", "outcome")
+    __slots__ = ("ladder_price_min_ticks", "ladder_price_max_ticks", "ladder_levels", "ladder_distribution", "executed_qty_scaled", "executed_levels", "requested_levels", "placed_levels", "rejected_levels", "canceled_levels", "outcome", "custom_prices", "post_only", "side")
     LADDER_PRICE_MIN_TICKS_FIELD_NUMBER: _ClassVar[int]
     LADDER_PRICE_MAX_TICKS_FIELD_NUMBER: _ClassVar[int]
     LADDER_LEVELS_FIELD_NUMBER: _ClassVar[int]
@@ -927,6 +951,9 @@ class LadderDetails(_message.Message):
     REJECTED_LEVELS_FIELD_NUMBER: _ClassVar[int]
     CANCELED_LEVELS_FIELD_NUMBER: _ClassVar[int]
     OUTCOME_FIELD_NUMBER: _ClassVar[int]
+    CUSTOM_PRICES_FIELD_NUMBER: _ClassVar[int]
+    POST_ONLY_FIELD_NUMBER: _ClassVar[int]
+    SIDE_FIELD_NUMBER: _ClassVar[int]
     ladder_price_min_ticks: int
     ladder_price_max_ticks: int
     ladder_levels: int
@@ -938,7 +965,10 @@ class LadderDetails(_message.Message):
     rejected_levels: int
     canceled_levels: int
     outcome: LadderOutcome
-    def __init__(self, ladder_price_min_ticks: _Optional[int] = ..., ladder_price_max_ticks: _Optional[int] = ..., ladder_levels: _Optional[int] = ..., ladder_distribution: _Optional[_Union[LadderDistribution, str]] = ..., executed_qty_scaled: _Optional[int] = ..., executed_levels: _Optional[int] = ..., requested_levels: _Optional[int] = ..., placed_levels: _Optional[int] = ..., rejected_levels: _Optional[int] = ..., canceled_levels: _Optional[int] = ..., outcome: _Optional[_Union[LadderOutcome, str]] = ...) -> None: ...
+    custom_prices: bool
+    post_only: bool
+    side: _orders_pb2.Side
+    def __init__(self, ladder_price_min_ticks: _Optional[int] = ..., ladder_price_max_ticks: _Optional[int] = ..., ladder_levels: _Optional[int] = ..., ladder_distribution: _Optional[_Union[LadderDistribution, str]] = ..., executed_qty_scaled: _Optional[int] = ..., executed_levels: _Optional[int] = ..., requested_levels: _Optional[int] = ..., placed_levels: _Optional[int] = ..., rejected_levels: _Optional[int] = ..., canceled_levels: _Optional[int] = ..., outcome: _Optional[_Union[LadderOutcome, str]] = ..., custom_prices: _Optional[bool] = ..., post_only: _Optional[bool] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ...) -> None: ...
 
 class PovDetails(_message.Message):
     __slots__ = ("executed_qty_scaled", "eligible_volume_scaled", "slices_placed", "beyond_limit", "expires_at")
@@ -955,7 +985,7 @@ class PovDetails(_message.Message):
     def __init__(self, executed_qty_scaled: _Optional[int] = ..., eligible_volume_scaled: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., slices_placed: _Optional[int] = ..., beyond_limit: _Optional[bool] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class Trigger(_message.Message):
-    __slots__ = ("trigger_id", "subaccount_id", "symbol_id", "status", "parent_order_id", "order_list_id", "cancel_reason", "failure_reason", "qty_scaled", "fee_asset", "self_trade_prevention_mode", "stop_loss", "take_profit", "trailing_stop", "twap", "ladder", "pov", "stop", "trailing", "twap_state", "ladder_state", "pov_state", "client_trigger_id", "client_list_id", "created_at", "updated_at", "armed_at", "completed_at", "version")
+    __slots__ = ("trigger_id", "subaccount_id", "symbol_id", "status", "parent_order_id", "order_list_id", "cancel_reason", "failure_reason", "qty_scaled", "fee_asset", "self_trade_prevention_mode", "stop_loss", "take_profit", "trailing_stop", "twap", "pov", "stop", "trailing", "twap_state", "ladder_state", "pov_state", "client_trigger_id", "client_list_id", "created_at", "updated_at", "armed_at", "completed_at", "version")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
@@ -971,7 +1001,6 @@ class Trigger(_message.Message):
     TAKE_PROFIT_FIELD_NUMBER: _ClassVar[int]
     TRAILING_STOP_FIELD_NUMBER: _ClassVar[int]
     TWAP_FIELD_NUMBER: _ClassVar[int]
-    LADDER_FIELD_NUMBER: _ClassVar[int]
     POV_FIELD_NUMBER: _ClassVar[int]
     STOP_FIELD_NUMBER: _ClassVar[int]
     TRAILING_FIELD_NUMBER: _ClassVar[int]
@@ -1000,7 +1029,6 @@ class Trigger(_message.Message):
     take_profit: ConditionalTrigger
     trailing_stop: TrailingStopTrigger
     twap: TwapTrigger
-    ladder: LadderTrigger
     pov: PovTrigger
     stop: StopDetails
     trailing: TrailingDetails
@@ -1014,4 +1042,4 @@ class Trigger(_message.Message):
     armed_at: _timestamp_pb2.Timestamp
     completed_at: _timestamp_pb2.Timestamp
     version: int
-    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., parent_order_id: _Optional[int] = ..., order_list_id: _Optional[int] = ..., cancel_reason: _Optional[_Union[TriggerCancelReason, str]] = ..., failure_reason: _Optional[_Union[TriggerFailureReason, str]] = ..., qty_scaled: _Optional[int] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., stop_loss: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., take_profit: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., trailing_stop: _Optional[_Union[TrailingStopTrigger, _Mapping]] = ..., twap: _Optional[_Union[TwapTrigger, _Mapping]] = ..., ladder: _Optional[_Union[LadderTrigger, _Mapping]] = ..., pov: _Optional[_Union[PovTrigger, _Mapping]] = ..., stop: _Optional[_Union[StopDetails, _Mapping]] = ..., trailing: _Optional[_Union[TrailingDetails, _Mapping]] = ..., twap_state: _Optional[_Union[TwapDetails, _Mapping]] = ..., ladder_state: _Optional[_Union[LadderDetails, _Mapping]] = ..., pov_state: _Optional[_Union[PovDetails, _Mapping]] = ..., client_trigger_id: _Optional[str] = ..., client_list_id: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., armed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., version: _Optional[int] = ...) -> None: ...
+    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., parent_order_id: _Optional[int] = ..., order_list_id: _Optional[int] = ..., cancel_reason: _Optional[_Union[TriggerCancelReason, str]] = ..., failure_reason: _Optional[_Union[TriggerFailureReason, str]] = ..., qty_scaled: _Optional[int] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., stop_loss: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., take_profit: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., trailing_stop: _Optional[_Union[TrailingStopTrigger, _Mapping]] = ..., twap: _Optional[_Union[TwapTrigger, _Mapping]] = ..., pov: _Optional[_Union[PovTrigger, _Mapping]] = ..., stop: _Optional[_Union[StopDetails, _Mapping]] = ..., trailing: _Optional[_Union[TrailingDetails, _Mapping]] = ..., twap_state: _Optional[_Union[TwapDetails, _Mapping]] = ..., ladder_state: _Optional[_Union[LadderDetails, _Mapping]] = ..., pov_state: _Optional[_Union[PovDetails, _Mapping]] = ..., client_trigger_id: _Optional[str] = ..., client_list_id: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., armed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., version: _Optional[int] = ...) -> None: ...

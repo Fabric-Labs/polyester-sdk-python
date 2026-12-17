@@ -18,14 +18,21 @@ from google.protobuf import descriptor_pool
 
 import polyester.errors
 import polyester.gen.auth.v1.auth_pb2  # noqa: F401
+import polyester.gen.auth.v1.sessions_pb2  # noqa: F401
+import polyester.gen.auth.v1.subaccounts_pb2  # noqa: F401
 import polyester.gen.chain.lifecycle.v1.lifecycle_read_pb2  # noqa: F401
 import polyester.gen.changelog.v1.changelog_pb2  # noqa: F401
 import polyester.gen.ledger.read.v1.ledger_read_pb2  # noqa: F401
 import polyester.gen.ledger.read.v1.statement_export_pb2  # noqa: F401
+import polyester.gen.lending.v1.lending_explorer_pb2  # noqa: F401
+import polyester.gen.lending.v1.lending_read_pb2  # noqa: F401
 import polyester.gen.marketdata.v1.marketdata_pb2  # noqa: F401
+import polyester.gen.notifications.v1.notifications_pb2  # noqa: F401
 import polyester.gen.orderbook.v1.orderbook_pb2  # noqa: F401
 import polyester.gen.orders.v1.orders_pb2  # noqa: F401
+import polyester.gen.orders.v1.orders_read_pb2  # noqa: F401
 import polyester.gen.pnl.v1.pnl_pb2  # noqa: F401
+import polyester.gen.tradews.v1.trade_ws_pb2  # noqa: F401
 import polyester.gen.transfer.v1.dust_conversion_pb2  # noqa: F401
 import polyester.gen.transfer.v1.internal_transfer_pb2  # noqa: F401
 import polyester.gen.triggers.v1.triggers_pb2  # noqa: F401
@@ -133,6 +140,51 @@ MESSAGES = [
     # Public contract 0.94.5.
     "ledger.read.v1.GetStatementHistoryRequest",
     "ledger.read.v1.GetStatementHistoryResponse",
+    # Public contract 0.94.10.
+    "triggers.v1.LadderTrigger",
+    "triggers.v1.LadderRange",
+    "triggers.v1.LadderPrices",
+    "auth.v1.ActivitySessionsEnded",
+    "auth.v1.ApproximateLocation",
+    "auth.v1.EndSessionsRequest",
+    "auth.v1.EndSessionsResponse",
+    "auth.v1.ListSessionsRequest",
+    "auth.v1.ListSessionsResponse",
+    "auth.v1.Session",
+    "auth.v1.SessionDevice",
+    "auth.v1.SessionEndAcknowledgement",
+    "auth.v1.SignOutResponse",
+    "lending.v1.GetLendingAccountRequest",
+    "lending.v1.GetLendingAccountResponse",
+    "lending.v1.LendingPosition",
+    "orders.v1.CancelOrderListRequest",
+    "orders.v1.CancelOrderListResponse",
+    "orders.v1.CreateOrderListRequest",
+    "orders.v1.CreateOrderListResponse",
+    "orders.v1.GetOrderListRequest",
+    "orders.v1.GetOrderListResponse",
+    "orders.v1.ListOrderListsRequest",
+    "orders.v1.ListOrderListsResponse",
+    "orders.v1.OrderList",
+    "orders.v1.OrderListLimit",
+    "orders.v1.OrderListMembership",
+]
+
+# Fields a contract added to a message whose other fields are not listed.
+FIELDS = [
+    # Public contract 0.94.10.
+    "auth.v1.ActivitySessionDetails.sessions_ended",
+    "auth.v1.LoginWithWalletRequest.installation_id",
+    "ledger.read.v1.TransferRow.flow_id",
+    "lending.v1.EmergencyFund.pool_version",
+    "lending.v1.Pool.version",
+    "notifications.v1.BotNotice.held_back_messages",
+    "notifications.v1.BotNotice.message",
+    "orders.v1.Order.order_list",
+    "tradews.v1.AckResponse.cancel_order_list",
+    "tradews.v1.AckResponse.create_order_list",
+    "tradews.v1.ClientFrame.cancel_order_list",
+    "tradews.v1.ClientFrame.create_order_list",
 ]
 
 METHODS = {
@@ -225,6 +277,11 @@ def test_contract_field_inventory_covers_every_new_field() -> None:
         f"{name}.{field.name}"
         for name in MESSAGES
         for field in pool.FindMessageTypeByName(name).fields
+    } | {
+        name
+        for name in FIELDS
+        if name.rsplit(".", 1)[1]
+        in pool.FindMessageTypeByName(name.rsplit(".", 1)[0]).fields_by_name
     }
     unlisted = sorted(present - set(listed))
     gone = sorted(set(listed) - present)

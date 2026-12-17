@@ -1,5 +1,5 @@
 # Every field of the request and reply messages public contracts 1945423c,
-# 5c2119f, c35662b, 6c18dd0, ebfc83b, da1aa89, 72d5cf6 and ec4b8d8 added or changed, and of the messages nested in their new replies,
+# 5c2119f, c35662b, 6c18dd0, ebfc83b, da1aa89, 72d5cf6, ec4b8d8, 0.94.5 and 0.94.10 added or changed, and of the messages nested in their new replies,
 # and of the lifecycle flow views every flow read and update decodes. A guard
 # test walks these messages and fails when a field is missing here or listed
 # but gone, or when a covered name is not an attribute of the named model, so
@@ -473,3 +473,131 @@ pnl.v1.ListDailyProfitAndLossResponse.days	covered	DailyProfitAndLossPage.days
 pnl.v1.ListDailyProfitAndLossResponse.next_page_token	covered	DailyProfitAndLossPage.next_page_token
 pnl.v1.ListDailyProfitAndLossResponse.as_of	covered	DailyProfitAndLossPage.as_of
 pnl.v1.ListDailyProfitAndLossResponse.closed_trades_as_of	covered	DailyProfitAndLossPage.closed_trades_as_of
+auth.v1.ActivitySessionDetails.sessions_ended	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ActivitySessionsEnded.ended_session_count	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ActivitySessionsEnded.scope	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ApproximateLocation.city	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ApproximateLocation.country_code	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.EndSessionsRequest.idempotency_key	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.EndSessionsRequest.scope	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.EndSessionsRequest.target_id	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.EndSessionsResponse.acknowledgement	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ListSessionsRequest.limit	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ListSessionsRequest.page_token	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ListSessionsResponse.devices	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.ListSessionsResponse.next_page_token	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.LoginWithWalletRequest.installation_id	omitted	wallet login is outside the API-key SDK surface (sdk-coverage.toml)
+auth.v1.Session.authentication_methods	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.browser	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.current	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.expires_at	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.last_active_at	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.location	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.masked_ip	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.mfa_at	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.os	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.session_id	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.Session.signed_in_at	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SessionDevice.current	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SessionDevice.device_id	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SessionDevice.sessions	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SessionEndAcknowledgement.current_session_ended	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SessionEndAcknowledgement.ended_at	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SessionEndAcknowledgement.ended_session_count	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SessionEndAcknowledgement.replayed	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+auth.v1.SignOutResponse.acknowledgement	omitted	session controls are not wrapped in this SDK yet: a follow-up release adds them
+ledger.read.v1.TransferRow.flow_id	covered	LedgerTransfer.tx_id (the lifecycle flow ID, "" when the row has none)
+lending.v1.EmergencyFund.pool_version	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.GetLendingAccountRequest.subaccount_id	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.GetLendingAccountResponse.positions	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.GetLendingAccountResponse.version	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.asset_id	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.borrowed_e18	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.borrowed_unbooked_e18	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.pool_kind	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.pool_version	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.supplied_e18	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.supplied_interest_e18	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.supplied_principal_e18	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.LendingPosition.supply_shares	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.Pool.version	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+notifications.v1.BotNotice.held_back_messages	omitted	the notification center is not wrapped in this SDK yet (sdk-coverage.toml)
+notifications.v1.BotNotice.message	omitted	the notification center is not wrapped in this SDK yet (sdk-coverage.toml)
+orders.v1.CancelOrderListRequest.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.drained	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.phase	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.revision	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.updated_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListResponse.working_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListRequest.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListRequest.pending_order	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListRequest.stp_mode	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListRequest.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListRequest.working	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListResponse.accepted_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListResponse.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListResponse.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListResponse.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CreateOrderListResponse.working_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.GetOrderListRequest.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.GetOrderListRequest.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.GetOrderListRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.GetOrderListResponse.order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.end_time	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.limit	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.open_only	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.page_token	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.phase	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.start_time	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsRequest.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsResponse.next_page_token	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.ListOrderListsResponse.order_lists	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.Order.order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.canceled_by_cancel_all	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.created_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.drained	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.failure	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.failure_stage	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.funding_policy	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.pending_order	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.pending_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.phase	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.revision	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.stp_mode	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.updated_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.working	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderList.working_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderListLimit.base_qty_scaled	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderListLimit.fee_asset	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderListLimit.post_only	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderListLimit.price_ticks	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderListLimit.side	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderListMembership.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.OrderListMembership.role	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+tradews.v1.AckResponse.cancel_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+tradews.v1.AckResponse.create_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+tradews.v1.ClientFrame.cancel_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+tradews.v1.ClientFrame.create_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+triggers.v1.LadderDetails.custom_prices	covered	TriggerLadderDetails.custom_prices
+triggers.v1.LadderDetails.post_only	covered	TriggerLadderDetails.post_only
+triggers.v1.LadderDetails.side	covered	TriggerLadderDetails.side
+triggers.v1.LadderPrices.price_ticks	covered	triggers.create ladder_prices
+triggers.v1.LadderRange.levels	covered	triggers.create ladder_levels
+triggers.v1.LadderRange.price_max_ticks	covered	triggers.create ladder_price_max
+triggers.v1.LadderRange.price_min_ticks	covered	triggers.create ladder_price_min
+triggers.v1.LadderTrigger.custom_prices	covered	triggers.create ladder_prices
+triggers.v1.LadderTrigger.post_only	covered	triggers.create post_only
+triggers.v1.LadderTrigger.range	covered	triggers.create ladder_price_min, ladder_price_max, ladder_levels
+triggers.v1.LadderTrigger.ratio_bps	covered	triggers.create ladder_ratio_bps
+triggers.v1.LadderTrigger.side	covered	triggers.create side
+triggers.v1.LadderTrigger.size_distribution	covered	triggers.create ladder_distribution
+triggers.v1.LadderTrigger.weights_bps	covered	triggers.create ladder_weights_bps

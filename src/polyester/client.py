@@ -480,8 +480,9 @@ class AsyncPolyester:
             self._funding_failure = exc
 
     async def get_version(self) -> ServerVersion:
-        """The build the API serves: its ``version``, source ``commit`` and
-        ``environment``. Needs no API key and sends none."""
+        """The build the API serves: its ``version``, source ``commit``,
+        ``environment`` and the ``sdks`` versions it checks. Needs no API key
+        and sends none."""
         return await self._system.get_version()
 
     async def get_time(self) -> ServerTime:
@@ -789,8 +790,9 @@ class Polyester:
         return cls(**_apply_from_env(overrides))
 
     def get_version(self) -> ServerVersion:
-        """The build the API serves: its ``version``, source ``commit`` and
-        ``environment``. Needs no API key and sends none."""
+        """The build the API serves: its ``version``, source ``commit``,
+        ``environment`` and the ``sdks`` versions it checks. Needs no API key
+        and sends none."""
         return run_on_loop(self._loop, self._client.get_version, what="Polyester.get_version()")
 
     def get_time(self) -> ServerTime:

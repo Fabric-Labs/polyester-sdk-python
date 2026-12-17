@@ -302,6 +302,13 @@ orders.v1.ErrorDetail.price_band_limit_ticks	covered	OrderErrorDetail.price_band
 orders.v1.ErrorDetail.rate_limit	covered	PolyesterRateLimitError.detail
 orders.v1.ErrorDetail.violations	covered	PolyesterApiError.violations, PolyesterValidationError.violations
 system.v1.GetTimeResponse.server_time_ms	covered	ServerTime.server_time_ms
+system.v1.GetVersionResponse.version	covered	ServerVersion.version
+system.v1.GetVersionResponse.commit	covered	ServerVersion.commit
+system.v1.GetVersionResponse.environment	covered	ServerVersion.environment
+system.v1.GetVersionResponse.sdks	covered	ServerVersion.sdks (this_sdk() picks the python entry)
+system.v1.SDKVersion.language	covered	SdkVersion.language
+system.v1.SDKVersion.minimum	covered	SdkVersion.minimum
+system.v1.SDKVersion.latest	covered	SdkVersion.latest
 transfer.v1.BatchCreateInternalTransfersRequest.idempotency_key	covered	internal_transfers.batch_create idempotency_key
 transfer.v1.BatchCreateInternalTransfersRequest.legs	covered	internal_transfers.batch_create legs
 transfer.v1.BatchCreateInternalTransfersResponse.legs	covered	InternalTransferBatchResult.legs

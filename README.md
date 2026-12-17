@@ -1870,6 +1870,15 @@ sent). It needs no API key and sends none. A build made after a release reads
 like `0.10.0-12-g4e21a2f09670`, which is not a semantic version: `release` is
 the part before the first `-`, the release it follows.
 
+`sdks` lists the official SDKs the environment checks, one `SdkVersion` per
+language in ascending order of `language`: the oldest version it accepts
+(`minimum`) and the version users should be on (`latest`), each in that
+language's version scheme and empty when the environment names none.
+`this_sdk()` returns the `python` entry, or `None`. A version below `minimum`
+is refused with `SDK_VERSION_UNSUPPORTED`. The contract does not define how
+versions order, so the SDK exposes them as sent and compares nothing. The list
+is empty when the environment checks no SDK or cannot read them at the moment.
+
 `await client.get_time()` returns the API's clock as `ServerTime`:
 `server_time_ms` (milliseconds since the Unix epoch) and `server_time`. It is
 the clock that checks the timestamp of requests signed with an API key, which

@@ -114,6 +114,8 @@ MESSAGES = [
     "marketdata.v1.AssetMarketStats",
     "marketdata.v1.AssetMarketValue",
     "system.v1.GetTimeResponse",
+    "system.v1.GetVersionResponse",
+    "system.v1.SDKVersion",
     "transfer.v1.GetInternalTransferBatchRequest",
     "transfer.v1.GetInternalTransferBatchResponse",
     "triggers.v1.LadderDetails",

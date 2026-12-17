@@ -5,7 +5,13 @@ from collections.abc import AsyncIterator, Sequence
 from polyester.codecs.decode.system import server_time_from_proto, status_events_page_from_proto
 from polyester.gen.system.v1 import system_pb2
 from polyester.gen.system.v1.system_connect import SystemServiceClient
-from polyester.models.system import ServerTime, ServerVersion, StatusEvent, StatusEventsPage
+from polyester.models.system import (
+    SdkVersion,
+    ServerTime,
+    ServerVersion,
+    StatusEvent,
+    StatusEventsPage,
+)
 from polyester.services._base import BaseService
 from polyester.services._generated import unary_public_decoded
 from polyester.services._validation import validate_limit
@@ -17,6 +23,10 @@ def server_version_from_proto(msg: system_pb2.GetVersionResponse) -> ServerVersi
         version=msg.version,
         commit=msg.commit,
         environment=msg.environment,
+        sdks=[
+            SdkVersion(language=sdk.language, minimum=sdk.minimum, latest=sdk.latest)
+            for sdk in msg.sdks
+        ],
     )
 
 

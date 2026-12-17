@@ -75,7 +75,9 @@ class PrivateOrdersUnit:
     """One change, applied whole.
 
     ``orders`` are complete changed orders: keep the copy with the higher
-    ``version`` (equal versions are identical). ``removed_order_ids`` left the
+    ``version``. The version does not cover ``fee_total``, which stream orders
+    leave unset, so a read with the same ``version`` can carry a fee total
+    this copy lacks. ``removed_order_ids`` left the
     live view; a removal is not a cancellation. ``events`` are in order and
     never coalesced.
     """

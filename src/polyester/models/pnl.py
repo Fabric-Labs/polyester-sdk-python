@@ -169,9 +169,10 @@ class DailyProfitAndLossPage(msgspec.Struct, kw_only=True, omit_defaults=True):
     days and no ``next_page_token``, with ``as_of`` set. Read each row's
     ``day`` rather than counting rows. Pass ``next_page_token`` back as
     ``page_token``; empty on the last page.
-    ``as_of`` is when realized profit and loss was last published, and
-    ``closed_trades_as_of`` (at or before it) the closed-sell figures;
-    ``None`` until those are first published."""
+    ``as_of`` is when realized profit and loss was last published.
+    ``closed_trades_as_of`` is the time through which the inputs for the
+    closed sells were observed, at or before ``as_of``, and ``None`` until
+    the closed-sell figures are first published."""
 
     days: list[DailyProfitAndLoss] = []
     next_page_token: str = ""
@@ -213,8 +214,8 @@ class TradingStatistics(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``untracked_closed_trade_count`` (every unit of unknown cost),
     ``pre_coverage_closed_trade_count`` (earlier orders before the available
     order history) and ``unvalued_closed_trade_count`` (no USD price).
-    ``closed_trades_as_of`` is when these figures were last published, at or
-    before ``as_of``: compare the two, as a sell closed between them counts
+    ``closed_trades_as_of`` is the time through which the inputs for these sells
+    were observed, at or before ``as_of``: compare the two, as a sell closed between them counts
     in one and not yet in the other. Before their first publication every
     closed figure and ``closed_trades_as_of`` are ``None``, with notice
     ``"closed_trades_pending_publication"``; a ``0`` count with a timestamp

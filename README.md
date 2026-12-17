@@ -1607,8 +1607,9 @@ whenever a price is available, even when its whole cost is unknown, while its
 counts as a sale of the converted balances (in `realized_pnl_usd` and
 `fees_usd`, never in a market, and not a net flow). `as_of` is
 when the figures were last published: a trade settled just before it may not be
-included yet. The closed-sell figures have their own `closed_trades_as_of`, at
-or before `as_of`; show it beside the win rate. Before their first publication
+included yet. The closed-sell figures have their own `closed_trades_as_of`, the
+time through which the inputs for the closed sells were observed, at or before
+`as_of`. Show it beside the win rate. Before their first publication
 they and their timestamp are `None`, with notice
 `"closed_trades_pending_publication"`, and a `0` count with a timestamp means no
 qualifying close. `"closed_trade_coverage_unavailable"` means the order history
@@ -1790,7 +1791,9 @@ needs no API key, and the server rate-limits it per client address.
   `og_image_url` as the link-preview image. Artwork can change without a new
   `revision`: compare `artwork` to follow it.
 - `list_changes(...)` returns one page of changes across posts, each with its
-  post slug, `published_at` and section heading. It filters by
+  post slug, `published_at` and section heading. A change can repeat on a later
+  page when its post is republished between page reads, so match changes by id.
+  It filters by
   `categories`, `action_required`, `surfaces`, `audiences`, `start_time`
   (inclusive), `end_time` (exclusive), `post_slug` and `sort` (`"desc"`, the
   default, or `"asc"`). Filters on different fields combine with AND; values
@@ -3677,9 +3680,10 @@ async with subscription:
   consumer sees the change; `list(event.orders)` alone still shares the
   orders. The catch-up a later subscription starts from is decoded afresh for
   it.
-- Orders are the same `Order` model the order reads return. Two copies with
-  the same `version` are identical, and a higher `version` is newer. To merge
-  with a read: read `list_open()`, subscribe, wait for `PrivateOrdersReady`,
+- Orders are the same `Order` model the order reads return. A higher `version`
+  is newer. The version does not cover `fee_total`: a fill's fee is recorded
+  after the fill, so a read with the same `version` can carry a `fee_total`
+  that the stream copy lacks. To merge with a read: read `list_open()`, subscribe, wait for `PrivateOrdersReady`,
   and keep the higher version of each order.
 - A `PrivateOrderEvent` says why an order ended, as the order's own fields
   do: `reject_reason` on `rejected`, and `cancel_reason` on `canceled` and on

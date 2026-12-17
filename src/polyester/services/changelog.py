@@ -175,7 +175,10 @@ class AsyncChangelogService(BaseService):
         ``sort`` orders posts (default ``"desc"``, newest first); changes keep
         publication order inside each post. ``limit`` defaults to 100 on the
         server (maximum 500). Reuse ``page_token`` only
-        with the same filters, time bounds and sort.
+        with the same filters, time bounds and sort. When the post a
+        ``page_token`` points into was republished since, the next page
+        restarts at the first change of that post's current revision, so its
+        changes can repeat across pages. Match them by change ``id``.
         """
         request = changelog_pb2.ListChangesRequest(
             categories=_enum_values(changelog_pb2.ChangeCategory, categories, "categories"),

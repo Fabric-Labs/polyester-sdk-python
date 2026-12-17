@@ -1,6 +1,6 @@
 """Trigger create, modify and list follow the contract before sending.
 
-A ladder places LINEAR limit-GTC orders only, so an explicit
+A ladder places limit-GTC orders only, so an explicit
 ``order_type="market"`` on a ladder is refused before sending, never sent as
 a limit ladder. A ladder without an order type, or with ``"limit"``, works.
 
@@ -44,6 +44,7 @@ LADDER = {
     "ladder_price_min": "60000",
     "ladder_price_max": "61000",
     "ladder_levels": 2,
+    "ladder_distribution": "even",
     "post_only": True,
 }
 
@@ -79,7 +80,8 @@ async def test_ladder_without_an_order_type_or_with_limit_is_sent(
     assert isinstance(request, triggers_pb2.CreateTriggerRequest)
     ladder = request.trigger.ladder
     assert request.trigger.WhichOneof("strategy") == "ladder"
-    assert ladder.levels == 2 and ladder.post_only is True
+    assert ladder.range.levels == 2 and ladder.post_only is True
+    assert ladder.size_distribution == triggers_pb2.EVEN
 
 
 @pytest.mark.asyncio

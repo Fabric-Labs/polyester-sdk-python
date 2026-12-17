@@ -3,6 +3,7 @@ import pytest
 from polyester.codecs.triggers import create_trigger_to_proto, modify_trigger_to_proto
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.types.money import Price
 
 
@@ -123,33 +124,37 @@ def test_create_trigger_ladder_maps_range_fields() -> None:
         ladder_price_min="48000",
         ladder_price_max="52000",
         ladder_levels=5,
-        ladder_distribution="linear",
+        ladder_distribution="linear_decreasing",
     )
     trigger = proto.trigger
     assert trigger.WhichOneof("strategy") == "ladder"
     ladder = trigger.ladder
-    assert ladder.price_min_ticks == 48_000_000_000_000
-    assert ladder.price_max_ticks == 52_000_000_000_000
-    assert ladder.levels == 5
+    assert ladder.WhichOneof("prices") == "range"
+    assert ladder.range.price_min_ticks == 48_000_000_000_000
+    assert ladder.range.price_max_ticks == 52_000_000_000_000
+    assert ladder.range.levels == 5
     assert ladder.side == orders_pb2.BUY
+    assert ladder.size_distribution == triggers_pb2.LINEAR_DECREASING
 
 
-def test_create_trigger_rejects_non_linear_ladder_distribution() -> None:
-    for distribution in ("geometric", "even"):
-        try:
+def test_create_trigger_refuses_the_removed_ladder_distributions() -> None:
+    """The 0.94.10 contract removed LINEAR, GEOMETRIC and WEIGHTED_FAVORABLE:
+    their labels are refused, with no alias to a new distribution."""
+    for distribution in ("linear", "geometric", "weighted_favorable"):
+        with pytest.raises(PolyesterValidationError, match="ladder_distribution") as refused:
             create_trigger_to_proto(
                 symbol="BTC-USDT",
-        symbol_id=1,
+                symbol_id=1,
                 trigger_type="ladder",
                 side="buy",
                 qty="1",
                 quantity_scale=8,
+                ladder_price_min="48000",
+                ladder_price_max="52000",
+                ladder_levels=5,
                 ladder_distribution=distribution,
             )
-        except PolyesterValidationError as exc:
-            assert "ladder_distribution" in str(exc)
-        else:
-            raise AssertionError("expected PolyesterValidationError")
+        assert refused.value.code == "ERROR_CODE_VALIDATION_ERROR"
 
 
 def test_modify_trigger_omits_unset_fields_and_clears_with_zero() -> None:

@@ -18,6 +18,8 @@ from polyester.codecs.orders import (
 from polyester.codecs.triggers import (
     LADDER_LEVELS_MAX,
     LADDER_LEVELS_MIN,
+    LADDER_RATIO_BPS_MAX,
+    LADDER_RATIO_BPS_MIN,
     TWAP_DURATION_MS_MIN,
     TWAP_SLICE_INTERVAL_MS_MIN,
     create_trigger_to_proto,
@@ -65,6 +67,7 @@ def _ladder(**overrides: Any) -> triggers_pb2.CreateTriggerRequest:
         "ladder_price_min": "30000",
         "ladder_price_max": "31000",
         "ladder_levels": 5,
+        "ladder_distribution": "even",
     }
     kwargs.update(overrides)
     return create_trigger_to_proto(**kwargs)
@@ -89,11 +92,18 @@ def test_limits_are_the_contract_published_values() -> None:
         _field_rules(triggers_pb2.TwapTrigger, "slice_interval_ms").int64.gte
         == TWAP_SLICE_INTERVAL_MS_MIN
     )
-    levels = _field_rules(triggers_pb2.LadderTrigger, "levels").int32
+    levels = _field_rules(triggers_pb2.LadderRange, "levels").int32
     assert (levels.gte, levels.lte) == (LADDER_LEVELS_MIN, LADDER_LEVELS_MAX)
+    ratio = _field_rules(triggers_pb2.LadderTrigger, "ratio_bps").uint32
+    assert (ratio.gte, ratio.lte, list(ratio.not_in)) == (
+        LADDER_RATIO_BPS_MIN,
+        LADDER_RATIO_BPS_MAX,
+        [10_000],
+    )
     # Published values, so a contract change shows up here too.
     assert (TWAP_DURATION_MS_MIN, TWAP_SLICE_INTERVAL_MS_MIN) == (1000, 100)
     assert (LADDER_LEVELS_MIN, LADDER_LEVELS_MAX) == (2, 100)
+    assert (LADDER_RATIO_BPS_MIN, LADDER_RATIO_BPS_MAX) == (1000, 100_000)
 
 
 def test_twap_window_rule_is_the_contract_rule() -> None:
@@ -181,7 +191,7 @@ def test_ladder_levels_wrong_types_are_validation_errors(levels: Any) -> None:
 
 @pytest.mark.parametrize("levels", [2, 3, 99, 100])
 def test_ladder_levels_in_contract_range_are_sent_unchanged(levels: int) -> None:
-    assert _ladder(ladder_levels=levels).trigger.ladder.levels == levels
+    assert _ladder(ladder_levels=levels).trigger.ladder.range.levels == levels
 
 
 # --- dead-man switch ----------------------------------------------------------

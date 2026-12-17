@@ -1053,6 +1053,13 @@ class TriggerLadderDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``"all_children_rejected"`` once the ladder has ended, "" while it runs
     (and for a ladder rejected at its creation); an outcome this SDK does not
     know reads as its decimal string.
+
+    ``ladder_distribution`` is ``"even"``, ``"linear_increasing"``,
+    ``"linear_decreasing"``, ``"exponential"`` or ``"custom"``. The bounds and
+    ``ladder_levels`` are the lowest and highest price and the level count,
+    for a range as for ``custom_prices`` (``True`` when each price was set).
+    ``side`` and ``post_only`` hold for every level. The trigger keeps no
+    ratio or weights: read the child orders for each level's price and size.
     """
 
     ladder_price_min: Price | None = None
@@ -1066,6 +1073,9 @@ class TriggerLadderDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
     rejected_levels: int = 0
     canceled_levels: int = 0
     outcome: str = ""
+    custom_prices: bool = False
+    post_only: bool = False
+    side: str = ""
 
 
 class TriggerPovDetails(msgspec.Struct, kw_only=True, omit_defaults=True):

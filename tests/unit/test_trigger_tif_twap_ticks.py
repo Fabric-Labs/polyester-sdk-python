@@ -39,6 +39,7 @@ STRATEGIES: dict[str, dict[str, Any]] = {
         "ladder_price_min": "58000",
         "ladder_price_max": "59000",
         "ladder_levels": 4,
+        "ladder_distribution": "even",
     },
 }
 

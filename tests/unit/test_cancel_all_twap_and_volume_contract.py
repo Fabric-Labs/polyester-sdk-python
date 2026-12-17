@@ -96,18 +96,15 @@ def test_ladder_details_decode_executed_fields() -> None:
         symbol_id=1,
         status=triggers_pb2.STATUS_RUNNING,
         qty_scaled=100_000_000,
-        ladder=triggers_pb2.LadderTrigger(
-            side=orders_pb2.BUY,
-            price_min_ticks=1,
-            price_max_ticks=2,
-            levels=4,
-        ),
         ladder_state=triggers_pb2.LadderDetails(
             ladder_price_min_ticks=1,
             ladder_price_max_ticks=2,
             ladder_levels=4,
             executed_qty_scaled=25_000_000,
             executed_levels=2,
+            side=orders_pb2.BUY,
+            post_only=True,
+            custom_prices=True,
         ),
     )
     trigger = trigger_from_proto(msg)
@@ -117,6 +114,11 @@ def test_ladder_details_decode_executed_fields() -> None:
     assert trigger.details.ladder.executed_levels == 2
     assert trigger.details.ladder.executed_qty is not None
     assert trigger.details.ladder.executed_qty.scaled == 25_000_000
+    # The summary carries the side, post-only flag and pricing method.
+    assert trigger.details.ladder.side == "buy"
+    assert trigger.details.ladder.post_only is True
+    assert trigger.details.ladder.custom_prices is True
+    assert (trigger.trigger_type, trigger.side, trigger.post_only) == ("ladder", "buy", True)
 
 
 def test_candle_point_preserves_quote_volume() -> None:

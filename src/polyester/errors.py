@@ -311,6 +311,21 @@ class PolyesterValidationError(PolyesterError):
         self.violations = list(violations or [])
 
 
+class LadderLevelRefusal(PolyesterValidationError):
+    """A ladder create refused before sending: split in whole lots as the
+    contract states, one of its levels misses the market's minimum size or
+    notional. ``code`` is ``ERROR_CODE_LADDER_LEVEL_REJECTED``, as the server
+    answers, ``cause_code`` the level's own code (``ERROR_CODE_MIN_QTY`` or
+    ``ERROR_CODE_MIN_NOTIONAL``) and ``level_index`` the zero-based level in
+    ascending price order.
+    """
+
+    def __init__(self, message: str, *, cause_code: str, level_index: int) -> None:
+        super().__init__(message, code="ERROR_CODE_LADDER_LEVEL_REJECTED")
+        self.cause_code = cause_code
+        self.level_index = level_index
+
+
 def _mark_handler_check(refusal: PolyesterValidationError) -> PolyesterValidationError:
     """Mark ``refusal`` as one the server's handler makes, after its request
     validation and its authorisation of the sub-account; see

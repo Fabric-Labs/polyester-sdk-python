@@ -179,7 +179,10 @@ def _length_message(rules: Any, kind: str, name: str) -> str | None:
 
 def _numeric_message(rules: Any, kind: str, rule: str) -> str | None:
     """protovalidate's text for a numeric range, and only for the rule ID it
-    answers with: ``uint32.gt`` alone, ``int32.gte_lte`` for both bounds."""
+    answers with: ``uint32.gt`` alone, ``int32.gte_lte`` for both bounds, and
+    ``uint32.not_in`` for a value the contract excludes."""
+    if rule == f"{kind}.not_in" and rules.not_in:
+        return f"must not be in list [{', '.join(str(value) for value in rules.not_in)}]"
     lower = next((bound for bound in ("gt", "gte") if rules.HasField(bound)), None)
     upper = next((bound for bound in ("lt", "lte") if rules.HasField(bound)), None)
     if lower is None and upper is None:

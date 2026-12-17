@@ -279,6 +279,7 @@ _LADDER = {
     "qty": "2",
     "ladder_price_min": "90",
     "ladder_price_max": "100",
+    "ladder_distribution": "even",
 }
 
 
@@ -314,6 +315,24 @@ def _sdk_exact_integer_calls(kind: Any) -> list[tuple[str, Any, Any]]:
             lambda c: c.triggers.create(**_LADDER, ladder_levels=kind(5)),
             {"levels": 5},
         ),
+        (
+            "ladder ratio",
+            lambda c: c.triggers.create(
+                **{**_LADDER, "ladder_distribution": "exponential"},
+                ladder_levels=5,
+                ladder_ratio_bps=kind(20_000),
+            ),
+            {"ratioBps": 20_000},
+        ),
+        (
+            "ladder weights",
+            lambda c: c.triggers.create(
+                **{**_LADDER, "ladder_distribution": "custom"},
+                ladder_levels=2,
+                ladder_weights_bps=[kind(4_000), kind(6_000)],
+            ),
+            {"weightsBps": [4_000, 6_000]},
+        ),
     ]
 
 
@@ -327,7 +346,8 @@ async def test_the_sdk_takes_exact_integers_that_are_not_ints(kind: Any) -> None
             assert sdk.error is None, (name, sdk.error)
             sent = json_format.MessageToDict(sdk.request)
             strategy = sent.get("trigger", {})
-            fields = {**sent, **strategy.get("twap", {}), **strategy.get("ladder", {})}
+            ladder = strategy.get("ladder", {})
+            fields = {**sent, **strategy.get("twap", {}), **ladder, **ladder.get("range", {})}
             assert {key: fields[key] for key in expected} == expected, name
 
 

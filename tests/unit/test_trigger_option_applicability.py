@@ -16,10 +16,13 @@ OPTIONS = [
     ("activation_price", "90", ["trailing_stop"], "activation_price_ticks"),
     ("twap_duration_ms", 60000, ["twap"], "duration_ms"),
     ("twap_slice_interval_ms", 10000, ["twap"], "slice_interval_ms"),
-    ("ladder_price_min", "90", ["ladder"], "price_min_ticks"),
-    ("ladder_price_max", "110", ["ladder"], "price_max_ticks"),
-    ("ladder_levels", 4, ["ladder"], "levels"),
-    ("ladder_distribution", "linear", ["ladder"], "levels"),
+    ("ladder_price_min", "90", ["ladder"], "range.price_min_ticks"),
+    ("ladder_price_max", "110", ["ladder"], "range.price_max_ticks"),
+    ("ladder_levels", 4, ["ladder"], "range.levels"),
+    ("ladder_distribution", "linear_increasing", ["ladder"], "size_distribution"),
+    ("ladder_ratio_bps", 20_000, ["ladder"], "ratio_bps"),
+    ("ladder_weights_bps", [1000, 2000, 3000, 4000], ["ladder"], "weights_bps"),
+    ("ladder_prices", ["90", "95", "100", "110"], ["ladder"], "custom_prices.price_ticks"),
     ("pov_participation_rate_bps", 2500, ["pov"], "participation_rate_bps"),
     ("pov_duration_ms", 600_000, ["pov"], "duration_ms"),
     ("trigger_price", "100", ["stop_loss", "take_profit"], "trigger_price_ticks"),
@@ -43,7 +46,12 @@ def base_options(kind):
     elif kind == "pov":
         kwargs.update(limit_price="90", pov_participation_rate_bps=1000, pov_duration_ms=60_000)
     else:
-        kwargs.update(ladder_price_min="90", ladder_price_max="110", ladder_levels=4)
+        kwargs.update(
+            ladder_price_min="90",
+            ladder_price_max="110",
+            ladder_levels=4,
+            ladder_distribution="even",
+        )
     return kwargs
 
 
@@ -54,6 +62,16 @@ async def test_trigger_type_option_matrix(kind, option, value, allowed, wire):
     if option == "trailing_distance_ticks":
         kwargs.pop("trailing_distance_bps", None)
     kwargs[option] = value
+    if kind == "ladder":
+        # A ratio goes with an exponential ladder, weights with a custom one,
+        # and prices replace the range.
+        if option == "ladder_ratio_bps":
+            kwargs["ladder_distribution"] = "exponential"
+        elif option == "ladder_weights_bps":
+            kwargs["ladder_distribution"] = "custom"
+        elif option == "ladder_prices":
+            for name in ("ladder_price_min", "ladder_price_max", "ladder_levels"):
+                kwargs.pop(name)
     async with capture_transport() as (transport, requests):
         if kind not in allowed:
             with pytest.raises(PolyesterValidationError, match=option) as error:
@@ -70,13 +88,19 @@ async def test_trigger_type_option_matrix(kind, option, value, allowed, wire):
             assert request.trigger.WhichOneof("strategy") == kind
             strategy = getattr(request.trigger, kind)
             expected = value
-            if "price" in option and option != "trigger_price_source":
+            if option == "ladder_prices":
+                expected = [int(price) * 10**9 for price in value]
+            elif option == "ladder_distribution":
+                expected = triggers_pb2.LINEAR_INCREASING
+            elif "price" in option and option != "trigger_price_source":
                 expected = int(value) * 10**9
             elif option == "trigger_price_source":
                 expected = 2  # INDEX_PRICE
-            elif option == "ladder_distribution":
-                expected = 4  # LINEAR is the contract's intrinsic ladder layout.
-            assert getattr(strategy, wire) == expected
+            for name in wire.split("."):
+                strategy = getattr(strategy, name)
+            if option in ("ladder_prices", "ladder_weights_bps"):
+                strategy = list(strategy)
+            assert strategy == expected
 
 
 @pytest.mark.parametrize("kind", ["stop_loss", "take_profit", "twap", "ladder"])

@@ -235,9 +235,10 @@ def test_positive_ladder_prices_still_encode() -> None:
         ladder_price_min="1",
         ladder_price_max="100",
         ladder_levels=5,
+        ladder_distribution="even",
         **_BASE,
     )
-    assert proto.trigger.ladder.price_min_ticks == 1_000_000_000
+    assert proto.trigger.ladder.range.price_min_ticks == 1_000_000_000
 
 
 @pytest.mark.parametrize("distance", [0, -5])

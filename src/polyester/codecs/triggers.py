@@ -72,7 +72,10 @@ TWAP_SLICE_INTERVAL_MS_MIN, TWAP_SLICE_INTERVAL_MS_MAX = _contract_int_range(
     triggers_pb2.TwapTrigger, "slice_interval_ms", "int64", INT64_MAX
 )
 LADDER_LEVELS_MIN, LADDER_LEVELS_MAX = _contract_int_range(
-    triggers_pb2.LadderTrigger, "levels", "int32", _INT32_MAX
+    triggers_pb2.LadderRange, "levels", "int32", _INT32_MAX
+)
+LADDER_RATIO_BPS_MIN, LADDER_RATIO_BPS_MAX = _contract_int_range(
+    triggers_pb2.LadderTrigger, "ratio_bps", "uint32", 2**32 - 1
 )
 # POV ranges, read from the contract's validation rules as well.
 POV_PARTICIPATION_RATE_BPS_MIN, POV_PARTICIPATION_RATE_BPS_MAX = _contract_int_range(
@@ -121,11 +124,19 @@ def self_trade_prevention_mode_to_proto(value: str) -> orders_pb2.SelfTradePreve
     return getattr(orders_pb2, call(pure._stp_mode, value))
 
 
-LADDER_DISTRIBUTION_TO_PROTO = {
-    "linear": "LINEAR",
-    "geometric": "GEOMETRIC",
-    "weighted_favorable": "WEIGHTED_FAVORABLE",
-}
+# A ladder's size distribution labels and their ``LadderDistribution`` names.
+LADDER_DISTRIBUTION_TO_PROTO: dict[str, str] = pure._LADDER_SIZES
+
+
+def _list(values: object, item: Any = None) -> object:
+    """A sequence other than a str, bytes or mapping as a list (each item
+    through ``item`` when given); anything else unchanged, for the rules to
+    refuse."""
+    if values is None or isinstance(values, str | bytes | bytearray | memoryview | Mapping):
+        return values
+    if not isinstance(values, Sequence):
+        return values
+    return [item(value) if item else value for value in values]
 
 
 def create_trigger_to_proto(
@@ -156,6 +167,9 @@ def create_trigger_to_proto(
     ladder_price_max: Any | None = None,
     ladder_levels: int | None = None,
     ladder_distribution: str | None = None,
+    ladder_prices: Sequence[Any] | None = None,
+    ladder_ratio_bps: int | None = None,
+    ladder_weights_bps: Sequence[int] | None = None,
     pov_participation_rate_bps: int | None = None,
     pov_duration_ms: int | None = None,
     quantity_scale: int,
@@ -198,6 +212,9 @@ def create_trigger_to_proto(
             ladder_price_max=ladder_price_max,
             ladder_levels=exact_index(ladder_levels),
             ladder_distribution=ladder_distribution,
+            ladder_prices=_list(ladder_prices),
+            ladder_ratio_bps=exact_index(ladder_ratio_bps),
+            ladder_weights_bps=_list(ladder_weights_bps, exact_index),
             pov_participation_rate_bps=exact_index(pov_participation_rate_bps),
             pov_duration_ms=exact_index(pov_duration_ms),
         )

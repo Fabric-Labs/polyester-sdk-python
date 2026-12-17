@@ -49,6 +49,27 @@ class DeadlineHorizon(msgspec.Struct, kw_only=True, frozen=True):
     max_deadline_ahead_ms: int
 
 
+class SdkVersion(msgspec.Struct, kw_only=True, frozen=True):
+    """How an environment treats the versions of one official SDK, an entry of
+    :attr:`ServerVersion.sdks`.
+
+    ``language`` is the SDK language as the SDK names it in its
+    ``Polyester-SDK`` request header, such as ``go``, ``python`` or ``rust``.
+    ``minimum`` is the oldest version the environment accepts, and ``latest``
+    the version SDK users should be on, both in the version scheme of that
+    language. ``minimum`` is empty when every version is accepted, and
+    ``latest`` is empty when the environment does not know it. A request from a
+    version below ``minimum`` is refused with ``SDK_VERSION_UNSUPPORTED``, and
+    an answer to a version below ``latest`` carries ``latest`` in the
+    ``Polyester-SDK-Latest`` header. The contract does not define how versions
+    order, so this SDK does not compare them.
+    """
+
+    language: str = ""
+    minimum: str = ""
+    latest: str = ""
+
+
 class ServerVersion(msgspec.Struct, kw_only=True, omit_defaults=True):
     """The build an environment serves (``system.v1.SystemService/GetVersion``).
 
@@ -60,17 +81,26 @@ class ServerVersion(msgspec.Struct, kw_only=True, omit_defaults=True):
     follows. ``commit`` is the full source revision of the build.
     ``environment`` names the environment that answered, such as ``devnet``,
     ``testnet``, ``mainnet`` or ``local``; it is a plain string, so a name this
-    SDK does not know yet still reads.
+    SDK does not know yet still reads. ``sdks`` lists the official SDKs the
+    environment checks, one :class:`SdkVersion` per language in ascending
+    order of ``language``. It is empty when the environment checks none or
+    cannot read them at the moment. :meth:`this_sdk` picks this SDK's entry.
     """
 
     version: str = ""
     commit: str = ""
     environment: str = ""
+    sdks: list[SdkVersion] = msgspec.field(default_factory=list)
 
     @property
     def release(self) -> str:
         """The release a build follows: ``version`` up to its first ``-``."""
         return self.version.split("-", 1)[0]
+
+    def this_sdk(self) -> SdkVersion | None:
+        """The entry of :attr:`sdks` for this SDK, the ``python`` language its
+        ``Polyester-SDK`` header names, or ``None`` when the list has none."""
+        return next((sdk for sdk in self.sdks if sdk.language == "python"), None)
 
 
 # Status event kind labels.

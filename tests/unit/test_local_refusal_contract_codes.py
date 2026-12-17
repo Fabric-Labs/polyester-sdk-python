@@ -1288,7 +1288,7 @@ ROWS: dict[str, Row] = {
         ),
         "ERROR_CODE_PRICE_TICK_SIZE",
         "ladder_price_min supports at most 9 decimal places: 90.0000000001",
-        [("trigger.ladder.price_min_ticks", "tick_size")],
+        [("trigger.ladder.range.price_min_ticks", "tick_size")],
         True,
     ),
     "pov limit past the scale": (

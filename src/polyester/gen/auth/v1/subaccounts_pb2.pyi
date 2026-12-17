@@ -3,6 +3,7 @@ import datetime
 from polyester.gen.auth.v1 import api_keys_pb2 as _api_keys_pb2
 from polyester.gen.auth.v1 import mfa_pb2 as _mfa_pb2
 from polyester.gen.auth.v1 import policies_pb2 as _policies_pb2
+from polyester.gen.auth.v1 import sessions_pb2 as _sessions_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from polyester.gen.google.api import annotations_pb2 as _annotations_pb2_1
@@ -902,18 +903,28 @@ class ActivityAccountDetails(_message.Message):
     def __init__(self, username: _Optional[_Union[ActivityTextChange, _Mapping]] = ..., generated_username: _Optional[bool] = ...) -> None: ...
 
 class ActivitySessionDetails(_message.Message):
-    __slots__ = ("method", "wallet_address", "failure", "scopes", "elevated_action")
+    __slots__ = ("method", "wallet_address", "failure", "scopes", "elevated_action", "sessions_ended")
     METHOD_FIELD_NUMBER: _ClassVar[int]
     WALLET_ADDRESS_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
     SCOPES_FIELD_NUMBER: _ClassVar[int]
     ELEVATED_ACTION_FIELD_NUMBER: _ClassVar[int]
+    SESSIONS_ENDED_FIELD_NUMBER: _ClassVar[int]
     method: ActivitySignInMethod
     wallet_address: str
     failure: ActivitySignInFailure
     scopes: _containers.RepeatedScalarFieldContainer[str]
     elevated_action: ActivityElevatedAction
-    def __init__(self, method: _Optional[_Union[ActivitySignInMethod, str]] = ..., wallet_address: _Optional[str] = ..., failure: _Optional[_Union[ActivitySignInFailure, str]] = ..., scopes: _Optional[_Iterable[str]] = ..., elevated_action: _Optional[_Union[ActivityElevatedAction, str]] = ...) -> None: ...
+    sessions_ended: ActivitySessionsEnded
+    def __init__(self, method: _Optional[_Union[ActivitySignInMethod, str]] = ..., wallet_address: _Optional[str] = ..., failure: _Optional[_Union[ActivitySignInFailure, str]] = ..., scopes: _Optional[_Iterable[str]] = ..., elevated_action: _Optional[_Union[ActivityElevatedAction, str]] = ..., sessions_ended: _Optional[_Union[ActivitySessionsEnded, _Mapping]] = ...) -> None: ...
+
+class ActivitySessionsEnded(_message.Message):
+    __slots__ = ("scope", "ended_session_count")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    ENDED_SESSION_COUNT_FIELD_NUMBER: _ClassVar[int]
+    scope: _sessions_pb2.SessionEndScope
+    ended_session_count: int
+    def __init__(self, scope: _Optional[_Union[_sessions_pb2.SessionEndScope, str]] = ..., ended_session_count: _Optional[int] = ...) -> None: ...
 
 class ActivityApiKeyDetails(_message.Message):
     __slots__ = ("label", "status", "purpose", "icon", "color", "ip_allowlist", "expires_at", "api_policy_id", "strategy_bot_id")

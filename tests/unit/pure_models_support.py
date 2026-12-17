@@ -48,7 +48,12 @@ OTHER_SYMBOL_ID = 99
 # the SDK-only models and fields they decode into.
 SDK_ONLY_TRIGGER_FIELDS = ("pov_state",)
 SDK_ONLY_MODELS = frozenset({"TriggerPovDetails"})
-SDK_ONLY_MODEL_FIELDS = {"TriggerDetails": frozenset({"pov"})}
+SDK_ONLY_MODEL_FIELDS = {
+    "TriggerDetails": frozenset({"pov"}),
+    # The 0.94.10 ladder summary's fields, which pure_models.py's size budget
+    # leaves to the SDK.
+    "TriggerLadderDetails": frozenset({"custom_prices", "post_only", "side"}),
+}
 
 _U64 = 2**64 - 1
 _I64 = 2**63 - 1

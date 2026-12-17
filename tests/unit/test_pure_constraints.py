@@ -25,7 +25,9 @@ from polyester import pure
 
 SOURCE = Path(pure.__file__).read_text(encoding="utf-8")
 # The size budget bounds what importing pure.py costs the restricted runtime.
-MAX_BYTES = 104 * 1024
+# It grew from 104 KiB for the 0.94.10 ladder shape: a range or custom prices,
+# five size distributions, a ratio and weights, with their contract checks.
+MAX_BYTES = 108 * 1024
 
 ALLOWED_MODULES = {
     "bisect",

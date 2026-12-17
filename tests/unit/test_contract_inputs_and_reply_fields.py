@@ -142,9 +142,9 @@ async def test_list_deposit_addresses_with_chain_zero_still_lists_every_chain() 
 
 
 # --- ladder price bounds -------------------------------------------------------------------------
-# triggers.proto, LadderTrigger: both bounds are required (no presence, no ignore-if-zero):
-#   int64 price_min_ticks = 2 [(buf.validate.field).int64.gt = 0];
-#   int64 price_max_ticks = 3 [(buf.validate.field).int64.gt = 0];
+# triggers.proto, LadderRange: both bounds are required (no presence, no ignore-if-zero):
+#   int64 price_min_ticks = 1 [(buf.validate.field).int64.gt = 0];
+#   int64 price_max_ticks = 2 [(buf.validate.field).int64.gt = 0];
 # so a bound left out is 0 on the wire, which the rule refuses.
 
 _LADDER = dict(
@@ -155,6 +155,7 @@ _LADDER = dict(
     qty="1",
     quantity_scale=8,
     ladder_levels=3,
+    ladder_distribution="even",
 )
 
 
@@ -193,8 +194,8 @@ async def test_a_ladder_without_price_bounds_is_not_sent() -> None:
 
 def test_a_ladder_with_both_bounds_still_encodes() -> None:
     proto = create_trigger_to_proto(**_LADDER, ladder_price_min="50000", ladder_price_max="60000")
-    assert proto.trigger.ladder.price_min_ticks == 50_000 * 10**9
-    assert proto.trigger.ladder.price_max_ticks == 60_000 * 10**9
+    assert proto.trigger.ladder.range.price_min_ticks == 50_000 * 10**9
+    assert proto.trigger.ladder.range.price_max_ticks == 60_000 * 10**9
 
 
 # --- stale order IDs -----------------------------------------------------------------------------

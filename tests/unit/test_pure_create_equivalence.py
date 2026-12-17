@@ -416,6 +416,7 @@ TRIGGER_BASES: dict[str, dict[str, Any]] = {
         ladder_price_min="90",
         ladder_price_max="100",
         ladder_levels=5,
+        ladder_distribution="even",
     ),
 }
 
@@ -497,7 +498,16 @@ TRIGGER_MUTATIONS: list[tuple[str, Any]] = [
     *[("ladder_price_min", v) for v in ("95", "100", "0", P(1), None)],
     *[("ladder_price_max", v) for v in ("200", "90", "0", None)],
     *[("ladder_levels", v) for v in (2, 100, 1, 101, "5", 5.0, None, WeirdInt(5))],
-    *[("ladder_distribution", v) for v in ("linear", "LINEAR", "geometric")],
+    *[
+        ("ladder_distribution", v)
+        for v in ("even", "LINEAR_INCREASING", "linear_decreasing", "linear", "geometric", None, 4)
+    ],
+    *[("ladder_ratio_bps", v) for v in (20_000, 1000, 100_000, 999, 10_000, "20000", None)],
+    *[("ladder_weights_bps", v) for v in ([2000] * 5, [5000, 5000], [0] * 5, "2000", None)],
+    *[
+        ("ladder_prices", v)
+        for v in (["90", "95", "100"], ["90"], ["95", "90"], ["0", "1"], "90", None)
+    ],
     *[("symbol", v) for v in (SYMBOL, "ETH-USDT", "")],
 ]
 

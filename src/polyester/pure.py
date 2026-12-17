@@ -23,12 +23,14 @@ def polyester(
   int=int,
   isinstance=isinstance,
   len=len,
+  list=list,
   locals=locals,
   range=range,
   repr=repr,
   setattr=setattr,
   sorted=sorted,
   str=str,
+  tuple=tuple,
   type=type,
 ):
   import re as _re
@@ -60,6 +62,11 @@ def polyester(
     "fixed64.gt": "must be greater than 0",
     "int64.gt": "must be greater than 0",
     "uint32.gt": "must be greater than 0",
+    "uint32.gt_lte": "must be greater than 0 and less than or equal to 10000",
+    "uint32.gte_lte": "must be greater than or equal to 1000 and less than or equal to 100000",
+    "uint32.not_in": "must not be in list [10000]",
+    "repeated.min_items": "must contain at least 2 item(s)",
+    "repeated.max_items": "must contain no more than 100 item(s)",
     "string.min_len": "must be at least 1 characters",
     "string.max_len": "must be at most 36 characters",
     "string.pattern": "does not match regex pattern `^[A-Za-z0-9._:/-]+$`",
@@ -141,6 +148,13 @@ def polyester(
     "amend_or_replace": "AMEND_OR_REPLACE",
     "amend_only": "AMEND_ONLY",
     "replace_only": "REPLACE_ONLY",
+  }
+  _LADDER_SIZES = {
+    "even": "EVEN",
+    "linear_increasing": "LINEAR_INCREASING",
+    "linear_decreasing": "LINEAR_DECREASING",
+    "exponential": "EXPONENTIAL",
+    "custom": "CUSTOM",
   }
   _STP_MODES = {
     "expire_taker": "EXPIRE_TAKER",
@@ -1801,6 +1815,9 @@ def polyester(
     ladder_distribution=None,
     pov_participation_rate_bps=None,
     pov_duration_ms=None,
+    ladder_prices=None,
+    ladder_ratio_bps=None,
+    ladder_weights_bps=None,
   ):
     kind = _trigger_type_key(trigger_type)
     label, side = side, side.lower() if isinstance(side, str) else ""
@@ -1834,6 +1851,9 @@ def polyester(
       ("ladder_price_max", ladder_price_max, ("ladder",)),
       ("ladder_levels", ladder_levels, ("ladder",)),
       ("ladder_distribution", ladder_distribution, ("ladder",)),
+      ("ladder_prices", ladder_prices, ("ladder",)),
+      ("ladder_ratio_bps", ladder_ratio_bps, ("ladder",)),
+      ("ladder_weights_bps", ladder_weights_bps, ("ladder",)),
       ("pov_participation_rate_bps", pov_participation_rate_bps, ("pov",)),
       ("pov_duration_ms", pov_duration_ms, ("pov",)),
       ("trigger_price", trigger_price, ("stop_loss", "take_profit")),
@@ -1960,7 +1980,16 @@ def polyester(
       strategy = _pov(wire_side, symbol, limit_price, pov_participation_rate_bps, pov_duration_ms)
     else:
       strategy = _ladder(
-        wire_side, symbol, ladder_price_min, ladder_price_max, ladder_levels, ladder_distribution, post_only
+        wire_side,
+        symbol,
+        ladder_price_min,
+        ladder_price_max,
+        ladder_levels,
+        ladder_prices,
+        ladder_distribution,
+        ladder_ratio_bps,
+        ladder_weights_bps,
+        post_only,
       )
     intent[_camel(kind)] = strategy
     request = {"trigger": intent}
@@ -2091,30 +2120,88 @@ def polyester(
     pov["durationMs"] = str(pov["durationMs"])
     return pov
 
-  def _ladder(wire_side, symbol, price_min, price_max, levels, distribution, post_only):
-    if distribution is not None and distribution.lower() != "linear":
-      raise _err("ladder_distribution must be linear")
-    bounds = []
-    for name, price in (("ladder_price_min", price_min), ("ladder_price_max", price_max)):
-      bounds.append(
-        None
-        if price is None
-        else _fine(
-          _TRIGGER_PRICE_INVALID, f"trigger.ladder.{name[7:]}_ticks", _resolve_price_ticks, price, name, symbol, True
+  def _items(value, field):
+    if isinstance(value, (list, tuple)):
+      return value
+    raise _err(f"{field} must be a list, not {_type_name(value)}")
+
+  # A ladder's range or prices and size split: request validation's rules in
+  # field order, then the handler's.
+  def _ladder(wire_side, symbol, price_min, price_max, levels, prices, size, ratio, weights, post_only):
+    p = "trigger.ladder."
+    ladder = _put({"side": wire_side}, "postOnly", bool(post_only))
+    ticks = ()
+    if prices is not None:
+      if price_min is not None or price_max is not None or levels is not None:
+        raise _err("ladder_prices replaces ladder_price_min, ladder_price_max and ladder_levels")
+      field = p + "custom_prices.price_ticks"
+      levels = len(_items(prices, "ladder_prices"))
+      if levels < 2 or levels > 100:
+        rule = "repeated." + ("min_items" if levels < 2 else "max_items")
+        raise _verr(f"ladder_prices takes 2 to 100 prices, not {levels}", _LADDER_LEVELS_INVALID, field, rule)
+      ticks = [
+        _fine(_TRIGGER_PRICE_INVALID, f"{field}[{i}]", _resolve_price_ticks, prices[i], "ladder_prices", symbol, True)
+        for i in range(levels)
+      ]
+      ladder["customPrices"] = {"priceTicks": [str(tick) for tick in ticks]}
+    else:
+      bounds = []
+      for name, price in (("ladder_price_min", price_min), ("ladder_price_max", price_max)):
+        bounds.append(
+          None
+          if price is None
+          else _fine(
+            _TRIGGER_PRICE_INVALID, f"{p}range.{name[7:]}_ticks", _resolve_price_ticks, price, name, symbol, True
+          )
         )
-      )
-    low, high = bounds
-    # Both are required: a bound left out is 0 on the wire.
-    if low is None or high is None:
-      missing = "ladder_price_min" if low is None else "ladder_price_max"
-      raise _err(f"{missing} is required for a ladder", _TRIGGER_PRICE_INVALID)
-    if low >= high:
-      raise _err("ladder_price_min must be strictly less than ladder_price_max", _TRIGGER_PRICE_INVALID)
-    if levels is None:
-      raise _err("ladder_levels is required for a ladder", _LADDER_LEVELS_INVALID)
-    levels = _coded(_LADDER_LEVELS_INVALID, _exact_integer, levels, "ladder_levels", *_LADDER_LEVELS)
-    ladder = {"side": wire_side, "priceMinTicks": str(low), "priceMaxTicks": str(high), "levels": levels}
-    return _put(ladder, "postOnly", bool(post_only))
+      low, high = bounds
+      if low is None or high is None:
+        missing = "ladder_price_min" if low is None else "ladder_price_max"
+        raise _err(f"{missing} is required for a range ladder", _TRIGGER_PRICE_INVALID)
+      if low >= high:
+        raise _err("ladder_price_min must be strictly less than ladder_price_max", _TRIGGER_PRICE_INVALID)
+      if levels is None:
+        raise _err("ladder_levels is required for a range ladder", _LADDER_LEVELS_INVALID)
+      levels = _coded(_LADDER_LEVELS_INVALID, _exact_integer, levels, "ladder_levels", *_LADDER_LEVELS)
+      ladder["range"] = {"priceMinTicks": str(low), "priceMaxTicks": str(high), "levels": levels}
+    mode = _LADDER_SIZES.get(size.lower()) if isinstance(size, str) else None
+    if mode is None:
+      message = "ladder_distribution must be " + ", ".join(_LADDER_SIZES)
+      if size is None:
+        raise _err(message, _VALIDATION_ERROR, [_violation(p + "size_distribution", "required", "value is required")])
+      raise _label_err(size, message, _VALIDATION_ERROR)
+    ladder["sizeDistribution"] = mode
+    if ratio is not None:
+      ratio = _exact_integer(ratio, "ladder_ratio_bps", 0, _UINT32_MAX)
+      if ratio == _MAX_BPS or not 1000 <= ratio <= 100000:
+        rule = "uint32." + ("not_in" if ratio == _MAX_BPS else "gte_lte")
+        raise _verr("ladder_ratio_bps must be 1000 to 100000, not 10000", _VALIDATION_ERROR, p + "ratio_bps", rule)
+      ladder["ratioBps"] = ratio
+    field, total = p + "weights_bps", 0
+    weights = () if weights is None else _items(weights, "ladder_weights_bps")
+    if len(weights) > 100:
+      raise _verr("ladder_weights_bps takes at most 100", _VALIDATION_ERROR, field, "repeated.max_items")
+    for i in range(len(weights)):
+      weight = _exact_integer(weights[i], "ladder_weights_bps", 0, _UINT32_MAX)
+      if not 0 < weight <= _MAX_BPS:
+        raise _verr("ladder_weights_bps must be 1 to 10000", _VALIDATION_ERROR, f"{field}[{i}]", "uint32.gt_lte")
+      total += weight
+    _put(ladder, "weightsBps", list(weights))
+    rule = None
+    for i in range(1, len(ticks)):
+      if ticks[i] <= ticks[i - 1]:
+        path = f"{p}custom_prices.price_ticks[{i}]"
+        raise _handler(_verr("ladder_prices must increase strictly", _TRIGGER_PRICE_INVALID, path, "ascending"))
+    if (mode == "EXPONENTIAL") != (ratio is not None):
+      field, rule = p + "ratio_bps", "unexpected" if ratio else "range"
+    elif mode != "CUSTOM":
+      rule = weights and "unexpected"
+    elif total != _MAX_BPS or len(weights) != levels:
+      rule = "sum" if len(weights) == levels else "count"
+    if rule:
+      message = "ratio_bps is for exponential, weights_bps for custom: one per price, totaling 10000"
+      raise _handler(_verr(message, _VALIDATION_ERROR, field, rule))
+    return ladder
 
   def _modify_trigger(
     trigger_id,

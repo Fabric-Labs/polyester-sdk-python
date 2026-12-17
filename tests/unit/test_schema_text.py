@@ -218,6 +218,16 @@ _PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
         (orders_pb2.BatchReplaceOrdersRequest, "items[0].client_order_id"),
         (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_client_order_id"),
     ],
+    "uint32.gt_lte": [(triggers_pb2.CreateTriggerRequest, "trigger.ladder.weights_bps[0]")],
+    "uint32.gte_lte": [(triggers_pb2.CreateTriggerRequest, "trigger.ladder.ratio_bps")],
+    "uint32.not_in": [(triggers_pb2.CreateTriggerRequest, "trigger.ladder.ratio_bps")],
+    "repeated.min_items": [
+        (triggers_pb2.CreateTriggerRequest, "trigger.ladder.custom_prices.price_ticks")
+    ],
+    "repeated.max_items": [
+        (triggers_pb2.CreateTriggerRequest, "trigger.ladder.custom_prices.price_ticks"),
+        (triggers_pb2.CreateTriggerRequest, "trigger.ladder.weights_bps"),
+    ],
     "modify_order.patch_required": [(orders_pb2.ModifyOrderRequest, "")],
     "cancel_order.key_required": [(orders_pb2.CancelOrderRequest, "")],
     "batch_cancel_item.key_required": [

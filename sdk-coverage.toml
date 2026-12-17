@@ -291,12 +291,12 @@ procedure = "/lending.v1.LendingReadService/GetLendingRequest"
 reason = "new in this contract release; wrapper to follow"
 
 [[allowlist]]
-procedure = "/lending.v1.LendingReadService/ListLendingPositions"
+procedure = "/lending.v1.LendingReadService/ListLendingRequests"
 reason = "new in this contract release; wrapper to follow"
 
 [[allowlist]]
-procedure = "/lending.v1.LendingReadService/ListLendingRequests"
-reason = "new in this contract release; wrapper to follow"
+procedure = "/lending.v1.LendingReadService/GetLendingAccount"
+reason = "New in this contract release. Lending wrappers arrive in a later release."
 
 [[allowlist]]
 procedure = "/lending.v1.LendingSettingsService/GetLendingSettings"
@@ -321,3 +321,31 @@ reason = "new in this contract release; wrapper to follow"
 [[allowlist]]
 procedure = "/lending.v1.LendingService/Withdraw"
 reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/auth.v1.AuthService/ListSessions"
+reason = "Session controls are new in this contract release and take an interactive session. A wrapper follows."
+
+[[allowlist]]
+procedure = "/auth.v1.AuthService/EndSessions"
+reason = "Session controls are new in this contract release and take an interactive session. A wrapper follows."
+
+[[allowlist]]
+procedure = "/auth.v1.AuthService/SignOut"
+reason = "Session controls are new in this contract release and take an interactive session. A wrapper follows."
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersService/CreateOrderList"
+reason = "Order lists are new in this contract release. A wrapper follows."
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersService/CancelOrderList"
+reason = "Order lists are new in this contract release. A wrapper follows."
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersReadService/GetOrderList"
+reason = "Order lists are new in this contract release. A wrapper follows."
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersReadService/ListOrderLists"
+reason = "Order lists are new in this contract release. A wrapper follows."

@@ -329,6 +329,7 @@ TRIGGERS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
             ladder_price_min="90",
             ladder_price_max="100",
             ladder_levels=5,
+            ladder_distribution="even",
         ),
         dict(
             trigger_type="ladder",
@@ -338,6 +339,7 @@ TRIGGERS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
             ladder_price_min="90",
             ladder_price_max="100",
             ladder_levels=5,
+            ladder_distribution="EVEN",
         ),
     ),
 }

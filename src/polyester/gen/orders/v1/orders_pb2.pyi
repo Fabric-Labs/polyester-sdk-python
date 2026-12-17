@@ -287,6 +287,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_CELL_BACKLOGGED: _ClassVar[ErrorCode]
     ERROR_CODE_SHARD_BACKLOGGED: _ClassVar[ErrorCode]
     ERROR_CODE_CELL_BOOK_FULL: _ClassVar[ErrorCode]
+    ERROR_CODE_ORDER_LIST_NOT_SUPPORTED: _ClassVar[ErrorCode]
+    ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE: _ClassVar[ErrorCode]
     ERROR_CODE_PAIR_NOT_IN_SERVICE: _ClassVar[ErrorCode]
 
 class TriggerPriceSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
@@ -327,6 +329,16 @@ class BatchReplaceItemAdmissionStatus(int, metaclass=_enum_type_wrapper.EnumType
     BATCH_REPLACE_ITEM_ADMISSION_STATUS_UNSPECIFIED: _ClassVar[BatchReplaceItemAdmissionStatus]
     BATCH_REPLACE_ITEM_ADMISSION_STATUS_ADMITTED: _ClassVar[BatchReplaceItemAdmissionStatus]
     BATCH_REPLACE_ITEM_ADMISSION_STATUS_REJECTED: _ClassVar[BatchReplaceItemAdmissionStatus]
+
+class OrderListPhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    LIST_PHASE_UNSPECIFIED: _ClassVar[OrderListPhase]
+    WAITING_WORKING: _ClassVar[OrderListPhase]
+    WAITING_SETTLEMENT: _ClassVar[OrderListPhase]
+    PENDING_SUBMITTED: _ClassVar[OrderListPhase]
+    LIST_FAILED: _ClassVar[OrderListPhase]
+    LIST_CANCELED: _ClassVar[OrderListPhase]
+    LIST_ENDED: _ClassVar[OrderListPhase]
 SIDE_UNSPECIFIED: Side
 BUY: Side
 SELL: Side
@@ -579,6 +591,8 @@ ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY: ErrorCode
 ERROR_CODE_CELL_BACKLOGGED: ErrorCode
 ERROR_CODE_SHARD_BACKLOGGED: ErrorCode
 ERROR_CODE_CELL_BOOK_FULL: ErrorCode
+ERROR_CODE_ORDER_LIST_NOT_SUPPORTED: ErrorCode
+ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE: ErrorCode
 ERROR_CODE_PAIR_NOT_IN_SERVICE: ErrorCode
 TRIGGER_PRICE_SOURCE_UNSPECIFIED: TriggerPriceSource
 LAST_PRICE: TriggerPriceSource
@@ -601,6 +615,13 @@ BATCH_REPLACE_ADMISSION_STATUS_REJECTED: BatchReplaceAdmissionStatus
 BATCH_REPLACE_ITEM_ADMISSION_STATUS_UNSPECIFIED: BatchReplaceItemAdmissionStatus
 BATCH_REPLACE_ITEM_ADMISSION_STATUS_ADMITTED: BatchReplaceItemAdmissionStatus
 BATCH_REPLACE_ITEM_ADMISSION_STATUS_REJECTED: BatchReplaceItemAdmissionStatus
+LIST_PHASE_UNSPECIFIED: OrderListPhase
+WAITING_WORKING: OrderListPhase
+WAITING_SETTLEMENT: OrderListPhase
+PENDING_SUBMITTED: OrderListPhase
+LIST_FAILED: OrderListPhase
+LIST_CANCELED: OrderListPhase
+LIST_ENDED: OrderListPhase
 
 class MarketIoc(_message.Message):
     __slots__ = ("max_slippage_ticks", "max_slippage_bps", "client_ref_price_ticks")
@@ -1231,3 +1252,75 @@ class BatchCancelOrdersResponse(_message.Message):
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
     def __init__(self, results: _Optional[_Iterable[_Union[BatchCancelResultItem, _Mapping]]] = ..., accepted_count: _Optional[int] = ..., rejected_count: _Optional[int] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+
+class OrderListLimit(_message.Message):
+    __slots__ = ("side", "base_qty_scaled", "price_ticks", "post_only", "fee_asset")
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    BASE_QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
+    PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
+    POST_ONLY_FIELD_NUMBER: _ClassVar[int]
+    FEE_ASSET_FIELD_NUMBER: _ClassVar[int]
+    side: Side
+    base_qty_scaled: int
+    price_ticks: int
+    post_only: bool
+    fee_asset: FeeAsset
+    def __init__(self, side: _Optional[_Union[Side, str]] = ..., base_qty_scaled: _Optional[int] = ..., price_ticks: _Optional[int] = ..., post_only: _Optional[bool] = ..., fee_asset: _Optional[_Union[FeeAsset, str]] = ...) -> None: ...
+
+class CreateOrderListRequest(_message.Message):
+    __slots__ = ("subaccount_id", "symbol_id", "client_list_id", "working", "pending_order", "stp_mode")
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    WORKING_FIELD_NUMBER: _ClassVar[int]
+    PENDING_ORDER_FIELD_NUMBER: _ClassVar[int]
+    STP_MODE_FIELD_NUMBER: _ClassVar[int]
+    subaccount_id: int
+    symbol_id: int
+    client_list_id: str
+    working: OrderListLimit
+    pending_order: OrderListLimit
+    stp_mode: SelfTradePreventionMode
+    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., working: _Optional[_Union[OrderListLimit, _Mapping]] = ..., pending_order: _Optional[_Union[OrderListLimit, _Mapping]] = ..., stp_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ...) -> None: ...
+
+class CreateOrderListResponse(_message.Message):
+    __slots__ = ("order_list_id", "client_list_id", "symbol_id", "working_order_id", "accepted_at_ts_ns")
+    ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    WORKING_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    ACCEPTED_AT_TS_NS_FIELD_NUMBER: _ClassVar[int]
+    order_list_id: int
+    client_list_id: str
+    symbol_id: int
+    working_order_id: int
+    accepted_at_ts_ns: int
+    def __init__(self, order_list_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., working_order_id: _Optional[int] = ..., accepted_at_ts_ns: _Optional[int] = ...) -> None: ...
+
+class CancelOrderListRequest(_message.Message):
+    __slots__ = ("subaccount_id", "order_list_id")
+    SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    subaccount_id: int
+    order_list_id: int
+    def __init__(self, subaccount_id: _Optional[int] = ..., order_list_id: _Optional[int] = ...) -> None: ...
+
+class CancelOrderListResponse(_message.Message):
+    __slots__ = ("order_list_id", "revision", "phase", "drained", "working_order_id", "symbol_id", "updated_at_ts_ns", "client_list_id")
+    ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    DRAINED_FIELD_NUMBER: _ClassVar[int]
+    WORKING_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AT_TS_NS_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    order_list_id: int
+    revision: int
+    phase: OrderListPhase
+    drained: bool
+    working_order_id: int
+    symbol_id: int
+    updated_at_ts_ns: int
+    client_list_id: str
+    def __init__(self, order_list_id: _Optional[int] = ..., revision: _Optional[int] = ..., phase: _Optional[_Union[OrderListPhase, str]] = ..., drained: _Optional[bool] = ..., working_order_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., updated_at_ts_ns: _Optional[int] = ..., client_list_id: _Optional[str] = ...) -> None: ...

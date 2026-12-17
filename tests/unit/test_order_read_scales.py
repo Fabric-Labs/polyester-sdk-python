@@ -256,9 +256,11 @@ def _ladder() -> triggers_pb2.Trigger:
         symbol_id=1,
         status=triggers_pb2.STATUS_RUNNING,
         qty_scaled=100_000_000,
-        ladder=triggers_pb2.LadderTrigger(side=orders_pb2.BUY),
         ladder_state=triggers_pb2.LadderDetails(
-            ladder_levels=4, executed_levels=1, executed_qty_scaled=25_000_000
+            ladder_levels=4,
+            executed_levels=1,
+            executed_qty_scaled=25_000_000,
+            side=orders_pb2.BUY,
         ),
         client_trigger_id="ladder-1",
     )

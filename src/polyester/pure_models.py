@@ -575,8 +575,8 @@ def polyester_models(
         child("twap", "market", "ioc", None)
         if "marketIoc" in twap:
           cap(twap["marketIoc"])
-    elif "ladder" in data:
-      ladder = data["ladder"]
+    elif "ladderState" in data:
+      ladder = data["ladderState"]
       child("ladder", "limit", "gtc", None)
       config.update(side=_label(ladder.get("side", 0)), post_only=bool(ladder.get("postOnly", False)))
     elif "pov" in data:

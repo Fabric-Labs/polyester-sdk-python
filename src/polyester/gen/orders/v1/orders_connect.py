@@ -18,6 +18,12 @@ import polyester.gen.orders.v1.orders_pb2 as orders_dot_v1_dot_orders__pb2
 
 
 class OrdersService(Protocol):
+    async def create_order_list(self, request: orders_dot_v1_dot_orders__pb2.CreateOrderListRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__pb2.CreateOrderListResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def cancel_order_list(self, request: orders_dot_v1_dot_orders__pb2.CancelOrderListRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__pb2.CancelOrderListResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def preview_order(self, request: orders_dot_v1_dot_orders__pb2.PreviewOrderRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__pb2.PreviewOrderResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -51,6 +57,26 @@ class OrdersServiceASGIApplication(ConnectASGIApplication[OrdersService]):
         super().__init__(
             service=service,
             endpoints=lambda svc: {
+                "/orders.v1.OrdersService/CreateOrderList": Endpoint.unary(
+                    method=MethodInfo(
+                        name="CreateOrderList",
+                        service_name="orders.v1.OrdersService",
+                        input=orders_dot_v1_dot_orders__pb2.CreateOrderListRequest,
+                        output=orders_dot_v1_dot_orders__pb2.CreateOrderListResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.create_order_list,
+                ),
+                "/orders.v1.OrdersService/CancelOrderList": Endpoint.unary(
+                    method=MethodInfo(
+                        name="CancelOrderList",
+                        service_name="orders.v1.OrdersService",
+                        input=orders_dot_v1_dot_orders__pb2.CancelOrderListRequest,
+                        output=orders_dot_v1_dot_orders__pb2.CancelOrderListResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.cancel_order_list,
+                ),
                 "/orders.v1.OrdersService/PreviewOrder": Endpoint.unary(
                     method=MethodInfo(
                         name="PreviewOrder",
@@ -155,6 +181,46 @@ class OrdersServiceASGIApplication(ConnectASGIApplication[OrdersService]):
 
 
 class OrdersServiceClient(ConnectClient):
+    async def create_order_list(
+        self,
+        request: orders_dot_v1_dot_orders__pb2.CreateOrderListRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__pb2.CreateOrderListResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="CreateOrderList",
+                service_name="orders.v1.OrdersService",
+                input=orders_dot_v1_dot_orders__pb2.CreateOrderListRequest,
+                output=orders_dot_v1_dot_orders__pb2.CreateOrderListResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def cancel_order_list(
+        self,
+        request: orders_dot_v1_dot_orders__pb2.CancelOrderListRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__pb2.CancelOrderListResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="CancelOrderList",
+                service_name="orders.v1.OrdersService",
+                input=orders_dot_v1_dot_orders__pb2.CancelOrderListRequest,
+                output=orders_dot_v1_dot_orders__pb2.CancelOrderListResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def preview_order(
         self,
         request: orders_dot_v1_dot_orders__pb2.PreviewOrderRequest,
@@ -340,6 +406,10 @@ class OrdersServiceClient(ConnectClient):
 
 
 class OrdersServiceSync(Protocol):
+    def create_order_list(self, request: orders_dot_v1_dot_orders__pb2.CreateOrderListRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__pb2.CreateOrderListResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def cancel_order_list(self, request: orders_dot_v1_dot_orders__pb2.CancelOrderListRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__pb2.CancelOrderListResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def preview_order(self, request: orders_dot_v1_dot_orders__pb2.PreviewOrderRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__pb2.PreviewOrderResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def create_order(self, request: orders_dot_v1_dot_orders__pb2.CreateOrderRequest, ctx: RequestContext) -> orders_dot_v1_dot_orders__pb2.CreateOrderResponse:
@@ -364,6 +434,26 @@ class OrdersServiceWSGIApplication(ConnectWSGIApplication):
     def __init__(self, service: OrdersServiceSync, interceptors: Iterable[InterceptorSync]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
         super().__init__(
             endpoints={
+                "/orders.v1.OrdersService/CreateOrderList": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="CreateOrderList",
+                        service_name="orders.v1.OrdersService",
+                        input=orders_dot_v1_dot_orders__pb2.CreateOrderListRequest,
+                        output=orders_dot_v1_dot_orders__pb2.CreateOrderListResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.create_order_list,
+                ),
+                "/orders.v1.OrdersService/CancelOrderList": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="CancelOrderList",
+                        service_name="orders.v1.OrdersService",
+                        input=orders_dot_v1_dot_orders__pb2.CancelOrderListRequest,
+                        output=orders_dot_v1_dot_orders__pb2.CancelOrderListResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.cancel_order_list,
+                ),
                 "/orders.v1.OrdersService/PreviewOrder": EndpointSync.unary(
                     method=MethodInfo(
                         name="PreviewOrder",
@@ -468,6 +558,46 @@ class OrdersServiceWSGIApplication(ConnectWSGIApplication):
 
 
 class OrdersServiceClientSync(ConnectClientSync):
+    def create_order_list(
+        self,
+        request: orders_dot_v1_dot_orders__pb2.CreateOrderListRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__pb2.CreateOrderListResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="CreateOrderList",
+                service_name="orders.v1.OrdersService",
+                input=orders_dot_v1_dot_orders__pb2.CreateOrderListRequest,
+                output=orders_dot_v1_dot_orders__pb2.CreateOrderListResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def cancel_order_list(
+        self,
+        request: orders_dot_v1_dot_orders__pb2.CancelOrderListRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> orders_dot_v1_dot_orders__pb2.CancelOrderListResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="CancelOrderList",
+                service_name="orders.v1.OrdersService",
+                input=orders_dot_v1_dot_orders__pb2.CancelOrderListRequest,
+                output=orders_dot_v1_dot_orders__pb2.CancelOrderListResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     def preview_order(
         self,
         request: orders_dot_v1_dot_orders__pb2.PreviewOrderRequest,

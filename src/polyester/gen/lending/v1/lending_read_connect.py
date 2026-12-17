@@ -33,7 +33,7 @@ class LendingReadService(Protocol):
     async def list_lending_requests(self, request: lending_dot_v1_dot_lending__read__pb2.ListLendingRequestsRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__read__pb2.ListLendingRequestsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
-    async def list_lending_positions(self, request: lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse:
+    async def get_lending_account(self, request: lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -92,15 +92,15 @@ class LendingReadServiceASGIApplication(ConnectASGIApplication[LendingReadServic
                     ),
                     function=svc.list_lending_requests,
                 ),
-                "/lending.v1.LendingReadService/ListLendingPositions": Endpoint.unary(
+                "/lending.v1.LendingReadService/GetLendingAccount": Endpoint.unary(
                     method=MethodInfo(
-                        name="ListLendingPositions",
+                        name="GetLendingAccount",
                         service_name="lending.v1.LendingReadService",
-                        input=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest,
-                        output=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse,
+                        input=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest,
+                        output=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse,
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
-                    function=svc.list_lending_positions,
+                    function=svc.get_lending_account,
                 ),
             },
             interceptors=interceptors,
@@ -216,20 +216,20 @@ class LendingReadServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
-    async def list_lending_positions(
+    async def get_lending_account(
         self,
-        request: lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest,
+        request: lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest,
         *,
         headers: Headers | Mapping[str, str] | None = None,
         timeout_ms: int | None = None,
-    ) -> lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse:
+    ) -> lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse:
         return await self.execute_unary(
             request=request,
             method=MethodInfo(
-                name="ListLendingPositions",
+                name="GetLendingAccount",
                 service_name="lending.v1.LendingReadService",
-                input=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest,
-                output=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse,
+                input=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest,
+                output=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,
@@ -251,7 +251,7 @@ class LendingReadServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_lending_requests(self, request: lending_dot_v1_dot_lending__read__pb2.ListLendingRequestsRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__read__pb2.ListLendingRequestsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
-    def list_lending_positions(self, request: lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse:
+    def get_lending_account(self, request: lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -309,15 +309,15 @@ class LendingReadServiceWSGIApplication(ConnectWSGIApplication):
                     ),
                     function=service.list_lending_requests,
                 ),
-                "/lending.v1.LendingReadService/ListLendingPositions": EndpointSync.unary(
+                "/lending.v1.LendingReadService/GetLendingAccount": EndpointSync.unary(
                     method=MethodInfo(
-                        name="ListLendingPositions",
+                        name="GetLendingAccount",
                         service_name="lending.v1.LendingReadService",
-                        input=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest,
-                        output=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse,
+                        input=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest,
+                        output=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse,
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
-                    function=service.list_lending_positions,
+                    function=service.get_lending_account,
                 ),
             },
             interceptors=interceptors,
@@ -433,20 +433,20 @@ class LendingReadServiceClientSync(ConnectClientSync):
             timeout_ms=timeout_ms,
         )
 
-    def list_lending_positions(
+    def get_lending_account(
         self,
-        request: lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest,
+        request: lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest,
         *,
         headers: Headers | Mapping[str, str] | None = None,
         timeout_ms: int | None = None,
-    ) -> lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse:
+    ) -> lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse:
         return self.execute_unary(
             request=request,
             method=MethodInfo(
-                name="ListLendingPositions",
+                name="GetLendingAccount",
                 service_name="lending.v1.LendingReadService",
-                input=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsRequest,
-                output=lending_dot_v1_dot_lending__read__pb2.ListLendingPositionsResponse,
+                input=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountRequest,
+                output=lending_dot_v1_dot_lending__read__pb2.GetLendingAccountResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

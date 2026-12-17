@@ -996,7 +996,7 @@ quantity raises `ERROR_CODE_QTY_STEP_SIZE` / `step_size` at `trigger.qty_scaled`
 or `oco.qty_scaled`, and a trigger's prices `ERROR_CODE_PRICE_TICK_SIZE` /
 `tick_size` at the field the exchange names (`trigger.stop_loss.trigger_price_ticks`,
 `trigger.take_profit.child.limit_gtc.price_ticks`,
-`trigger.trailing_stop.activation_price_ticks`, `trigger.ladder.price_min_ticks`,
+`trigger.trailing_stop.activation_price_ticks`, `trigger.ladder.range.price_min_ticks`,
 a modify's `trigger_price_ticks`, ...). `display_qty` raises
 `ERROR_CODE_ICEBERG_DISPLAY_INVALID`. Other decimals (`max_quote_debit`,
 `quote_proceeds`, `market_client_ref_price`) raise it with no `code`.
@@ -2296,6 +2296,50 @@ shows its cap on `details.trailing`.
 A ladder places limit GTC orders only: create it with `order_type="limit"` or
 without `order_type`. Any other order type, `"market"` included, raises
 `PolyesterValidationError` before sending; it is never sent as a limit ladder.
+
+A ladder places 2 to 100 orders together, at a range or at prices of your
+own. A range is `ladder_price_min`, `ladder_price_max` and `ladder_levels`. It
+includes both ends, and each level between them is floored to the tick.
+`ladder_prices` sets every level's price instead, strictly increasing.
+`ladder_distribution` is required and splits `qty` over the levels in
+ascending price order: `even`, `linear_increasing` (weights 1 to N),
+`linear_decreasing` (N to 1), `exponential` (each weight the previous one
+times `ladder_ratio_bps / 10000`, 1000 to 100000 but not 10000) or `custom`
+(`ladder_weights_bps`, one positive weight per price, totaling 10000). The
+split is in whole `step_size` lots: each share is floored, and the lots left
+go one each to the largest remainders, the higher price first on ties, so 8
+lots over 3 even levels are 2, 3 and 3. With the spot config loaded, a total
+off the step raises `PolyesterValidationError` with `ERROR_CODE_QTY_STEP_SIZE`
+before sending, and a level under the market's minimum size or notional
+raises `LadderLevelRefusal` (`ERROR_CODE_LADDER_LEVEL_REJECTED`, with
+`cause_code` and the zero-based `level_index`), as the exchange would refuse
+the whole ladder. `polyester.codecs.ladders.ladder_lots` previews the split.
+A ladder read reports a summary in `details.ladder` (bounds, level count,
+distribution, side, post-only and `custom_prices`), not its weights: read
+the child orders for each level's price and size.
+
+```python
+await client.triggers.create(
+    symbol="BTC-USDT",
+    trigger_type="ladder",
+    side="buy",
+    qty="0.011",
+    ladder_price_min="59000",
+    ladder_price_max="61000",
+    ladder_levels=3,
+    ladder_distribution="exponential",
+    ladder_ratio_bps=20000,
+)
+await client.triggers.create(
+    symbol="BTC-USDT",
+    trigger_type="ladder",
+    side="buy",
+    qty="0.011",
+    ladder_prices=["59000", "59900", "62000"],
+    ladder_distribution="custom",
+    ladder_weights_bps=[5000, 3000, 2000],
+)
+```
 Without `order_type`, a stop-loss, take-profit, trailing stop or TWAP child is
 a market order.
 

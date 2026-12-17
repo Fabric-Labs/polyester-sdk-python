@@ -243,6 +243,9 @@ def _trigger_details(
                 rejected_levels=int(ladder.rejected_levels),
                 canceled_levels=int(ladder.canceled_levels),
                 outcome=_ladder_outcome(int(ladder.outcome)),
+                custom_prices=bool(ladder.custom_prices),
+                post_only=bool(ladder.post_only),
+                side=proto_enum_name(orders_pb2.Side, ladder.side),
                 executed_qty=(
                     Quantity.from_scaled(
                         qty_scaled_from_response(
@@ -406,8 +409,9 @@ def _trigger_config(msg: triggers_pb2.Trigger, *, symbol: str | None) -> _Trigge
             if twap.HasField("market_ioc"):
                 # Per-slice cap; unset means the pair's default market slippage.
                 _slippage_cap_projection(twap.market_ioc, cfg, symbol=symbol)
-    elif has_field(msg, "ladder"):
-        ladder = msg.ladder
+    elif has_field(msg, "ladder_state"):
+        # A ladder reports no configuration, only its summary in ladder_state.
+        ladder = msg.ladder_state
         cfg.trigger_type = "ladder"
         cfg.side = proto_enum_name(orders_pb2.Side, ladder.side)
         cfg.order_type = "limit"

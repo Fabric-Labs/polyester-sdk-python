@@ -18,6 +18,7 @@ from polyester.codecs.decode.triggers import (
     trigger_status_from_label,
     triggers_list_from_proto,
 )
+from polyester.codecs.ladders import check_ladder_lots
 from polyester.codecs.oco import create_oco_to_proto, validate_client_list_id
 from polyester.codecs.orders import (
     catalog_order_scales,
@@ -391,6 +392,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ladder_price_max: str | None = None,
         ladder_levels: int | None = None,
         ladder_distribution: str | None = None,
+        ladder_prices: Sequence[str | Decimal | Price] | None = None,
+        ladder_ratio_bps: int | None = None,
+        ladder_weights_bps: Sequence[int] | None = None,
         pov_participation_rate_bps: int | None = None,
         pov_duration_ms: int | None = None,
     ) -> TriggerMutationResult:
@@ -403,9 +407,33 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
 
         A TWAP requires ``twap_duration_ms`` (at least 1000) and
         ``twap_slice_interval_ms`` (at least 100, and no longer than the
-        duration); a ladder requires ``ladder_levels`` (2 to 100). Each is an
-        ``int``: a value outside the contract's range, a ``float`` or a
-        ``bool`` raises ``PolyesterValidationError`` before sending.
+        duration). Each is an ``int``: a value outside the contract's range, a
+        ``float`` or a ``bool`` raises ``PolyesterValidationError`` before
+        sending.
+
+        A ladder (``trigger_type="ladder"``) places 2 to 100 limit GTC orders
+        together, at either a range or prices of your own. A range is
+        ``ladder_price_min``, ``ladder_price_max`` and ``ladder_levels`` (2 to
+        100): it includes both ends, and each level between them is floored to
+        the tick. ``ladder_prices`` instead sets every level's price, 2 to 100
+        of them, strictly increasing. ``ladder_distribution`` is required and
+        splits ``qty`` over the levels in ascending price order: ``even``,
+        ``linear_increasing`` (weights 1 to N), ``linear_decreasing`` (N to 1),
+        ``exponential`` (each weight the previous one times
+        ``ladder_ratio_bps / 10000``, which it requires: 1000 to 100000, not
+        10000) or ``custom`` (``ladder_weights_bps``, one positive weight per
+        price, totaling 10000). Only ``exponential`` takes a ratio and only
+        ``custom`` takes weights. ``qty`` is split in whole ``step_size`` lots,
+        each share floored, and the lots left go one each to the largest
+        remainders, the higher price first on ties: 8 lots over 3 even levels
+        are 2, 3 and 3. With the market's spot config loaded, a total off the
+        step raises ``PolyesterValidationError`` with
+        ``ERROR_CODE_QTY_STEP_SIZE`` before sending, and a level under the
+        market's minimum size or notional raises
+        :class:`~polyester.errors.LadderLevelRefusal`
+        (``ERROR_CODE_LADDER_LEVEL_REJECTED`` with its ``cause_code`` and
+        zero-based ``level_index``), as the server would refuse the whole
+        create.
 
         A percent-of-volume order (``trigger_type="pov"``) buys or sells
         ``qty`` by trading ``pov_participation_rate_bps`` (100 to 5000, 1% to
@@ -510,6 +538,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                 ladder_price_max=ladder_price_max,
                 ladder_levels=ladder_levels,
                 ladder_distribution=ladder_distribution,
+                ladder_prices=ladder_prices,
+                ladder_ratio_bps=ladder_ratio_bps,
+                ladder_weights_bps=ladder_weights_bps,
                 pov_participation_rate_bps=pov_participation_rate_bps,
                 pov_duration_ms=pov_duration_ms,
                 quantity_scale=pair_scale,
@@ -536,6 +567,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                 )
         with validation_order(held_scope):
             request = build(symbol_id, scale)
+            # The account cell's whole-lot split, after the handler's checks.
+            if self._catalogs is not None and not self._catalogs.is_unusable:
+                check_ladder_lots(request, self._catalogs._pair_for_symbol(symbol))
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,

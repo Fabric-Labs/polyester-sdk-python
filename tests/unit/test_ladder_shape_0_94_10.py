@@ -325,6 +325,56 @@ def test_no_pair_is_left_to_the_server() -> None:
     check_ladder_lots(_request("0.0005"), None)
 
 
+# A pair whose step is 0.000001 USDC, tick 0.00001 USDT and minimum notional 5
+# USDT. A sell of 12.499825 over 2 levels weighted 6000 and 4000 puts 4.99993
+# USDC on the upper level, under the minimum at 1.00001 and over it at 1.00002.
+_STABLE_PAIR: dict[str, Any] = {
+    "symbol": "USDC-USDT",
+    "symbol_id": 2,
+    "base_quantity_scale": 6,
+    "step_size": "0.000001",
+    "tick_size": "0.00001",
+    "min_qty_base": "0.000001",
+    "min_notional_quote": "5",
+}
+
+
+def _stable_request(price_min: str, price_max: str) -> triggers_pb2.CreateTriggerRequest:
+    return create_trigger_to_proto(
+        symbol="USDC-USDT",
+        symbol_id=2,
+        trigger_type="ladder",
+        side="sell",
+        qty="12.499825",
+        quantity_scale=6,
+        ladder_price_min=price_min,
+        ladder_price_max=price_max,
+        ladder_levels=2,
+        ladder_distribution="custom",
+        ladder_weights_bps=(6000, 4000),
+    )
+
+
+def test_a_range_whose_upper_bound_is_off_tick_is_left_to_the_server() -> None:
+    # The server refuses 1.000015 with ERROR_CODE_PRICE_TICK_SIZE. Rounding it
+    # down to 1.00001 would refuse the upper level for a notional it never has.
+    check_ladder_lots(_stable_request("1.000000", "1.000015"), _STABLE_PAIR)
+
+
+def test_a_range_whose_lower_bound_is_off_tick_is_left_to_the_server() -> None:
+    check_ladder_lots(_stable_request("1.000005", "1.000020"), _STABLE_PAIR)
+
+
+def test_an_on_tick_range_whose_upper_level_misses_the_notional_is_refused() -> None:
+    with pytest.raises(LadderLevelRefusal) as refused:
+        check_ladder_lots(_stable_request("1.000000", "1.000010"), _STABLE_PAIR)
+    assert (refused.value.cause_code, refused.value.level_index) == ("ERROR_CODE_MIN_NOTIONAL", 1)
+
+
+def test_an_on_tick_range_whose_levels_meet_the_notional_is_left_alone() -> None:
+    check_ladder_lots(_stable_request("1.000000", "1.000020"), _STABLE_PAIR)
+
+
 # --- triggers.create ----------------------------------------------------------
 
 

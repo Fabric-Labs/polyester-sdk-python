@@ -86,6 +86,8 @@ def _level_prices(ladder: triggers_pb2.LadderTrigger, tick: int | None) -> list[
             ladder.range.price_max_ticks,
             ladder.range.levels,
         )
+        if low % tick or high % tick:
+            return None
         span = (high - low) // tick
         if span < levels - 1:
             return None

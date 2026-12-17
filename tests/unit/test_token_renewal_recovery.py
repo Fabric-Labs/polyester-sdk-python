@@ -120,7 +120,10 @@ async def test_renewal_continues_after_disconnect() -> None:
     # new connection; nothing from the old connection reaches it.
     unit = 0.1
     async with (
-        RenewalServer(unit=unit, conn_ttl=2, sub_ttl=1) as server,
+        # Wide: renewal starts as the token lapses, and a paused test process
+        # must not make the server expire it. An expiry ends the subscription,
+        # and the resubscribe that follows is a second resume.
+        RenewalServer(unit=unit, grace=6 * unit, conn_ttl=2, sub_ttl=1) as server,
         _transfers(server, unit) as (_rt, sub, _errors, resumes),
     ):
         await wait_until(lambda: server.sub_renewals >= 1)
@@ -130,8 +133,8 @@ async def test_renewal_continues_after_disconnect() -> None:
         await wait_until(
             lambda: server.sub_renewals >= renewed + 2 and server.refreshes >= refreshed + 1
         )
-        assert len(resumes) == 1
         assert server.sub_expiries + server.conn_expiries == 0
+        assert len(resumes) == 1
         assert server.reused + server.stale == 0
 
 

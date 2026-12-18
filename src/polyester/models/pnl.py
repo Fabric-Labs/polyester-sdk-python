@@ -186,9 +186,11 @@ class TradingStatistics(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     ``trade_count``, ``volume_usd``, ``fees_usd`` and ``realized_pnl_usd``
     cover the period, today included, filtered by product and market.
-    The return figures cover the whole account over closed UTC days only
-    (none for ``today``), and ``return_days`` counts the daily returns they
-    use. ``return_pct`` is the time-weighted return and ``max_drawdown_pct``
+    The return figures cover the whole account over closed UTC days only: for
+    ``"7d"`` and ``"30d"``, the 7 or 30 closed UTC days ending at the latest
+    00:00 UTC whose prices are final, every closed day for ``"lifetime"``, and
+    none for ``"today"``. ``return_days`` counts the daily returns they use.
+    ``return_pct`` is the time-weighted return and ``max_drawdown_pct``
     the largest fall from a previous peak, both in percent (``1.25`` is
     1.25%). ``sharpe`` is the annualized Sharpe ratio, a plain ratio, over
     the trailing 30 UTC days ending at the last final close (never before a

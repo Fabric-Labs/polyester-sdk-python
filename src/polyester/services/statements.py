@@ -104,8 +104,12 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
     the account's spot order history or trade history, of every market or of
     one.
 
-    Signed like the other ledger reads; an API key needs ``READ_STATEMENTS``
-    on its policy (``READ_BALANCES`` does not grant it). A statement covers
+    Signed like the other ledger reads. An API key's policy needs
+    ``READ_STATEMENTS`` for an account statement, ledger or balances export
+    (``READ_BALANCES`` does not grant it), and ``READ_SPOT`` with
+    ``EXPORT_ORDER_HISTORY`` for an order history export or with
+    ``EXPORT_TRADE_HISTORY`` for a trade history export, to create, read,
+    download or cancel it. A statement covers
     one account, the main account or one sub-account, resolved as
     ``transfers.list`` resolves it: with neither ``account`` nor
     ``sub_account_id``, the client's default sub-account, else the account the
@@ -169,8 +173,11 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         :class:`PolyesterValidationError` before sending). A period still open
         at create time ends then: the export's ``complete_through`` says where.
         ``asset_id`` keeps one asset; ``None`` or 0 covers every asset. The
-        account resolves as described on the class. Signed; an API key needs
-        ``READ_STATEMENTS``.
+        account resolves as described on the class. Signed. An API key needs
+        ``READ_STATEMENTS`` for ``"account_statement"``, ``"ledger"`` and
+        ``"balances"``, and ``READ_SPOT`` with ``EXPORT_ORDER_HISTORY`` for
+        ``"order_history"`` or with ``EXPORT_TRADE_HISTORY`` for
+        ``"trade_history"``.
 
         ``symbol`` or ``symbol_id`` keeps one market of an order or trade
         history export, sent as ``symbol_id``. Neither keeps every market, and
@@ -333,7 +340,8 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
 
     async def get_export(self, *, export_id: str) -> StatementExport:
         """One statement export by its public ``export_id``: its status,
-        progress and expiry. Signed; an API key needs ``READ_STATEMENTS``."""
+        progress and expiry. Signed. An API key needs the permissions of the
+        export's type, as for :meth:`create_export`."""
         request = export_pb2.GetStatementExportRequest(
             export_id=id_value(export_pb2.GetStatementExportRequest, "export_id", export_id)
         )
@@ -359,8 +367,9 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         It stops counting toward the root account's exports in progress at
         once, so the next export can start, and any partial file is deleted.
         Canceling a ``"ready"``, ``"failed"`` or ``"expired"`` export raises
-        ``ERROR_CODE_STATEMENT_EXPORT_NOT_CANCELABLE``. Signed; an API key
-        needs ``READ_STATEMENTS``."""
+        ``ERROR_CODE_STATEMENT_EXPORT_NOT_CANCELABLE``. Signed. An API key
+        needs the permissions of the export's type, as for
+        :meth:`create_export`."""
         request = export_pb2.CancelStatementExportRequest(
             export_id=id_value(export_pb2.CancelStatementExportRequest, "export_id", export_id)
         )
@@ -391,8 +400,9 @@ class AsyncStatementsService(ScopedSubAccountMixin, BaseService):
         ``ERROR_CODE_STATEMENT_EXPORT_FAILED`` or
         ``ERROR_CODE_STATEMENT_EXPORT_CANCELED``. Servers and scripts that hold
         credentials download with the authenticated
-        ``GET /v1/statements/exports/{export_id}/file`` instead. Signed; an API
-        key needs ``READ_STATEMENTS``."""
+        ``GET /v1/statements/exports/{export_id}/file`` instead. Signed. An
+        API key needs the permissions of the export's type, as for
+        :meth:`create_export`."""
         request = export_pb2.GetStatementExportDownloadUrlRequest(
             export_id=id_value(
                 export_pb2.GetStatementExportDownloadUrlRequest, "export_id", export_id

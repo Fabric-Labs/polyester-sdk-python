@@ -233,8 +233,14 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         order_list_id: str | int | None = None,
         client_list_id: str | None = None,
         client_trigger_id: str | None = None,
+        symbol_id: int | None = None,
     ) -> TriggersList:
         """List triggers.
+
+        ``symbol`` keeps one market by its name, resolved through the
+        catalogs, and ``symbol_id`` by its numeric ID, sent as given. Give one
+        or neither: both together, or a ``symbol_id`` of 0, raise
+        ``PolyesterValidationError`` before sending.
 
         ``status`` accepts one or more of: created, armed, running, completed,
         canceled, failed, paused. Unknown values, ``cancelled`` included, raise
@@ -282,7 +288,18 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
         # A blank symbol would list every market: refused, never dropped.
-        if check_optional_symbol(symbol, label="triggers.list symbol") is not None:
+        named = check_optional_symbol(symbol, label="triggers.list symbol")
+        if symbol_id is not None:
+            # As the Rust SDK: an ID of 0 is refused, then an ID with a name.
+            resolved_id = resolve_optional_symbol_id(
+                self._catalogs, symbol=None, symbol_id=symbol_id, label="triggers.list"
+            )
+            if named is not None:
+                raise PolyesterValidationError(
+                    "triggers.list accepts symbol or symbol_id, not both"
+                )
+            request.symbol_id = resolved_id or 0
+        elif named is not None:
             await self._ensure_catalogs()
             request.symbol_id = (
                 resolve_optional_symbol_id(

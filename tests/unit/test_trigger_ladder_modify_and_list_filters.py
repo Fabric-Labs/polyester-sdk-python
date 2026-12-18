@@ -241,3 +241,46 @@ async def test_list_refuses_invalid_filters_before_sending(
     ):
         await _service().list(**kwargs)  # type: ignore[arg-type]
     assert capture.calls == 0
+
+
+# --- List by market ID -----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_list_sends_a_symbol_id_as_given() -> None:
+    request = await _list(symbol_id=1)
+    assert request.symbol_id == 1
+    # One the catalog does not list is sent too, for the server to answer.
+    assert (await _list(symbol_id=99)).symbol_id == 99
+
+
+@pytest.mark.asyncio
+async def test_list_by_symbol_still_resolves_it() -> None:
+    assert (await _list(symbol="BTC-USDT")).symbol_id == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"symbol_id": 0}, "symbol_id must be non-zero when explicitly supplied"),
+        (
+            {"symbol": "BTC-USDT", "symbol_id": 0},
+            "symbol_id must be non-zero when explicitly supplied",
+        ),
+        ({"symbol": "BTC-USDT", "symbol_id": 1}, "symbol or symbol_id, not both"),
+        ({"symbol": "  ", "symbol_id": 1}, "symbol"),
+        ({"symbol_id": -1}, "symbol_id"),
+        ({"symbol_id": True}, "symbol_id"),
+    ],
+)
+async def test_list_refuses_a_bad_symbol_id_before_sending(
+    kwargs: dict[str, object], match: str
+) -> None:
+    capture = CaptureUnary(triggers_pb2.ListTriggersResponse())
+    with (
+        patch("polyester.services.triggers.unary_auth_decoded_retry_unavailable", capture),
+        pytest.raises(PolyesterValidationError, match=match),
+    ):
+        await _service().list(**kwargs)  # type: ignore[arg-type]
+    assert capture.calls == 0

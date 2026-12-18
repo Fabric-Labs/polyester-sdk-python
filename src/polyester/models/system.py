@@ -147,8 +147,10 @@ class StatusEvent(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``None`` when the event links no announcement. ``markets`` (pair symbols)
     and ``assets`` (asset codes) are empty when the event is not limited to
     particular ones. ``updated_at`` moves with every change, a new note
-    included, but not when the state moves only with the clock: compare it per
-    ``id`` to refresh a banner.
+    included, but not when ``state`` moves only with the clock, from
+    ``"scheduled"`` to ``"in_progress"`` at ``start_time`` and to
+    ``"completed"`` at ``end_time``. To refresh a banner, compare both
+    ``updated_at`` and ``state`` per ``id``.
     """
 
     id: str = ""

@@ -471,8 +471,10 @@ Deposit addresses, sub-accounts and Guard Signer status need one too:
 `READ_SUBACCOUNT_MEMBERS` (`sub_accounts.list_members`, and the members of
 `sub_accounts.get`), `READ_SUBACCOUNT_INVITES` (`sub_accounts.list_invites`, and
 the invites of `sub_accounts.get`) and `READ_GUARD_SIGNER_STATUS`
-(`guard_signer.get_status`). Account statements need `READ_STATEMENTS`
-(every `statements` call). `CONVERT_DUST` converts dust (`dust_conversions.quote`,
+(`guard_signer.get_status`). Account statement, ledger and balances exports
+need `READ_STATEMENTS`, and order and trade history exports need `READ_SPOT`
+with `EXPORT_ORDER_HISTORY` or `EXPORT_TRADE_HISTORY` (`statements`, to create,
+read, download or cancel each). `CONVERT_DUST` converts dust (`dust_conversions.quote`,
 `dust_conversions.convert`, the conversion reads) and `READ_FUNDING_FLOWS` reads the
 account's own flows (`lifecycle.list_account_flows`, `lifecycle.get_account_flow`);
 `READ_BALANCES` and `READ_INTERNAL_TRANSFERS` do not grant it. These two are product
@@ -1934,8 +1936,11 @@ particular ones), the incident `impact` (`"degraded"`, `"partial_outage"`,
 `"major_outage"`, `""` when not given), progress notes in `updates`,
 `cancelled_at`, `updated_at` and `details_url` (`None` when the event links no
 announcement). To keep a banner current, poll at most every 10 seconds and
-compare `updated_at` per `id`; a state that moves only with the clock does not
-change it.
+compare both `updated_at` and `state` per `id`. `updated_at` moves with every
+change to the event, a new note included, but not when its `state` moves only
+with the clock: from `"scheduled"` to `"in_progress"` at `start_time`, and to
+`"completed"` at `end_time`. A banner that compares `updated_at` alone misses
+those transitions.
 
 ## Account statements
 
@@ -1961,8 +1966,10 @@ history is available yet). The create still checks the period again.
 366 days apart. `asset_id` keeps one asset, and `account` / `sub_account_id`
 choose the account as for `transfers.list`, the client's default sub-account
 included. The `idempotency_key` is 1 to 64 letters, digits, `.`, `_`, `:` or
-`-`: repeating the create with it returns the same export. Every call is signed;
-an API key needs `READ_STATEMENTS`.
+`-`: repeating the create with it returns the same export. Every call is
+signed. An API key needs `READ_STATEMENTS` for an account statement, ledger or
+balances export, and `READ_SPOT` with `EXPORT_ORDER_HISTORY` for an order
+history export or with `EXPORT_TRADE_HISTORY` for a trade history export.
 
 `statements.wait_export(export_id=...)` reads the export until it is final:
 `"ready"`, `"failed"` (with `failure_reason` `"too_large"`, so split the
@@ -2199,6 +2206,9 @@ client trigger ID, running or ended, newest first, to find the trigger of a
 create whose outcome is unknown; it follows the create's rule (1 to 36 bytes of
 UTF-8) and raises `PolyesterValidationError` with
 `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID` before sending otherwise.
+`triggers.list(symbol=...)` keeps one market by its name, and
+`triggers.list(symbol_id=...)` by its numeric ID, sent as given. A `symbol_id`
+of 0, or both together, raises `PolyesterValidationError` before sending.
 
 <!-- readme-setup
 order_id = "ord_Bht3tfQZv8E"
@@ -3512,7 +3522,9 @@ the list; a root key cannot subscribe to a sub-account's channels.
   queue per consumer. When the subscription closes, fails or ends, every task
   iterating it stops, and so does one that starts later: with
   `StopAsyncIteration`, or with the terminal error of a realtime subscription
-  that failed. Updates queued before that are delivered first.
+  that failed. Updates queued before that are delivered first: `aclose()`
+  stops the subscription, updates already queued before it are still yielded,
+  then iteration ends. Stop iterating (`break`) if you do not want them.
 - Treat every event as read-only. One event object can reach more than one
   consumer: every live orders subscription of the same account receives the
   same objects as they are delivered. Events are frozen dataclasses, but

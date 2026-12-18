@@ -4168,8 +4168,9 @@ warnings.filterwarnings("ignore", category=PolyesterOutdatedSDKWarning)
 
 An environment can also stop accepting versions older than a minimum. A call
 from such a version raises `PolyesterApiError` with `code`
-`SDK_VERSION_UNSUPPORTED` (HTTP 400, or ConnectRPC `failed_precondition`), and
-its message, the server's, says which version to install.
+`SDK_VERSION_UNSUPPORTED` (HTTP 400, or ConnectRPC `failed_precondition` with
+its request error detail), and its message, the server's, says which version
+to install.
 
 ## Environments
 

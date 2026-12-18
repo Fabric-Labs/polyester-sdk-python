@@ -24,6 +24,7 @@ from polyester._contract_codes import is_contract_rest_code, is_recognised_rest_
 from polyester._version import __version__
 from polyester._wire import map_connect_error
 from polyester.chain.rpc import JsonRpcClient
+from polyester.errors import is_retryable_error, mutation_outcome_unknown
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.realtime.auth import fetch_connection_token
 from polyester.realtime.client import AsyncRealtimeClient
@@ -377,6 +378,42 @@ async def test_an_unsupported_version_problem_keeps_its_code_and_message(
     assert raised.value.code == "SDK_VERSION_UNSUPPORTED"
     assert raised.value.status_code == 400
     assert str(raised.value) == UPGRADE
+
+
+# The refusal as devnet answers it over ConnectRPC: failed_precondition with a
+# RequestErrorDetail whose code is SDK_VERSION_UNSUPPORTED.
+DEVNET_UNSUPPORTED = (
+    "this SDK version is no longer supported in this environment, "
+    "upgrade to 0.34.0-devnet.20261216071307 or later"
+)
+
+
+async def test_an_unsupported_version_over_connect_reads_as_its_code(
+    httpserver: HTTPServer,
+) -> None:
+    body = {
+        "code": "failed_precondition",
+        "message": DEVNET_UNSUPPORTED,
+        "details": [
+            {
+                "type": "polyester.api.v1.RequestErrorDetail",
+                "value": "CAI",
+                "debug": {"code": "SDK_VERSION_UNSUPPORTED"},
+            }
+        ],
+    }
+    httpserver.expect_request(SPOT_CONFIG_PATH, method="POST").respond_with_data(
+        json.dumps(body), status=400, content_type="application/json"
+    )
+    async with _market_data(httpserver) as market_data:
+        with pytest.raises(PolyesterApiError) as raised:
+            await market_data.get_spot_config()
+    assert type(raised.value) is PolyesterApiError
+    assert raised.value.code == "SDK_VERSION_UNSUPPORTED"
+    assert str(raised.value) == DEVNET_UNSUPPORTED
+    # A refusal that did nothing, and the same SDK is refused again.
+    assert not is_retryable_error(raised.value)
+    assert not mutation_outcome_unknown(raised.value)
 
 
 def test_an_unsupported_version_over_connect_keeps_its_message() -> None:

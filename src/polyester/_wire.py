@@ -717,6 +717,10 @@ def _with_request_violations(
     return mapped
 
 
+# The request error codes this SDK names, by number.
+_REQUEST_ERROR_CODES = request_error_pb2.RequestErrorCode.DESCRIPTOR.values_by_number
+
+
 def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
     """The error one decoded detail maps ``exc`` to, or ``None`` when the
     detail decides nothing."""
@@ -725,9 +729,10 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
         # Each branch casts the detail to the type its full name names.
         request_error = cast(request_error_pb2.RequestErrorDetail, unpacked)
         # The typed answer to a request over the size limit: never a
-        # rate limit, and the same request is refused again. A code
-        # this SDK does not know leaves the error as it reads without
-        # the detail.
+        # rate limit, and the same request is refused again. Any other
+        # code this SDK names, such as SDK_VERSION_UNSUPPORTED, is the
+        # refusal's code, as REST's problem code is. A code this SDK does
+        # not know leaves the error as it reads without the detail.
         if request_error.code == request_error_pb2.REQUEST_TOO_LARGE:
             if not request_error.limit_bytes:
                 # The contract sets the limit for this code.
@@ -737,6 +742,10 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             too_large = PolyesterApiError(error_message, code=REQUEST_TOO_LARGE)
             too_large.limit_bytes = int(request_error.limit_bytes)
             return too_large
+        if request_error.code and request_error.code in _REQUEST_ERROR_CODES:
+            return PolyesterApiError(
+                error_message, code=request_error_pb2.RequestErrorCode.Name(request_error.code)
+            )
         return None
     if full_name == "alerts.v1.ErrorDetail":
         alert_detail = cast(alerts_pb2.ErrorDetail, unpacked)

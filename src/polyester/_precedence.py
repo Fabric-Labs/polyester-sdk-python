@@ -149,6 +149,14 @@ def connect_verdict(status: str, message: str, details: list[Message | None]) ->
             request_error = cast(request_error_pb2.RequestErrorDetail, detail)
             if request_error.code == 1:  # REQUEST_TOO_LARGE
                 return DEFINITE if request_error.limit_bytes else UNKNOWN
+            # Any other code this SDK names, such as SDK_VERSION_UNSUPPORTED:
+            # a refusal, nothing done.
+            if (
+                request_error.code
+                and request_error.code
+                in request_error_pb2.RequestErrorCode.DESCRIPTOR.values_by_number
+            ):
+                return DEFINITE
             continue
         if name == "auth.v1.AuthErrorDetail":
             auth_code = cast(auth_pb2.AuthErrorDetail, detail).code

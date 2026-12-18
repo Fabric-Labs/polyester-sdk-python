@@ -76,6 +76,7 @@ class PoolRefusal(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     POSITION_OUTDATED: _ClassVar[PoolRefusal]
     NOT_PROCESSED: _ClassVar[PoolRefusal]
     POOL_QUEUE_FULL: _ClassVar[PoolRefusal]
+    WITHDRAWAL_RESUPPLIED: _ClassVar[PoolRefusal]
 POOL_STATUS_UNSPECIFIED: PoolStatus
 ENABLED: PoolStatus
 DISABLED: PoolStatus
@@ -117,6 +118,7 @@ POOL_CHANGED: PoolRefusal
 POSITION_OUTDATED: PoolRefusal
 NOT_PROCESSED: PoolRefusal
 POOL_QUEUE_FULL: PoolRefusal
+WITHDRAWAL_RESUPPLIED: PoolRefusal
 
 class PoolCurve(_message.Message):
     __slots__ = ("base_borrow_apr_percent", "kink_utilization_percent", "kink_borrow_apr_percent", "full_borrow_apr_percent", "utilization_cap_percent", "borrow_apr_ceiling_percent")

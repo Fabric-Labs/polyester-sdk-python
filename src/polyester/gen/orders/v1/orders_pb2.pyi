@@ -1267,21 +1267,35 @@ class OrderListLimit(_message.Message):
     fee_asset: FeeAsset
     def __init__(self, side: _Optional[_Union[Side, str]] = ..., base_qty_scaled: _Optional[int] = ..., price_ticks: _Optional[int] = ..., post_only: _Optional[bool] = ..., fee_asset: _Optional[_Union[FeeAsset, str]] = ...) -> None: ...
 
+class OrderListOco(_message.Message):
+    __slots__ = ("side", "base_qty_scaled", "take_profit", "stop_loss")
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    BASE_QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
+    TAKE_PROFIT_FIELD_NUMBER: _ClassVar[int]
+    STOP_LOSS_FIELD_NUMBER: _ClassVar[int]
+    side: Side
+    base_qty_scaled: int
+    take_profit: TakeProfitPolicy
+    stop_loss: StopLossPolicy
+    def __init__(self, side: _Optional[_Union[Side, str]] = ..., base_qty_scaled: _Optional[int] = ..., take_profit: _Optional[_Union[TakeProfitPolicy, _Mapping]] = ..., stop_loss: _Optional[_Union[StopLossPolicy, _Mapping]] = ...) -> None: ...
+
 class CreateOrderListRequest(_message.Message):
-    __slots__ = ("subaccount_id", "symbol_id", "client_list_id", "working", "pending_order", "stp_mode")
+    __slots__ = ("subaccount_id", "symbol_id", "client_list_id", "working", "pending_order", "pending_oco", "stp_mode")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
     WORKING_FIELD_NUMBER: _ClassVar[int]
     PENDING_ORDER_FIELD_NUMBER: _ClassVar[int]
+    PENDING_OCO_FIELD_NUMBER: _ClassVar[int]
     STP_MODE_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     symbol_id: int
     client_list_id: str
     working: OrderListLimit
     pending_order: OrderListLimit
+    pending_oco: OrderListOco
     stp_mode: SelfTradePreventionMode
-    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., working: _Optional[_Union[OrderListLimit, _Mapping]] = ..., pending_order: _Optional[_Union[OrderListLimit, _Mapping]] = ..., stp_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ...) -> None: ...
+    def __init__(self, subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., working: _Optional[_Union[OrderListLimit, _Mapping]] = ..., pending_order: _Optional[_Union[OrderListLimit, _Mapping]] = ..., pending_oco: _Optional[_Union[OrderListOco, _Mapping]] = ..., stp_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ...) -> None: ...
 
 class CreateOrderListResponse(_message.Message):
     __slots__ = ("order_list_id", "client_list_id", "symbol_id", "working_order_id", "accepted_at_ts_ns")

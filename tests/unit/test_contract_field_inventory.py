@@ -170,6 +170,7 @@ MESSAGES = [
     "orders.v1.OrderList",
     "orders.v1.OrderListLimit",
     "orders.v1.OrderListMembership",
+    "orders.v1.OrderListOco",
 ]
 
 # Fields a contract added to a message whose other fields are not listed.

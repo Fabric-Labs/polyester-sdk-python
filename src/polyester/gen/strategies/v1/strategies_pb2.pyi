@@ -156,6 +156,14 @@ class BotFundsReturnStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     RETURN_COMPLETED: _ClassVar[BotFundsReturnStatus]
     RETURN_NOTHING_MOVED: _ClassVar[BotFundsReturnStatus]
 
+class BotOrderDecisionState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    DECISION_STATE_UNSPECIFIED: _ClassVar[BotOrderDecisionState]
+    DECISION_FOUND: _ClassVar[BotOrderDecisionState]
+    DECISION_PENDING: _ClassVar[BotOrderDecisionState]
+    DECISION_UNAVAILABLE: _ClassVar[BotOrderDecisionState]
+    DECISION_ARCHIVED: _ClassVar[BotOrderDecisionState]
+
 class StrategyTag(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     TAG_UNSPECIFIED: _ClassVar[StrategyTag]
@@ -303,6 +311,11 @@ BOT_FUNDS_RETURN_STATUS_UNSPECIFIED: BotFundsReturnStatus
 RETURN_PROCESSING: BotFundsReturnStatus
 RETURN_COMPLETED: BotFundsReturnStatus
 RETURN_NOTHING_MOVED: BotFundsReturnStatus
+DECISION_STATE_UNSPECIFIED: BotOrderDecisionState
+DECISION_FOUND: BotOrderDecisionState
+DECISION_PENDING: BotOrderDecisionState
+DECISION_UNAVAILABLE: BotOrderDecisionState
+DECISION_ARCHIVED: BotOrderDecisionState
 TAG_UNSPECIFIED: StrategyTag
 TREND: StrategyTag
 MEAN_REVERSION: StrategyTag
@@ -602,7 +615,7 @@ class MoneyCard(_message.Message):
     def __init__(self, budget: _Optional[_Union[Money, _Mapping]] = ..., max_order: _Optional[_Union[Money, _Mapping]] = ..., max_open_gtc_orders: _Optional[int] = ..., daily_loss_threshold: _Optional[_Union[Money, _Mapping]] = ..., markets: _Optional[_Iterable[str]] = ..., events: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SettingField(_message.Message):
-    __slots__ = ("name", "description", "kind", "asset", "default_value", "minimum", "maximum", "spend")
+    __slots__ = ("name", "description", "kind", "asset", "default_value", "minimum", "maximum", "spend", "options")
     class Spend(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         SPEND_UNSPECIFIED: _ClassVar[SettingField.Spend]
@@ -619,6 +632,7 @@ class SettingField(_message.Message):
     MINIMUM_FIELD_NUMBER: _ClassVar[int]
     MAXIMUM_FIELD_NUMBER: _ClassVar[int]
     SPEND_FIELD_NUMBER: _ClassVar[int]
+    OPTIONS_FIELD_NUMBER: _ClassVar[int]
     name: str
     description: str
     kind: str
@@ -627,7 +641,8 @@ class SettingField(_message.Message):
     minimum: str
     maximum: str
     spend: SettingField.Spend
-    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., kind: _Optional[str] = ..., asset: _Optional[str] = ..., default_value: _Optional[str] = ..., minimum: _Optional[str] = ..., maximum: _Optional[str] = ..., spend: _Optional[_Union[SettingField.Spend, str]] = ...) -> None: ...
+    options: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., kind: _Optional[str] = ..., asset: _Optional[str] = ..., default_value: _Optional[str] = ..., minimum: _Optional[str] = ..., maximum: _Optional[str] = ..., spend: _Optional[_Union[SettingField.Spend, str]] = ..., options: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class VersionValidation(_message.Message):
     __slots__ = ("version_id", "runtime_version", "valid", "errors", "warnings", "money_card", "settings_form", "flow")
@@ -966,7 +981,7 @@ class ExplainStrategyRequest(_message.Message):
     def __init__(self, version_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingInput, _Mapping]]] = ...) -> None: ...
 
 class ExplainStrategyResponse(_message.Message):
-    __slots__ = ("version_id", "money_card", "settings", "scenarios", "backtest", "backtest_absent_reason", "warnings", "limitations", "effective_settings", "required_funding")
+    __slots__ = ("version_id", "money_card", "settings", "scenarios", "backtest", "backtest_absent_reason", "warnings", "limitations", "effective_settings", "required_funding", "price_history")
     VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     MONEY_CARD_FIELD_NUMBER: _ClassVar[int]
     SETTINGS_FIELD_NUMBER: _ClassVar[int]
@@ -977,6 +992,7 @@ class ExplainStrategyResponse(_message.Message):
     LIMITATIONS_FIELD_NUMBER: _ClassVar[int]
     EFFECTIVE_SETTINGS_FIELD_NUMBER: _ClassVar[int]
     REQUIRED_FUNDING_FIELD_NUMBER: _ClassVar[int]
+    PRICE_HISTORY_FIELD_NUMBER: _ClassVar[int]
     version_id: str
     money_card: MoneyCard
     settings: _containers.RepeatedCompositeFieldContainer[SettingField]
@@ -987,7 +1003,8 @@ class ExplainStrategyResponse(_message.Message):
     limitations: _containers.RepeatedScalarFieldContainer[str]
     effective_settings: _containers.RepeatedCompositeFieldContainer[SettingValue]
     required_funding: Money
-    def __init__(self, version_id: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingField, _Mapping]]] = ..., scenarios: _Optional[_Iterable[_Union[ScenarioSummary, _Mapping]]] = ..., backtest: _Optional[_Union[BacktestSummary, _Mapping]] = ..., backtest_absent_reason: _Optional[str] = ..., warnings: _Optional[_Iterable[str]] = ..., limitations: _Optional[_Iterable[str]] = ..., effective_settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., required_funding: _Optional[_Union[Money, _Mapping]] = ...) -> None: ...
+    price_history: PriceHistory
+    def __init__(self, version_id: _Optional[str] = ..., money_card: _Optional[_Union[MoneyCard, _Mapping]] = ..., settings: _Optional[_Iterable[_Union[SettingField, _Mapping]]] = ..., scenarios: _Optional[_Iterable[_Union[ScenarioSummary, _Mapping]]] = ..., backtest: _Optional[_Union[BacktestSummary, _Mapping]] = ..., backtest_absent_reason: _Optional[str] = ..., warnings: _Optional[_Iterable[str]] = ..., limitations: _Optional[_Iterable[str]] = ..., effective_settings: _Optional[_Iterable[_Union[SettingValue, _Mapping]]] = ..., required_funding: _Optional[_Union[Money, _Mapping]] = ..., price_history: _Optional[_Union[PriceHistory, _Mapping]] = ...) -> None: ...
 
 class SettingValue(_message.Message):
     __slots__ = ("name", "value", "description", "kind", "asset")
@@ -1306,16 +1323,22 @@ class BotRefusal(_message.Message):
     def __init__(self, code: _Optional[_Union[BotRefusalCode, str]] = ..., exchange_code: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., message: _Optional[str] = ..., market: _Optional[str] = ..., client_order_id: _Optional[str] = ..., at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class BotActivityHour(_message.Message):
-    __slots__ = ("start", "decisions", "fills", "expired")
+    __slots__ = ("start", "decisions", "fills", "expired", "acted", "failed", "idle")
     START_FIELD_NUMBER: _ClassVar[int]
     DECISIONS_FIELD_NUMBER: _ClassVar[int]
     FILLS_FIELD_NUMBER: _ClassVar[int]
     EXPIRED_FIELD_NUMBER: _ClassVar[int]
+    ACTED_FIELD_NUMBER: _ClassVar[int]
+    FAILED_FIELD_NUMBER: _ClassVar[int]
+    IDLE_FIELD_NUMBER: _ClassVar[int]
     start: _timestamp_pb2.Timestamp
     decisions: int
     fills: int
     expired: int
-    def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., decisions: _Optional[int] = ..., fills: _Optional[int] = ..., expired: _Optional[int] = ...) -> None: ...
+    acted: int
+    failed: int
+    idle: int
+    def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., decisions: _Optional[int] = ..., fills: _Optional[int] = ..., expired: _Optional[int] = ..., acted: _Optional[int] = ..., failed: _Optional[int] = ..., idle: _Optional[int] = ...) -> None: ...
 
 class BotFunding(_message.Message):
     __slots__ = ("subaccount_id", "subaccount_label", "initial_funding", "added")
@@ -1356,18 +1379,22 @@ class ListBotsResponse(_message.Message):
     def __init__(self, bots: _Optional[_Iterable[_Union[Bot, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., status_counts: _Optional[_Iterable[_Union[BotStatusCount, _Mapping]]] = ...) -> None: ...
 
 class BotDecision(_message.Message):
-    __slots__ = ("decided_at", "event", "orders", "logs", "call_seq")
+    __slots__ = ("decided_at", "event", "orders", "logs", "call_seq", "error", "pause_message")
     DECIDED_AT_FIELD_NUMBER: _ClassVar[int]
     EVENT_FIELD_NUMBER: _ClassVar[int]
     ORDERS_FIELD_NUMBER: _ClassVar[int]
     LOGS_FIELD_NUMBER: _ClassVar[int]
     CALL_SEQ_FIELD_NUMBER: _ClassVar[int]
+    ERROR_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     decided_at: _timestamp_pb2.Timestamp
     event: str
     orders: _containers.RepeatedCompositeFieldContainer[_struct_pb2.Struct]
     logs: _containers.RepeatedScalarFieldContainer[str]
     call_seq: int
-    def __init__(self, decided_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., event: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ..., logs: _Optional[_Iterable[str]] = ..., call_seq: _Optional[int] = ...) -> None: ...
+    error: str
+    pause_message: str
+    def __init__(self, decided_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., event: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ..., logs: _Optional[_Iterable[str]] = ..., call_seq: _Optional[int] = ..., error: _Optional[str] = ..., pause_message: _Optional[str] = ...) -> None: ...
 
 class BotError(_message.Message):
     __slots__ = ("time", "event", "message", "call_seq")
@@ -2149,6 +2176,80 @@ class ListBotLogsResponse(_message.Message):
     follow_token: str
     def __init__(self, entries: _Optional[_Iterable[_Union[BotLogEntry, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., follow_token: _Optional[str] = ...) -> None: ...
 
+class ListBotDecisionsRequest(_message.Message):
+    __slots__ = ("bot_id", "start_time", "end_time", "errors_only", "limit", "page_token")
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    START_TIME_FIELD_NUMBER: _ClassVar[int]
+    END_TIME_FIELD_NUMBER: _ClassVar[int]
+    ERRORS_ONLY_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    bot_id: int
+    start_time: _timestamp_pb2.Timestamp
+    end_time: _timestamp_pb2.Timestamp
+    errors_only: bool
+    limit: int
+    page_token: str
+    def __init__(self, bot_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., errors_only: _Optional[bool] = ..., limit: _Optional[int] = ..., page_token: _Optional[str] = ...) -> None: ...
+
+class ListBotDecisionsResponse(_message.Message):
+    __slots__ = ("decisions", "next_page_token", "archived")
+    DECISIONS_FIELD_NUMBER: _ClassVar[int]
+    NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    ARCHIVED_FIELD_NUMBER: _ClassVar[int]
+    decisions: _containers.RepeatedCompositeFieldContainer[BotDecision]
+    next_page_token: str
+    archived: BotHistoryArchive
+    def __init__(self, decisions: _Optional[_Iterable[_Union[BotDecision, _Mapping]]] = ..., next_page_token: _Optional[str] = ..., archived: _Optional[_Union[BotHistoryArchive, _Mapping]] = ...) -> None: ...
+
+class BotHistoryArchive(_message.Message):
+    __slots__ = ("through_call_seq", "newest_time", "archived_at")
+    THROUGH_CALL_SEQ_FIELD_NUMBER: _ClassVar[int]
+    NEWEST_TIME_FIELD_NUMBER: _ClassVar[int]
+    ARCHIVED_AT_FIELD_NUMBER: _ClassVar[int]
+    through_call_seq: int
+    newest_time: _timestamp_pb2.Timestamp
+    archived_at: _timestamp_pb2.Timestamp
+    def __init__(self, through_call_seq: _Optional[int] = ..., newest_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., archived_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class GetBotOrderDecisionRequest(_message.Message):
+    __slots__ = ("bot_id", "client_order_id")
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    bot_id: int
+    client_order_id: str
+    def __init__(self, bot_id: _Optional[int] = ..., client_order_id: _Optional[str] = ...) -> None: ...
+
+class GetBotOrderDecisionResponse(_message.Message):
+    __slots__ = ("state", "created_by", "cancelled_by", "archive")
+    STATE_FIELD_NUMBER: _ClassVar[int]
+    CREATED_BY_FIELD_NUMBER: _ClassVar[int]
+    CANCELLED_BY_FIELD_NUMBER: _ClassVar[int]
+    ARCHIVE_FIELD_NUMBER: _ClassVar[int]
+    state: BotOrderDecisionState
+    created_by: BotDecision
+    cancelled_by: _containers.RepeatedCompositeFieldContainer[BotDecision]
+    archive: BotHistoryArchive
+    def __init__(self, state: _Optional[_Union[BotOrderDecisionState, str]] = ..., created_by: _Optional[_Union[BotDecision, _Mapping]] = ..., cancelled_by: _Optional[_Iterable[_Union[BotDecision, _Mapping]]] = ..., archive: _Optional[_Union[BotHistoryArchive, _Mapping]] = ...) -> None: ...
+
+class ListBotActivityHoursRequest(_message.Message):
+    __slots__ = ("bot_id", "start_time", "end_time")
+    BOT_ID_FIELD_NUMBER: _ClassVar[int]
+    START_TIME_FIELD_NUMBER: _ClassVar[int]
+    END_TIME_FIELD_NUMBER: _ClassVar[int]
+    bot_id: int
+    start_time: _timestamp_pb2.Timestamp
+    end_time: _timestamp_pb2.Timestamp
+    def __init__(self, bot_id: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class ListBotActivityHoursResponse(_message.Message):
+    __slots__ = ("hours", "kept_since")
+    HOURS_FIELD_NUMBER: _ClassVar[int]
+    KEPT_SINCE_FIELD_NUMBER: _ClassVar[int]
+    hours: _containers.RepeatedCompositeFieldContainer[BotActivityHour]
+    kept_since: _timestamp_pb2.Timestamp
+    def __init__(self, hours: _Optional[_Iterable[_Union[BotActivityHour, _Mapping]]] = ..., kept_since: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
 class CommunityBacktest(_message.Message):
     __slots__ = ("status", "not_backtestable_reason", "window", "metrics", "report", "failure", "sparkline")
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -2352,10 +2453,12 @@ class GetStrategyFilmResponse(_message.Message):
     def __init__(self, film: _Optional[_Union[StrategyFilm, _Mapping]] = ...) -> None: ...
 
 class GetStrategyTemplateFilmRequest(_message.Message):
-    __slots__ = ("template_id",)
+    __slots__ = ("template_id", "settings")
     TEMPLATE_ID_FIELD_NUMBER: _ClassVar[int]
+    SETTINGS_FIELD_NUMBER: _ClassVar[int]
     template_id: str
-    def __init__(self, template_id: _Optional[str] = ...) -> None: ...
+    settings: _containers.RepeatedCompositeFieldContainer[SettingInput]
+    def __init__(self, template_id: _Optional[str] = ..., settings: _Optional[_Iterable[_Union[SettingInput, _Mapping]]] = ...) -> None: ...
 
 class GetStrategyTemplateFilmResponse(_message.Message):
     __slots__ = ("film",)

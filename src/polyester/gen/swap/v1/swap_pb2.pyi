@@ -47,6 +47,7 @@ class SwapReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     INTERMEDIATE_BELOW_MINIMUM: _ClassVar[SwapReason]
     USER_CANCELED: _ClassVar[SwapReason]
     SPOT_TRADING_NOT_PERMITTED: _ClassVar[SwapReason]
+    PRICE_BAND_VIOLATION: _ClassVar[SwapReason]
 
 class SwapOrderStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -106,6 +107,7 @@ MAX_ORDER_QUANTITY: SwapReason
 INTERMEDIATE_BELOW_MINIMUM: SwapReason
 USER_CANCELED: SwapReason
 SPOT_TRADING_NOT_PERMITTED: SwapReason
+PRICE_BAND_VIOLATION: SwapReason
 ORDER_STATUS_UNSPECIFIED: SwapOrderStatus
 PLACING: SwapOrderStatus
 PLACED: SwapOrderStatus

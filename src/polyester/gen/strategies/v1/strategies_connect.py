@@ -99,6 +99,15 @@ class StrategiesService(Protocol):
     async def list_bot_logs(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotLogsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotLogsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def list_bot_decisions(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_bot_order_decision(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def list_bot_activity_hours(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def return_bot_funds(self, request: strategies_dot_v1_dot_strategies__pb2.ReturnBotFundsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ReturnBotFundsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -422,6 +431,36 @@ class StrategiesServiceASGIApplication(ConnectASGIApplication[StrategiesService]
                         idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=svc.list_bot_logs,
+                ),
+                "/strategies.v1.StrategiesService/ListBotDecisions": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListBotDecisions",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.list_bot_decisions,
+                ),
+                "/strategies.v1.StrategiesService/GetBotOrderDecision": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetBotOrderDecision",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.get_bot_order_decision,
+                ),
+                "/strategies.v1.StrategiesService/ListBotActivityHours": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListBotActivityHours",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=svc.list_bot_activity_hours,
                 ),
                 "/strategies.v1.StrategiesService/ReturnBotFunds": Endpoint.unary(
                     method=MethodInfo(
@@ -1173,6 +1212,72 @@ class StrategiesServiceClient(ConnectClient):
             use_get=use_get,
         )
 
+    async def list_bot_decisions(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBotDecisions",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    async def get_bot_order_decision(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetBotOrderDecision",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    async def list_bot_activity_hours(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBotActivityHours",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
     async def return_bot_funds(
         self,
         request: strategies_dot_v1_dot_strategies__pb2.ReturnBotFundsRequest,
@@ -1568,6 +1673,12 @@ class StrategiesServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_bot_logs(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotLogsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotLogsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_bot_decisions(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_bot_order_decision(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_bot_activity_hours(self, request: strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def return_bot_funds(self, request: strategies_dot_v1_dot_strategies__pb2.ReturnBotFundsRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.ReturnBotFundsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_bot_funds_return(self, request: strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnRequest, ctx: RequestContext) -> strategies_dot_v1_dot_strategies__pb2.GetBotFundsReturnResponse:
@@ -1875,6 +1986,36 @@ class StrategiesServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=service.list_bot_logs,
+                ),
+                "/strategies.v1.StrategiesService/ListBotDecisions": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListBotDecisions",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.list_bot_decisions,
+                ),
+                "/strategies.v1.StrategiesService/GetBotOrderDecision": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetBotOrderDecision",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.get_bot_order_decision,
+                ),
+                "/strategies.v1.StrategiesService/ListBotActivityHours": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListBotActivityHours",
+                        service_name="strategies.v1.StrategiesService",
+                        input=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest,
+                        output=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+                    ),
+                    function=service.list_bot_activity_hours,
                 ),
                 "/strategies.v1.StrategiesService/ReturnBotFunds": EndpointSync.unary(
                     method=MethodInfo(
@@ -2619,6 +2760,72 @@ class StrategiesServiceClientSync(ConnectClientSync):
                 service_name="strategies.v1.StrategiesService",
                 input=strategies_dot_v1_dot_strategies__pb2.ListBotLogsRequest,
                 output=strategies_dot_v1_dot_strategies__pb2.ListBotLogsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def list_bot_decisions(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBotDecisions",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ListBotDecisionsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def get_bot_order_decision(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetBotOrderDecision",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.GetBotOrderDecisionResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+            use_get=use_get,
+        )
+
+    def list_bot_activity_hours(
+        self,
+        request: strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+        use_get: bool = False,
+    ) -> strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListBotActivityHours",
+                service_name="strategies.v1.StrategiesService",
+                input=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursRequest,
+                output=strategies_dot_v1_dot_strategies__pb2.ListBotActivityHoursResponse,
                 idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
             ),
             headers=headers,

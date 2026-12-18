@@ -618,7 +618,7 @@ class GetBatchReplaceStatusResponse(_message.Message):
     def __init__(self, batch_request_id: _Optional[int] = ..., admission_status: _Optional[_Union[_orders_pb2.BatchReplaceAdmissionStatus, str]] = ..., items: _Optional[_Iterable[_Union[BatchReplaceStatusItem, _Mapping]]] = ..., accepted_count: _Optional[int] = ..., rejected_count: _Optional[int] = ..., accepted_ts_ns: _Optional[int] = ..., updated_ts_ns: _Optional[int] = ...) -> None: ...
 
 class OrderList(_message.Message):
-    __slots__ = ("order_list_id", "client_list_id", "symbol_id", "created_at_ts_ns", "updated_at_ts_ns", "revision", "phase", "drained", "working", "pending_order", "working_order_id", "pending_order_id", "stp_mode", "failure", "canceled_by_cancel_all", "funding_policy", "failure_stage")
+    __slots__ = ("order_list_id", "client_list_id", "symbol_id", "created_at_ts_ns", "updated_at_ts_ns", "revision", "phase", "drained", "working", "pending_order", "pending_oco", "working_order_id", "pending_order_id", "take_profit_trigger_id", "stop_loss_trigger_id", "stp_mode", "failure", "canceled_by_cancel_all", "funding_policy", "failure_stage")
     ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
@@ -629,8 +629,11 @@ class OrderList(_message.Message):
     DRAINED_FIELD_NUMBER: _ClassVar[int]
     WORKING_FIELD_NUMBER: _ClassVar[int]
     PENDING_ORDER_FIELD_NUMBER: _ClassVar[int]
+    PENDING_OCO_FIELD_NUMBER: _ClassVar[int]
     WORKING_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     PENDING_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    TAKE_PROFIT_TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
+    STOP_LOSS_TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     STP_MODE_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
     CANCELED_BY_CANCEL_ALL_FIELD_NUMBER: _ClassVar[int]
@@ -646,14 +649,17 @@ class OrderList(_message.Message):
     drained: bool
     working: _orders_pb2.OrderListLimit
     pending_order: _orders_pb2.OrderListLimit
+    pending_oco: _orders_pb2.OrderListOco
     working_order_id: int
     pending_order_id: int
+    take_profit_trigger_id: int
+    stop_loss_trigger_id: int
     stp_mode: _orders_pb2.SelfTradePreventionMode
     failure: _orders_pb2.ErrorCode
     canceled_by_cancel_all: bool
     funding_policy: OrderListFundingPolicy
     failure_stage: OrderListFailureStage
-    def __init__(self, order_list_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., created_at_ts_ns: _Optional[int] = ..., updated_at_ts_ns: _Optional[int] = ..., revision: _Optional[int] = ..., phase: _Optional[_Union[_orders_pb2.OrderListPhase, str]] = ..., drained: _Optional[bool] = ..., working: _Optional[_Union[_orders_pb2.OrderListLimit, _Mapping]] = ..., pending_order: _Optional[_Union[_orders_pb2.OrderListLimit, _Mapping]] = ..., working_order_id: _Optional[int] = ..., pending_order_id: _Optional[int] = ..., stp_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., failure: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., canceled_by_cancel_all: _Optional[bool] = ..., funding_policy: _Optional[_Union[OrderListFundingPolicy, str]] = ..., failure_stage: _Optional[_Union[OrderListFailureStage, str]] = ...) -> None: ...
+    def __init__(self, order_list_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., created_at_ts_ns: _Optional[int] = ..., updated_at_ts_ns: _Optional[int] = ..., revision: _Optional[int] = ..., phase: _Optional[_Union[_orders_pb2.OrderListPhase, str]] = ..., drained: _Optional[bool] = ..., working: _Optional[_Union[_orders_pb2.OrderListLimit, _Mapping]] = ..., pending_order: _Optional[_Union[_orders_pb2.OrderListLimit, _Mapping]] = ..., pending_oco: _Optional[_Union[_orders_pb2.OrderListOco, _Mapping]] = ..., working_order_id: _Optional[int] = ..., pending_order_id: _Optional[int] = ..., take_profit_trigger_id: _Optional[int] = ..., stop_loss_trigger_id: _Optional[int] = ..., stp_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., failure: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., canceled_by_cancel_all: _Optional[bool] = ..., funding_policy: _Optional[_Union[OrderListFundingPolicy, str]] = ..., failure_stage: _Optional[_Union[OrderListFailureStage, str]] = ...) -> None: ...
 
 class GetOrderListRequest(_message.Message):
     __slots__ = ("subaccount_id", "order_list_id", "client_list_id")

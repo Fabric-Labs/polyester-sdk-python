@@ -627,10 +627,8 @@ class ExecutionSlice(_message.Message):
     def __init__(self, index: _Optional[int] = ..., planned_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., executed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., state: _Optional[_Union[ExecutionSlice.State, str]] = ..., reason: _Optional[_Union[ExecutionSlice.Reason, str]] = ..., completed: _Optional[bool] = ..., input_traded: _Optional[_Union[TokenAmount, _Mapping]] = ..., output_received: _Optional[_Union[TokenAmount, _Mapping]] = ..., average_price: _Optional[str] = ..., second_leg: _Optional[_Union[ExecutionSlice.SecondLeg, _Mapping]] = ..., intermediate_carried: _Optional[_Union[TokenAmount, _Mapping]] = ..., carry_reason: _Optional[_Union[ExecutionSlice.Reason, str]] = ...) -> None: ...
 
 class Withdrawal(_message.Message):
-    __slots__ = ("index", "role", "deposit_index", "zipped_asset_id", "address", "memo", "amount", "network_fee", "state", "tx_hash", "submitted_at", "finalized_at", "flow_id", "unsent_amount")
-    INDEX_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("role", "zipped_asset_id", "address", "memo", "amount", "network_fee", "state", "tx_hash", "submitted_at", "finalized_at", "flow_id", "unsent_amount", "deposit_tx_hash", "deposit_tx_occurrence_index")
     ROLE_FIELD_NUMBER: _ClassVar[int]
-    DEPOSIT_INDEX_FIELD_NUMBER: _ClassVar[int]
     ZIPPED_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     ADDRESS_FIELD_NUMBER: _ClassVar[int]
     MEMO_FIELD_NUMBER: _ClassVar[int]
@@ -642,9 +640,9 @@ class Withdrawal(_message.Message):
     FINALIZED_AT_FIELD_NUMBER: _ClassVar[int]
     FLOW_ID_FIELD_NUMBER: _ClassVar[int]
     UNSENT_AMOUNT_FIELD_NUMBER: _ClassVar[int]
-    index: int
+    DEPOSIT_TX_HASH_FIELD_NUMBER: _ClassVar[int]
+    DEPOSIT_TX_OCCURRENCE_INDEX_FIELD_NUMBER: _ClassVar[int]
     role: WithdrawalRole
-    deposit_index: int
     zipped_asset_id: int
     address: str
     memo: str
@@ -656,7 +654,9 @@ class Withdrawal(_message.Message):
     finalized_at: _timestamp_pb2.Timestamp
     flow_id: str
     unsent_amount: TokenAmount
-    def __init__(self, index: _Optional[int] = ..., role: _Optional[_Union[WithdrawalRole, str]] = ..., deposit_index: _Optional[int] = ..., zipped_asset_id: _Optional[int] = ..., address: _Optional[str] = ..., memo: _Optional[str] = ..., amount: _Optional[_Union[TokenAmount, _Mapping]] = ..., network_fee: _Optional[_Union[TokenAmount, _Mapping]] = ..., state: _Optional[_Union[WithdrawalState, str]] = ..., tx_hash: _Optional[str] = ..., submitted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finalized_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., flow_id: _Optional[str] = ..., unsent_amount: _Optional[_Union[TokenAmount, _Mapping]] = ...) -> None: ...
+    deposit_tx_hash: str
+    deposit_tx_occurrence_index: int
+    def __init__(self, role: _Optional[_Union[WithdrawalRole, str]] = ..., zipped_asset_id: _Optional[int] = ..., address: _Optional[str] = ..., memo: _Optional[str] = ..., amount: _Optional[_Union[TokenAmount, _Mapping]] = ..., network_fee: _Optional[_Union[TokenAmount, _Mapping]] = ..., state: _Optional[_Union[WithdrawalState, str]] = ..., tx_hash: _Optional[str] = ..., submitted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finalized_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., flow_id: _Optional[str] = ..., unsent_amount: _Optional[_Union[TokenAmount, _Mapping]] = ..., deposit_tx_hash: _Optional[str] = ..., deposit_tx_occurrence_index: _Optional[int] = ...) -> None: ...
 
 class QuickSwap(_message.Message):
     __slots__ = ("swap_id", "idempotency_key", "status", "reason", "is_terminal", "terms", "destination_address", "destination_memo", "return_address", "return_memo", "refund_zipped_asset_id", "refund_address", "refund_memo", "quote", "deposit_instructions", "screening", "deposits", "deposits_truncated", "execution", "withdrawals", "withdrawals_truncated", "created_at", "updated_at", "terminal_at", "version", "fee_schedule_version", "fees", "charged_fees", "deposited_value_usd", "delivered_value_usd")

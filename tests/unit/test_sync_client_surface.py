@@ -223,7 +223,7 @@ def test_sync_return_annotations_unwrap_the_coroutine_and_the_async_iterator(
         else:
             # A coroutine method returning T returns T.
             assert returns == inspect.signature(member.member).return_annotation, label
-    assert iterators == 10
+    assert iterators == 11
     assert inspect.signature(client.pnl.get).return_annotation == "ProfitAndLoss"
     assert (
         inspect.signature(client.pnl.iter_daily).return_annotation

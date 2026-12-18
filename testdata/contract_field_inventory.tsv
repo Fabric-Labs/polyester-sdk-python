@@ -530,78 +530,78 @@ lending.v1.LendingPosition.supply_shares	omitted	lending reads are not wrapped i
 lending.v1.Pool.version	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
 notifications.v1.BotNotice.held_back_messages	omitted	the notification center is not wrapped in this SDK yet (sdk-coverage.toml)
 notifications.v1.BotNotice.message	omitted	the notification center is not wrapped in this SDK yet (sdk-coverage.toml)
-orders.v1.CancelOrderListRequest.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.drained	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.phase	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.revision	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.updated_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CancelOrderListResponse.working_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListRequest.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListRequest.pending_oco	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListRequest.pending_order	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListRequest.stp_mode	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListRequest.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListRequest.working	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListResponse.accepted_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListResponse.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListResponse.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListResponse.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.CreateOrderListResponse.working_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.GetOrderListRequest.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.GetOrderListRequest.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.GetOrderListRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.GetOrderListResponse.order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.end_time	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.limit	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.open_only	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.page_token	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.phase	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.start_time	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.subaccount_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsRequest.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsResponse.next_page_token	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.ListOrderListsResponse.order_lists	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.Order.order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.canceled_by_cancel_all	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.client_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.created_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.drained	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.failure	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.failure_stage	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.funding_policy	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.pending_oco	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.pending_order	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.pending_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.phase	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.revision	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.stop_loss_trigger_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.stp_mode	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.symbol_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.take_profit_trigger_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.updated_at_ts_ns	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.working	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderList.working_order_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListLimit.base_qty_scaled	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListLimit.fee_asset	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListLimit.post_only	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListLimit.price_ticks	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListLimit.side	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListMembership.order_list_id	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListMembership.role	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListOco.base_qty_scaled	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListOco.side	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListOco.stop_loss	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-orders.v1.OrderListOco.take_profit	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-tradews.v1.AckResponse.cancel_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-tradews.v1.AckResponse.create_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-tradews.v1.ClientFrame.cancel_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
-tradews.v1.ClientFrame.create_order_list	omitted	order lists are not wrapped in this SDK yet: a follow-up release adds them
+orders.v1.CancelOrderListRequest.order_list_id	covered	orders.cancel_order_list order_list_id
+orders.v1.CancelOrderListRequest.subaccount_id	covered	orders.cancel_order_list account, sub_account_id
+orders.v1.CancelOrderListResponse.client_list_id	covered	CancelOrderListResult.client_list_id
+orders.v1.CancelOrderListResponse.drained	covered	CancelOrderListResult.drained
+orders.v1.CancelOrderListResponse.order_list_id	covered	CancelOrderListResult.order_list_id
+orders.v1.CancelOrderListResponse.phase	covered	CancelOrderListResult.phase
+orders.v1.CancelOrderListResponse.revision	covered	CancelOrderListResult.revision
+orders.v1.CancelOrderListResponse.symbol_id	covered	CancelOrderListResult.symbol_id, symbol
+orders.v1.CancelOrderListResponse.updated_at_ts_ns	covered	CancelOrderListResult.updated_ts_ns
+orders.v1.CancelOrderListResponse.working_order_id	covered	CancelOrderListResult.working_order_id
+orders.v1.CreateOrderListRequest.client_list_id	covered	orders.create_order_list client_list_id
+orders.v1.CreateOrderListRequest.pending_oco	covered	orders.create_order_list pending_oco
+orders.v1.CreateOrderListRequest.pending_order	covered	orders.create_order_list pending_order
+orders.v1.CreateOrderListRequest.stp_mode	covered	orders.create_order_list self_trade_prevention_mode
+orders.v1.CreateOrderListRequest.subaccount_id	covered	orders.create_order_list account, sub_account_id
+orders.v1.CreateOrderListRequest.symbol_id	covered	orders.create_order_list symbol_id, symbol
+orders.v1.CreateOrderListRequest.working	covered	orders.create_order_list working
+orders.v1.CreateOrderListResponse.accepted_at_ts_ns	covered	CreateOrderListResult.accepted_ts_ns
+orders.v1.CreateOrderListResponse.client_list_id	covered	CreateOrderListResult.client_list_id
+orders.v1.CreateOrderListResponse.order_list_id	covered	CreateOrderListResult.order_list_id
+orders.v1.CreateOrderListResponse.symbol_id	covered	CreateOrderListResult.symbol_id, symbol
+orders.v1.CreateOrderListResponse.working_order_id	covered	CreateOrderListResult.working_order_id
+orders.v1.GetOrderListRequest.client_list_id	covered	orders.get_order_list client_list_id
+orders.v1.GetOrderListRequest.order_list_id	covered	orders.get_order_list order_list_id
+orders.v1.GetOrderListRequest.subaccount_id	covered	orders.get_order_list account, sub_account_id
+orders.v1.GetOrderListResponse.order_list	covered	OrderList
+orders.v1.ListOrderListsRequest.end_time	covered	orders.list_order_lists end_time
+orders.v1.ListOrderListsRequest.limit	covered	orders.list_order_lists limit
+orders.v1.ListOrderListsRequest.open_only	covered	orders.list_order_lists open_only
+orders.v1.ListOrderListsRequest.page_token	covered	orders.list_order_lists page_token
+orders.v1.ListOrderListsRequest.phase	covered	orders.list_order_lists phase
+orders.v1.ListOrderListsRequest.start_time	covered	orders.list_order_lists start_time
+orders.v1.ListOrderListsRequest.subaccount_id	covered	orders.list_order_lists account, sub_account_id
+orders.v1.ListOrderListsRequest.symbol_id	covered	orders.list_order_lists symbol_id, symbol
+orders.v1.ListOrderListsResponse.next_page_token	covered	OrderListsPage.next_page_token
+orders.v1.ListOrderListsResponse.order_lists	covered	OrderListsPage.order_lists
+orders.v1.Order.order_list	omitted	an order's list membership is not decoded on Order yet: orders.get_order_list names a list's members (working_order_id, pending_order_id)
+orders.v1.OrderList.canceled_by_cancel_all	covered	OrderList.canceled_by_cancel_all
+orders.v1.OrderList.client_list_id	covered	OrderList.client_list_id
+orders.v1.OrderList.created_at_ts_ns	covered	OrderList.created_ts_ns
+orders.v1.OrderList.drained	covered	OrderList.drained
+orders.v1.OrderList.failure	covered	OrderList.failure
+orders.v1.OrderList.failure_stage	covered	OrderList.failure_stage
+orders.v1.OrderList.funding_policy	covered	OrderList.funding_policy
+orders.v1.OrderList.order_list_id	covered	OrderList.order_list_id
+orders.v1.OrderList.pending_oco	covered	OrderList.pending_oco
+orders.v1.OrderList.pending_order	covered	OrderList.pending_order
+orders.v1.OrderList.pending_order_id	covered	OrderList.pending_order_id
+orders.v1.OrderList.phase	covered	OrderList.phase
+orders.v1.OrderList.revision	covered	OrderList.revision
+orders.v1.OrderList.stop_loss_trigger_id	covered	OrderList.stop_loss_trigger_id
+orders.v1.OrderList.stp_mode	covered	OrderList.self_trade_prevention_mode
+orders.v1.OrderList.symbol_id	covered	OrderList.symbol_id, symbol
+orders.v1.OrderList.take_profit_trigger_id	covered	OrderList.take_profit_trigger_id
+orders.v1.OrderList.updated_at_ts_ns	covered	OrderList.updated_ts_ns
+orders.v1.OrderList.working	covered	OrderList.working
+orders.v1.OrderList.working_order_id	covered	OrderList.working_order_id
+orders.v1.OrderListLimit.base_qty_scaled	covered	OrderListLimit.qty
+orders.v1.OrderListLimit.fee_asset	covered	OrderListLimit.fee_asset
+orders.v1.OrderListLimit.post_only	covered	OrderListLimit.post_only
+orders.v1.OrderListLimit.price_ticks	covered	OrderListLimit.price
+orders.v1.OrderListLimit.side	covered	OrderListLimit.side
+orders.v1.OrderListMembership.order_list_id	omitted	an order's list membership is not decoded on Order yet: orders.get_order_list names a list's members (working_order_id, pending_order_id)
+orders.v1.OrderListMembership.role	omitted	an order's list membership is not decoded on Order yet: orders.get_order_list names a list's members (working_order_id, pending_order_id)
+orders.v1.OrderListOco.base_qty_scaled	covered	OrderListOco.qty
+orders.v1.OrderListOco.side	covered	OrderListOco.side
+orders.v1.OrderListOco.stop_loss	covered	OrderListOco.stop_loss
+orders.v1.OrderListOco.take_profit	covered	OrderListOco.take_profit
+tradews.v1.AckResponse.cancel_order_list	omitted	order lists over the trading WebSocket are not wrapped in this SDK: orders.create_order_list and orders.cancel_order_list send them over ConnectRPC
+tradews.v1.AckResponse.create_order_list	omitted	order lists over the trading WebSocket are not wrapped in this SDK: orders.create_order_list and orders.cancel_order_list send them over ConnectRPC
+tradews.v1.ClientFrame.cancel_order_list	omitted	order lists over the trading WebSocket are not wrapped in this SDK: orders.create_order_list and orders.cancel_order_list send them over ConnectRPC
+tradews.v1.ClientFrame.create_order_list	omitted	order lists over the trading WebSocket are not wrapped in this SDK: orders.create_order_list and orders.cancel_order_list send them over ConnectRPC
 triggers.v1.LadderDetails.custom_prices	covered	TriggerLadderDetails.custom_prices
 triggers.v1.LadderDetails.post_only	covered	TriggerLadderDetails.post_only
 triggers.v1.LadderDetails.side	covered	TriggerLadderDetails.side

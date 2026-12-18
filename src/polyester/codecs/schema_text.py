@@ -145,6 +145,8 @@ def _field_message(field: FieldDescriptor, item: bool, rule: str) -> str | None:
         rules = rules.repeated.items
     if kind == "enum" and name == "defined_only" and rules.enum.defined_only:
         return "value must be one of the defined enum values"
+    if kind == "enum" and name == "not_in" and rules.enum.not_in:
+        return f"must not be in list [{', '.join(str(value) for value in rules.enum.not_in)}]"
     if kind in ("string", "bytes") and rules.HasField(kind):
         return _length_message(getattr(rules, kind), kind, name)
     if kind in _NUMERIC and rules.HasField(kind):

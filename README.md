@@ -1440,6 +1440,89 @@ if preview.matched_triggers:
     )
 ```
 
+### Order lists (OTO and OTOCO)
+
+`orders.create_order_list` places a working good-till-canceled limit order and
+links a pending member to it on the same pair: a second GTC limit order
+(`pending_order`, an OTO) or a take-profit and stop-loss OCO (`pending_oco`,
+an OTOCO). Give exactly one of the two. The working order is placed and funded
+now. The pending member is submitted, and funded, only after the working order
+fully executes and settles, and a partial fill alone never submits it. Members
+cannot be modified: cancel the list and create a new one. Until order lists
+open, the API answers `create_order_list` and `cancel_order_list` with
+`ERROR_CODE_ORDER_LIST_NOT_SUPPORTED`, raised as `PolyesterApiError` with that
+code.
+
+`working` and `pending_order` take an `OrderListLimit` or a dict of its keys:
+`side`, `qty`, `price`, `post_only` (default `False`) and `fee_asset`
+(`"quote"` by default, `"base"` for eligible buys). `pending_oco` takes an
+`OrderListOco` or a dict: `side`, `qty` (at most the working order's) and
+`take_profit` and `stop_loss` legs, given as an order's attached legs and
+`triggers.create_oco`'s are (`trigger_price`, `order_type` `"market"` or
+`"limit"` with `limit_price`, `trigger_price_source`). With an OCO the working
+order pays its fee in the quote asset. `client_list_id` is the idempotency
+key, 1 to 36 of `A-Z a-z 0-9 . _ : / -`, sent exactly as given and generated
+when left out: identical terms under the same key return the original receipt
+until 90 seconds after the list's obligations close. `self_trade_prevention_mode`
+is shared by both members and refuses `decrement`. Neither or both pending
+members and `decrement` raise `PolyesterValidationError` with
+`ERROR_CODE_VALIDATION_ERROR` before sending.
+
+```python
+# OTO: buy at 60000, then sell at 70000 once the buy has fully executed and settled.
+oto = await client.orders.create_order_list(
+    symbol="BTC-USDT",
+    client_list_id="oto-2026-12-18-1",
+    working={"side": "buy", "qty": "0.01", "price": "60000"},
+    pending_order={"side": "sell", "qty": "0.01", "price": "70000"},
+)
+
+# OTOCO: buy at 60000, then protect the position with a take-profit and a stop-loss.
+otoco = await client.orders.create_order_list(
+    symbol="BTC-USDT",
+    working={"side": "buy", "qty": "0.01", "price": "60000"},
+    pending_oco={
+        "side": "sell",
+        "qty": "0.01",
+        "take_profit": {"trigger_price": "70000", "order_type": "limit", "limit_price": "69900"},
+        "stop_loss": {"trigger_price": "55000"},
+    },
+)
+print(otoco.order_list_id, otoco.client_list_id, otoco.working_order_id)
+
+# Cancel stops a pending activation and the live member. A repeat returns the current state.
+canceled = await client.orders.cancel_order_list(order_list_id=oto.order_list_id)
+print(canceled.phase, canceled.drained)
+```
+
+`orders.get_order_list` reads one list by `order_list_id`, readable after the
+list ends, or the latest list created under a `client_list_id` (exactly one of
+them). A list that does not exist raises `PolyesterApiError` with a not-found
+code, as `orders.get` does. While history catches up the read answers
+`unavailable`, which the SDK resends for about 2 seconds, as trigger reads do.
+`OrderList.phase` is `waiting_working`, `waiting_settlement`,
+`pending_submitted`, `failed`, `canceled` or `ended`, and `failure` and
+`failure_stage` (`working_refused`, `activation_refused` or `pending_refused`)
+say what was refused. Read member fills with `orders.get` by
+`working_order_id` and `pending_order_id`, and an OCO's legs with
+`triggers.get` by `take_profit_trigger_id` and `stop_loss_trigger_id`
+(`trg_` IDs, empty until the OCO is submitted).
+
+`orders.list_order_lists` lists the account's lists, newest creation first,
+filtered by `symbol` or `symbol_id`, `phase`, `open_only` and a creation range
+(`start_time` inclusive, `end_time` exclusive, at most 31 days when a start is
+given). `limit` is 0 to 500 (0 or `None` is the server's 100). Pass
+`next_page_token` back with the same filters, or let `orders.iter_order_lists`
+follow it.
+
+```python
+listed = await client.orders.get_order_list(client_list_id="oto-2026-12-18-1")
+print(listed.phase, listed.working_order_id, listed.pending_order_id)
+
+async for order_list in client.orders.iter_order_lists(symbol="BTC-USDT", open_only=True):
+    print(order_list.order_list_id, order_list.phase)
+```
+
 
 Your API key needs a policy that allows trading. Spot orders spend **trading**
 balance (see below).

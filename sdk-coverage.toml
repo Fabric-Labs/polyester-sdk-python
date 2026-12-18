@@ -333,19 +333,3 @@ reason = "Session controls are new in this contract release and take an interact
 [[allowlist]]
 procedure = "/auth.v1.AuthService/SignOut"
 reason = "Session controls are new in this contract release and take an interactive session. A wrapper follows."
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersService/CreateOrderList"
-reason = "Order lists are new in this contract release. A wrapper follows."
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersService/CancelOrderList"
-reason = "Order lists are new in this contract release. A wrapper follows."
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersReadService/GetOrderList"
-reason = "Order lists are new in this contract release. A wrapper follows."
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersReadService/ListOrderLists"
-reason = "Order lists are new in this contract release. A wrapper follows."

@@ -328,6 +328,9 @@ class AsyncSubscription(Generic[T]):
             await asyncio.wait({task})
 
     async def aclose(self) -> None:
+        """Stop the subscription. Updates already queued before it are still
+        yielded, then iteration ends. Stop iterating (``break``) if you do
+        not want them."""
         self._close.set()
         if self._task is not None and not self._task.done():
             self._task.cancel()

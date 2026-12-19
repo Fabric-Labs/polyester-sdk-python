@@ -26,8 +26,9 @@ from polyester import pure
 SOURCE = Path(pure.__file__).read_text(encoding="utf-8")
 # The size budget bounds what importing pure.py costs the restricted runtime.
 # It grew from 104 KiB for the 0.94.10 ladder shape: a range or custom prices,
-# five size distributions, a ratio and weights, with their contract checks.
-MAX_BYTES = 108 * 1024
+# five size distributions, a ratio and weights, with their contract checks,
+# and to 109 KiB for a TWAP's jitter_enabled and slice_size_variance_bps.
+MAX_BYTES = 109 * 1024
 
 ALLOWED_MODULES = {
     "bisect",
@@ -487,6 +488,10 @@ def test_contract_limits_are_the_contracts() -> None:
     assert impl._TWAP_SLICE_INTERVAL_MS == (
         triggers.TWAP_SLICE_INTERVAL_MS_MIN,
         triggers.TWAP_SLICE_INTERVAL_MS_MAX,
+    )
+    assert impl._TWAP_VARIANCE_BPS == (
+        triggers.TWAP_SLICE_SIZE_VARIANCE_BPS_MIN,
+        triggers.TWAP_SLICE_SIZE_VARIANCE_BPS_MAX,
     )
     assert impl._LADDER_LEVELS == (triggers.LADDER_LEVELS_MIN, triggers.LADDER_LEVELS_MAX)
     assert impl._POV_RATE_BPS == (

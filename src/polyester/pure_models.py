@@ -160,6 +160,8 @@ def polyester_models(
     slice_idx: int = 0
     slice_count: int = 0
     executed_qty: _Quantity | None = None
+    jitter_enabled: bool = False
+    slice_size_variance_bps: int = 0
 
   @_dataclass
   class TriggerLadderDetails:
@@ -492,6 +494,8 @@ def polyester_models(
           _num(twap, "sliceIdx"),
           _num(twap, "sliceCount"),
           _executed(twap, scale, symbol, symbol_id, "Trigger.twap_state.executed_qty_scaled"),
+          bool(data.get("twap", {}).get("jitterEnabled")),
+          _num(data.get("twap", {}), "sliceSizeVarianceBps"),
         ),
       )
     if "ladderState" in data:

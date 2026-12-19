@@ -22,7 +22,8 @@ from tests.unit.test_pure_constraints import problems
 SOURCE = support.SOURCE
 NAME = "polyester_models"
 # 24 KiB: each source KB costs about 2.3 KB in every warm bot session.
-MAX_BYTES = 24 * 1024
+# 25 KiB since a TWAP's jitter_enabled and slice_size_variance_bps.
+MAX_BYTES = 25 * 1024
 
 
 def _factory() -> ast.FunctionDef:

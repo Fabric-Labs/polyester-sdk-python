@@ -1051,11 +1051,20 @@ class TriggerTrailingDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
 
 
 class TriggerTwapDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """A TWAP's window and progress.
+
+    ``jitter_enabled`` and ``slice_size_variance_bps`` read the TWAP's
+    configuration (``Trigger.twap``): whether each slice starts at a random
+    time within its interval, and how far, in basis points of the even slice,
+    each slice's size may vary (0 for even slices)."""
+
     twap_duration_ms: int = 0
     twap_slice_interval_ms: int = 0
     slice_idx: int = 0
     slice_count: int = 0
     executed_qty: Quantity | None = None
+    jitter_enabled: bool = False
+    slice_size_variance_bps: int = 0
 
 
 class TriggerLadderDetails(msgspec.Struct, kw_only=True, omit_defaults=True):

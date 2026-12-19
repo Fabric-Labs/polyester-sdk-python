@@ -405,6 +405,8 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         max_slippage_bps: int | None = None,
         twap_duration_ms: int | None = None,
         twap_slice_interval_ms: int | None = None,
+        jitter_enabled: bool | None = None,
+        slice_size_variance_bps: int | None = None,
         ladder_price_min: str | None = None,
         ladder_price_max: str | None = None,
         ladder_levels: int | None = None,
@@ -426,7 +428,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``twap_slice_interval_ms`` (at least 100, and no longer than the
         duration). Each is an ``int``: a value outside the contract's range, a
         ``float`` or a ``bool`` raises ``PolyesterValidationError`` before
-        sending.
+        sending. ``jitter_enabled=True`` starts each slice at a random time
+        within its own interval; slices still run in order, one per interval.
+        ``slice_size_variance_bps`` (0 to 2000, 20% of the even slice) varies
+        each slice's size around the even slice, in whole lots of the step
+        size, with the total unchanged; 0 places even slices. Both default to
+        off, and a variance outside 0 to 2000 raises
+        ``PolyesterValidationError`` with
+        ``ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`` before sending, after the
+        duration and interval checks.
 
         A ladder (``trigger_type="ladder"``) places 2 to 100 limit GTC orders
         together, at either a range or prices of your own. A range is
@@ -552,6 +562,8 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                 max_slippage_bps=max_slippage_bps,
                 twap_duration_ms=twap_duration_ms,
                 twap_slice_interval_ms=twap_slice_interval_ms,
+                jitter_enabled=jitter_enabled,
+                slice_size_variance_bps=slice_size_variance_bps,
                 ladder_price_min=ladder_price_min,
                 ladder_price_max=ladder_price_max,
                 ladder_levels=ladder_levels,

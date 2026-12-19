@@ -153,18 +153,20 @@ def test_subscription_publications_keep_the_stats() -> None:
 
 # --- the managed subscription's merge ------------------------------------------
 
-SNAPSHOT_TRADE = "1795721087978971514"
-OLDER_TRADE = "1795721087185742363"
-NEWER_TRADE = "1795721088000000000"
+# Row versions: a buffered or drained row replaces the held one only with a
+# greater version.
+SNAPSHOT_VERSION = 1_800_000_000_123_456_789
+OLDER_VERSION = SNAPSHOT_VERSION - 1_000
+NEWER_VERSION = SNAPSHOT_VERSION + 1_000
 
 
-def _merged_row(symbol_id: int, trade_ts: str, open_: int | None) -> MarketOverviewEntry:
+def _merged_row(symbol_id: int, version: int, open_: int | None) -> MarketOverviewEntry:
     if open_ is None:
-        return MarketOverviewEntry(symbol_id=symbol_id, last_trade_ts_ns=trade_ts)
+        return MarketOverviewEntry(symbol_id=symbol_id, version=version)
     price = Price.from_ticks(open_)
     return MarketOverviewEntry(
         symbol_id=symbol_id,
-        last_trade_ts_ns=trade_ts,
+        version=version,
         open_24h=price,
         trade_count_24h=open_,
         vwap_24h=price,
@@ -207,15 +209,15 @@ async def test_the_merge_keeps_each_rows_stats(monkeypatch: pytest.MonkeyPatch) 
         return {row.symbol_id: row for row in views[-1]}
 
     captured["apply_snapshot"](
-        MarketOverviewList(markets=[_merged_row(1, SNAPSHOT_TRADE, 100)]),
-        [_merged_row(2, OLDER_TRADE, 200), _merged_row(1, OLDER_TRADE, 101)],
+        MarketOverviewList(markets=[_merged_row(1, SNAPSHOT_VERSION, 100)]),
+        [_merged_row(2, OLDER_VERSION, 200), _merged_row(1, OLDER_VERSION, 101)],
     )
-    assert view()[1] == _merged_row(1, SNAPSHOT_TRADE, 100)
-    assert view()[2] == _merged_row(2, OLDER_TRADE, 200)
-    captured["apply_drained_publications"]([_merged_row(1, NEWER_TRADE, 300)])
-    assert view()[1] == _merged_row(1, NEWER_TRADE, 300)
-    captured["apply_live_publications"]([_merged_row(2, NEWER_TRADE, 400)])
-    assert view()[2] == _merged_row(2, NEWER_TRADE, 400)
-    captured["apply_live_publications"]([_merged_row(1, NEWER_TRADE, None)])
-    assert view()[1] == _merged_row(1, NEWER_TRADE, None)
+    assert view()[1] == _merged_row(1, SNAPSHOT_VERSION, 100)
+    assert view()[2] == _merged_row(2, OLDER_VERSION, 200)
+    captured["apply_drained_publications"]([_merged_row(1, NEWER_VERSION, 300)])
+    assert view()[1] == _merged_row(1, NEWER_VERSION, 300)
+    captured["apply_live_publications"]([_merged_row(2, NEWER_VERSION, 400)])
+    assert view()[2] == _merged_row(2, NEWER_VERSION, 400)
+    captured["apply_live_publications"]([_merged_row(1, NEWER_VERSION, None)])
+    assert view()[1] == _merged_row(1, NEWER_VERSION, None)
     await sub.aclose()

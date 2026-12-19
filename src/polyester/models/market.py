@@ -236,6 +236,12 @@ class MarketOverviewEntry(msgspec.Struct, kw_only=True, omit_defaults=True):
     pair has no band. The overview stream sends a row again when its band
     changes, appears or lapses, not on each confirmation. To check an order
     price, read the price band itself."""
+    version: int = 0
+    """The row's version. Every change to the row's values, sparklines aside,
+    gives it a strictly greater version, and a row sent again unchanged keeps
+    its version. The list and the stream carry the same version for the same
+    row. ``0`` means the server did not set it. A server that sets it never
+    sends ``0``."""
 
 
 class MarketOverviewList(msgspec.Struct, kw_only=True, omit_defaults=True):

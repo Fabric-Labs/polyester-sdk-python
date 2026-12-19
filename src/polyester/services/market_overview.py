@@ -79,9 +79,14 @@ def _label(value: object, labels: dict[str, Any], field: str) -> Any:
     return labels[value]
 
 
-def _trade_ts_ns(row: MarketOverviewEntry) -> int:
-    """A row's last-trade time in nanoseconds; 0 when the market has no trade."""
-    return int(row.last_trade_ts_ns or 0)
+def _buffered_row_is_stale(row: MarketOverviewEntry, held: MarketOverviewEntry) -> bool:
+    """Whether a row buffered while the snapshot loaded predates the row it would replace.
+
+    Every change to a row gives it a strictly greater version, so a buffered row
+    replaces the held one only with a greater version: an equal one is the same
+    row sent again. A held row without a version (0) takes the buffered row.
+    """
+    return held.version != 0 and row.version <= held.version
 
 
 class AsyncMarketOverviewService(BaseService):
@@ -335,16 +340,8 @@ class AsyncMarketOverviewService(BaseService):
             for row in rows:
                 if matches_symbol(row):
                     previous = by_symbol_id.get(row.symbol_id)
-                    # A row buffered while the snapshot loaded may predate it: one
-                    # whose last trade is older than the row it would replace was
-                    # published before that row and does not replace it. An equal
-                    # last-trade time still does, with the index, volume and book
-                    # changes made since.
-                    if (
-                        buffered
-                        and previous is not None
-                        and _trade_ts_ns(row) < _trade_ts_ns(previous)
-                    ):
+                    # A row buffered while the snapshot loaded may predate it.
+                    if buffered and previous is not None and _buffered_row_is_stale(row, previous):
                         continue
                     # Live publications carry no sparklines: keep the snapshot's.
                     if not row.sparklines and previous is not None and previous.sparklines:

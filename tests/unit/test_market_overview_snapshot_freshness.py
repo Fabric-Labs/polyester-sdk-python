@@ -1,12 +1,12 @@
 """A Market Overview subscription merges buffered updates into its snapshot by
-freshness.
+row version.
 
 Publications that arrive while the snapshot loads are buffered and merged into
-it once it is read. A buffered row whose ``last_trade_ts_ns`` is older than the
-snapshot's row for that market was published before the snapshot was taken and
-does not replace it. A row with the same last-trade time does replace it: it
-carries index, volume and book changes made since. A newer row replaces it,
-and a market missing from the snapshot is added.
+it once it is read, and so are those drained while it is being applied. Every
+change to a row gives it a strictly greater ``version``. A buffered or drained
+row replaces the held row for its market only when the held row has no version
+(0) or the buffered row's version is greater, whatever the last-trade times. A
+market missing from the snapshot is added. Live updates apply as they come.
 """
 
 from __future__ import annotations
@@ -15,22 +15,34 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from google.protobuf import json_format
 
 from polyester.catalogs import CatalogManager
-from polyester.models.market import MarketOverviewEntry, MarketOverviewList
+from polyester.codecs.decode.market_overview import market_overview_entry_from_proto
+from polyester.gen.marketoverview.v1 import marketoverview_pb2
+from polyester.models.market import LivePriceBand, MarketOverviewEntry, MarketOverviewList
 from polyester.services.market_overview import AsyncMarketOverviewService
 from polyester.types.money import Price
 
-SNAPSHOT_TRADE = "1795721087978971514"
-OLDER_TRADE = "1795721087185742363"
-NEWER_TRADE = "1795721088000000000"
+TRADE = "1795721087978971514"
+V_SNAPSHOT = 1_800_000_000_123_456_789
+V_OLDER = V_SNAPSHOT - 1_000
+V_NEWER = V_SNAPSHOT + 1_000
 
 
-def _row(symbol_id: int, trade_ts: str, last: int, **fields: Any) -> MarketOverviewEntry:
+def _band(update_id: int) -> LivePriceBand:
+    return LivePriceBand(symbol_id=1, state="active", epoch=1, update_id=update_id)
+
+
+def _row(
+    symbol_id: int, version: int, last: int, *, trade_ts: str = TRADE, band: int = 0, **fields: Any
+) -> MarketOverviewEntry:
     return MarketOverviewEntry(
         symbol_id=symbol_id,
         last_price=Price.from_ticks(last),
         last_trade_ts_ns=trade_ts,
+        price_band=_band(band) if band else None,
+        version=version,
         **fields,
     )
 
@@ -88,56 +100,91 @@ async def _merge(
     return {row.symbol_id: row for row in views[-1]}
 
 
-async def test_an_older_buffered_row_does_not_regress_a_newer_snapshot_row(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("trade_ts", [TRADE, ""], ids=["traded", "no-trade"])
+async def test_an_older_version_with_an_equal_trade_time_does_not_replace_the_snapshot_row(
+    monkeypatch: pytest.MonkeyPatch, trade_ts: str
 ) -> None:
     view = await _merge(
         monkeypatch,
-        snapshot=[_row(1, SNAPSHOT_TRADE, 61_000)],
-        buffered=[_row(1, OLDER_TRADE, 60_000)],
+        snapshot=[_row(1, V_SNAPSHOT, 61_000, trade_ts=trade_ts, band=200)],
+        buffered=[_row(1, V_OLDER, 60_000, trade_ts=trade_ts, band=100)],
     )
-    assert view[1].last_trade_ts_ns == SNAPSHOT_TRADE
+    assert view[1].version == V_SNAPSHOT
+    assert view[1].price_band is not None and view[1].price_band.update_id == 200
     assert view[1].last_price == Price.from_ticks(61_000)
 
 
-async def test_a_newer_buffered_row_replaces_the_snapshot_row(
+async def test_an_older_version_drained_while_the_snapshot_is_applied_does_not_replace_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     view = await _merge(
         monkeypatch,
-        snapshot=[_row(1, SNAPSHOT_TRADE, 61_000)],
-        buffered=[_row(1, NEWER_TRADE, 62_000)],
+        snapshot=[_row(1, V_SNAPSHOT, 61_000)],
+        buffered=[],
+        drained=[_row(1, V_OLDER, 60_000)],
     )
-    assert view[1].last_trade_ts_ns == NEWER_TRADE
-    assert view[1].last_price == Price.from_ticks(62_000)
+    assert view[1].version == V_SNAPSHOT
+    assert view[1].last_price == Price.from_ticks(61_000)
 
 
-async def test_an_equal_trade_time_row_applies_its_index_and_volume_changes(
+async def test_a_newer_version_replaces_the_snapshot_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     view = await _merge(
         monkeypatch,
-        snapshot=[
-            _row(
-                1,
-                SNAPSHOT_TRADE,
-                61_000,
-                index_price=Price.from_ticks(60_990),
-                volume_24h_usd_scaled="100",
-            )
-        ],
-        buffered=[
-            _row(
-                1,
-                SNAPSHOT_TRADE,
-                61_000,
-                index_price=Price.from_ticks(61_005),
-                volume_24h_usd_scaled="250",
-            )
-        ],
+        snapshot=[_row(1, V_SNAPSHOT, 61_000, band=100, index_price=Price.from_ticks(60_990))],
+        buffered=[_row(1, V_NEWER, 61_000, band=200, index_price=Price.from_ticks(61_005))],
     )
+    assert view[1].version == V_NEWER
+    assert view[1].price_band is not None and view[1].price_band.update_id == 200
     assert view[1].index_price == Price.from_ticks(61_005)
-    assert view[1].volume_24h_usd_scaled == "250"
+
+
+async def test_a_newer_version_with_an_older_trade_time_still_replaces_the_snapshot_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, V_SNAPSHOT, 61_000)],
+        buffered=[_row(1, V_NEWER, 60_000, trade_ts="1795721087185742363")],
+    )
+    assert view[1].version == V_NEWER
+
+
+async def test_an_equal_version_does_not_replace_the_snapshot_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, V_SNAPSHOT, 61_000, index_price=Price.from_ticks(60_990))],
+        buffered=[_row(1, V_SNAPSHOT, 61_000, index_price=Price.from_ticks(61_005))],
+    )
+    assert view[1].index_price == Price.from_ticks(60_990)
+
+
+@pytest.mark.parametrize("incoming", [V_OLDER, 0], ids=["versioned", "unversioned"])
+async def test_a_held_row_without_a_version_takes_the_incoming_row(
+    monkeypatch: pytest.MonkeyPatch, incoming: int
+) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, 0, 61_000, band=200)],
+        buffered=[_row(1, incoming, 60_000, band=100)],
+    )
+    assert view[1].version == incoming
+    assert view[1].last_price == Price.from_ticks(60_000)
+
+
+async def test_an_incoming_row_without_a_version_does_not_replace_a_versioned_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, V_SNAPSHOT, 61_000)],
+        buffered=[_row(1, 0, 60_000)],
+    )
+    assert view[1].version == V_SNAPSHOT
+    assert view[1].last_price == Price.from_ticks(61_000)
 
 
 async def test_buffered_markets_missing_from_the_snapshot_are_added(
@@ -145,34 +192,21 @@ async def test_buffered_markets_missing_from_the_snapshot_are_added(
 ) -> None:
     view = await _merge(
         monkeypatch,
-        snapshot=[_row(1, SNAPSHOT_TRADE, 61_000)],
-        buffered=[_row(2, OLDER_TRADE, 3_000), _row(1, OLDER_TRADE, 60_000)],
+        snapshot=[_row(1, V_SNAPSHOT, 61_000)],
+        buffered=[_row(2, V_OLDER, 3_000), _row(1, V_OLDER, 60_000)],
     )
     assert set(view) == {1, 2}
-    assert view[1].last_trade_ts_ns == SNAPSHOT_TRADE
+    assert view[1].version == V_SNAPSHOT
 
 
-async def test_an_older_row_arriving_while_the_snapshot_is_applied_does_not_regress_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_live_updates_apply_whatever_their_version(monkeypatch: pytest.MonkeyPatch) -> None:
     view = await _merge(
         monkeypatch,
-        snapshot=[_row(1, SNAPSHOT_TRADE, 61_000)],
+        snapshot=[_row(1, V_SNAPSHOT, 61_000)],
         buffered=[],
-        drained=[_row(1, OLDER_TRADE, 60_000)],
+        live=[_row(1, V_OLDER, 60_000)],
     )
-    assert view[1].last_trade_ts_ns == SNAPSHOT_TRADE
-    assert view[1].last_price == Price.from_ticks(61_000)
-
-
-async def test_live_updates_once_ready_apply_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
-    view = await _merge(
-        monkeypatch,
-        snapshot=[_row(1, SNAPSHOT_TRADE, 61_000)],
-        buffered=[],
-        live=[_row(1, OLDER_TRADE, 60_000)],
-    )
-    assert view[1].last_trade_ts_ns == OLDER_TRADE
+    assert view[1].version == V_OLDER
 
 
 async def test_a_live_dispatched_row_applies_even_if_a_refresh_starts_before_it(
@@ -181,8 +215,19 @@ async def test_a_live_dispatched_row_applies_even_if_a_refresh_starts_before_it(
     # The engine dispatched it live; readiness at callback time does not matter.
     view = await _merge(
         monkeypatch,
-        snapshot=[_row(1, SNAPSHOT_TRADE, 61_000)],
+        snapshot=[_row(1, V_SNAPSHOT, 61_000)],
         buffered=[],
-        live_while_refreshing=[_row(1, OLDER_TRADE, 60_000)],
+        live_while_refreshing=[_row(1, V_OLDER, 60_000)],
     )
-    assert view[1].last_trade_ts_ns == OLDER_TRADE
+    assert view[1].version == V_OLDER
+
+
+def test_the_version_reads_from_binary_and_protojson() -> None:
+    message = marketoverview_pb2.MarketOverview(symbol_id=1, version=V_SNAPSHOT)
+    assert market_overview_entry_from_proto(message).version == V_SNAPSHOT
+    as_json = json_format.MessageToDict(message)
+    assert as_json["version"] == str(V_SNAPSHOT)
+    parsed = json_format.ParseDict(as_json, marketoverview_pb2.MarketOverview())
+    assert market_overview_entry_from_proto(parsed).version == V_SNAPSHOT
+    unset = marketoverview_pb2.MarketOverview(symbol_id=1)
+    assert market_overview_entry_from_proto(unset).version == 0

@@ -218,6 +218,7 @@ def market_overview_entry_from_proto(
             if msg.HasField("price_band")
             else None
         ),
+        version=int(msg.version),
     )
 
 

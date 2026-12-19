@@ -66,3 +66,32 @@ def test_predict_safe_address_refuses_an_owner_that_is_not_an_address(owner: str
 )
 def test_predict_safe_address_accepts_every_address_spelling(owner: str) -> None:
     assert predict_safe_address(owner_address=owner) == SALT0
+
+
+# The Safe contract refuses a repeated owner at setup, so a Safe predicted for
+# one could never be deployed. Two spellings of one address are one owner.
+OWNER_A = "0x52908400098527886E0F7030069857D2E4169EE7"
+OWNER_B = "0x8617E340B3D01FA5F11F306F4090FD50E238070D"
+
+
+@pytest.mark.parametrize(
+    ("owners", "index"),
+    [([OWNER_A.lower(), OWNER_A], 1), ([OWNER_A, OWNER_B, OWNER_A], 2)],
+)
+def test_predict_safe_address_with_data_refuses_a_repeated_owner(
+    owners: list[str], index: int
+) -> None:
+    with pytest.raises(PolyesterValidationError, match=rf"^owners\[{index}\] "):
+        predict_safe_address_with_data(owners=owners)
+
+
+@pytest.mark.parametrize(
+    ("threshold", "address"),
+    [
+        (1, "0x5F0f873872997F4bA791C3015bE8deC6E77644F7"),
+        (2, "0xb9314459ff19E433fD3f08e62a370B99f1fc2f54"),
+    ],
+)
+def test_predict_safe_address_with_data_two_distinct_owners(threshold: int, address: str) -> None:
+    predicted = predict_safe_address_with_data(owners=[OWNER_A, OWNER_B], threshold=threshold)
+    assert predicted.address == address

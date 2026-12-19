@@ -143,9 +143,11 @@ def predict_safe_address_with_data(
 ) -> PredictedSafe:
     """Deterministic CREATE2 Safe address + factory deploy data (zero RPC).
 
-    Each owner must be a 20-byte hex address, with or without ``0x``, and not the
-    zero address; any other owner raises ``PolyesterValidationError`` naming it,
-    such as ``owners[1]``.
+    Each owner must be a 20-byte hex address, with or without ``0x``, not the
+    zero address and not repeated (two spellings of one address are one owner);
+    any other owner raises ``PolyesterValidationError`` naming it, such as
+    ``owners[1]``. The Safe contract refuses a repeated owner at setup, so a Safe
+    predicted for one could never be deployed.
     """
     if not owners:
         raise ValueError("owners must be non-empty")
@@ -153,7 +155,17 @@ def predict_safe_address_with_data(
     salt_nonce = exact_integer(salt_nonce, "salt_nonce", min_value=0, max_value=2**256 - 1)
     env = environment or POLYESTER_DEVNET_ENVIRONMENT
     cfg = safe or env.account_abstraction.safe
-    owners_cs = [_safe_owner(o, f"owners[{i}]") for i, o in enumerate(owners)]
+    owners_cs: list[str] = []
+    seen: set[bytes] = set()
+    for i, o in enumerate(owners):
+        owner = _safe_owner(o, f"owners[{i}]")
+        if _addr(owner) in seen:
+            raise PolyesterValidationError(
+                f"owners[{i}] must not repeat an earlier owner: the Safe contract "
+                "refuses a repeated owner"
+            )
+        seen.add(_addr(owner))
+        owners_cs.append(owner)
     thresh = threshold if threshold is not None else len(owners_cs)
     initializer = _get_initializer(owners=owners_cs, threshold=thresh, safe=cfg)
     factory_calldata = _CREATE_PROXY_SELECTOR + encode(

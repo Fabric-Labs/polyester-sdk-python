@@ -34,8 +34,8 @@ TRIGGER_PRICE_SOURCE_TO_PROTO: dict[str, str] = pure._PRICE_SOURCES
 
 
 def validate_client_trigger_id(value: object) -> str:
-    """Check a client trigger ID as a create does: 1 to 36 bytes of UTF-8, any
-    characters.
+    """Check a client trigger ID as a create does: 1 to 36 bytes of UTF-8
+    without NUL (U+0000).
 
     The ID is returned, and sent, exactly as given. A refusal carries
     ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID``, the code the API answers.
@@ -471,7 +471,7 @@ def cancel_all_triggers_to_proto(
 
 
 # The contract's rule on TriggerIntent.client_trigger_id: 1 to 36 bytes of
-# UTF-8, in any characters.
+# UTF-8 without NUL (U+0000).
 CLIENT_TRIGGER_ID_MAX_BYTES = contract_string_max_bytes(
     triggers_pb2.TriggerIntent, "client_trigger_id"
 )

@@ -222,8 +222,10 @@ def check_create_order_list_head(
 
     Neither or both of ``pending_order`` and ``pending_oco`` raise
     :class:`PolyesterValidationError` with ``ERROR_CODE_VALIDATION_ERROR`` at
-    ``pending`` (``required``), and ``decrement`` the same at ``stp_mode``
-    (``enum.not_in``). A given ``client_list_id`` follows the OCO rule (see
+    ``pending`` (``required``). ``decrement`` raises it with
+    ``ERROR_CODE_STP_MODE_NOT_ALLOWED`` and a mode the contract does not name
+    with ``ERROR_CODE_INVALID_STP_MODE``, as the API answers both. A given
+    ``client_list_id`` follows the OCO rule (see
     :func:`~polyester.codecs.oco.validate_client_list_id`) and is sent
     unchanged.
     """
@@ -231,12 +233,12 @@ def check_create_order_list_head(
     if self_trade_prevention_mode is not None:
         mode = call(pure._stp_mode, self_trade_prevention_mode)
         if mode == "DECREMENT":
-            raise validation_refusal(
+            # A mode the contract names but an order list does not allow, as
+            # the API answers it, apart from one it does not name above.
+            raise PolyesterValidationError(
                 "self_trade_prevention_mode of an order list must be expire_taker, "
                 "expire_maker or expire_both, not decrement",
-                "stp_mode",
-                "enum.not_in",
-                request=orders_pb2.CreateOrderListRequest,
+                code="ERROR_CODE_STP_MODE_NOT_ALLOWED",
             )
     if (pending_order is None) == (pending_oco is None):
         raise validation_refusal(

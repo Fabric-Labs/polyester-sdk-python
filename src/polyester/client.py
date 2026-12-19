@@ -594,9 +594,12 @@ class AsyncPolyester:
                 # own cancellations and failures are theirs, not the caller's.
                 await asyncio.wait(tasks)
         finally:
-            await self.realtime.aclose()
-            await self._transport.aclose()
-            self._release_ws_secrets()
+            try:
+                # Raises CancelledError only once its whole close is done.
+                await self.realtime.aclose()
+            finally:
+                await self._transport.aclose()
+                self._release_ws_secrets()
 
 
 def _refuse_query_or_fragment(field: str, url: str) -> None:

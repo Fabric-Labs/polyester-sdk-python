@@ -30,6 +30,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.typing import Subprotocol
 
 from polyester._answer import refused_upgrade
+from polyester._closing import Closing
 from polyester._wire import RETRY_AFTER_MAX_DELAY as RETRY_AFTER_MAX_DELAY
 from polyester._wire import reconnect_delay
 from polyester.codecs.decode.orders import OrderScales, PairSymbols
@@ -339,9 +340,9 @@ class PrivateOrderStream:
             s.consumers.clear()
         self._subs.clear()
         self._shutdown()
-        for task in [task for task in self._tasks if task is not asyncio.current_task()]:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await asyncio.wait_for(task, timeout=2.0)
+        closing = Closing()
+        await closing.settle(list(self._tasks), timeout=2.0)
+        closing.finish()
 
     # --- consumers ------------------------------------------------------
 

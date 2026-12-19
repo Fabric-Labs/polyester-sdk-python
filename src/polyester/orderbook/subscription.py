@@ -5,6 +5,7 @@ import contextlib
 import time
 from collections.abc import AsyncIterator, Callable
 
+from polyester._closing import Closing
 from polyester.models import OrderbookData
 from polyester.realtime.client import next_update
 
@@ -97,15 +98,21 @@ class OrderbookSubscription:
         return await self._stream.refresh_snapshot()
 
     async def aclose(self) -> None:
+        """Close the subscription and end every reader.
+
+        Cancelling it raises :class:`asyncio.CancelledError` in its caller
+        (``TimeoutError`` under ``asyncio.timeout``) once the subscription is
+        closed."""
         self._close.set()
         if self._on_aclose is not None:
             self._on_aclose()
-        await self._stream.aclose()
-        if self._start_task is not None and not self._start_task.done():
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._start_task
+        closing = Closing()
+        await closing.step(self._stream.aclose())
+        if self._start_task is not None:
+            await closing.settle((self._start_task,), timeout=2.0)
         with contextlib.suppress(asyncio.QueueFull):
             self._queue.put_nowait(None)
+        closing.finish()
 
     async def __aenter__(self) -> OrderbookSubscription:
         return self

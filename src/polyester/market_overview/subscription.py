@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 
+from polyester._closing import Closing
 from polyester.models.market import MarketOverviewEntry
 from polyester.realtime.client import next_update
 
@@ -67,13 +68,19 @@ class MarketOverviewSubscription:
         return await self._stream.refresh_snapshot()
 
     async def aclose(self) -> None:
+        """Close the subscription and end every reader.
+
+        Cancelling it raises :class:`asyncio.CancelledError` in its caller
+        (``TimeoutError`` under ``asyncio.timeout``) once the subscription is
+        closed."""
         self._close.set()
-        await self._stream.aclose()
-        if self._start_task is not None and not self._start_task.done():
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._start_task
+        closing = Closing()
+        await closing.step(self._stream.aclose())
+        if self._start_task is not None:
+            await closing.settle((self._start_task,), timeout=2.0)
         with contextlib.suppress(asyncio.QueueFull):
             self._queue.put_nowait(None)
+        closing.finish()
 
     async def __aenter__(self) -> MarketOverviewSubscription:
         return self

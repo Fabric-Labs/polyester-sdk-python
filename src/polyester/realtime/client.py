@@ -14,6 +14,7 @@ from websockets.asyncio.client import ClientConnection
 from websockets.typing import Subprotocol
 
 from polyester._answer import refused_upgrade
+from polyester._closing import Closing
 from polyester._update_warning import note_response
 from polyester._wire import reconnect_delay
 from polyester.auth import ApiKeyCredentials
@@ -330,18 +331,23 @@ class AsyncSubscription(Generic[T]):
     async def aclose(self) -> None:
         """Stop the subscription. Updates already queued before it are still
         yielded, then iteration ends. Stop iterating (``break``) if you do
-        not want them."""
+        not want them.
+
+        Cancelling it raises :class:`asyncio.CancelledError` in its caller
+        (``TimeoutError`` under ``asyncio.timeout``) once the subscription is
+        closed: its worker is still given up to a second to stop."""
         self._close.set()
+        closing = Closing()
         if self._task is not None and not self._task.done():
             self._task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                # Cancel must unwind promptly (in-flight token HTTP + WS).
-                await asyncio.wait_for(self._task, timeout=1.0)
+            # Cancel must unwind promptly (in-flight token HTTP + WS).
+            await closing.settle((self._task,), timeout=1.0)
         with contextlib.suppress(asyncio.QueueFull):
             self._queue.put_nowait(None)
         if self._on_closed is not None:
             with contextlib.suppress(Exception):
                 self._on_closed(self)
+        closing.finish()
 
     async def __aenter__(self) -> AsyncSubscription[T]:
         return self
@@ -400,26 +406,32 @@ class AsyncRealtimeClient:
         self._managed.discard(stream)
 
     async def aclose(self) -> None:
+        """Cancel all active subscriptions and await their tasks.
+
+        Cancelling it raises :class:`asyncio.CancelledError` in its caller
+        (``TimeoutError`` under ``asyncio.timeout``) once every subscription,
+        the private order stream and the token HTTP client are closed."""
         self._access.close()
-        """Cancel all active subscriptions and await their tasks."""
         self._closed = True
+        closing = Closing()
         # Managed subscriptions first: each ends its readers and stops its
         # resubscribe loop, with no reconnect and nothing reported.
         managed = list(self._managed)
         self._managed.clear()
         for stream in managed:
             with contextlib.suppress(Exception):
-                await stream._close_for_client()
+                await closing.step(stream._close_for_client())
         subs = list(self._active_subs)
         self._active_subs.clear()
         for sub in subs:
-            await sub.aclose()
+            await closing.step(sub.aclose())
         if self._private_orders is not None:
-            await self._private_orders.aclose()
+            await closing.step(self._private_orders.aclose())
             self._private_orders = None
         transport, self._http_transport = self._http_transport, None
         if transport is not None:
-            await transport.aclose()
+            await closing.step(transport.aclose())
+        closing.finish()
 
     async def subscribe_private_orders(
         self,

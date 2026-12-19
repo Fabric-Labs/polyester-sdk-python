@@ -230,13 +230,13 @@ async def signed_get(
         failed = _failed_answer(answer)
         if failed is not None:
             raise _unread_answer_error(failed, url=url, target=target, label=label) from exc
-        redact_exception_chain(exc)
+        redact_exception_chain(exc, (url,))
         raise PolyesterRealtimeError(f"{label}: timed out") from exc
     except _TRANSPORT_ERRORS as exc:
         # The body was cut short or broken: a failed answer reads by its
         # status alone. pyqwest names the URL in its errors, which print as
         # every SDK error's URL does.
-        redact_exception_chain(exc)
+        redact_exception_chain(exc, (url,))
         failed = _failed_answer(answer)
         if failed is not None:
             raise _unread_answer_error(failed, url=url, target=target, label=label) from exc

@@ -4362,17 +4362,19 @@ is the last failure. The message carries no credentials and no proxy URL.
 
 Every SDK error keeps the Connect error and its causes as `__cause__` for
 debugging, and none of them prints a credential: where a Connect error is
-mapped, each URL quoted in the chain, from an answer or from the transport,
-loses its userinfo, query and fragment, and a proxy URL from the environment
-reads `[proxy]`, in `str`, `repr` and `traceback.format_exception` alike, and in
-structured diagnostics such as `error.problem` and a rate limit's
-`error.detail`. A URL that does not parse is dropped whole. The client's own
-secrets read `[REDACTED]` however an answer quotes them: the userinfo and
-password of its `api_url` and `ws_url` and of a proxy the environment sets
-(raw and percent-decoded), and its API private key. Limitations: a password
-shorter than 4 characters is not replaced where it stands alone, since
-replacing so short a string would mangle ordinary text; and a request
-signature is not redacted when the server echoes it back, since it is
+mapped, each endpoint URL the transport quotes in the chain keeps only its
+scheme, host and port (its userinfo, path, query and fragment are dropped, since
+a hosted RPC provider's key is often in the path), a URL an answer quotes, such
+as a problem's type, loses its userinfo, query and fragment, and a proxy URL
+from the environment reads `[proxy]`, in `str`, `repr` and
+`traceback.format_exception` alike, and in structured diagnostics such as
+`error.problem` and a rate limit's `error.detail`. A URL that does not parse is
+dropped whole. The client's own secrets read `[REDACTED]` however an answer
+quotes them: the userinfo and password of its `api_url` and `ws_url` and of a
+proxy the environment sets (raw and percent-decoded), and its API private key.
+Limitations: a password shorter than 4 characters is not replaced where it
+stands alone, since replacing so short a string would mangle ordinary text; and
+a request signature is not redacted when the server echoes it back, since it is
 single-use and expires with its receive window.
 
 Timeouts, from the outside in:
@@ -4412,7 +4414,9 @@ since sending again gets the same redirect: set `api_url` to the API's own
 origin. A redirect whose `Location` does not parse raises
 `PolyesterRedirectError` with `malformed` true and an empty `origin`; the error
 never repeats the `Location`, and every URL the SDK names in an error keeps
-only its scheme, host, port and path.
+only its scheme, host and port. The chain RPC, bundler and paymaster URLs
+print the same way in a JSON-RPC error and its whole traceback, and in the
+`repr` of a `PolyesterEnvironment`.
 
 The WebSocket of a private channel, and of the private order stream, sends
 its realtime token once the handshake succeeds, so its handshake never

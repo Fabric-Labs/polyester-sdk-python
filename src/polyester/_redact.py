@@ -9,7 +9,7 @@ import inspect
 import os
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 import msgspec
@@ -53,21 +53,24 @@ def userinfo_authorization(url: str) -> str | None:
 
 
 def url_for_error(url: str) -> str:
-    """Return ``url`` as an error may name it: scheme, host, port and path.
+    """Return ``url`` as the SDK may print it: its scheme, host and port only.
 
-    Its userinfo, query and fragment are dropped, as any of them can carry a
-    credential. A URL that does not parse, or has an ``@`` but no authority,
-    becomes ``[REDACTED INVALID URL]``.
+    This is the one form in which an endpoint URL (the API, WebSocket, chain
+    RPC, bundler or paymaster URL) appears in an error, a ``repr`` or a log
+    line. Its userinfo, path, query and fragment are dropped, as any of them
+    can carry a credential: hosted RPC providers put their key in the path
+    (``/v2/<key>``). A URL that does not parse, or has no authority, becomes
+    ``[REDACTED INVALID URL]``.
     """
     try:
         parts = urlsplit(url)
         parts.port  # noqa: B018 - raises ValueError for a port that is not a number
     except ValueError:
         return INVALID_URL
-    if not parts.netloc and "@" in url:
+    if not parts.netloc:
         return INVALID_URL
     host = parts.netloc.rpartition("@")[2]
-    return urlunsplit((parts.scheme, host, parts.path, "", ""))
+    return urlunsplit((parts.scheme, host, "", "", ""))
 
 
 # The proxy settings pyqwest (reqwest) reads from the environment.
@@ -143,18 +146,85 @@ def _secrets_in_effect() -> list[str]:
     return sorted(secrets, key=len, reverse=True)
 
 
+# Each endpoint URL the SDK sends requests to, with the number of live
+# registrations holding it, as for the secrets above.
+_known_endpoints: Counter[str] = Counter()
+
+
+def register_endpoint(url: str) -> Callable[[], None]:
+    """Remember an endpoint URL, so :func:`redact_text` prints any URL at or
+    under it with its scheme, host and port only. Returns a function that
+    forgets it again, once no other registration holds it."""
+    with _known_secrets_lock:
+        _known_endpoints[url] += 1
+    released = False
+
+    def release() -> None:
+        nonlocal released
+        with _known_secrets_lock:
+            if released:
+                return
+            released = True
+            _known_endpoints[url] -= 1
+            if _known_endpoints[url] <= 0:
+                del _known_endpoints[url]
+
+    return release
+
+
+def _endpoint_bases(extra: Iterable[str]) -> list[tuple[str, str, str]]:
+    """The scheme, host (with port) and path of each endpoint URL in effect.
+
+    An endpoint with no path still counts: the SDK's own path after it, such
+    as a procedure, is not printed either.
+    """
+    with _known_secrets_lock:
+        urls = [*_known_endpoints, *extra]
+    bases = []
+    for url in urls:
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            continue
+        if parts.scheme and parts.netloc:
+            host = parts.netloc.rpartition("@")[2]
+            bases.append((parts.scheme.lower(), host.lower(), parts.path.rstrip("/")))
+    return bases
+
+
+def _under_endpoint(scheme: str, host: str, path: str, bases: list[tuple[str, str, str]]) -> bool:
+    """Whether the URL with this scheme, host and path is at or under an endpoint."""
+    for base_scheme, base_host, base_path in bases:
+        if scheme.lower() != base_scheme or host.lower() != base_host:
+            continue
+        if not path.startswith(base_path):
+            continue
+        # At the endpoint's path or under it, not at a longer name beside it.
+        rest = path[len(base_path) :]
+        if not rest or not (rest[0].isalnum() or rest[0] in "-._~%!$&'*+,;=:@"):
+            return True
+        if not base_path:
+            return True
+    return False
+
+
 # How deep redaction follows containers and models held by an exception.
 _MAX_DEPTH = 6
 
 
-def redact_text(text: str) -> str:
-    """Return ``text`` with every URL in it reduced as :func:`url_for_error` does.
+def redact_text(text: str, endpoints: Iterable[str] = ()) -> str:
+    """Return ``text`` with the credentials of every URL in it removed.
 
     For messages that quote an answer's or a transport's own words, where a
     URL's userinfo or query may hold any character, parentheses and quotes
     included: after each ``://``, up to the next whitespace, everything up to
     the last ``@`` (the userinfo, whatever it holds) and everything from the
-    next ``?`` or ``#`` on (the query and fragment) is dropped. A proxy
+    next ``?`` or ``#`` on (the query and fragment) is dropped. The path of a
+    URL an answer quotes, such as a problem's type, is kept. A URL at or under
+    one of ``endpoints``, or of the endpoint URLs registered with
+    :func:`register_endpoint` (the URLs the SDK sends requests to, which a
+    transport quotes in its errors), keeps only its scheme, host and port, as
+    :func:`url_for_error` prints it: its path can carry a credential. A proxy
     URL from the environment becomes ``[proxy]``, a URL the old parser would
     refuse becomes ``[REDACTED INVALID URL]``, and every client-held secret
     (see :func:`register` and :func:`url_secrets`) and the
@@ -168,6 +238,7 @@ def redact_text(text: str) -> str:
         for form in sorted(forms, key=len, reverse=True):
             if form and form != INVALID_URL:
                 text = text.replace(form, PROXY_PLACEHOLDER)
+    bases = _endpoint_bases(endpoints)
     out: list[str] = []
     position = 0
     while (separator := text.find("://", position)) != -1:
@@ -192,8 +263,21 @@ def redact_text(text: str) -> str:
         if at != -1:
             token = token[at + 1 :]
         cut = min((i for i in (token.find("?"), token.find("#")) if i != -1), default=len(token))
+        host_end = min(
+            (i for i in (token.find("/"), token.find("?"), token.find("#")) if i != -1),
+            default=len(token),
+        )
+        if _under_endpoint(text[scheme:separator], token[:host_end], token[host_end:cut], bases):
+            # An endpoint URL the transport quotes: only its scheme, host and
+            # port, as its path can carry a credential.
+            cut = host_end
         out.append(text[position:start])
         out.append(token[:cut])
+        if cut < len(token):
+            # The quote or punctuation that closes a quoted URL stays, as in
+            # ``(https://host)`` or ``Post https://host: refused``.
+            closing = token[len(token.rstrip("\"'`)]>,;:")) :]
+            out.append(closing)
         position = end
     out.append(text[position:])
     # URLs first, so a registered secret inside one can't make it unparsable.
@@ -203,28 +287,28 @@ def redact_text(text: str) -> str:
     return text
 
 
-def _redacted(value: object, depth: int = 0) -> object:
+def _redacted(value: object, depth: int = 0, endpoints: Iterable[str] = ()) -> object:
     """``value`` with every string it holds passed through :func:`redact_text`.
 
     Strings, lists, tuples, dicts, dataclasses and msgspec structs are copied
     redacted; anything else, or anything deeper than ``_MAX_DEPTH``, is kept.
     """
     if isinstance(value, str):
-        return redact_text(value)
+        return redact_text(value, endpoints)
     if depth >= _MAX_DEPTH:
         return value
     if isinstance(value, list):
-        return [_redacted(item, depth + 1) for item in value]
+        return [_redacted(item, depth + 1, endpoints) for item in value]
     if isinstance(value, tuple) and not hasattr(value, "_fields"):
-        return tuple(_redacted(item, depth + 1) for item in value)
+        return tuple(_redacted(item, depth + 1, endpoints) for item in value)
     if isinstance(value, dict):
-        return {key: _redacted(item, depth + 1) for key, item in value.items()}
+        return {key: _redacted(item, depth + 1, endpoints) for key, item in value.items()}
     if isinstance(value, msgspec.Struct):
         with contextlib.suppress(Exception):
             return msgspec.structs.replace(
                 value,
                 **{
-                    name: _redacted(getattr(value, name), depth + 1)
+                    name: _redacted(getattr(value, name), depth + 1, endpoints)
                     for name in value.__struct_fields__
                 },
             )
@@ -234,7 +318,7 @@ def _redacted(value: object, depth: int = 0) -> object:
             return dataclasses.replace(
                 value,
                 **{
-                    field.name: _redacted(getattr(value, field.name), depth + 1)
+                    field.name: _redacted(getattr(value, field.name), depth + 1, endpoints)
                     for field in dataclasses.fields(value)
                     if field.init
                 },
@@ -243,7 +327,7 @@ def _redacted(value: object, depth: int = 0) -> object:
     return value
 
 
-def redact_exception_chain(error: BaseException) -> None:
+def redact_exception_chain(error: BaseException, endpoints: Iterable[str] = ()) -> None:
     """Redact, in place, what every exception in ``error``'s chain prints.
 
     Each exception keeps its class, its ``__cause__`` and its ``__context__``.
@@ -251,8 +335,11 @@ def redact_exception_chain(error: BaseException) -> None:
     C (such as ``OSError.strerror`` and ``filename``) and every attribute it
     holds, structured diagnostics included, are redacted, so ``str``,
     ``repr``, ``traceback.format_exception`` and those attributes print no
-    credential.
+    credential. A URL at or under one of ``endpoints``, the URLs the failed
+    request was sent to, keeps only its scheme, host and port (see
+    :func:`redact_text`).
     """
+    endpoints = tuple(endpoints)
     seen: set[int] = set()
     pending: list[BaseException | None] = [error]
     while pending:
@@ -269,16 +356,16 @@ def redact_exception_chain(error: BaseException) -> None:
                 with contextlib.suppress(Exception):
                     value = getattr(current, name)
                     if isinstance(value, str):
-                        setattr(current, name, redact_text(value))
+                        setattr(current, name, redact_text(value, endpoints))
         with contextlib.suppress(AttributeError, TypeError):
-            current.args = tuple(_redacted(arg) for arg in current.args)
+            current.args = tuple(_redacted(arg, 0, endpoints) for arg in current.args)
         notes = getattr(current, "__notes__", None)
         if isinstance(notes, list):
-            notes[:] = [_redacted(note) for note in notes]
+            notes[:] = [_redacted(note, 0, endpoints) for note in notes]
         for name, value in list(getattr(current, "__dict__", {}).items()):
             if isinstance(value, BaseException):
                 continue
-            redacted = _redacted(value)
+            redacted = _redacted(value, 0, endpoints)
             if redacted is not value:
                 with contextlib.suppress(AttributeError, TypeError):
                     setattr(current, name, redacted)

@@ -41,7 +41,7 @@ async def test_fetch_rt_token_403_is_auth_error_with_fields() -> None:
     assert "permission_denied" in err.body
     assert err.code == "permission_denied"
     assert err.context == "realtime connection token"
-    assert err.endpoint == "https://api.example.test/v1/rt/token"
+    assert err.endpoint == "https://api.example.test"
     assert "HTTP 403" in str(err)
     assert not isinstance(err, PolyesterRealtimeError)
 

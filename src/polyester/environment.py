@@ -7,17 +7,40 @@ account-abstraction / trading gateway) plus the language-SDK zipper extras
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from urllib.parse import urlparse
 
 from eth_utils import is_address, to_checksum_address
 
+from polyester._redact import url_for_error
 from polyester.errors import PolyesterValidationError
 
 ENV_NAME_ENV = "POLYESTER_ENV"
 ENV_NAME_ENV_ALIAS = "POLYESTER_ENVIRONMENT"
 
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
+# Endpoint URLs can carry a credential (a hosted RPC's key in the path, a
+# query key, userinfo): a repr shows only their scheme, host and port.
+_ENDPOINT_URL_FIELDS = frozenset(
+    {"api_url", "websocket_url", "rpc_url", "bundler_url", "paymaster_url"}
+)
+
+
+def _endpoint_safe_repr(value: object) -> str:
+    """The dataclass repr of ``value`` with its endpoint URLs reduced to their origin."""
+    shown = ", ".join(
+        f"{field.name}="
+        + repr(
+            url_for_error(getattr(value, field.name))
+            if field.name in _ENDPOINT_URL_FIELDS
+            else getattr(value, field.name)
+        )
+        for field in fields(value)  # type: ignore[arg-type]
+        if field.repr
+    )
+    return f"{type(value).__name__}({shown})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +66,9 @@ class AccountAbstractionEnvironment:
     paymaster_url: str
     entry_point: EntryPointConfig
     safe: SafeDeploymentConfig
+
+    def __repr__(self) -> str:
+        return _endpoint_safe_repr(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +99,9 @@ class PolyesterEnvironment:
     chain_name: str = ""
     explorer_url: str = ""
     allow_insecure: bool = False
+
+    def __repr__(self) -> str:
+        return _endpoint_safe_repr(self)
 
     def with_urls(
         self,
@@ -163,9 +192,7 @@ def _normalize_entry_point(entry_point: EntryPointConfig) -> EntryPointConfig:
     if entry_point.version != "0.7":
         raise PolyesterValidationError("account_abstraction.entry_point.version must be 0.7")
     return EntryPointConfig(
-        address=_normalize_address(
-            entry_point.address, "account_abstraction.entry_point.address"
-        ),
+        address=_normalize_address(entry_point.address, "account_abstraction.entry_point.address"),
         version=entry_point.version,
     )
 
@@ -314,9 +341,7 @@ def environment_from_name(name: str) -> PolyesterEnvironment:
         return POLYESTER_DEVNET_ENVIRONMENT
     if key in {"testnet", "polyester-testnet"}:
         return POLYESTER_TESTNET_ENVIRONMENT
-    raise PolyesterValidationError(
-        f"unknown environment {name!r}; expected 'devnet' or 'testnet'"
-    )
+    raise PolyesterValidationError(f"unknown environment {name!r}; expected 'devnet' or 'testnet'")
 
 
 POLYESTER_DEVNET_ENVIRONMENT = create_polyester_environment(

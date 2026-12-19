@@ -137,12 +137,12 @@ class JsonRpcClient:
                 _check_status(response, url)
                 raw = _read_limited_sync(response, MAX_JSONRPC_RESPONSE_BYTES, deadline=deadline)
         except TimeoutError as exc:
-            redact_exception_chain(exc)
+            redact_exception_chain(exc, (self._url,))
             raise JsonRpcError("json-rpc timed out") from exc
         except (*_TRANSPORT_ERRORS, ValueError) as exc:
             # pyqwest names the URL in its errors, which print as every SDK
             # error's URL does.
-            redact_exception_chain(exc)
+            redact_exception_chain(exc, (self._url,))
             if time.monotonic() >= deadline:
                 raise JsonRpcError("json-rpc timed out") from exc
             raise
@@ -168,10 +168,10 @@ class JsonRpcClient:
                 _check_status(response, url)
                 raw = await _read_limited(response, MAX_JSONRPC_RESPONSE_BYTES)
         except TimeoutError as exc:
-            redact_exception_chain(exc)
+            redact_exception_chain(exc, (self._url,))
             raise JsonRpcError("json-rpc timed out") from exc
         except (*_TRANSPORT_ERRORS, ValueError) as exc:
-            redact_exception_chain(exc)
+            redact_exception_chain(exc, (self._url,))
             raise
         return _decode_jsonrpc_envelope(raw, expected_id=req_id)
 

@@ -28,6 +28,12 @@ AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED = "AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED"
 # Connect ``failed_precondition``, HTTP 412. Final, not retryable: act with a
 # key of the main account instead.
 AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED = "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED"
+# A policy or key change only the account owner may make: copying a policy's
+# actions to another policy or key when the caller is not the owner, or the
+# target key is not a standard key (``TRADE_MARGIN`` is for standard keys only).
+# Connect ``permission_denied``, HTTP 403. Final, not retryable: the same
+# caller is refused the same way; the owner makes the change.
+AUTH_OWNER_GRANT_REQUIRED = "AUTH_OWNER_GRANT_REQUIRED"
 
 # A session-only method refused an account API key (or a session token that
 # carries one): call it with an interactive session token.

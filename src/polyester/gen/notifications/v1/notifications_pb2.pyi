@@ -445,7 +445,7 @@ class AdminKeyActionNotice(_message.Message):
     def __init__(self, admin_key_id: _Optional[str] = ..., action: _Optional[_Union[AdminKeyAction, str]] = ..., key_id: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., policy_id: _Optional[int] = ..., source_ip: _Optional[str] = ..., changed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., admin_key_label: _Optional[str] = ..., key_label: _Optional[str] = ..., subaccount_label: _Optional[str] = ..., policy_name: _Optional[str] = ..., previous_policy_name: _Optional[str] = ..., api_key_changes: _Optional[_Union[_subaccounts_pb2.ActivityApiKeyDetails, _Mapping]] = ..., policy_changes: _Optional[_Union[_subaccounts_pb2.ActivityPolicyDetails, _Mapping]] = ..., ip_allowlist_added_not_shown: _Optional[int] = ..., ip_allowlist_removed_not_shown: _Optional[int] = ...) -> None: ...
 
 class BotNotice(_message.Message):
-    __slots__ = ("bot_id", "bot_name", "subaccount_id", "refusals", "continuing", "resumed_at", "pause_reason", "paused_at", "call_failures", "message", "held_back_messages")
+    __slots__ = ("bot_id", "bot_name", "subaccount_id", "refusals", "continuing", "resumed_at", "pause_reason", "paused_at", "call_failures", "message", "held_back_messages", "sent_at")
     BOT_ID_FIELD_NUMBER: _ClassVar[int]
     BOT_NAME_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -457,6 +457,7 @@ class BotNotice(_message.Message):
     CALL_FAILURES_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     HELD_BACK_MESSAGES_FIELD_NUMBER: _ClassVar[int]
+    SENT_AT_FIELD_NUMBER: _ClassVar[int]
     bot_id: int
     bot_name: str
     subaccount_id: int
@@ -468,7 +469,8 @@ class BotNotice(_message.Message):
     call_failures: BotNoticeCallFailures
     message: str
     held_back_messages: int
-    def __init__(self, bot_id: _Optional[int] = ..., bot_name: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., refusals: _Optional[_Union[BotNoticeRefusals, _Mapping]] = ..., continuing: _Optional[bool] = ..., resumed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause_reason: _Optional[_Union[_strategies_pb2.Bot.PauseReason, str]] = ..., paused_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., call_failures: _Optional[_Union[BotNoticeCallFailures, _Mapping]] = ..., message: _Optional[str] = ..., held_back_messages: _Optional[int] = ...) -> None: ...
+    sent_at: _timestamp_pb2.Timestamp
+    def __init__(self, bot_id: _Optional[int] = ..., bot_name: _Optional[str] = ..., subaccount_id: _Optional[int] = ..., refusals: _Optional[_Union[BotNoticeRefusals, _Mapping]] = ..., continuing: _Optional[bool] = ..., resumed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., pause_reason: _Optional[_Union[_strategies_pb2.Bot.PauseReason, str]] = ..., paused_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., call_failures: _Optional[_Union[BotNoticeCallFailures, _Mapping]] = ..., message: _Optional[str] = ..., held_back_messages: _Optional[int] = ..., sent_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class BotNoticeCallFailures(_message.Message):
     __slots__ = ("failed_calls", "since", "first_handler", "recovered_at", "latest_error")

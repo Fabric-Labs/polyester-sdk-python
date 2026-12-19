@@ -82,6 +82,7 @@ class SubaccountPermission(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY: _ClassVar[SubaccountPermission]
     SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY: _ClassVar[SubaccountPermission]
     SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS: _ClassVar[SubaccountPermission]
+    SUBACCOUNT_PERMISSION_TRADE_MARGIN: _ClassVar[SubaccountPermission]
 
 class SubaccountInviteStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -277,6 +278,7 @@ SUBACCOUNT_PERMISSION_LENDING_WITHDRAW: SubaccountPermission
 SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY: SubaccountPermission
 SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY: SubaccountPermission
 SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS: SubaccountPermission
+SUBACCOUNT_PERMISSION_TRADE_MARGIN: SubaccountPermission
 SUBACCOUNT_INVITE_STATUS_UNSPECIFIED: SubaccountInviteStatus
 SUBACCOUNT_INVITE_STATUS_PENDING: SubaccountInviteStatus
 SUBACCOUNT_INVITE_STATUS_ACCEPTED: SubaccountInviteStatus

@@ -105,6 +105,7 @@ class AuthErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AUTH_SESSION_ENDED: _ClassVar[AuthErrorCode]
     AUTH_SESSION_IDEMPOTENCY_CONFLICT: _ClassVar[AuthErrorCode]
     AUTH_SESSION_CONTROLS_UNAVAILABLE: _ClassVar[AuthErrorCode]
+    AUTH_OWNER_GRANT_REQUIRED: _ClassVar[AuthErrorCode]
 WALLET_PROOF_UNSPECIFIED: WalletChallengePurpose
 LOGIN: WalletChallengePurpose
 AUTH_UNSPECIFIED: AuthErrorCode
@@ -188,6 +189,7 @@ AUTH_STEP_UP_PROOF_CONSUMED: AuthErrorCode
 AUTH_SESSION_ENDED: AuthErrorCode
 AUTH_SESSION_IDEMPOTENCY_CONFLICT: AuthErrorCode
 AUTH_SESSION_CONTROLS_UNAVAILABLE: AuthErrorCode
+AUTH_OWNER_GRANT_REQUIRED: AuthErrorCode
 
 class CreateWalletChallengeRequest(_message.Message):
     __slots__ = ("smart_account_address", "signer_address", "uri", "purpose")

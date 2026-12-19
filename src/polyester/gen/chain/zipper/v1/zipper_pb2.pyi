@@ -79,7 +79,7 @@ class ChainConfig(_message.Message):
     def __init__(self, chain_id: _Optional[int] = ..., code: _Optional[str] = ..., name: _Optional[str] = ..., native_chain_id: _Optional[str] = ..., native_currency_symbol: _Optional[str] = ..., explorer_url: _Optional[str] = ..., icon: _Optional[str] = ..., required_confirmations: _Optional[int] = ..., confirmation_time_seconds: _Optional[int] = ..., is_case_sensitive: _Optional[bool] = ..., min_address_length: _Optional[int] = ..., max_address_length: _Optional[int] = ..., memo_requirement: _Optional[_Union[MemoRequirement, str]] = ..., memo_label: _Optional[str] = ..., memo_format_hint: _Optional[str] = ...) -> None: ...
 
 class AssetChainVariant(_message.Message):
-    __slots__ = ("zipped_asset_id", "chain_id", "is_native_asset", "network_fee", "ztoken_address", "source_address", "source_decimals", "ztoken_decimals", "deposit_min_amount", "withdraw_min_amount", "supply_q", "deposit_status", "withdrawal_status", "supply_status", "supply_observed_at")
+    __slots__ = ("zipped_asset_id", "chain_id", "is_native_asset", "network_fee", "ztoken_address", "source_address", "source_decimals", "ztoken_decimals", "deposit_min_amount", "withdraw_min_amount", "supply_q", "deposit_status", "withdrawal_status", "supply_status", "supply_observed_at", "group_id")
     ZIPPED_ASSET_ID_FIELD_NUMBER: _ClassVar[int]
     CHAIN_ID_FIELD_NUMBER: _ClassVar[int]
     IS_NATIVE_ASSET_FIELD_NUMBER: _ClassVar[int]
@@ -95,6 +95,7 @@ class AssetChainVariant(_message.Message):
     WITHDRAWAL_STATUS_FIELD_NUMBER: _ClassVar[int]
     SUPPLY_STATUS_FIELD_NUMBER: _ClassVar[int]
     SUPPLY_OBSERVED_AT_FIELD_NUMBER: _ClassVar[int]
+    GROUP_ID_FIELD_NUMBER: _ClassVar[int]
     zipped_asset_id: int
     chain_id: int
     is_native_asset: bool
@@ -110,7 +111,8 @@ class AssetChainVariant(_message.Message):
     withdrawal_status: RouteStatus
     supply_status: SupplyStatus
     supply_observed_at: _timestamp_pb2.Timestamp
-    def __init__(self, zipped_asset_id: _Optional[int] = ..., chain_id: _Optional[int] = ..., is_native_asset: _Optional[bool] = ..., network_fee: _Optional[str] = ..., ztoken_address: _Optional[str] = ..., source_address: _Optional[str] = ..., source_decimals: _Optional[int] = ..., ztoken_decimals: _Optional[int] = ..., deposit_min_amount: _Optional[str] = ..., withdraw_min_amount: _Optional[str] = ..., supply_q: _Optional[int] = ..., deposit_status: _Optional[_Union[RouteStatus, str]] = ..., withdrawal_status: _Optional[_Union[RouteStatus, str]] = ..., supply_status: _Optional[_Union[SupplyStatus, str]] = ..., supply_observed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    group_id: str
+    def __init__(self, zipped_asset_id: _Optional[int] = ..., chain_id: _Optional[int] = ..., is_native_asset: _Optional[bool] = ..., network_fee: _Optional[str] = ..., ztoken_address: _Optional[str] = ..., source_address: _Optional[str] = ..., source_decimals: _Optional[int] = ..., ztoken_decimals: _Optional[int] = ..., deposit_min_amount: _Optional[str] = ..., withdraw_min_amount: _Optional[str] = ..., supply_q: _Optional[int] = ..., deposit_status: _Optional[_Union[RouteStatus, str]] = ..., withdrawal_status: _Optional[_Union[RouteStatus, str]] = ..., supply_status: _Optional[_Union[SupplyStatus, str]] = ..., supply_observed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., group_id: _Optional[str] = ...) -> None: ...
 
 class ZippedAssetSupplyUpdate(_message.Message):
     __slots__ = ("zipped_asset_id", "supply_q", "status", "observed_at")

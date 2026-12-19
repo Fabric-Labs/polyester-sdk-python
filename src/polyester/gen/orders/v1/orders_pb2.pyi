@@ -290,6 +290,11 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_ORDER_LIST_NOT_SUPPORTED: _ClassVar[ErrorCode]
     ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE: _ClassVar[ErrorCode]
     ERROR_CODE_PAIR_NOT_IN_SERVICE: _ClassVar[ErrorCode]
+    ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID: _ClassVar[ErrorCode]
+    ERROR_CODE_ROLE_MARGIN_TRADE_DENY: _ClassVar[ErrorCode]
+    ERROR_CODE_API_KEY_MARGIN_TRADE_DENY: _ClassVar[ErrorCode]
+    ERROR_CODE_POLICY_MARGIN_TRADE_DENY: _ClassVar[ErrorCode]
+    ERROR_CODE_BORROW_NOT_AVAILABLE: _ClassVar[ErrorCode]
 
 class TriggerPriceSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -594,6 +599,11 @@ ERROR_CODE_CELL_BOOK_FULL: ErrorCode
 ERROR_CODE_ORDER_LIST_NOT_SUPPORTED: ErrorCode
 ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE: ErrorCode
 ERROR_CODE_PAIR_NOT_IN_SERVICE: ErrorCode
+ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID: ErrorCode
+ERROR_CODE_ROLE_MARGIN_TRADE_DENY: ErrorCode
+ERROR_CODE_API_KEY_MARGIN_TRADE_DENY: ErrorCode
+ERROR_CODE_POLICY_MARGIN_TRADE_DENY: ErrorCode
+ERROR_CODE_BORROW_NOT_AVAILABLE: ErrorCode
 TRIGGER_PRICE_SOURCE_UNSPECIFIED: TriggerPriceSource
 LAST_PRICE: TriggerPriceSource
 INDEX_PRICE: TriggerPriceSource
@@ -676,7 +686,7 @@ class StaticPeg(_message.Message):
     def __init__(self, reference: _Optional[_Union[PegReference, str]] = ..., offset_increments: _Optional[int] = ...) -> None: ...
 
 class OrderIntent(_message.Message):
-    __slots__ = ("symbol_id", "side", "base_qty_scaled", "max_quote_debit_scaled", "quote_proceeds_scaled", "market_ioc", "limit_gtc", "limit_ioc", "limit_fok", "limit_gtd", "client_order_id", "fee_asset", "self_trade_prevention_mode", "attached_risk", "peg", "integrator_fee")
+    __slots__ = ("symbol_id", "side", "base_qty_scaled", "max_quote_debit_scaled", "quote_proceeds_scaled", "market_ioc", "limit_gtc", "limit_ioc", "limit_fok", "limit_gtd", "client_order_id", "fee_asset", "self_trade_prevention_mode", "attached_risk", "peg", "integrator_fee", "allow_borrow")
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
     BASE_QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
@@ -693,6 +703,7 @@ class OrderIntent(_message.Message):
     ATTACHED_RISK_FIELD_NUMBER: _ClassVar[int]
     PEG_FIELD_NUMBER: _ClassVar[int]
     INTEGRATOR_FEE_FIELD_NUMBER: _ClassVar[int]
+    ALLOW_BORROW_FIELD_NUMBER: _ClassVar[int]
     symbol_id: int
     side: Side
     base_qty_scaled: int
@@ -709,7 +720,8 @@ class OrderIntent(_message.Message):
     attached_risk: RiskPolicy
     peg: StaticPeg
     integrator_fee: IntegratorFee
-    def __init__(self, symbol_id: _Optional[int] = ..., side: _Optional[_Union[Side, str]] = ..., base_qty_scaled: _Optional[int] = ..., max_quote_debit_scaled: _Optional[int] = ..., quote_proceeds_scaled: _Optional[int] = ..., market_ioc: _Optional[_Union[MarketIoc, _Mapping]] = ..., limit_gtc: _Optional[_Union[LimitGtc, _Mapping]] = ..., limit_ioc: _Optional[_Union[LimitIoc, _Mapping]] = ..., limit_fok: _Optional[_Union[LimitFok, _Mapping]] = ..., limit_gtd: _Optional[_Union[LimitGtd, _Mapping]] = ..., client_order_id: _Optional[str] = ..., fee_asset: _Optional[_Union[FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ..., attached_risk: _Optional[_Union[RiskPolicy, _Mapping]] = ..., peg: _Optional[_Union[StaticPeg, _Mapping]] = ..., integrator_fee: _Optional[_Union[IntegratorFee, _Mapping]] = ...) -> None: ...
+    allow_borrow: bool
+    def __init__(self, symbol_id: _Optional[int] = ..., side: _Optional[_Union[Side, str]] = ..., base_qty_scaled: _Optional[int] = ..., max_quote_debit_scaled: _Optional[int] = ..., quote_proceeds_scaled: _Optional[int] = ..., market_ioc: _Optional[_Union[MarketIoc, _Mapping]] = ..., limit_gtc: _Optional[_Union[LimitGtc, _Mapping]] = ..., limit_ioc: _Optional[_Union[LimitIoc, _Mapping]] = ..., limit_fok: _Optional[_Union[LimitFok, _Mapping]] = ..., limit_gtd: _Optional[_Union[LimitGtd, _Mapping]] = ..., client_order_id: _Optional[str] = ..., fee_asset: _Optional[_Union[FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ..., attached_risk: _Optional[_Union[RiskPolicy, _Mapping]] = ..., peg: _Optional[_Union[StaticPeg, _Mapping]] = ..., integrator_fee: _Optional[_Union[IntegratorFee, _Mapping]] = ..., allow_borrow: _Optional[bool] = ...) -> None: ...
 
 class IntegratorFee(_message.Message):
     __slots__ = ("integrator_id", "fee_rate_tenth_bps")

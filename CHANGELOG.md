@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- A transfer, dust conversion or withdraw string that holds NUL (U+0000) is refused before sending, as the API refuses it: `PolyesterValidationError` with `code` `ERROR_CODE_INVALID_REQUEST` and the API's message, `<field>: must not contain NUL (U+0000)`. It covers the strings the SDK already checks locally: the `idempotency_key` of `internal_transfers.create`, `batch_create`, `get_batch_by_key`, `abandon_batch` and `abandon_batch_matching`, the `quote_id` and `idempotency_key` of `dust_conversions.convert` and the `page_token` of `dust_conversions.list`, a trading withdraw's `idempotency_key` and `destination_address` (`payload.idempotency_key`, `payload.destination_address`) and `withdraw.validate_destination`'s `destination_address`. Such a string could never be stored, so the request could never succeed. As in the API, the field's own length and pattern rules come first, and the NUL refusal comes before any refusal of the API's handler. Other characters, spaces, control characters and non-ASCII text included, are sent as given.
+
 ## 0.35.0
 
 Git tag: `v0.35.0`. Released 2026-12-19. Built on public contract `d4cd947`.

@@ -32,6 +32,7 @@ from polyester.codecs.refusal_codes import (
     handler_refusal,
     item_message,
     item_path,
+    nul_refusal,
     raise_first,
     service_schema_refusal,
     uncoded,
@@ -750,8 +751,9 @@ def _key_refusals(
     request: Any,
 ) -> tuple[PolyesterValidationError | None, PolyesterValidationError | None]:
     """The refusals of a write's ``idempotency_key``: one that is no string
-    (can't be sent) or breaks the contract's length rules (the schema;
-    ``empty_path`` names an empty key's rule), and one of spaces only, which
+    (can't be sent), breaks the contract's length rules (the schema;
+    ``empty_path`` names an empty key's rule) or holds NUL (refused after the
+    schema, see :func:`nul_refusal`), and one of spaces only, which
     the handler refuses with ``ERROR_CODE_INVALID_REQUEST``. ``request`` is
     the request whose key it is, for its rules' text."""
     if not isinstance(key, str):
@@ -763,6 +765,9 @@ def _key_refusals(
             service_schema_refusal(length, "idempotency_key", "string.max_len", request=request),
             None,
         )
+    nul = nul_refusal(key, "idempotency_key")
+    if nul is not None:
+        return nul, None
     if not key.strip():
         return None, handler_refusal(blank, INVALID_REQUEST)
     return None, None

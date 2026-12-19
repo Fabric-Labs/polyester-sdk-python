@@ -16,6 +16,7 @@ from polyester.codecs.decode.dust import (
 )
 from polyester.codecs.orders import parse_optional_subaccount_id
 from polyester.codecs.public_id import id_text, wide_id_value
+from polyester.codecs.refusal_codes import nul_refusal, raise_first
 from polyester.codecs.scalars import UINT32_MAX, exact_integer
 from polyester.errors import PolyesterResponseContractError, PolyesterValidationError
 from polyester.gen.transfer.v1 import dust_conversion_pb2 as dust_pb2
@@ -49,6 +50,7 @@ _PAGE_TOKEN_MAX_LEN = contract_string_length(dust_pb2.ListDustConversionsRequest
 def _bounded_text(value: object, name: str, low: int, high: int) -> str:
     if not isinstance(value, str) or not low <= len(value) <= high:
         raise PolyesterValidationError(f"{name} must be a string of {low} to {high} characters")
+    raise_first(nul_refusal(value, name))
     return value
 
 

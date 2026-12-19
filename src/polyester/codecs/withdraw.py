@@ -17,6 +17,7 @@ from polyester.codecs.refusal_codes import (
     first_schema,
     first_unsendable,
     handler_refusal,
+    nul_refusal,
     service_schema_refusal,
 )
 from polyester.codecs.scalars import UINT32_MAX, UINT64_MAX, exact_integer
@@ -214,6 +215,9 @@ def trading_withdraw_payload_refusal(
     refusal = first_refusal(
         first_unsendable(*refusals),
         first_schema(asset_refusal, deadline_refusal, key_refusal),
+        # After the schema, before the handler: in field order.
+        nul_refusal(destination_address, "payload.destination_address"),
+        nul_refusal(idempotency_key, "payload.idempotency_key"),
         first_handler(chain_refusal, amount_refusal, nonce_refusal),
     )
     if refusal is not None:

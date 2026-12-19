@@ -408,6 +408,7 @@ _MARKET_OVERVIEW = marketoverview_pb2.MarketOverview(
         min_sell_price_ticks=71_155_000_000_000,
         updated_ts_ns=_TS_NS,
     ),
+    version=1_800_000_000_123_456_789,
 )
 
 _CANDLE = marketdata_pb2.CandlePoint(

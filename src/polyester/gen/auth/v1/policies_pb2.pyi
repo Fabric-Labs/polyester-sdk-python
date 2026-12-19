@@ -77,6 +77,7 @@ class PolicyAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EXPORT_ORDER_HISTORY: _ClassVar[PolicyAction]
     EXPORT_TRADE_HISTORY: _ClassVar[PolicyAction]
     READ_LENDING_POSITIONS: _ClassVar[PolicyAction]
+    TRADE_MARGIN: _ClassVar[PolicyAction]
 UNSPECIFIED: PolicyAction
 TRADE_SPOT: PolicyAction
 INTERNAL_TRANSFER: PolicyAction
@@ -136,6 +137,7 @@ LENDING_WITHDRAW: PolicyAction
 EXPORT_ORDER_HISTORY: PolicyAction
 EXPORT_TRADE_HISTORY: PolicyAction
 READ_LENDING_POSITIONS: PolicyAction
+TRADE_MARGIN: PolicyAction
 
 class MarketScope(_message.Message):
     __slots__ = ()

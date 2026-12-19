@@ -173,6 +173,7 @@ class TriggerFailureReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TRIGGER_FAILURE_REASON_POV_DURATION_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_CELL_BOOK_FULL: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_MISSING_REASON_CODE: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_INTERNAL_ERROR: _ClassVar[TriggerFailureReason]
 
@@ -333,6 +334,7 @@ TRIGGER_FAILURE_REASON_POV_RATE_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_POV_DURATION_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT: TriggerFailureReason
 TRIGGER_FAILURE_REASON_CELL_BOOK_FULL: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_MISSING_REASON_CODE: TriggerFailureReason
 TRIGGER_FAILURE_REASON_INTERNAL_ERROR: TriggerFailureReason
 LADDER_DISTRIBUTION_UNSPECIFIED: LadderDistribution
@@ -433,18 +435,22 @@ class TwapLimitGtc(_message.Message):
     def __init__(self, price_ticks: _Optional[int] = ...) -> None: ...
 
 class TwapTrigger(_message.Message):
-    __slots__ = ("side", "duration_ms", "slice_interval_ms", "market_ioc", "limit_gtc")
+    __slots__ = ("side", "duration_ms", "slice_interval_ms", "market_ioc", "limit_gtc", "jitter_enabled", "slice_size_variance_bps")
     SIDE_FIELD_NUMBER: _ClassVar[int]
     DURATION_MS_FIELD_NUMBER: _ClassVar[int]
     SLICE_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
     MARKET_IOC_FIELD_NUMBER: _ClassVar[int]
     LIMIT_GTC_FIELD_NUMBER: _ClassVar[int]
+    JITTER_ENABLED_FIELD_NUMBER: _ClassVar[int]
+    SLICE_SIZE_VARIANCE_BPS_FIELD_NUMBER: _ClassVar[int]
     side: _orders_pb2.Side
     duration_ms: int
     slice_interval_ms: int
     market_ioc: TwapMarketIoc
     limit_gtc: TwapLimitGtc
-    def __init__(self, side: _Optional[_Union[_orders_pb2.Side, str]] = ..., duration_ms: _Optional[int] = ..., slice_interval_ms: _Optional[int] = ..., market_ioc: _Optional[_Union[TwapMarketIoc, _Mapping]] = ..., limit_gtc: _Optional[_Union[TwapLimitGtc, _Mapping]] = ...) -> None: ...
+    jitter_enabled: bool
+    slice_size_variance_bps: int
+    def __init__(self, side: _Optional[_Union[_orders_pb2.Side, str]] = ..., duration_ms: _Optional[int] = ..., slice_interval_ms: _Optional[int] = ..., market_ioc: _Optional[_Union[TwapMarketIoc, _Mapping]] = ..., limit_gtc: _Optional[_Union[TwapLimitGtc, _Mapping]] = ..., jitter_enabled: _Optional[bool] = ..., slice_size_variance_bps: _Optional[int] = ...) -> None: ...
 
 class LadderRange(_message.Message):
     __slots__ = ("price_min_ticks", "price_max_ticks", "levels")

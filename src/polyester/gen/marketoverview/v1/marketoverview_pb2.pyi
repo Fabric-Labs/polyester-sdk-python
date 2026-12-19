@@ -89,7 +89,7 @@ class RollingWindowStats(_message.Message):
     def __init__(self, open_ticks: _Optional[int] = ..., high_ticks: _Optional[int] = ..., low_ticks: _Optional[int] = ..., change_bps: _Optional[int] = ...) -> None: ...
 
 class MarketOverview(_message.Message):
-    __slots__ = ("symbol_id", "last_price_ticks", "last_trade_ts_ns", "change_24h_bps", "high_24h_ticks", "low_24h_ticks", "open_24h_ticks", "trade_count_24h", "vwap_24h_ticks", "open_utc_day_ticks", "stats_1h", "stats_4h", "stats_7d", "volume_24h_base_scaled", "volume_24h_quote_scaled", "volume_24h_usd_scaled", "listed_ts_ns", "best_bid_ticks", "best_bid_qty_scaled", "best_ask_ticks", "best_ask_qty_scaled", "sparklines", "index_price_ticks", "price_band")
+    __slots__ = ("symbol_id", "last_price_ticks", "last_trade_ts_ns", "change_24h_bps", "high_24h_ticks", "low_24h_ticks", "open_24h_ticks", "trade_count_24h", "vwap_24h_ticks", "open_utc_day_ticks", "stats_1h", "stats_4h", "stats_7d", "volume_24h_base_scaled", "volume_24h_quote_scaled", "volume_24h_usd_scaled", "listed_ts_ns", "best_bid_ticks", "best_bid_qty_scaled", "best_ask_ticks", "best_ask_qty_scaled", "sparklines", "index_price_ticks", "price_band", "version")
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     LAST_PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
     LAST_TRADE_TS_NS_FIELD_NUMBER: _ClassVar[int]
@@ -114,6 +114,7 @@ class MarketOverview(_message.Message):
     SPARKLINES_FIELD_NUMBER: _ClassVar[int]
     INDEX_PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
     PRICE_BAND_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     symbol_id: int
     last_price_ticks: int
     last_trade_ts_ns: int
@@ -138,7 +139,8 @@ class MarketOverview(_message.Message):
     sparklines: _containers.RepeatedCompositeFieldContainer[Sparkline]
     index_price_ticks: int
     price_band: _marketdata_pb2.LivePriceBand
-    def __init__(self, symbol_id: _Optional[int] = ..., last_price_ticks: _Optional[int] = ..., last_trade_ts_ns: _Optional[int] = ..., change_24h_bps: _Optional[int] = ..., high_24h_ticks: _Optional[int] = ..., low_24h_ticks: _Optional[int] = ..., open_24h_ticks: _Optional[int] = ..., trade_count_24h: _Optional[int] = ..., vwap_24h_ticks: _Optional[int] = ..., open_utc_day_ticks: _Optional[int] = ..., stats_1h: _Optional[_Union[RollingWindowStats, _Mapping]] = ..., stats_4h: _Optional[_Union[RollingWindowStats, _Mapping]] = ..., stats_7d: _Optional[_Union[RollingWindowStats, _Mapping]] = ..., volume_24h_base_scaled: _Optional[int] = ..., volume_24h_quote_scaled: _Optional[int] = ..., volume_24h_usd_scaled: _Optional[int] = ..., listed_ts_ns: _Optional[int] = ..., best_bid_ticks: _Optional[int] = ..., best_bid_qty_scaled: _Optional[int] = ..., best_ask_ticks: _Optional[int] = ..., best_ask_qty_scaled: _Optional[int] = ..., sparklines: _Optional[_Iterable[_Union[Sparkline, _Mapping]]] = ..., index_price_ticks: _Optional[int] = ..., price_band: _Optional[_Union[_marketdata_pb2.LivePriceBand, _Mapping]] = ...) -> None: ...
+    version: int
+    def __init__(self, symbol_id: _Optional[int] = ..., last_price_ticks: _Optional[int] = ..., last_trade_ts_ns: _Optional[int] = ..., change_24h_bps: _Optional[int] = ..., high_24h_ticks: _Optional[int] = ..., low_24h_ticks: _Optional[int] = ..., open_24h_ticks: _Optional[int] = ..., trade_count_24h: _Optional[int] = ..., vwap_24h_ticks: _Optional[int] = ..., open_utc_day_ticks: _Optional[int] = ..., stats_1h: _Optional[_Union[RollingWindowStats, _Mapping]] = ..., stats_4h: _Optional[_Union[RollingWindowStats, _Mapping]] = ..., stats_7d: _Optional[_Union[RollingWindowStats, _Mapping]] = ..., volume_24h_base_scaled: _Optional[int] = ..., volume_24h_quote_scaled: _Optional[int] = ..., volume_24h_usd_scaled: _Optional[int] = ..., listed_ts_ns: _Optional[int] = ..., best_bid_ticks: _Optional[int] = ..., best_bid_qty_scaled: _Optional[int] = ..., best_ask_ticks: _Optional[int] = ..., best_ask_qty_scaled: _Optional[int] = ..., sparklines: _Optional[_Iterable[_Union[Sparkline, _Mapping]]] = ..., index_price_ticks: _Optional[int] = ..., price_band: _Optional[_Union[_marketdata_pb2.LivePriceBand, _Mapping]] = ..., version: _Optional[int] = ...) -> None: ...
 
 class PriceTicksRange(_message.Message):
     __slots__ = ("min_ticks", "max_ticks")

@@ -36,6 +36,8 @@ from polyester._problem import decode_http_problem, loads_bounded
 from polyester._redact import (
     redact_exception_chain,
     register,
+    register_endpoint,
+    url_for_error,
     url_secrets,
     url_without_userinfo,
 )
@@ -772,8 +774,19 @@ async def _full_answer(
         raise unread_answer_error(status, headers)
     return _raise_for_gateway_rejection(
         pyqwest.FullResponse(status, headers, failed_body, response.trailers),
-        urlsplit(target).path,
+        _route(urlsplit(target).path),
     )
+
+
+def _route(path: str) -> str:
+    """The SDK's own route at the end of a request's path: a Connect procedure
+    (``/package.Service/Method``) or a REST route (``/v1/...``), without the
+    path of the API URL before it, which can carry a credential."""
+    parts = path.rstrip("/").split("/")
+    if len(parts) >= 3 and "." in parts[-2]:
+        return "/" + "/".join(parts[-2:])
+    rest = path.rfind("/v1/spot/")
+    return path[rest:] if rest != -1 else ""
 
 
 async def _failed_answer_body(response: pyqwest.Response) -> bytes | None:
@@ -900,7 +913,7 @@ class TransportConfig:
 
     def __repr__(self) -> str:
         return (
-            f"TransportConfig(api_url={url_without_userinfo(self.api_url)!r}, "
+            f"TransportConfig(api_url={url_for_error(self.api_url)!r}, "
             f"timeout={self.timeout!r}, "
             f"wire_format={self.wire_format!r}, recv_window_ms={self.recv_window_ms!r})"
         )
@@ -924,6 +937,9 @@ class TransportFactory:
         if credentials is not None:
             secrets += [credentials.private_key.hex(), credentials.private_key[:32].hex()]
         self._release_secrets = register(*secrets)
+        # Any URL under the API URL a transport error quotes prints with its
+        # scheme, host and port only, until aclose.
+        self._release_endpoint = register_endpoint(config.api_url)
         self._codec = codec_for_config(config)
         self._connect_http = _ConnectHTTPClient(update_warning=config.update_warning)
         # Builds the transport of a fresh connection; see fresh_public_client.
@@ -1010,6 +1026,7 @@ class TransportFactory:
         :class:`PolyesterError` before it is signed or sent. Idempotent."""
         self.refuse_calls()
         self._release_secrets()
+        self._release_endpoint()
 
 
 def map_transport_error(exc: Exception) -> PolyesterTransportError:

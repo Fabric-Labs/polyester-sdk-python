@@ -82,7 +82,11 @@ async def test_handshake_debug_log_redacts_basic_auth_from_url_userinfo(
     dial: Callable[[str], Awaitable[None]], caplog: pytest.LogCaptureFixture
 ) -> None:
     async with refusing_server() as (port, seen):
-        url = f"ws://{FAKE_USER}:{FAKE_PASSWORD}@127.0.0.1:{port}/ws"
+        # The password also in the path and the query, as a hosted endpoint's key.
+        url = (
+            f"ws://{FAKE_USER}:{FAKE_PASSWORD}@127.0.0.1:{port}"
+            f"/v2/{FAKE_PASSWORD}?apikey={FAKE_PASSWORD}"
+        )
         with caplog.at_level(logging.DEBUG), contextlib.suppress(Exception):
             await dial(url)
 
@@ -95,7 +99,7 @@ async def test_handshake_debug_log_redacts_basic_auth_from_url_userinfo(
         for marker in MARKERS:
             assert marker not in line, f"handshake log leaked {marker!r}: {line!r}"
     # The other handshake diagnostics stay, the Authorization header named but redacted.
-    assert any(line.startswith("> GET /ws") for line in handshake)
+    assert "> GET [REDACTED] HTTP/1.1" in handshake
     assert any(line.startswith("> Host: 127.0.0.1") for line in handshake)
     assert "> Authorization: [REDACTED]" in handshake
     assert "< HTTP/1.1 403 Forbidden" in handshake
@@ -113,7 +117,8 @@ async def test_handshake_debug_log_redacts_basic_auth_from_url_userinfo(
         ),
         (f"> Authorization: Basic {BASIC}", (), "> Authorization: [REDACTED]"),
         ("> %s: %s", ("Host", "127.0.0.1:1"), "> Host: 127.0.0.1:1"),
-        ("> GET %s HTTP/1.1", ("/ws",), "> GET /ws HTTP/1.1"),
+        ("> GET %s HTTP/1.1", ("/ws",), "> GET [REDACTED] HTTP/1.1"),
+        ("> GET %s HTTP/1.1", (f"/v2/{FAKE_PASSWORD}?apikey=x",), "> GET [REDACTED] HTTP/1.1"),
         ("< HTTP/1.1 %d %s", (403, "Forbidden"), "< HTTP/1.1 403 Forbidden"),
     ],
 )

@@ -63,9 +63,8 @@ async def test_token_auth_errors_redact_url_userinfo(
     err = caught.value
     label = f"{path} HTTP {status} userinfo={userinfo}"
     _assert_no_userinfo(label, err)
-    endpoint = (
-        f"https://{HOST}/v1/rt/token" if path == "connection" else f"https://{HOST}/v1/rt/subscribe"
-    )
+    # Only the origin: an endpoint URL's path can carry a credential.
+    endpoint = f"https://{HOST}"
     assert err.status_code == status
     assert err.endpoint == endpoint
     assert f"[{endpoint}]" in str(err)

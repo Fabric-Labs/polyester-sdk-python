@@ -192,7 +192,7 @@ async def test_token_error_endpoint_has_no_query() -> None:
             await fetch_subscription_token(
                 http, credentials, api_url="https://api.example.test", channel="orders:1"
             )
-    assert raised.value.endpoint == "https://api.example.test/v1/rt/subscribe"
+    assert raised.value.endpoint == "https://api.example.test"
     assert "?" not in str(raised.value)
     # The label still names the channel.
     assert "orders:1" in str(raised.value)

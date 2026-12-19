@@ -356,7 +356,8 @@ async def test_l2_token_http_403_maps_to_auth_not_realtime() -> None:
         assert err.code == "permission_denied"
         assert err.context is not None and "private:auth:transfers:acct:proto" in err.context
         # The endpoint drops its query; the context names the channel.
-        assert err.endpoint is not None and err.endpoint.endswith("/v1/rt/subscribe")
+        # Only the API's scheme, host and port: an endpoint URL's path can carry a key.
+        assert err.endpoint is not None and "/v1/rt/subscribe" not in err.endpoint
         text = str(err).lower()
         assert "permission" in text
         assert "http 403" in text

@@ -3536,9 +3536,9 @@ buffered while the snapshot loads are merged into it, so even the first emitted
 view can hold more than `limit` markets, and every later live update is merged in
 too. It is not a cap on the live market count and not a dynamic top-N, and a
 snapshot refresh (manual or after a reconnect) sends the same request again and
-starts from its result. An update buffered while the snapshot loads replaces the
-snapshot's row for its market only if its `version` is greater, or the
-snapshot's row has none. `symbols=[...]` filters both: the snapshot and every
+starts from its result. An update, buffered while the snapshot loads, drained
+while it is applied or live after it, replaces the row held for its market only
+if its `version` is greater, or the held row has none. `symbols=[...]` filters both: the snapshot and every
 live or buffered update keep only those markets. Without `symbols`, every market is
 included as its updates arrive. To follow a fixed set of markets, pass `symbols`:
 

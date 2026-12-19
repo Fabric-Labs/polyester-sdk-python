@@ -5,8 +5,9 @@ Publications that arrive while the snapshot loads are buffered and merged into
 it once it is read, and so are those drained while it is being applied. Every
 change to a row gives it a strictly greater ``version``. A buffered or drained
 row replaces the held row for its market only when the held row has no version
-(0) or the buffered row's version is greater, whatever the last-trade times. A
-market missing from the snapshot is added. Live updates apply as they come.
+(0) or the buffered row's version is greater, whatever the last-trade times,
+and so does every live update after it. A market missing from the snapshot is
+added.
 """
 
 from __future__ import annotations
@@ -199,27 +200,78 @@ async def test_buffered_markets_missing_from_the_snapshot_are_added(
     assert view[1].version == V_SNAPSHOT
 
 
-async def test_live_updates_apply_whatever_their_version(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_older_live_row_after_a_newer_one_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     view = await _merge(
         monkeypatch,
         snapshot=[_row(1, V_SNAPSHOT, 61_000)],
         buffered=[],
-        live=[_row(1, V_OLDER, 60_000)],
+        live=[_row(1, V_NEWER, 62_000), _row(1, V_NEWER - 1, 60_000)],
     )
-    assert view[1].version == V_OLDER
+    assert view[1].version == V_NEWER
+    assert view[1].last_price == Price.from_ticks(62_000)
+
+
+async def test_an_equal_version_live_resend_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, V_SNAPSHOT, 61_000, index_price=Price.from_ticks(60_990))],
+        buffered=[],
+        live=[_row(1, V_SNAPSHOT, 61_000, index_price=Price.from_ticks(61_005))],
+    )
+    assert view[1].index_price == Price.from_ticks(60_990)
+
+
+async def test_a_newer_live_row_applies(monkeypatch: pytest.MonkeyPatch) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, V_SNAPSHOT, 61_000, band=100)],
+        buffered=[],
+        live=[_row(1, V_NEWER, 62_000, band=200)],
+    )
+    assert view[1].version == V_NEWER
+    assert view[1].price_band is not None and view[1].price_band.update_id == 200
+
+
+@pytest.mark.parametrize("incoming", [V_OLDER, 0], ids=["versioned", "unversioned"])
+async def test_a_held_row_without_a_version_takes_any_live_row(
+    monkeypatch: pytest.MonkeyPatch, incoming: int
+) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, 0, 61_000)],
+        buffered=[],
+        live=[_row(1, incoming, 60_000)],
+    )
+    assert view[1].version == incoming
+    assert view[1].last_price == Price.from_ticks(60_000)
+
+
+async def test_a_live_row_without_a_version_does_not_replace_a_versioned_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = await _merge(
+        monkeypatch,
+        snapshot=[_row(1, V_SNAPSHOT, 61_000)],
+        buffered=[],
+        live=[_row(1, 0, 60_000)],
+    )
+    assert view[1].version == V_SNAPSHOT
 
 
 async def test_a_live_dispatched_row_applies_even_if_a_refresh_starts_before_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The engine dispatched it live; readiness at callback time does not matter.
+    # The engine dispatched it live; readiness at callback time does not matter,
+    # only its version.
     view = await _merge(
         monkeypatch,
         snapshot=[_row(1, V_SNAPSHOT, 61_000)],
         buffered=[],
-        live_while_refreshing=[_row(1, V_OLDER, 60_000)],
+        live_while_refreshing=[_row(1, V_NEWER, 62_000)],
     )
-    assert view[1].version == V_OLDER
+    assert view[1].version == V_NEWER
 
 
 def test_the_version_reads_from_binary_and_protojson() -> None:

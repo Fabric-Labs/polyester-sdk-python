@@ -1,7 +1,7 @@
 """ERROR_CODE_CELL_BOOK_FULL (338): an order that cannot rest because the
-market's order book holds its maximum number of resting orders. The generated
-orders.v1 and triggers.v1 do not name it, or TRIGGER_FAILURE_REASON_CELL_BOOK_FULL
-(322), yet, so the SDK names both by number. Answered unavailable (REST 503)
+market's order book holds its maximum number of resting orders, and its
+trigger failure reason TRIGGER_FAILURE_REASON_CELL_BOOK_FULL (322), read by
+their names over the binary and JSON wires. Answered unavailable (REST 503)
 it is a refusal that changed nothing, to retry with backoff, as
 PAIR_BACKLOGGED is."""
 
@@ -15,7 +15,6 @@ from connectrpc.errors import ConnectError
 
 from polyester import AsyncPolyester, format_public_id
 from polyester._contract_codes import has_future_code, is_contract_rest_code
-from polyester._unpublished import json_with_enum_numbers
 from polyester._wire import map_connect_error
 from polyester.codecs.decode.orders import reject_reason_label
 from polyester.codecs.decode.triggers import trigger_event_from_proto, trigger_from_proto
@@ -101,43 +100,6 @@ def test_a_fire_refused_for_a_full_book_reads_cell_book_full() -> None:
         )
     )
     assert event.fire_refusal_reason == "cell_book_full"
-
-
-def test_json_names_in_enum_fields_are_spliced_as_numbers() -> None:
-    body = (
-        '{ "order" : {"rejectReason":"ERROR_CODE_CELL_BOOK_FULL", "clientOrderId":'
-        '"ERROR_CODE_CELL_BOOK_FULL","big":12345678901234567890,"note":"caf\u00e9 \\"q\\""},'
-        '"events":[{"failureReason" :"TRIGGER_FAILURE_REASON_CELL_BOOK_FULL",'
-        '"fireRefusalReason":"TRIGGER_FAILURE_REASON_CELL_BOOK_FULL","rejectReason":'
-        '"ERROR_CODE_MIN_QTY","nested":{"reject_reason":"ERROR_CODE_CELL_BOOK_FULL"}}]}'
-    )
-    want = (
-        '{ "order" : {"rejectReason":338, "clientOrderId":'
-        '"ERROR_CODE_CELL_BOOK_FULL","big":12345678901234567890,"note":"caf\u00e9 \\"q\\""},'
-        '"events":[{"failureReason" :322,'
-        '"fireRefusalReason":322,"rejectReason":'
-        '"ERROR_CODE_MIN_QTY","nested":{"reject_reason":338}}]}'
-    )
-    assert json_with_enum_numbers(body.encode()) == want.encode()
-    # Every other byte is the body's own: trailing data and a repeated field
-    # stay for the parse to refuse.
-    assert json_with_enum_numbers(b'{"order":{"rejectReason":"' + NAME.encode() + b'"}}{}') == (
-        b'{"order":{"rejectReason":338}}{}'
-    )
-    assert json_with_enum_numbers(
-        b'{"order":{"orderId":"41","orderId":"42","rejectReason":"' + NAME.encode() + b'"}}'
-    ) == (b'{"order":{"orderId":"41","orderId":"42","rejectReason":338}}')
-    for unchanged in (
-        # A name in another enum's field, or a key, is left alone.
-        b'{"rejectReason":"' + FAILURE.encode() + b'"}',
-        b'{"' + NAME.encode() + b'":"x"}',
-        b'{"rejectReason":"ERROR_CODE_MIN_QTY"}',
-        # A body the walk can't read is parsed as sent.
-        b'{"rejectReason":"' + NAME.encode() + b'"',
-        b'{"rejectReason":"' + NAME.encode() + b'"]',
-        b'{"rejectReason":"' + NAME.encode(),
-    ):
-        assert json_with_enum_numbers(unchanged) is None, unchanged
 
 
 ORDER_JSON = {"order": {"orderId": "42", "status": "ORDER_STATUS_REJECTED", "rejectReason": NAME}}

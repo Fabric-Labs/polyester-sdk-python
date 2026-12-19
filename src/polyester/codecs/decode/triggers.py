@@ -201,6 +201,7 @@ def _trigger_details(
         )
     if has_field(msg, "twap_state"):
         twap = msg.twap_state
+        config = msg.twap
         executed_scaled = int(twap.executed_qty_scaled)
         return TriggerDetails(
             case="twap",
@@ -222,6 +223,8 @@ def _trigger_details(
                     if executed_scaled
                     else None
                 ),
+                jitter_enabled=bool(config.jitter_enabled),
+                slice_size_variance_bps=int(config.slice_size_variance_bps),
             ),
         )
     if has_field(msg, "ladder_state"):

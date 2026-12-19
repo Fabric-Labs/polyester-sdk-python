@@ -79,6 +79,7 @@ def polyester(
   _CLIENT_LIST_ID_MAX_LEN = 36
   _TWAP_DURATION_MS = (1000, _INT64_MAX)
   _TWAP_SLICE_INTERVAL_MS = (100, _INT64_MAX)
+  _TWAP_VARIANCE_BPS = (0, 2000)
   _LADDER_LEVELS = (2, 100)
   _POV_RATE_BPS = (100, 5000)
   _POV_DURATION_MS = (60000, 86400000)
@@ -103,6 +104,7 @@ def polyester(
   _TRIGGER_QTY_INVALID = "ERROR_CODE_TRIGGER_QTY_INVALID"
   _TWAP_DURATION_INVALID = "ERROR_CODE_TWAP_DURATION_INVALID"
   _TWAP_INTERVAL_INVALID = "ERROR_CODE_TWAP_INTERVAL_INVALID"
+  _TWAP_VARIANCE_INVALID = "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID"
   _POV_RATE_INVALID = "ERROR_CODE_POV_RATE_INVALID"
   _POV_DURATION_INVALID = "ERROR_CODE_POV_DURATION_INVALID"
   _POV_PRICE_REQUIRED = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED"
@@ -1809,6 +1811,8 @@ def polyester(
     max_slippage_bps=None,
     twap_duration_ms=None,
     twap_slice_interval_ms=None,
+    jitter_enabled=None,
+    slice_size_variance_bps=None,
     ladder_price_min=None,
     ladder_price_max=None,
     ladder_levels=None,
@@ -1847,6 +1851,8 @@ def polyester(
       ("activation_price", activation_price, ("trailing_stop",)),
       ("twap_duration_ms", twap_duration_ms, ("twap",)),
       ("twap_slice_interval_ms", twap_slice_interval_ms, ("twap",)),
+      ("jitter_enabled", jitter_enabled, ("twap",)),
+      ("slice_size_variance_bps", slice_size_variance_bps, ("twap",)),
       ("ladder_price_min", ladder_price_min, ("ladder",)),
       ("ladder_price_max", ladder_price_max, ("ladder",)),
       ("ladder_levels", ladder_levels, ("ladder",)),
@@ -1904,7 +1910,7 @@ def polyester(
     # The server's shape check, a TWAP's window or a POV's fee asset and STP,
     # comes before request validation's fields: symbol_id, qty, then the rest.
     if kind == "twap":
-      _twap_window(twap_duration_ms, twap_slice_interval_ms)
+      _twap_window(twap_duration_ms, twap_slice_interval_ms, slice_size_variance_bps)
     elif kind == "pov":
       fee_and_stp()
     if symbol_id <= 0:
@@ -1975,6 +1981,8 @@ def polyester(
         twap_slice_interval_ms,
         max_slippage_ticks,
         max_slippage_bps,
+        jitter_enabled,
+        slice_size_variance_bps,
       )
     elif kind == "pov":
       strategy = _pov(wire_side, symbol, limit_price, pov_participation_rate_bps, pov_duration_ms)
@@ -2047,9 +2055,18 @@ def polyester(
         raise _handler(_verr(message, _MAX_SLIPPAGE_INVALID, path, side + "_below_10000"))
       stop["maxSlippageBps"] = bps
 
-  def _twap(wire_side, side, child_type, symbol, limit_price, duration, interval, slip_ticks, slip_bps):
-    duration, interval = _twap_window(duration, interval)
+  def _twap(
+    wire_side, side, child_type, symbol, limit_price, duration, interval, slip_ticks, slip_bps, jitter, variance
+  ):
+    duration, interval, variance = _twap_window(duration, interval, variance)
     twap = {"side": wire_side, "durationMs": str(duration), "sliceIntervalMs": str(interval)}
+    # Left out, false and 0 are the wire's defaults.
+    if jitter is not None and type(jitter) is not bool:
+      raise _err("jitter_enabled must be a bool")
+    if jitter:
+      twap["jitterEnabled"] = True
+    if variance:
+      twap["sliceSizeVarianceBps"] = variance
     if child_type == "limit":
       twap["limitGtc"] = (
         _child_price(limit_price, symbol, "trigger.twap.limit_gtc.price_ticks") if limit_price is not None else {}
@@ -2062,7 +2079,7 @@ def polyester(
     twap["marketIoc"] = _market_slippage(slip_ticks, slip_bps, _max_slippage_bps_for_side(side))
     return twap
 
-  def _twap_window(duration, interval):
+  def _twap_window(duration, interval, variance=None):
     # Left out, either is 0 on the wire, which the contract refuses.
     if duration is None:
       raise _err("twap_duration_ms is required for a twap", _TWAP_DURATION_INVALID)
@@ -2074,7 +2091,11 @@ def polyester(
     )
     if interval > duration:
       raise _err("twap_slice_interval_ms must not exceed twap_duration_ms", _TWAP_INTERVAL_INVALID)
-    return duration, interval
+    if variance is not None:
+      variance = _coded(
+        _TWAP_VARIANCE_INVALID, _exact_integer, variance, "slice_size_variance_bps", *_TWAP_VARIANCE_BPS
+      )
+    return duration, interval, variance
 
   # fn's ticks of a price, negative when the price is: a negative price is not
   # positive, and one that does not parse keeps its own error.

@@ -71,6 +71,9 @@ TWAP_DURATION_MS_MIN, TWAP_DURATION_MS_MAX = _contract_int_range(
 TWAP_SLICE_INTERVAL_MS_MIN, TWAP_SLICE_INTERVAL_MS_MAX = _contract_int_range(
     triggers_pb2.TwapTrigger, "slice_interval_ms", "int64", INT64_MAX
 )
+TWAP_SLICE_SIZE_VARIANCE_BPS_MIN, TWAP_SLICE_SIZE_VARIANCE_BPS_MAX = _contract_int_range(
+    triggers_pb2.TwapTrigger, "slice_size_variance_bps", "int32", _INT32_MAX
+)
 LADDER_LEVELS_MIN, LADDER_LEVELS_MAX = _contract_int_range(
     triggers_pb2.LadderRange, "levels", "int32", _INT32_MAX
 )
@@ -163,6 +166,8 @@ def create_trigger_to_proto(
     max_slippage_bps: int | None = None,
     twap_duration_ms: int | None = None,
     twap_slice_interval_ms: int | None = None,
+    jitter_enabled: bool | None = None,
+    slice_size_variance_bps: int | None = None,
     ladder_price_min: Any | None = None,
     ladder_price_max: Any | None = None,
     ladder_levels: int | None = None,
@@ -208,6 +213,8 @@ def create_trigger_to_proto(
             max_slippage_bps=max_slippage_bps,
             twap_duration_ms=exact_index(twap_duration_ms),
             twap_slice_interval_ms=exact_index(twap_slice_interval_ms),
+            jitter_enabled=jitter_enabled,
+            slice_size_variance_bps=exact_index(slice_size_variance_bps),
             ladder_price_min=ladder_price_min,
             ladder_price_max=ladder_price_max,
             ladder_levels=exact_index(ladder_levels),

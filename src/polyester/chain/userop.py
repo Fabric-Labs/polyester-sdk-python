@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -280,6 +281,10 @@ def _hex_int(value: int) -> str:
     return hex(value)
 
 
+def _exact_nonce_key(value: Any) -> int:
+    return exact_integer(value, "nonce key", min_value=0, max_value=(1 << 192) - 1, allow_str=True)
+
+
 def _as_int(value: Any) -> int:
     if isinstance(value, int):
         return value
@@ -316,25 +321,34 @@ class PolyesterSmartAccount:
         self._rpc = JsonRpcClient(self.environment.rpc_url, timeout=timeout)
         self._bundler = JsonRpcClient(aa.bundler_url, timeout=timeout)
         self._paymaster = JsonRpcClient(aa.paymaster_url, timeout=timeout)
+        self._nonce_key_lock = threading.Lock()
+        self._last_nonce_key = 0
 
     def is_deployed(self) -> bool:
         code = self._rpc.request("eth_getCode", [self.address, "latest"])
         return isinstance(code, str) and code not in ("0x", "0x0", "")
 
-    def get_nonce(self, *, key: int | None = None) -> int:
-        """Return the next EntryPoint nonce.
+    def _next_nonce_key(self) -> int:
+        """Hand out this account's next nonce key: the clock in milliseconds, or one
+        more than the last key when the clock has not moved past it."""
+        with self._nonce_key_lock:
+            key = max(int(time.time() * 1000), self._last_nonce_key + 1)
+            self._last_nonce_key = key
+            return key
 
-        Matches viem/permissionless: when ``key`` is omitted, use a fresh
-        timestamp-based nonce key (``Date.now()``) so ops are not stuck on
-        key ``0`` (Polyester's bundler rejects some key-0 mempool submissions).
+    def get_nonce(self, *, key: int | None = None) -> int:
+        """Return the next EntryPoint nonce: ``key`` in the upper 192 bits, and
+        ``getNonce(sender, key)``'s next sequence of that key in the lower 64.
+
+        Matches viem/permissionless: when ``key`` is omitted, the account hands
+        out a fresh key, the clock in milliseconds or one more than the last key
+        it handed out, whichever is greater. So every call in this process gets
+        its own key and parallel operations never share a nonce (Polyester's
+        bundler also rejects some key-0 mempool submissions). A ``key`` you pass
+        must be an integer from 0 to 2**192 - 1 (or a string of its decimal
+        digits), or ``PolyesterValidationError`` is raised.
         """
-        nonce_key = (
-            int(time.time() * 1000)
-            if key is None
-            else exact_integer(
-                key, "nonce key", min_value=0, max_value=(1 << 192) - 1, allow_str=True
-            )
-        )
+        nonce_key = self._next_nonce_key() if key is None else _exact_nonce_key(key)
         ep = self.environment.account_abstraction.entry_point.address
         data = _GET_NONCE_SELECTOR + encode(
             ["address", "uint192"],
@@ -352,6 +366,7 @@ class PolyesterSmartAccount:
         *,
         wait: bool = True,
         receipt_timeout_s: float = 30.0,
+        nonce_key: int | None = None,
     ) -> UserOperationReceipt | str:
         """Build, sponsor, sign and submit a UserOperation for ``calls``.
 
@@ -366,7 +381,17 @@ class PolyesterSmartAccount:
         :class:`UserOperationOutcomeUnknownError` with the operation's
         ``user_operation_hash``: the bundler may hold the operation, so wait on
         that hash with :meth:`wait_for_receipt` instead of sending again.
+
+        Each operation takes its nonce from its own nonce key (see
+        :meth:`get_nonce`), so parallel ``send_calls`` from this account in one
+        process are safe. ``nonce_key`` (an integer from 0 to 2**192 - 1, or a
+        string of its decimal digits) overrides that key and is used as given.
+        Several processes, or several ``PolyesterSmartAccount`` objects for one
+        account, sending at the same moment should each pass their own
+        ``nonce_key``. A ``nonce_key`` outside that range raises
+        ``PolyesterValidationError`` before anything is sent.
         """
+        key = None if nonce_key is None else _exact_nonce_key(nonce_key)
         if not calls:
             raise ValueError("at least one call is required")
         if len(calls) != 1:
@@ -383,7 +408,7 @@ class PolyesterSmartAccount:
             factory_data = self._factory_calldata
             init_code = bytes.fromhex(factory[2:]) + factory_data
 
-        nonce = self.get_nonce()
+        nonce = self.get_nonce(key=key)
         gas_price = self._paymaster.request("pimlico_getUserOperationGasPrice", [])
         fast = gas_price["fast"]
         max_fee = _as_int(fast["maxFeePerGas"])

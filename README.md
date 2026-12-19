@@ -3150,6 +3150,8 @@ withdraw = encode_funding_withdraw_to_chain(
 account.send_calls([withdraw])
 ```
 
+Parallel `send_calls` from one `PolyesterSmartAccount` are safe: each operation takes its own nonce key, the clock in milliseconds or one more than the last key the account handed out, so no two share a nonce. Several processes, or several `PolyesterSmartAccount` objects for one account, sending at the same moment should each pass their own `nonce_key=` (an integer from 0 to 2**192 - 1).
+
 A UserOperation can execute even when `send_calls` raises: the bundler may
 have accepted it before the error. The SDK computes the operation's hash before
 sending it. Once it has attempted the send, any failure (a timeout, an HTTP

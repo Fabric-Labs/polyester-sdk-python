@@ -99,7 +99,7 @@ async def test_create_sends_any_id_the_contract_takes_unchanged(trigger_client, 
     assert [request.trigger.client_trigger_id for request in seen] == [value]
 
 
-@pytest.mark.parametrize("value", ["", "a" * 37, "é" * 19, "bad\ud800"])
+@pytest.mark.parametrize("value", ["", "a" * 37, "é" * 19, "bad\ud800", "\0", "tp\x00#1"])
 async def test_create_refuses_an_id_the_contract_refuses_before_sending(
     trigger_client, value
 ) -> None:
@@ -114,3 +114,19 @@ def test_client_trigger_id_limit_is_the_contracts() -> None:
     from polyester.codecs.triggers import CLIENT_TRIGGER_ID_MAX_BYTES
 
     assert CLIENT_TRIGGER_ID_MAX_BYTES == 36
+
+
+@pytest.mark.parametrize("value", ["\0", "a\0", "\0" * 36])
+def test_a_nul_is_refused_as_a_length_mistake_is(value: str) -> None:
+    # The contract takes 1 to 36 bytes of UTF-8 without NUL: one rule, in one
+    # place, for every caller.
+    from polyester import pure
+    from polyester.codecs.triggers import validate_client_trigger_id
+
+    with pytest.raises(PolyesterValidationError, match="client_trigger_id") as raised:
+        validate_client_trigger_id(value)
+    assert raised.value.code == "ERROR_CODE_CLIENT_TRIGGER_ID_INVALID"
+    with pytest.raises(Exception, match="client_trigger_id"):
+        pure._client_trigger_id(value)
+    # Other control characters, spaces and U+FFFD are still sent as given.
+    assert validate_client_trigger_id("a\x01 \ufffd") == "a\x01 \ufffd"

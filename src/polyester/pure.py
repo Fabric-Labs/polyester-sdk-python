@@ -607,7 +607,7 @@ def polyester(
 
   def _client_trigger_id(value):
     message = f"client_trigger_id must be 1 to {_CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value or "\0" in value:
       raise _err(message, _CLIENT_TRIGGER_ID_INVALID)
     try:
       size = len(value.encode("utf-8"))

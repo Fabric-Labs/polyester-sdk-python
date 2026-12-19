@@ -268,7 +268,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         trigger ID, running or ended, newest first: use it to find the trigger
         of a create whose outcome is unknown
         (``ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN``). It follows the
-        create's rule, 1 to 36 bytes of UTF-8 with any characters, and is sent
+        create's rule, 1 to 36 bytes of UTF-8 without NUL, and is sent
         unchanged; another value raises ``PolyesterValidationError`` with
         ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`` before sending. OCO legs have
         no client trigger ID.
@@ -516,8 +516,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``client_trigger_id`` identifies this create. Left out (``None``), the SDK
         generates one, which reads back on the trigger. An ID you choose and
         keep is what lets you find the trigger after an unknown outcome, so set
-        one when you may need to. It is sent unchanged: 1 to 36 bytes of UTF-8 in
-        any characters, as the contract takes it; an empty or longer one raises
+        one when you may need to. It is sent unchanged: 1 to 36 bytes of UTF-8
+        without NUL (U+0000), as the contract takes it; an empty or longer one, or
+        one with a NUL, raises
         ``PolyesterValidationError`` with code
         ``ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`` before sending.
         """

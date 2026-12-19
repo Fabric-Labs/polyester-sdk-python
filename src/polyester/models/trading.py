@@ -559,6 +559,24 @@ class UserTrade(msgspec.Struct, kw_only=True, omit_defaults=True):
     # integrator.
     integrator_fee_amount_e18: str = "0"
 
+    @property
+    def signed_fee(self) -> Decimal:
+        """The fill's trading fee in whole units of ``fee_asset``, exact: all
+        128 bits and 18 decimals of ``fee_amount_e18``, positive for a charge
+        and negative for a rebate (``fee_is_rebate``). Zero when the fill paid
+        no fee and earned no rebate. The integrator fee is never part of it,
+        see :attr:`integrator_fee`."""
+        magnitude = format_qty_scaled(int(self.fee_amount_e18 or 0), 18)
+        rebate = self.fee_is_rebate and magnitude != "0"
+        return Decimal(f"-{magnitude}" if rebate else magnitude)
+
+    @property
+    def integrator_fee(self) -> Decimal:
+        """The fill's integrator fee in whole units of ``fee_asset``, exact and
+        never negative: ``integrator_fee_amount_e18``, charged on top of
+        :attr:`signed_fee`. Zero when the order names no integrator."""
+        return Decimal(format_qty_scaled(int(self.integrator_fee_amount_e18 or 0), 18))
+
 
 class UserTradesList(msgspec.Struct, kw_only=True, omit_defaults=True):
     trades: list[UserTrade]

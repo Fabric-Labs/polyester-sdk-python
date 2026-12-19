@@ -232,8 +232,18 @@ def _refusal(exc: pytest.ExceptionInfo[PolyesterValidationError]) -> tuple[Any, 
                 "pending_order": {"side": "sell", "qty": "0.5", "price": "70000"},
                 "self_trade_prevention_mode": "decrement",
             },
-            "ERROR_CODE_VALIDATION_ERROR",
-            [_v("stp_mode", "enum.not_in", "must not be in list [4]")],
+            # As the API answers: a mode the contract names but an order list
+            # does not allow, apart from one it does not name.
+            "ERROR_CODE_STP_MODE_NOT_ALLOWED",
+            [],
+        ),
+        (
+            {
+                "pending_order": {"side": "sell", "qty": "0.5", "price": "70000"},
+                "self_trade_prevention_mode": "cancel_both",
+            },
+            "ERROR_CODE_INVALID_STP_MODE",
+            [],
         ),
         (
             {
@@ -286,6 +296,7 @@ def _refusal(exc: pytest.ExceptionInfo[PolyesterValidationError]) -> tuple[Any, 
         "no-pending",
         "both-pending",
         "decrement",
+        "unknown-stp-mode",
         "client-list-id",
         "no-price",
         "negative-qty",

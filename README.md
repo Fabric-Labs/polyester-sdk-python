@@ -1464,9 +1464,11 @@ order pays its fee in the quote asset. `client_list_id` is the idempotency
 key, 1 to 36 of `A-Z a-z 0-9 . _ : / -`, sent exactly as given and generated
 when left out: identical terms under the same key return the original receipt
 until 90 seconds after the list's obligations close. `self_trade_prevention_mode`
-is shared by both members and refuses `decrement`. Neither or both pending
-members and `decrement` raise `PolyesterValidationError` with
-`ERROR_CODE_VALIDATION_ERROR` before sending.
+is shared by both members and refuses `decrement`. Before sending, neither or
+both pending members raise `PolyesterValidationError` with
+`ERROR_CODE_VALIDATION_ERROR`, `decrement` with `ERROR_CODE_STP_MODE_NOT_ALLOWED`
+and a mode the contract does not name with `ERROR_CODE_INVALID_STP_MODE`, as the
+API answers them.
 
 ```python
 # OTO: buy at 60000, then sell at 70000 once the buy has fully executed and settled.
@@ -2287,7 +2289,7 @@ raises `PolyesterValidationError` before sending.
 `triggers.list(client_trigger_id=...)` keeps the triggers created with that
 client trigger ID, running or ended, newest first, to find the trigger of a
 create whose outcome is unknown; it follows the create's rule (1 to 36 bytes of
-UTF-8) and raises `PolyesterValidationError` with
+UTF-8 without NUL) and raises `PolyesterValidationError` with
 `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID` before sending otherwise.
 `triggers.list(symbol=...)` keeps one market by its name, and
 `triggers.list(symbol_id=...)` by its numeric ID, sent as given. A `symbol_id`
@@ -2742,8 +2744,9 @@ as its number, for example `failure_reason == "321"`.
 `client_trigger_id` identifies a create. Left out or empty, `triggers.create`
 generates one, which reads back on the trigger. Set your own to find the
 trigger after an unknown outcome, such as
-`ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN`. A blank one is refused before
-sending.
+`ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN`. It is 1 to 36 bytes of UTF-8 without
+NUL (U+0000), sent as given. An empty one, a longer one or one with a NUL is
+refused before sending with `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`.
 
 A trigger's history records every fire refused while the trigger stayed live,
 as a `fire_refused` event: `child_seq` is the refused attempt (the next one

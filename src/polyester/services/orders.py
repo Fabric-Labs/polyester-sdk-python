@@ -1618,8 +1618,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         Raises :class:`PolyesterValidationError` before sending with
         ``ERROR_CODE_VALIDATION_ERROR`` for neither or both of
         ``pending_order`` and ``pending_oco`` (violation ``pending`` /
-        ``required``) and for ``decrement`` (``stp_mode`` /
-        ``enum.not_in``), ``ERROR_CODE_CLIENT_LIST_ID_INVALID`` for a
+        ``required``), ``ERROR_CODE_STP_MODE_NOT_ALLOWED`` for ``decrement``
+        and ``ERROR_CODE_INVALID_STP_MODE`` for a mode the contract does not
+        name, as the API answers them, ``ERROR_CODE_CLIENT_LIST_ID_INVALID`` for a
         ``client_list_id`` outside its rule, and as :meth:`create` and
         ``triggers.create_oco`` refuse a quantity, price or leg.
 

@@ -6,6 +6,7 @@ import threading
 from collections.abc import Awaitable, Callable
 from typing import Any, Generic, TypeVar
 
+from polyester._closing import Closing
 from polyester._wire import reconnect_delay, retry_delay
 from polyester.errors import (
     PolyesterAuthError,
@@ -349,13 +350,14 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TDecoded, TPublicat
             self._setup_refresh.cancel()
         if self._gap_refresh is not None and not self._gap_refresh.done():
             self._gap_refresh.cancel()
+        closing = Closing()
         if self._runner_task is not None and not self._runner_task.done():
             self._runner_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await asyncio.wait_for(self._runner_task, timeout=2.0)
+            await closing.settle((self._runner_task,), timeout=2.0)
         if self._ws_sub is not None:
-            await self._ws_sub.aclose()
+            await closing.step(self._ws_sub.aclose())
         self._realtime._untrack_managed(self)
+        closing.finish()
 
     async def _close_for_client(self) -> None:
         """Close as the client closes: end the readers and stop, reporting

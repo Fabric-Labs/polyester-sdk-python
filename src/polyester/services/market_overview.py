@@ -79,12 +79,13 @@ def _label(value: object, labels: dict[str, Any], field: str) -> Any:
     return labels[value]
 
 
-def _buffered_row_is_stale(row: MarketOverviewEntry, held: MarketOverviewEntry) -> bool:
-    """Whether a row buffered while the snapshot loaded predates the row it would replace.
+def _row_is_stale(row: MarketOverviewEntry, held: MarketOverviewEntry) -> bool:
+    """Whether a buffered, drained or live row predates the row it would replace.
 
-    Every change to a row gives it a strictly greater version, so a buffered row
+    Every change to a row gives it a strictly greater version, so a row
     replaces the held one only with a greater version: an equal one is the same
-    row sent again. A held row without a version (0) takes the buffered row.
+    row sent again, an older one arrived out of order. A held row without a
+    version (0) takes the incoming row.
     """
     return held.version != 0 and row.version <= held.version
 
@@ -336,12 +337,12 @@ class AsyncMarketOverviewService(BaseService):
         def matches_symbol(row: MarketOverviewEntry) -> bool:
             return not wanted_ids or row.symbol_id in wanted_ids
 
-        def apply_rows(rows: list[MarketOverviewEntry], *, buffered: bool = False) -> None:
+        def apply_rows(rows: list[MarketOverviewEntry]) -> None:
             for row in rows:
                 if matches_symbol(row):
                     previous = by_symbol_id.get(row.symbol_id)
-                    # A row buffered while the snapshot loaded may predate it.
-                    if buffered and previous is not None and _buffered_row_is_stale(row, previous):
+                    # A buffered, drained or live row may predate the held one.
+                    if previous is not None and _row_is_stale(row, previous):
                         continue
                     # Live publications carry no sparklines: keep the snapshot's.
                     if not row.sparklines and previous is not None and previous.sparklines:
@@ -361,13 +362,13 @@ class AsyncMarketOverviewService(BaseService):
         ) -> None:
             by_symbol_id.clear()
             apply_rows(snapshot.markets)
-            apply_rows(buffered, buffered=True)
+            apply_rows(buffered)
             emit()
 
         def apply_drained(rows: list[MarketOverviewEntry]) -> None:
             # Publications that arrived while the snapshot was being applied,
             # drained before the stream is ready: they may predate it too.
-            apply_rows(rows, buffered=True)
+            apply_rows(rows)
             emit()
 
         def apply_live(rows: list[MarketOverviewEntry]) -> None:

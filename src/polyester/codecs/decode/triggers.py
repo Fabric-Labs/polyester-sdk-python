@@ -21,7 +21,6 @@ from polyester.codecs.decode.orders import (
 )
 from polyester.codecs.decode.ratelimit import rate_limit_detail_from_proto
 from polyester.codecs.proto_helpers import (
-    UNPUBLISHED_TRIGGER_FAILURE_REASONS,
     has_field,
     order_refusal_code,
     proto_enum_name,
@@ -700,14 +699,7 @@ def trigger_event_from_proto(
 def _terminal_reason_label(enum_cls: EnumTypeWrapper, msg: Message, field: str) -> str:
     if not has_field(msg, field):
         return ""
-    value = int(getattr(msg, field))
-    if (
-        enum_cls is triggers_pb2.TriggerFailureReason
-        and value not in enum_cls.DESCRIPTOR.values_by_number
-        and value in UNPUBLISHED_TRIGGER_FAILURE_REASONS
-    ):
-        return UNPUBLISHED_TRIGGER_FAILURE_REASONS[value]
-    return proto_enum_name(enum_cls, value)
+    return proto_enum_name(enum_cls, int(getattr(msg, field)))
 
 
 def trigger_events_list_from_proto(

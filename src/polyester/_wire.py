@@ -27,7 +27,6 @@ from polyester.codecs.decode.ratelimit import (
     retry_after_seconds_from_detail,
 )
 from polyester.codecs.proto_helpers import (
-    UNPUBLISHED_ORDER_CODES,
     error_code_name,
     optional_timestamp_ceil,
     order_error_code,
@@ -318,9 +317,7 @@ def _ladder_cause(detail) -> tuple[str | None, int | None]:
     return cause, level
 
 
-_ORDER_ERROR_CODE_NAMES = frozenset(orders_pb2.ErrorCode.DESCRIPTOR.values_by_name) | frozenset(
-    UNPUBLISHED_ORDER_CODES.values()
-)
+_ORDER_ERROR_CODE_NAMES = frozenset(orders_pb2.ErrorCode.DESCRIPTOR.values_by_name)
 _SERVICE_ERROR_CODE_NAMES = frozenset(
     name
     for descriptor in (

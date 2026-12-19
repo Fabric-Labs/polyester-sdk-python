@@ -41,7 +41,6 @@ from polyester._redact import (
 )
 from polyester._redirects import carries_api_key, redirect_refusal
 from polyester._tls import tls_transport_settings
-from polyester._unpublished import json_with_enum_numbers
 from polyester._update_warning import note_response
 from polyester.auth import ApiKeyCredentials, validate_recv_window_ms
 from polyester.auth_interceptor import ApiKeyAuthUnaryInterceptor, UserAgentUnaryInterceptor
@@ -63,9 +62,7 @@ RES = TypeVar("RES")
 class _ProtoJSONCodec:
     """Protobuf JSON codec that ignores fields and enum names this SDK does not
     know yet (the server adds them ahead of SDK releases); unknown enum names
-    read as the unspecified value, unknown enum numbers stay numbers. A name
-    of :mod:`polyester._unpublished`, which the contract defines and the
-    generated enums do not name yet, is read by its number."""
+    read as the unspecified value, unknown enum numbers stay numbers."""
 
     def name(self) -> str:
         return "json"
@@ -74,8 +71,7 @@ class _ProtoJSONCodec:
         return MessageToJson(message).encode()
 
     def decode(self, data: bytes | bytearray, message: Message) -> Message:
-        body = bytes(data)
-        Parse(json_with_enum_numbers(body) or body, message, ignore_unknown_fields=True)
+        Parse(bytes(data), message, ignore_unknown_fields=True)
         return message
 
 

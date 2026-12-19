@@ -89,14 +89,10 @@ def _contract_message(data: Any, message: _M, context: str) -> _M:
     ``PolyesterResponseContractError``."""
     from google.protobuf.json_format import ParseDict, ParseError
 
-    from polyester._unpublished import with_enum_numbers
-
     if not isinstance(data, dict):
         raise PolyesterResponseContractError(context, "response is not a JSON object")
     try:
-        # An enum name the generated enums do not name yet is read by its
-        # number, where the parse would read it as unspecified.
-        ParseDict(with_enum_numbers(data), message, ignore_unknown_fields=True)
+        ParseDict(data, message, ignore_unknown_fields=True)
     except ParseError as exc:
         raise PolyesterResponseContractError(context, f"response is not valid: {exc}") from exc
     return message

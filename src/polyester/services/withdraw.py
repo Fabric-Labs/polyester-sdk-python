@@ -25,6 +25,7 @@ from polyester.codecs.refusal_codes import (
     first_schema,
     first_unsendable,
     handler_refusal,
+    nul_refusal,
     raise_first,
     service_schema_refusal,
 )
@@ -448,6 +449,7 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
         raise_first(
             first_unsendable(chain_refusal, address_refusal),
             first_schema(chain_refusal, address_refusal),
+            nul_refusal(destination_address, "destination_address"),
         )
         request = withdraw_pb2.ValidateWithdrawDestinationRequest(
             destination_chain_id=chain_id,

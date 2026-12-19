@@ -575,6 +575,8 @@ polyester.errors.PolyesterValidationError: trigger ID must be a public ID, trg_ 
 
 ## Create and cancel orders
 
+Margin borrowing is not available yet: every order is a cash order, and the SDK has no option to borrow.
+
 ```python
 from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
 from polyester.models import ClientOrderId

@@ -176,6 +176,23 @@ def service_schema_refusal(
     return PolyesterValidationError(message, code=INVALID_REQUEST, violations=[violation])
 
 
+NUL_TEXT = "must not contain NUL (U+0000)"
+
+
+def nul_refusal(value: object, path: str) -> PolyesterValidationError | None:
+    """The refusal of a request string that holds NUL (U+0000), or ``None``.
+
+    The API refuses NUL in every string a request carries, after the field's
+    own schema rules and before its handler, with ``ERROR_CODE_INVALID_REQUEST``
+    and the message ``<path>: must not contain NUL (U+0000)``. Such a string
+    could never be stored, so the request could never succeed. List it after
+    the request's :func:`first_schema` refusals and before its
+    :func:`first_handler` ones."""
+    if isinstance(value, str) and "\0" in value:
+        return PolyesterValidationError(f"{path}: {NUL_TEXT}", code=INVALID_REQUEST)
+    return None
+
+
 def handler_refusal(
     refusal: PolyesterValidationError | str, code: str | None
 ) -> PolyesterValidationError:

@@ -42,6 +42,7 @@ from polyester.services.internal_transfers import AsyncInternalTransfersService
 from polyester.services.lifecycle import AsyncLifecycleService
 from polyester.services.market_data import AsyncMarketDataService
 from polyester.services.orderbook import AsyncOrderbookService
+from polyester.services.orders import AsyncOrdersService
 from polyester.services.pnl import AsyncProfitAndLossService
 from polyester.services.statements import AsyncStatementsService
 from polyester.services.sub_accounts import AsyncSubAccountsService
@@ -217,6 +218,10 @@ METHODS = {
     "triggers.create": AsyncTriggersService.create,
     "pnl.get_trading_statistics": AsyncProfitAndLossService.get_trading_statistics,
     "pnl.list_daily": AsyncProfitAndLossService.list_daily,
+    "orders.create_order_list": AsyncOrdersService.create_order_list,
+    "orders.cancel_order_list": AsyncOrdersService.cancel_order_list,
+    "orders.get_order_list": AsyncOrdersService.get_order_list,
+    "orders.list_order_lists": AsyncOrdersService.list_order_lists,
 }
 
 

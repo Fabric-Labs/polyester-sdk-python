@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import functools
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 from typing import Any, Unpack, cast, overload
 
 import msgspec
@@ -11,6 +12,12 @@ import msgspec
 from polyester._wire import retry_delay
 from polyester.catalogs import CatalogManager
 from polyester.codecs.correlation_id import exact_request_id, request_id_refusal
+from polyester.codecs.decode.order_lists import (
+    cancel_order_list_from_proto,
+    create_order_list_from_proto,
+    get_order_list_from_proto,
+    order_lists_page_from_proto,
+)
 from polyester.codecs.decode.orders import (
     OrderMarket,
     batch_cancel_from_proto,
@@ -25,6 +32,14 @@ from polyester.codecs.decode.orders import (
     order_mutation_from_proto,
     orders_list_from_proto,
     preview_order_from_proto,
+)
+from polyester.codecs.oco import validate_client_list_id
+from polyester.codecs.order_lists import (
+    check_create_order_list_head,
+    create_order_list_to_proto,
+    order_list_phase_to_proto,
+    order_list_quantities,
+    refuse_order_list_selector,
 )
 from polyester.codecs.orders import (
     batch_cancel_orders_to_proto,
@@ -54,6 +69,7 @@ from polyester.codecs.orders import (
     resolve_quote_quantity_scale,
     set_order_key,
 )
+from polyester.codecs.proto_helpers import optional_datetime_to_timestamp
 from polyester.codecs.public_id import id_text, id_value
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
 from polyester.codecs.refusal_codes import held_before, validation_order, validation_refusal
@@ -79,8 +95,10 @@ from polyester.gen.orders.v1.orders_read_pb2 import (
     GetModifyOrderResultRequest,
     GetOpenOrdersRequest,
     GetOrderHistoryRequest,
+    GetOrderListRequest,
     GetOrderRequest,
     GetOrderResponse,
+    ListOrderListsRequest,
 )
 from polyester.models import (
     AttachedRisk,
@@ -91,7 +109,9 @@ from polyester.models import (
     BatchReplaceStatusResult,
     CancelAllAfterResult,
     CancelAllOrdersResult,
+    CancelOrderListResult,
     CreateOrderItem,
+    CreateOrderListResult,
     CreateOrderParams,
     CreateOrderRequest,
     GetOrderResult,
@@ -99,6 +119,10 @@ from polyester.models import (
     ModifyResultRead,
     OrderId,
     OrderKey,
+    OrderList,
+    OrderListLimit,
+    OrderListOco,
+    OrderListsPage,
     OrderMutationResult,
     OrdersList,
     OrderTransfer,
@@ -111,6 +135,7 @@ from polyester.services._base import BaseService, CatalogWait
 from polyester.services._echo import echoed
 from polyester.services._generated import unary_auth_decoded
 from polyester.services._realtime_subscribe import require_realtime
+from polyester.services._retry import UnavailableRetry, unary_auth_decoded_retry_unavailable
 from polyester.services._scope import AccountScope, ScopedSubAccountMixin, resolve_account_id
 from polyester.services._symbols import (
     check_optional_symbol,
@@ -224,6 +249,9 @@ def _echoed_batch_replace_status(
 
 # The most markets one order read filters by.
 MAX_READ_MARKETS = 100
+
+# Order list reads answer UNAVAILABLE while history catches up.
+ORDER_LIST_READ_RETRY = UnavailableRetry()
 
 
 class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
@@ -1540,6 +1568,366 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             proto_request,
             cancel_all_after_from_proto,
         )
+
+    async def create_order_list(
+        self,
+        *,
+        working: OrderListLimit | Mapping[str, Any],
+        pending_order: OrderListLimit | Mapping[str, Any] | None = None,
+        pending_oco: OrderListOco | Mapping[str, Any] | None = None,
+        symbol: str | None = None,
+        symbol_id: int | None = None,
+        client_list_id: str | None = None,
+        self_trade_prevention_mode: str | None = None,
+        account: AccountScope | None = None,
+        sub_account_id: str | int | None = None,
+    ) -> CreateOrderListResult:
+        """Create an order list on one pair: a working good-till-canceled
+        limit order, and a pending member placed once it has fully executed.
+
+        ``working`` is placed and funded now. The pending member, a second
+        GTC limit order (``pending_order``, an OTO) or a take-profit and
+        stop-loss OCO (``pending_oco``, an OTOCO), is submitted and funded
+        only after the working order fully executes and settles, subject to
+        available funds and the trading rules then. A partial fill alone never
+        submits it. Give exactly one of ``pending_order`` and ``pending_oco``.
+        ``working`` and ``pending_order`` are :class:`OrderListLimit` (or
+        dicts of its keys) and ``pending_oco`` an :class:`OrderListOco`,
+        whose legs are attached take-profit and stop-loss legs, as an order's
+        attached risk and ``triggers.create_oco`` take them. With an OCO the
+        working order pays its fee in the quote asset. Members cannot be
+        modified: cancel the list and create a new one.
+
+        The pair is ``symbol`` or ``symbol_id`` (or both, naming one pair),
+        resolved through the catalogs as for :meth:`create`. Quantities are
+        encoded at the pair's base quantity scale and prices at the 1e-9 price
+        scale.
+
+        ``client_list_id`` is the idempotency key: 1 to 36 ASCII letters,
+        digits, ``.``, ``_``, ``:``, ``/`` or ``-``, sent exactly as given,
+        as ``triggers.create_oco`` takes it. Left out, the SDK generates one,
+        which the result echoes. It stays unique for the account until 90
+        seconds after all of the list's obligations close, and resending
+        identical terms under it during that time returns the original
+        receipt, so keep your own to recover from an ambiguous outcome.
+
+        ``self_trade_prevention_mode`` is shared by both members:
+        ``expire_taker``, ``expire_maker`` (the server's default) or
+        ``expire_both``.
+
+        Raises :class:`PolyesterValidationError` before sending with
+        ``ERROR_CODE_VALIDATION_ERROR`` for neither or both of
+        ``pending_order`` and ``pending_oco`` (violation ``pending`` /
+        ``required``) and for ``decrement`` (``stp_mode`` /
+        ``enum.not_in``), ``ERROR_CODE_CLIENT_LIST_ID_INVALID`` for a
+        ``client_list_id`` outside its rule, and as :meth:`create` and
+        ``triggers.create_oco`` refuse a quantity, price or leg.
+
+        Read each member's fills with :meth:`get`, and a pending OCO's legs
+        with ``triggers.get`` (:meth:`get_order_list` names their IDs). Until
+        order lists open, the API answers this call with
+        ``ERROR_CODE_ORDER_LIST_NOT_SUPPORTED``, raised as
+        :class:`PolyesterApiError` with that code.
+        """
+        client_key, stp_mode = check_create_order_list_head(
+            pending_order=pending_order,
+            pending_oco=pending_oco,
+            client_list_id=client_list_id,
+            self_trade_prevention_mode=self_trade_prevention_mode,
+        )
+        parsed_sub = parse_optional_subaccount_id(
+            self._resolve_sub_account_id(sub_account_id, account=account)
+        )
+        await self._ensure_catalogs()
+        canonical_symbol, resolved_id = resolve_order_identity(
+            self._catalogs,
+            symbol=symbol,
+            symbol_id=symbol_id,
+            label="orders.create_order_list",
+        )
+        scale = resolve_quantity_scale(
+            self._catalogs,
+            canonical_symbol,
+            *order_list_quantities(working, pending_order, pending_oco),
+            symbol_id=resolved_id,
+        )
+        request = create_order_list_to_proto(
+            symbol=canonical_symbol,
+            symbol_id=resolved_id,
+            quantity_scale=scale,
+            client_list_id=client_key,
+            working=working,
+            pending_order=pending_order,
+            pending_oco=pending_oco,
+            stp_mode=stp_mode,
+            sub_account_id=parsed_sub,
+        )
+        return await unary_auth_decoded(
+            self._transport,
+            OrdersServiceClient,
+            lambda client, req: client.create_order_list(req),
+            request,
+            functools.partial(create_order_list_from_proto, symbols=self._symbol),
+        )
+
+    async def cancel_order_list(
+        self,
+        *,
+        order_list_id: str | int,
+        account: AccountScope | None = None,
+        sub_account_id: str | int | None = None,
+    ) -> CancelOrderListResult:
+        """Cancel an order list by the ``order_list_id``
+        :meth:`create_order_list` returned (``ol_`` and base58, or the ID as
+        an int).
+
+        Stops a pending activation and requests cancellation of the live
+        member. Executions already committed can still settle. A repeat
+        returns the list's current state. An ID of 0 raises
+        :class:`PolyesterValidationError` with ``ERROR_CODE_VALIDATION_ERROR``
+        before sending, and one that is not an order list ID raises it with no
+        code.
+        Until order lists open, the API answers this call with
+        ``ERROR_CODE_ORDER_LIST_NOT_SUPPORTED``, raised as
+        :class:`PolyesterApiError` with that code.
+        """
+        request = orders_pb2.CancelOrderListRequest(
+            order_list_id=id_value(
+                orders_pb2.CancelOrderListRequest,
+                "order_list_id",
+                order_list_id,
+                zero=pure._VALIDATION_ERROR,
+            )
+        )
+        parsed_sub = parse_optional_subaccount_id(
+            self._resolve_sub_account_id(sub_account_id, account=account)
+        )
+        if parsed_sub is not None:
+            request.subaccount_id = parsed_sub
+        await self._ensure_catalogs(required=False)
+        return await unary_auth_decoded(
+            self._transport,
+            OrdersServiceClient,
+            lambda client, req: client.cancel_order_list(req),
+            request,
+            functools.partial(cancel_order_list_from_proto, symbols=self._symbol),
+        )
+
+    async def get_order_list(
+        self,
+        *,
+        order_list_id: str | int | None = None,
+        client_list_id: str | None = None,
+        account: AccountScope | None = None,
+        sub_account_id: str | int | None = None,
+    ) -> OrderList:
+        """Read one order list by its permanent ``order_list_id``, readable
+        after the list ends, or the latest list created under a
+        ``client_list_id``. Give exactly one of them.
+
+        A list that does not exist raises :class:`PolyesterApiError` with a
+        not-found code (:func:`~polyester.errors.is_not_found`), as
+        :meth:`get` does for an order. Neither or both selectors raise
+        :class:`PolyesterValidationError` with ``ERROR_CODE_VALIDATION_ERROR``
+        (``selector`` / ``required``) before sending, an ``order_list_id`` of
+        0 raises it with that code too, one of another kind with no code, and
+        a ``client_list_id`` outside
+        the :meth:`create_order_list` rule raises it with
+        ``ERROR_CODE_CLIENT_LIST_ID_INVALID``.
+
+        While history catches up the server answers ``unavailable`` (HTTP
+        503): this method resends the same request, after 25 ms, doubling up
+        to 500 ms, for about 2 seconds, as ``triggers.get`` does, then raises
+        ``PolyesterServerError``.
+
+        With the catalogs loaded, the list's ``symbol`` names its pair and its
+        quantities take the pair's scale. Read member fills with :meth:`get`
+        and the pending OCO's legs with ``triggers.get``.
+        """
+        refuse_order_list_selector(order_list_id, client_list_id)
+        request = GetOrderListRequest()
+        if order_list_id is not None:
+            request.order_list_id = id_value(
+                request, "order_list_id", order_list_id, zero=pure._VALIDATION_ERROR
+            )
+        else:
+            request.client_list_id = validate_client_list_id(client_list_id)
+        parsed_sub = parse_optional_subaccount_id(
+            self._resolve_sub_account_id(sub_account_id, account=account)
+        )
+        if parsed_sub is not None:
+            request.subaccount_id = parsed_sub
+        await self._ensure_catalogs(required=False)
+        decode = functools.partial(
+            get_order_list_from_proto, scales=self._order_scales, symbols=self._symbol
+        )
+        if request.WhichOneof("selector") == "order_list_id":
+            checked = echoed(
+                "GetOrderList",
+                "order_list_id",
+                id_text(request, "order_list_id"),
+                lambda msg: (
+                    id_text(msg.order_list, "order_list_id") if msg.HasField("order_list") else None
+                ),
+                decode,
+            )
+        else:
+            checked = echoed(
+                "GetOrderList",
+                "client_list_id",
+                request.client_list_id,
+                lambda msg: msg.order_list.client_list_id if msg.HasField("order_list") else None,
+                decode,
+            )
+        return await unary_auth_decoded_retry_unavailable(
+            self._transport,
+            OrdersReadServiceClient,
+            lambda client, req: client.get_order_list(req),
+            request,
+            checked,
+            policy=ORDER_LIST_READ_RETRY,
+        )
+
+    async def list_order_lists(
+        self,
+        *,
+        symbol: str | None = None,
+        symbol_id: int | None = None,
+        phase: str | None = None,
+        open_only: bool = False,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int | None = None,
+        page_token: str | None = None,
+        account: AccountScope | None = None,
+        sub_account_id: str | int | None = None,
+    ) -> OrderListsPage:
+        """List the account's order lists, newest creation first.
+
+        ``symbol`` (resolved through the catalogs) or ``symbol_id`` keeps one
+        pair, or leave both out for every pair. Both together, a blank
+        ``symbol`` or a ``symbol_id`` of 0 raise
+        :class:`PolyesterValidationError` before sending, as for
+        ``triggers.list``. ``phase`` keeps one phase: ``waiting_working``,
+        ``waiting_settlement``, ``pending_submitted``, ``failed``,
+        ``canceled`` or ``ended`` (in any case). Another value raises
+        :class:`PolyesterValidationError` before sending. ``open_only`` keeps
+        the lists whose obligations have not closed.
+
+        ``start_time`` (inclusive) and ``end_time`` (exclusive) bound the
+        lists' creation time and are timezone-aware datetimes. Without a
+        start the pages cover every list up to the end. With one, the range
+        up to the end is at most 31 days, and a longer one is refused with
+        ``ERROR_CODE_TIME_RANGE_TOO_LONG``. Without an end the first page
+        fixes the server's current time for its page tokens.
+
+        ``limit`` is 0 to 500, where 0 or ``None`` selects the server's 100.
+        Above 500 raises :class:`PolyesterValidationError` before sending. A
+        page may hold fewer lists than ``limit``, or none, and still carry a
+        ``next_page_token``: pass it as ``page_token`` with the same filters
+        and bounds until it is empty, or use :meth:`iter_order_lists`.
+
+        Like :meth:`get_order_list`, this read resends the same request while
+        the server answers ``unavailable`` (HTTP 503), for about 2 seconds.
+        """
+        validated_limit = validate_limit(limit, ListOrderListsRequest, allow_none=True)
+        request = ListOrderListsRequest()
+        if validated_limit is not None:
+            request.limit = validated_limit
+        if page_token:
+            request.page_token = page_token
+        if phase is not None:
+            request.phase = order_list_phase_to_proto(phase)
+        if not isinstance(open_only, bool):
+            raise PolyesterValidationError("orders.list_order_lists open_only must be a bool")
+        request.open_only = open_only
+        start = optional_datetime_to_timestamp(start_time, "start_time")
+        if start is not None:
+            request.start_time.CopyFrom(start)
+        end = optional_datetime_to_timestamp(end_time, "end_time")
+        if end is not None:
+            request.end_time.CopyFrom(end)
+        parsed_sub = parse_optional_subaccount_id(
+            self._resolve_sub_account_id(sub_account_id, account=account)
+        )
+        if parsed_sub is not None:
+            request.subaccount_id = parsed_sub
+        # A blank symbol would list every pair: refused, never dropped.
+        named = check_optional_symbol(symbol, label="orders.list_order_lists symbol")
+        if symbol_id is not None:
+            resolved_id = resolve_optional_symbol_id(
+                self._catalogs, symbol=None, symbol_id=symbol_id, label="orders.list_order_lists"
+            )
+            if named is not None:
+                raise PolyesterValidationError(
+                    "orders.list_order_lists accepts symbol or symbol_id, not both"
+                )
+            request.symbol_id = resolved_id or 0
+        elif named is not None:
+            await self._ensure_catalogs()
+            request.symbol_id = (
+                resolve_optional_symbol_id(
+                    self._catalogs, symbol=symbol, label="orders.list_order_lists symbol"
+                )
+                or 0
+            )
+        # Decoded with the pair's catalog scales: a load in progress is
+        # awaited, and a failed one leaves the quantities unscaled.
+        await self._ensure_catalogs(required=False)
+        return await unary_auth_decoded_retry_unavailable(
+            self._transport,
+            OrdersReadServiceClient,
+            lambda client, req: client.list_order_lists(req),
+            request,
+            functools.partial(
+                order_lists_page_from_proto, scales=self._order_scales, symbols=self._symbol
+            ),
+            policy=ORDER_LIST_READ_RETRY,
+        )
+
+    async def iter_order_lists(
+        self,
+        *,
+        symbol: str | None = None,
+        symbol_id: int | None = None,
+        phase: str | None = None,
+        open_only: bool = False,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        limit: int | None = None,
+        page_token: str | None = None,
+        account: AccountScope | None = None,
+        sub_account_id: str | int | None = None,
+    ) -> AsyncIterator[OrderList]:
+        """Every order list :meth:`list_order_lists` lists, newest creation
+        first, fetching pages as needed with the same arguments until
+        ``next_page_token`` is empty."""
+        requested: set[str] = set()
+        token = page_token
+        while True:
+            if token:
+                requested.add(token)
+            page = await self.list_order_lists(
+                symbol=symbol,
+                symbol_id=symbol_id,
+                phase=phase,
+                open_only=open_only,
+                start_time=start_time,
+                end_time=end_time,
+                limit=limit,
+                page_token=token,
+                account=account,
+                sub_account_id=sub_account_id,
+            )
+            for order_list in page.order_lists:
+                yield order_list
+            if not page.next_page_token:
+                return
+            if page.next_page_token in requested:
+                raise PolyesterResponseContractError(
+                    "ListOrderLists", "next_page_token repeats an earlier page token"
+                )
+            token = page.next_page_token
 
     async def subscribe(
         self,

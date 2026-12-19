@@ -546,6 +546,7 @@ class SyncOrdersService(_SyncSubscribeService):
     cancel = call(AsyncOrdersService.cancel)
     cancel_all = call(AsyncOrdersService.cancel_all)
     cancel_all_after = call(AsyncOrdersService.cancel_all_after)
+    cancel_order_list = call(AsyncOrdersService.cancel_order_list)
     if TYPE_CHECKING:
         # Overloads don't carry through ``call``: declared as on the async service.
         @overload
@@ -563,11 +564,15 @@ class SyncOrdersService(_SyncSubscribeService):
     else:
         create = call(AsyncOrdersService.create)
 
+    create_order_list = call(AsyncOrdersService.create_order_list)
     get = call(AsyncOrdersService.get)
     get_batch_replace_status = call(AsyncOrdersService.get_batch_replace_status)
     get_modify_result = call(AsyncOrdersService.get_modify_result)
+    get_order_list = call(AsyncOrdersService.get_order_list)
+    iter_order_lists = iterate(AsyncOrdersService.iter_order_lists)
     list_history = call(AsyncOrdersService.list_history)
     list_open = call(AsyncOrdersService.list_open)
+    list_order_lists = call(AsyncOrdersService.list_order_lists)
     modify = call(AsyncOrdersService.modify)
     if TYPE_CHECKING:
         # Overloads don't carry through ``call``: declared as on the async service.

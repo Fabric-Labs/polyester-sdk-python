@@ -1230,6 +1230,168 @@ class CancelOcoResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     ts_ns: int | None = None
 
 
+class OrderListLimit(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """One independent good-till-canceled limit order of an order list: its
+    ``working`` order, or its ``pending_order``.
+
+    ``orders.create_order_list`` takes it, or a dict with the same keys:
+    ``side`` (``"buy"`` or ``"sell"``, in any case), ``qty`` (the base
+    quantity, a decimal string, ``Decimal`` or ``Quantity``), ``price`` (the
+    limit price, a decimal string, ``Decimal`` or ``Price``), ``post_only``
+    (refuse the order if it would take liquidity at once, ``False`` by default)
+    and ``fee_asset`` (``"quote"``, the server's default, or ``"base"``, which
+    only eligible buys may use).
+
+    Order list reads return ``qty`` at the pair's base quantity scale from the
+    catalogs, its raw scaled value when the catalogs do not know the pair, and
+    ``price`` at the 1e-9 price scale. ``fee_asset`` reads ``"quote"`` or
+    ``"base"``, and ``""`` when the server sent none.
+    """
+
+    side: str = ""
+    qty: Quantity | None = None
+    price: Price | None = None
+    post_only: bool = False
+    fee_asset: str = ""
+
+
+class OrderListOco(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """An order list's pending take-profit and stop-loss OCO, over ``qty``.
+
+    Both legs trade ``side``: ``"sell"`` sells base, ``"buy"`` buys it back.
+    ``qty`` is the base quantity, at most the working order's.
+    ``take_profit`` and ``stop_loss`` are attached legs, as an order's
+    attached risk and ``triggers.create_oco`` take them: a ``RiskLeg`` or a
+    dict with ``trigger_price``, ``order_type`` (``"market"``, the default,
+    places a market IOC order, ``"limit"`` a limit GTC order at
+    ``limit_price``) and ``trigger_price_source`` (``"last"``, the default, or
+    ``"index"``). For a sell the take-profit's trigger price is above the
+    stop-loss's, for a buy below it.
+
+    Once the working order has fully executed and settled, both legs are
+    placed together and then behave as an OCO created with
+    ``triggers.create_oco``: the first leg to reach its trigger price places
+    its order for the remaining quantity, and the other leg keeps protecting
+    what that order leaves unfilled. Cancelling either leg, or the list,
+    cancels both. Both legs pay their fee in the quote asset.
+
+    ``orders.create_order_list`` takes it, or a dict with the same keys.
+    """
+
+    side: str = ""
+    qty: Quantity | None = None
+    take_profit: RiskLeg | None = None
+    stop_loss: RiskLeg | None = None
+
+
+class OrderList(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """The latest committed revision of an order list (OTO or OTOCO).
+
+    The working order is placed and funded at creation. The pending member,
+    ``pending_order`` (a second limit order) or ``pending_oco`` (a
+    take-profit and stop-loss OCO), is submitted and funded only after the
+    working order fully executes and settles. A partial fill alone never
+    submits it. Members cannot be modified: cancel the list and create a new
+    one.
+
+    Read each member's fills with ``orders.get``, by ``working_order_id`` and
+    ``pending_order_id``, and the OCO legs with ``triggers.get``, by
+    ``take_profit_trigger_id`` and ``stop_loss_trigger_id``.
+    """
+
+    # Permanent list ID (``ol_``), readable after the list ends.
+    order_list_id: str = ""
+    # The caller's idempotency key the list was created with.
+    client_list_id: str = ""
+    symbol_id: int = 0
+    # The pair's name from the loaded catalogs, empty without them.
+    symbol: str = ""
+    # Admission time and last revision time, in nanoseconds since the Unix
+    # epoch, or None when the server sent no time.
+    created_ts_ns: int | None = None
+    updated_ts_ns: int | None = None
+    # 1 for the first state, higher for every later state change.
+    revision: int = 0
+    # ``waiting_working``, ``waiting_settlement``, ``pending_submitted``,
+    # ``failed``, ``canceled`` or ``ended``, "" when unset. A phase newer than
+    # this SDK reads as its number.
+    phase: str = ""
+    # True once all of the list's obligations have closed.
+    drained: bool = False
+    working: OrderListLimit | None = None
+    # The pending member's terms, as created: one of the two is set.
+    pending_order: OrderListLimit | None = None
+    pending_oco: OrderListOco | None = None
+    # The working order's public ID (``ord_``), assigned at admission.
+    working_order_id: str = ""
+    # The pending limit order's public ID, "" until it is submitted.
+    pending_order_id: str = ""
+    # The pending OCO legs' trigger IDs (``trg_``), "" until it is submitted.
+    take_profit_trigger_id: str = ""
+    stop_loss_trigger_id: str = ""
+    # ``expire_taker``, ``expire_maker`` or ``expire_both``, shared by both
+    # members, None when unset. A mode newer than this SDK reads as its number.
+    self_trade_prevention_mode: str | None = None
+    # The refusal of the working member, the activation or the submitted
+    # pending member: the Orders API error code in lower case without its
+    # ``ERROR_CODE_`` prefix (``insufficient_funds``), as
+    # ``Order.reject_reason`` names it. None without a refusal.
+    failure: str | None = None
+    # Which step was refused: ``working_refused``, ``activation_refused`` or
+    # ``pending_refused``. None without a refusal.
+    failure_stage: str | None = None
+    # True when a bulk cancellation (cancel all) ended the list.
+    canceled_by_cancel_all: bool = False
+    # When funds are checked and locked for the pending member:
+    # ``on_activation``, "" when unset.
+    funding_policy: str = ""
+
+
+class OrderListsPage(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """One page of ``orders.list_order_lists``, newest creation first. Pass
+    ``next_page_token`` back with the same filters for the next page. It is
+    empty after the last page."""
+
+    order_lists: list[OrderList]
+    next_page_token: str = ""
+
+
+class CreateOrderListResult(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """An admitted order list. A create repeated with the same
+    ``client_list_id`` and identical terms returns the original receipt."""
+
+    order_list_id: str = ""
+    client_list_id: str = ""
+    symbol_id: int = 0
+    # The pair's name from the loaded catalogs.
+    symbol: str = ""
+    # Read the working order's status and fills with ``orders.get``.
+    working_order_id: str = ""
+    # The original admission time, in nanoseconds since the Unix epoch, or
+    # None when the server sent no time.
+    accepted_ts_ns: int | None = None
+
+
+class CancelOrderListResult(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """An order list's state after a cancel, also when the cancel is a repeat."""
+
+    order_list_id: str = ""
+    # The latest committed list revision.
+    revision: int = 0
+    # The phase after the cancel, as ``OrderList.phase``.
+    phase: str = ""
+    # True once all of the list's obligations have closed.
+    drained: bool = False
+    working_order_id: str = ""
+    symbol_id: int = 0
+    # The pair's name from the loaded catalogs, empty without them.
+    symbol: str = ""
+    # The last update time, in nanoseconds since the Unix epoch, or None when
+    # the server sent no time.
+    updated_ts_ns: int | None = None
+    client_list_id: str = ""
+
+
 class BatchCancelTriggerResultItem(msgspec.Struct, kw_only=True, omit_defaults=True):
     status: str = ""
     trigger_id: str = ""

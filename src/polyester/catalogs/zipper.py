@@ -66,6 +66,7 @@ def _enrich_asset_chains(
                 network_fee_ts_sec=variant.network_fee_ts_sec,
                 deposit_min_amount=variant.deposit_min_amount,
                 withdraw_min_amount=variant.withdraw_min_amount,
+                group_id=variant.group_id,
                 supply=variant.supply,
                 supply_status=variant.supply_status,
                 supply_observed_at=variant.supply_observed_at,

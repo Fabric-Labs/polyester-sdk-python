@@ -1,5 +1,5 @@
 {
   "devnet":  { "minimum": null },
-  "testnet": { "minimum": null },
+  "testnet": { "minimum": "0.35.0" },
   "mainnet": { "minimum": null }
 }

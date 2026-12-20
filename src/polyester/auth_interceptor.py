@@ -11,6 +11,7 @@ from connectrpc.interceptor import UnaryInterceptor
 from connectrpc.request import RequestContext
 
 from polyester.auth import ApiKeyCredentials, _sign_request_async
+from polyester.errors import PolyesterValidationError
 from polyester.user_agent import SDK_HEADER, SDK_HEADER_VALUE, USER_AGENT, USER_AGENT_HEADER
 
 # The request deadline the Connect protocol sends the server, in milliseconds.
@@ -48,8 +49,17 @@ class UserAgentUnaryInterceptor(UnaryInterceptor):
         return await call_next(request, ctx)
 
 
+SIGNED_GET_MESSAGE = "signed calls are sent as POST: remove use_get=True from authenticated calls"
+
+
 class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
     """Attach Polyester API-key headers to generated Connect unary calls.
+
+    A call is signed as the POST the SDK sends. A generated client's
+    ``use_get=True`` on an authenticated client raises
+    ``PolyesterValidationError`` with ``ERROR_CODE_INVALID_REQUEST`` before
+    anything is signed or sent: a GET carries the message in its query, which
+    the signature does not cover.
 
     The request's deadline starts before signing, so a wait for signing
     capacity (see ``_SigningTimestampAllocator``) spends its time: the wait
@@ -76,6 +86,11 @@ class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
         request: REQ,
         ctx: RequestContext,
     ) -> RES:
+        if ctx.http_method() == "GET":
+            # Signed as POST, over the procedure URL and the message body: a
+            # GET carries the message in its query and no body, which that
+            # signature can't verify. Refused before signing or sending.
+            raise PolyesterValidationError(SIGNED_GET_MESSAGE, code="ERROR_CODE_INVALID_REQUEST")
         info = ctx.method()
         url = f"{self._base_url}/{info.service_name}/{info.name}"
         body = self._codec.encode(request)

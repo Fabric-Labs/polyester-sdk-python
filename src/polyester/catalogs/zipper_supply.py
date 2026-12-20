@@ -62,6 +62,7 @@ def patch_zipper_catalog_supply(
                     network_fee_ts_sec=chain.network_fee_ts_sec,
                     deposit_min_amount=chain.deposit_min_amount,
                     withdraw_min_amount=chain.withdraw_min_amount,
+                    group_id=chain.group_id,
                     supply=update.supply,
                     supply_status=update.status,
                     supply_observed_at=update.observed_at,

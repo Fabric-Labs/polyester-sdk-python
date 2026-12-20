@@ -51,6 +51,10 @@ class ZipperAssetChainVariant(msgspec.Struct, kw_only=True, omit_defaults=True):
     network_fee_ts_sec: int = 0
     deposit_min_amount: str = ""
     withdraw_min_amount: str = ""
+    # The route's zipped-asset group, the ID
+    # chain_analytics.get_zipped_asset_supply_group reads; "" when the server
+    # sends none.
+    group_id: str = ""
     # The route's zToken supply, an exact decimal in whole units, and whether
     # it is known: supply_status is "available" (current), "stale" (not
     # refreshed for longer than expected; may no longer be accurate) or
@@ -161,6 +165,10 @@ class ZipperEnrichedAssetChain(msgspec.Struct, kw_only=True, omit_defaults=True)
     network_fee_ts_sec: int = 0
     deposit_min_amount: str = ""
     withdraw_min_amount: str = ""
+    # The route's zipped-asset group, the ID
+    # chain_analytics.get_zipped_asset_supply_group reads; "" when the server
+    # sends none.
+    group_id: str = ""
     # The route's zToken supply, an exact decimal in whole units, and whether
     # it is known: supply_status is "available" (current), "stale" (not
     # refreshed for longer than expected; may no longer be accurate) or

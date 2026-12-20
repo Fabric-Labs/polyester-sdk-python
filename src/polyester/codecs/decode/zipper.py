@@ -77,6 +77,7 @@ def _variant_from_proto(
         network_fee_ts_sec=0,
         deposit_min_amount=msg.deposit_min_amount or "",
         withdraw_min_amount=msg.withdraw_min_amount or "",
+        group_id=msg.group_id,
         **_supply(
             msg.supply_q,
             int(msg.supply_status),

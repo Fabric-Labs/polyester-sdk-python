@@ -192,6 +192,11 @@ _PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
         (orders_pb2.ModifyOrderRequest, "new_attached_risk.trailing_stop.limit_price_ticks"),
         (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_price_ticks"),
         (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_qty_scaled"),
+        (triggers_pb2.ModifyTriggerRequest, "trigger_price_ticks"),
+        (triggers_pb2.ModifyTriggerRequest, "trailing_distance_ticks"),
+        (triggers_pb2.CreateOcoRequest, "oco.qty_scaled"),
+        (triggers_pb2.CreateOcoRequest, "oco.stop_loss.trigger_price_ticks"),
+        (triggers_pb2.CreateOcoRequest, "oco.take_profit.child.limit_gtc.price_ticks"),
     ],
     "uint32.gt": [
         (orders_pb2.ModifyOrderRequest, "symbol_id"),
@@ -199,6 +204,7 @@ _PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
         (triggers_pb2.CreateOcoRequest, "oco.symbol_id"),
     ],
     "string.min_len": [
+        (triggers_pb2.CreateOcoRequest, "oco.client_list_id"),
         (orders_pb2.ModifyOrderRequest, "client_order_id"),
         (orders_pb2.CancelOrderRequest, "client_order_id"),
         (orders_pb2.BatchReplaceOrdersRequest, "items[0].client_order_id"),
@@ -212,12 +218,18 @@ _PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
         (orders_pb2.BatchCancelItem, "client_order_id"),
     ],
     "string.pattern": [
+        (triggers_pb2.CreateOcoRequest, "oco.client_list_id"),
         (orders_pb2.ModifyOrderRequest, "client_order_id"),
         (orders_pb2.ModifyOrderRequest, "new_client_order_id"),
         (orders_pb2.CancelOrderRequest, "client_order_id"),
         (orders_pb2.BatchReplaceOrdersRequest, "items[0].client_order_id"),
         (orders_pb2.BatchReplaceOrdersRequest, "items[0].new_client_order_id"),
     ],
+    "int64.gte": [
+        (triggers_pb2.ModifyTriggerRequest, "max_slippage_ticks"),
+    ],
+    "int32.gte": [(triggers_pb2.ModifyTriggerRequest, "max_slippage_bps")],
+    "int32.gte_lte": [(triggers_pb2.ModifyTriggerRequest, "trailing_distance_bps")],
     "uint32.gt_lte": [(triggers_pb2.CreateTriggerRequest, "trigger.ladder.weights_bps[0]")],
     "uint32.gte_lte": [(triggers_pb2.CreateTriggerRequest, "trigger.ladder.ratio_bps")],
     "uint32.not_in": [(triggers_pb2.CreateTriggerRequest, "trigger.ladder.ratio_bps")],

@@ -995,8 +995,24 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         cancel.
         """
         # Request validation's trigger_id comes first, before the catalogs are
-        # awaited and before the market is checked.
-        trigger_id_to_int(trigger_id, ModifyTriggerRequest)
+        # awaited and before the market is checked. It lists the patch's fields
+        # with a trigger ID of 0 and answers the first precise code among them,
+        # so such a field's refusal answers instead.
+        try:
+            trigger_id_to_int(trigger_id, ModifyTriggerRequest)
+        except PolyesterValidationError as exc:
+            if not exc.violations:
+                raise
+            modify_trigger_to_proto(
+                trigger_id=trigger_id,
+                trigger_price=trigger_price,
+                trailing_distance_ticks=trailing_distance_ticks,
+                trailing_distance_bps=trailing_distance_bps,
+                activation_price=activation_price,
+                max_slippage_ticks=max_slippage_ticks,
+                max_slippage_bps=max_slippage_bps,
+            )
+            raise
         # The handler authorises the sub-account first, then looks the market
         # up: a market the catalogs do not list gives way to a refused
         # sub-account, and request validation's refusals of a known market

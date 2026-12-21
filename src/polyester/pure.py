@@ -61,6 +61,9 @@ def polyester(
   _SCHEMA_TEXT = {
     "fixed64.gt": "must be greater than 0",
     "int64.gt": "must be greater than 0",
+    "int64.gte": "must be greater than or equal to 0",
+    "int32.gte": "must be greater than or equal to 0",
+    "int32.gte_lte": "must be greater than or equal to 1 and less than or equal to 10000",
     "uint32.gt": "must be greater than 0",
     "uint32.gt_lte": "must be greater than 0 and less than or equal to 10000",
     "uint32.gte_lte": "must be greater than or equal to 1000 and less than or equal to 100000",
@@ -246,6 +249,38 @@ def polyester(
       if not getattr(exc, "bound", False) or getattr(exc, "code", None) is not None:
         raise
       raise _verr(str(exc), code, path, rule) from None
+
+  # fn(*args), whose refusal of a value out of its field's bounds (marked bound)
+  # carries the field's violation: path, and its rule in request validation.
+  def _ruled(path, rule, fn, *args):
+    try:
+      return fn(*args)
+    except ValueError as exc:
+      if getattr(exc, "bound", 0) and not getattr(exc, "violations", None):
+        _tag(exc, violations=[_violation(path, rule, str(exc))])
+      raise
+
+  # fn(*args), after held: the refusal of a field rule of request validation that
+  # answers VALIDATION_ERROR. The API answers the first precise code of the fields
+  # it validates, so fn's refusal answers instead only when it is another field's
+  # by request validation (a code with the field's violation, not the handler's,
+  # not a digit past the scale); otherwise held does.
+  def _after(held, fn, *args):
+    try:
+      out = fn(*args)
+    except ValueError as exc:
+      code = getattr(exc, "code", None)
+      if held is None or code not in (None, _VALIDATION_ERROR) and getattr(exc, "violations", None) and not (
+        getattr(exc, "handler", 0) or getattr(exc, "fractional", 0)
+      ):
+        raise
+      raise held from None
+    if held is not None:
+      raise held
+    return out
+
+  def _raise(exc):
+    raise exc
 
   # A finite negative Decimal, or a string that, trimmed, is "-" and a decimal.
   def _negative(value):
@@ -473,7 +508,8 @@ def polyester(
   def _int32_from_zero(value, field):
     parsed = _small_int(value, field)
     if parsed < 0 or parsed >= 2**31:
-      raise _err(f"{field} must be between 0 and {2**31 - 1}")
+      bound = (parsed,) if -(2**31) <= parsed < 0 else 0
+      raise _err(f"{field} must be between 0 and {2**31 - 1}", bound=bound)
     return parsed
 
   def _max_slippage_bps_for_side(side):
@@ -619,8 +655,9 @@ def polyester(
       raise _err(message, _CLIENT_TRIGGER_ID_INVALID)
     return value
 
-  def _client_list_id(value, field="client_list_id"):
-    return _coded(_CLIENT_LIST_ID_INVALID, _check_correlation_id, value, field, _CLIENT_LIST_ID_MAX_LEN)
+  def _client_list_id(value, field="client_list_id", path=None, rule=None):
+    limit = _CLIENT_LIST_ID_MAX_LEN
+    return _coded(_CLIENT_LIST_ID_INVALID, _check_correlation_id, value, field, limit, None, path, rule)
 
   def _aware(value, field):
     if isinstance(value, _datetime):
@@ -2236,8 +2273,30 @@ def polyester(
     max_slippage_ticks=None,
     max_slippage_bps=None,
   ):
-    # Request validation's trigger_id comes before the handler's empty patch.
-    trigger = _id_to_int(trigger_id, "trigger_id", _TRIGGER, _VALIDATION_ERROR)
+    # Request validation's trigger_id comes before the handler's empty patch; a 0
+    # is held (_after).
+    held = None
+    try:
+      trigger = _id_to_int(trigger_id, "trigger_id", _TRIGGER, _VALIDATION_ERROR)
+    except ValueError as exc:
+      if not getattr(exc, "violations", None):
+        raise
+      held, trigger = exc, 1
+    args = (trigger, symbol_id, symbol, sub_account_id, trigger_price, trailing_distance_ticks, trailing_distance_bps)
+    return _after(held, _modify_patch, *args, activation_price, max_slippage_ticks, max_slippage_bps)
+
+  def _modify_patch(
+    trigger,
+    symbol_id,
+    symbol,
+    sub_account_id,
+    trigger_price,
+    trailing_distance_ticks,
+    trailing_distance_bps,
+    activation_price,
+    max_slippage_ticks,
+    max_slippage_bps,
+  ):
     patch = (
       trigger_price,
       trailing_distance_ticks,
@@ -2259,7 +2318,10 @@ def polyester(
     request = _put({"triggerId": str(trigger)}, "symbolId", int(symbol_id))
     if trigger_price is not None:
       request["triggerPriceTicks"] = str(
-        _fine(
+        _ruled(
+          "trigger_price_ticks",
+          "int64.gt",
+          _fine,
           _TRIGGER_PRICE_INVALID,
           "trigger_price_ticks",
           _resolve_price_ticks,
@@ -2271,12 +2333,21 @@ def polyester(
       )
     if trailing_distance_ticks is not None:
       request["trailingDistanceTicks"] = str(
-        _coded(_TRAILING_DISTANCE_INVALID, _tick_count, trailing_distance_ticks, "trailing_distance_ticks")
+        _ruled(
+          "trailing_distance_ticks",
+          "int64.gt",
+          _coded,
+          _TRAILING_DISTANCE_INVALID,
+          _tick_count,
+          trailing_distance_ticks,
+          "trailing_distance_ticks",
+        )
       )
     if trailing_distance_bps is not None:
       # 1 to 10000, as at create: the contract has no clearing zero.
-      request["trailingDistanceBps"] = _coded(
-        _TRAILING_DISTANCE_INVALID, _bps, trailing_distance_bps, "trailing_distance_bps"
+      field = "trailing_distance_bps"
+      request["trailingDistanceBps"] = _ruled(
+        field, "int32.gte_lte", _coded, _TRAILING_DISTANCE_INVALID, _bps, trailing_distance_bps, field
       )
     if activation_price is not None:
       request["activationPriceTicks"] = str(
@@ -2291,15 +2362,25 @@ def polyester(
       )
     if max_slippage_ticks is not None:
       request["maxSlippageTicks"] = str(
-        _coded(_SLIPPAGE_TICKS_INVALID, _tick_count, max_slippage_ticks, "max_slippage_ticks", True)
+        _ruled(
+          "max_slippage_ticks",
+          "int64.gte",
+          _coded,
+          _SLIPPAGE_TICKS_INVALID,
+          _tick_count,
+          max_slippage_ticks,
+          "max_slippage_ticks",
+          True,
+        )
       )
     if max_slippage_bps is not None:
       # Any int32 from 0, as the contract takes it; 0 clears it. A modify names
       # only the trigger, so above 10000 the server answers by its type:
       # MAX_SLIPPAGE_INVALID for a trailing stop, SLIPPAGE_BPS_INVALID for a
       # stop-loss or take-profit.
-      request["maxSlippageBps"] = _coded(
-        _SLIPPAGE_BPS_INVALID, _int32_from_zero, max_slippage_bps, "max_slippage_bps"
+      field = "max_slippage_bps"
+      request["maxSlippageBps"] = _ruled(
+        field, "int32.gte", _coded, _SLIPPAGE_BPS_INVALID, _int32_from_zero, max_slippage_bps, field
       )
     _account(request, sub_account_id)
     return request
@@ -2316,18 +2397,40 @@ def polyester(
     self_trade_prevention_mode=None,
     sub_account_id=None,
   ):
+    # Request validation's symbol_id comes first; a 0 is held (_after).
+    held = None
     if symbol_id <= 0:
       message = "create OCO requires a resolved symbol_id"
-      raise _rule_err(message, "oco.symbol_id" if symbol_id == 0 else None, "uint32.gt")
+      held = _rule_err(message, "oco.symbol_id" if symbol_id == 0 else None, "uint32.gt")
+      if symbol_id:
+        raise held
+    args = (symbol, symbol_id, side, qty, take_profit, stop_loss, quantity_scale, client_list_id)
+    return _after(held, _oco_intent, *args, self_trade_prevention_mode, sub_account_id)
+
+  def _oco_intent(
+    symbol,
+    symbol_id,
+    side,
+    qty,
+    take_profit,
+    stop_loss,
+    quantity_scale,
+    client_list_id,
+    self_trade_prevention_mode,
+    sub_account_id,
+  ):
     label, side = side, side.lower() if isinstance(side, str) else ""
     if side not in ("buy", "sell"):
       raise _label_err(label, "side must be buy or sell", _INVALID_SIDE)
-    qty_scaled = _fine(
-      _TRIGGER_QTY_INVALID, "oco.qty_scaled", _resolve_qty_scaled, qty, quantity_scale, "qty", symbol, symbol_id
+    path = "oco.qty_scaled"
+    qty_scaled = _ruled(
+      path, "int64.gt", _fine, _TRIGGER_QTY_INVALID, path, _resolve_qty_scaled, qty, quantity_scale, "qty", symbol,
+      symbol_id,
     )
     intent = {"symbolId": symbol_id, "side": _SIDES[side], "qtyScaled": str(qty_scaled)}
     if client_list_id is not None:
-      intent["clientListId"] = _client_list_id(client_list_id)
+      rule = "string.min_len" if client_list_id == "" else None
+      intent["clientListId"] = _client_list_id(client_list_id, "client_list_id", "oco.client_list_id", rule)
     if self_trade_prevention_mode is not None:
       mode = _stp_mode(self_trade_prevention_mode)
       if mode == "DECREMENT":
@@ -2335,7 +2438,13 @@ def polyester(
         raise _handler(_err(message + "decrement is not supported on an OCO", _STP_MODE_NOT_ALLOWED))
       intent["selfTradePreventionMode"] = mode
     for key, leg in (("take_profit", take_profit), ("stop_loss", stop_loss)):
-      intent[_camel(key)] = _risk_leg(leg, key, symbol, "oco", _TRIGGER_PRICE_INVALID, _BAD_PRICE)
+      try:
+        intent[_camel(key)] = _risk_leg(leg, key, symbol, "oco", _TRIGGER_PRICE_INVALID, _BAD_PRICE)
+      except ValueError as exc:
+        # A leg's price not positive, with the field's violation.
+        trigger = getattr(exc, "code", 0) == _TRIGGER_PRICE_INVALID
+        field = "trigger_price_ticks" if trigger else "child.limit_gtc.price_ticks"
+        _ruled(f"oco.{key}.{field}", "int64.gt", _raise, exc)
     request = {"oco": intent}
     _account(request, sub_account_id)
     return request

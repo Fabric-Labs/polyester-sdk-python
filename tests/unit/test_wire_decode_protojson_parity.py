@@ -369,7 +369,7 @@ _TRIGGER_EVENT = triggers_pb2.TriggerEvent(
     child_seq=2,
     child_order_id=77,
     fire_price_ticks=50_000_000_000_000,
-    fire_refusal_reason="TRIGGER_FAILURE_REASON_RATE_LIMITED",
+    fire_refusal_reason="TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED",
 )
 
 _MARKET_OVERVIEW = marketoverview_pb2.MarketOverview(

@@ -1697,7 +1697,7 @@ class TriggerEvent(msgspec.Struct, kw_only=True, omit_defaults=True):
     order's price and remaining quantity from the order itself. ``fire_refused`` records an attempt
     whose order was refused while the trigger stayed live (armed or running):
     ``child_seq`` is the refused attempt and ``fire_refusal_reason`` says why,
-    as a ``failure_reason`` label (``rate_limited``, ``account_repairing``,
+    as a ``failure_reason`` label (``rate_limit_exceeded``, ``account_repairing``,
     ``market_halted``, ``min_notional``, ``self_trade_prevented``, ...). It is
     set only on ``fire_refused``; a refusal that ends the trigger is a
     ``failed`` event with ``failure_reason``. With ``self_trade_prevented``

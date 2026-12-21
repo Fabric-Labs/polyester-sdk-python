@@ -2765,10 +2765,11 @@ records it once per blocked episode and fires again at a new trade at or
 beyond its trigger price, or once the blocking order is gone or no longer at
 the best price. Every other refusal placed no order. `market_halted` or `pair_post_only`
 waits for the next price through the trigger price; `min_notional`,
-`min_quantity` or `step_size` means the order would have been below the
+`min_qty` or `qty_step_size` means the order would have been below the
 market's minimum, and the trigger fires again once the position changes;
-`rate_limited` or `account_repairing` (an automatic account repair) fires
-again shortly. `fire_refused` is not terminal: the trigger stays `armed` or
+`rate_limit_exceeded` or `account_repairing` (an automatic account repair)
+fires again shortly. A reason is the order error code of the same name and
+number: `rate_limit_exceeded` is `ERROR_CODE_RATE_LIMIT_EXCEEDED`. `fire_refused` is not terminal: the trigger stays `armed` or
 `running`. A refusal that ends the trigger is a `failed` event with
 `failure_reason`. A ladder level that the book rejects when it arrives (a
 post-only level that would cross, for example) reads as its `fired` event

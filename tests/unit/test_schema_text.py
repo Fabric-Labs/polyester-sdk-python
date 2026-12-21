@@ -202,6 +202,7 @@ _PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
     "enum.defined_only": [
         (triggers_pb2.CreateTriggerRequest, "trigger.fee_asset"),
         (triggers_pb2.CreateTriggerRequest, "trigger.self_trade_prevention_mode"),
+        (triggers_pb2.CreateTriggerRequest, "trigger.ladder.size_distribution"),
         *[
             (triggers_pb2.CreateTriggerRequest, f"trigger.{kind}.side")
             for kind in ("stop_loss", "take_profit", "trailing_stop", "twap", "ladder", "pov")

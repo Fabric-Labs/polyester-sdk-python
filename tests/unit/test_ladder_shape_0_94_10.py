@@ -24,6 +24,7 @@ from polyester.codecs.ladders import check_ladder_lots, ladder_lots, ladder_weig
 from polyester.codecs.triggers import create_trigger_to_proto
 from polyester.errors import LadderLevelRefusal, PolyesterValidationError
 from polyester.gen.triggers.v1 import triggers_pb2
+from polyester.pure import polyester as pure
 from polyester.services.triggers import AsyncTriggersService
 from tests.unit.support import CaptureUnary
 
@@ -142,11 +143,37 @@ def test_a_missing_distribution_is_refused_as_required() -> None:
     )
 
 
+# An undefined distribution breaks the contract's enum.defined_only, which
+# request validation answers before the handler's own check.
+UNDEFINED = (
+    "trigger.ladder.size_distribution",
+    "enum.defined_only",
+    "value must be one of the defined enum values",
+)
+
+
 @pytest.mark.parametrize("label", ["linear", "geometric", "weighted_favorable", "EVENLY"])
 def test_a_distribution_label_the_contract_does_not_name_is_refused(label: str) -> None:
     error = _refusal(**_RANGE, ladder_distribution=label)
     assert error.code == "ERROR_CODE_VALIDATION_ERROR"
     assert "ladder_distribution" in str(error)
+    assert _violation(error) == UNDEFINED
+
+
+def test_the_single_file_builder_names_an_undefined_distribution() -> None:
+    market = {"symbol": "BTC-USDT", "symbol_id": 1, "base_quantity_scale": 8}
+    with pytest.raises(ValueError) as refused:
+        pure.triggers.create(
+            market,
+            trigger_type="ladder",
+            side="buy",
+            qty="1",
+            **_RANGE,
+            ladder_distribution="linear",
+        )
+    assert refused.value.code == "ERROR_CODE_VALIDATION_ERROR"  # type: ignore[attr-defined]
+    (violation,) = refused.value.violations  # type: ignore[attr-defined]
+    assert (violation["field_path"], violation["rule_id"], violation["message"]) == UNDEFINED
 
 
 @pytest.mark.parametrize(
@@ -405,6 +432,19 @@ async def test_create_refuses_a_level_under_the_minimum_before_sending() -> None
         await _service().create(**_CREATE, qty="0.0005")
     assert capture.calls == 0
     assert (refused.value.cause_code, refused.value.level_index) == ("ERROR_CODE_MIN_QTY", 0)
+
+
+@pytest.mark.asyncio
+async def test_create_refuses_an_undefined_distribution_at_its_field() -> None:
+    capture = CaptureUnary(triggers_pb2.CreateTriggerResponse(trigger_id=1))
+    with (
+        patch("polyester.services.triggers.unary_auth_decoded", capture),
+        pytest.raises(PolyesterValidationError) as refused,
+    ):
+        await _service().create(**{**_CREATE, "ladder_distribution": "linear"}, qty="0.0008")
+    assert capture.calls == 0
+    assert refused.value.code == "ERROR_CODE_VALIDATION_ERROR"
+    assert _violation(refused.value) == UNDEFINED
 
 
 @pytest.mark.asyncio

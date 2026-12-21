@@ -2318,7 +2318,7 @@ def polyester(
       message = "ladder_distribution must be " + ", ".join(_LADDER_SIZES)
       if size is None:
         raise _err(message, _VALIDATION_ERROR, [_violation(p + "size_distribution", "required", "value is required")])
-      raise _label_err(size, message, _VALIDATION_ERROR)
+      raise _label_err(size, message, _VALIDATION_ERROR, p + "size_distribution", "enum.defined_only")
     ladder["sizeDistribution"] = mode
     if ratio is not None:
       ratio = _exact_integer(ratio, "ladder_ratio_bps", 0, _UINT32_MAX)

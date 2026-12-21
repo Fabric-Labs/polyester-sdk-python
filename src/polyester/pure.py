@@ -68,6 +68,7 @@ def polyester(
     "uint32.gt_lte": "must be greater than 0 and less than or equal to 10000",
     "uint32.gte_lte": "must be greater than or equal to 1000 and less than or equal to 100000",
     "uint32.not_in": "must not be in list [10000]",
+    "enum.defined_only": "value must be one of the defined enum values",
     "repeated.min_items": "must contain at least 2 item(s)",
     "repeated.max_items": "must contain no more than 100 item(s)",
     "string.min_len": "must be at least 1 characters",
@@ -126,6 +127,8 @@ def polyester(
   _INVALID_MODIFY_BEHAVIOR = "ERROR_CODE_INVALID_MODIFY_BEHAVIOR"
   _INVALID_TRIGGER_TYPE = "ERROR_CODE_INVALID_TRIGGER_TYPE"
   _FEE_ASSET_INVALID = "ERROR_CODE_FEE_ASSET_INVALID"
+  _INVALID_FEE_ASSET = "ERROR_CODE_INVALID_FEE_ASSET"
+  _SYMBOL_REQUIRED = "ERROR_CODE_SYMBOL_REQUIRED"
   _POST_ONLY_LIMIT_ONLY = "ERROR_CODE_POST_ONLY_LIMIT_ONLY"
   _INVALID_ORDER_FLAGS = "ERROR_CODE_INVALID_ORDER_FLAGS"
   _UNKNOWN_SYMBOL = "ERROR_CODE_UNKNOWN_SYMBOL"
@@ -251,12 +254,12 @@ def polyester(
       raise _verr(str(exc), code, path, rule) from None
 
   # fn(*args), whose refusal of a value out of its field's bounds (marked bound)
-  # carries the field's violation: path, and its rule in request validation.
+  # carries the field's violation: path, and its rule in request validation; no path, none.
   def _ruled(path, rule, fn, *args):
     try:
       return fn(*args)
     except ValueError as exc:
-      if getattr(exc, "bound", 0) and not getattr(exc, "violations", None):
+      if path and getattr(exc, "bound", 0) and not getattr(exc, "violations", None):
         _tag(exc, violations=[_violation(path, rule, str(exc))])
       raise
 
@@ -298,10 +301,10 @@ def polyester(
   def _order_amount(grid, code, path, field, value, fn, *args):
     return _order_size(code, path, field, value, _grid, grid, path, fn, *args)
 
-  # A refusal of a label: one that is a string naming nothing carries code; a
-  # value of another type carries none.
-  def _label_err(value, message, code):
-    return _err(message, code if isinstance(value, str) else None)
+  # A refusal of a label: one that is a string naming nothing carries code and,
+  # when path is given, its rule there; a value of another type carries none.
+  def _label_err(value, message, code, path=None, rule=None):
+    return _verr(message, code, path, rule) if isinstance(value, str) else _err(message)
 
   # A refusal with code and, when path is given, its one field violation.
   def _verr(message, code, path=None, rule=None):
@@ -462,7 +465,7 @@ def polyester(
         raise _err(f"{field} must be {expected}, not {_shown(repr(value))}")
       digits = value.lstrip("0") or "0"
       if len(digits) > len(str(max_value)):
-        raise _err(f"{field} {_shown(digits)} is outside {min_value}..{max_value}")
+        raise _err(f"{field} {_shown(digits)} is outside {min_value}..{max_value}", bound=1)
       parsed = int(digits)
     elif isinstance(value, int):
       parsed = _int(value)
@@ -471,7 +474,7 @@ def polyester(
     if parsed < min_value or parsed > max_value:
       # str() of a huge int is slow or refused, so it is not repeated.
       shown = f" {_shown(str(parsed))}" if -_HUGE < parsed < _HUGE else ""
-      raise _err(f"{field}{shown} is outside {min_value}..{max_value}")
+      raise _err(f"{field}{shown} is outside {min_value}..{max_value}", bound=1)
     return parsed
 
   def _small_int(value, field):
@@ -512,14 +515,15 @@ def polyester(
   def _max_slippage_bps_for_side(side):
     return _MAX_SELL_BPS if side == "sell" else _MAX_BPS
 
-  def _slippage_bps(value, max_value, allow_clear=False, trailing=False, s=0):
+  def _slippage_bps(value, max_value, allow_clear=False, trailing=False, s=0, path=None):
     # Outside 1 to 10000 is SLIPPAGE_BPS_INVALID; 10000 where only 9999
-    # applies, or above 10000 on a trailing stop, is MAX_SLIPPAGE_INVALID.
+    # applies (a sell's, named at path), or above 10000 on a trailing stop, is MAX_SLIPPAGE_INVALID.
     parsed = _coded(_SLIPPAGE_BPS_INVALID, _small_int, value, "max_slippage_bps")
     code = _MAX_SLIPPAGE_INVALID if trailing and parsed > _MAX_BPS else _SLIPPAGE_BPS_INVALID
     parsed = _coded(code, _sv, s, _bps, parsed, "max_slippage_bps", allow_clear)
     if parsed > max_value and not s:
-      raise _handler(_err(f"max_slippage_bps must be between 1 and {max_value}", _MAX_SLIPPAGE_INVALID))
+      message = f"max_slippage_bps must be between 1 and {max_value}"
+      raise _handler(_verr(message, _MAX_SLIPPAGE_INVALID, path, "sell_below_10000"))
     return parsed
 
   def _market_id(value, label):
@@ -966,7 +970,7 @@ def polyester(
       if resolved is not None:
         return resolved
     if symbol is None:
-      raise _rule_err(f"{label} requires symbol or symbol_id", path, "required")
+      raise _verr(f"{label} requires symbol or symbol_id", path and _SYMBOL_REQUIRED, path, "required")
     # UNKNOWN_SYMBOL only when a catalog was read and has no such pair.
     code = _UNKNOWN_SYMBOL if lookup is not None else None
     raise _err(f"Unknown symbol {symbol!r}; call get_spot_config first or pass symbol_id", code)
@@ -1061,11 +1065,11 @@ def polyester(
       raise _verr(message, _SOURCE_UNSUPPORTED, path, "defined_only") if isinstance(value, str) else _err(message)
     return _PRICE_SOURCES[key]
 
-  def _stp_mode(value):
+  def _stp_mode(value, path=None, rule=None):
     key = value.lower() if isinstance(value, str) else ""
     if key not in _STP_MODES:
       message = "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement"
-      raise _label_err(value, message, _INVALID_STP_MODE)
+      raise _label_err(value, message, _INVALID_STP_MODE, path, rule)
     return _STP_MODES[key]
 
   _CREATE_ORDER_FIELDS = (
@@ -1117,16 +1121,17 @@ def polyester(
   # The create handler's first checks: the market, the side, the sizing.
   def _create_head(request, s=0):
     symbol, symbol_id, side = request.get("symbol"), request.get("symbol_id"), request.get("side")
-    if s:
+    # A batch item without a market is refused too, before its side.
+    if symbol is None and symbol_id is None:
+      raise _verr("orders.create requires symbol or symbol_id", _SYMBOL_REQUIRED, "order.symbol_id", "required")
+    elif s:
       pass
-    elif symbol is None and symbol_id is None:
-      raise _rule_err("orders.create requires symbol or symbol_id", "order.symbol_id", "required")
     elif symbol_id is not None and int(symbol_id) == 0:
-      raise _rule_err(_UNRESOLVED, "order.symbol_id", "required")
+      raise _verr(_UNRESOLVED, _SYMBOL_REQUIRED, "order.symbol_id", "required")
     elif side is None:
       raise _verr("Invalid orders.create request: side", _INVALID_SIDE, "order.side", "required")
     if side is not None and side not in _SIDES:
-      raise _label_err(side, "side must be 'buy' or 'sell'", _INVALID_SIDE)
+      raise _label_err(side, "side must be 'buy' or 'sell'", _INVALID_SIDE, "order.side", "defined")
     sizes = [request[k] for k in ("qty", "max_quote_debit", "quote_proceeds") if request.get(k) is not None]
     if len(sizes) > 1 or not (s or sizes):
       sizing = "orders.create requires exactly one of qty, max_quote_debit or quote_proceeds"
@@ -1205,12 +1210,14 @@ def polyester(
     if fee_asset is not None:
       fee_asset = fee_asset.lower()
       if fee_asset not in _FEE_ASSETS:
-        raise _err("fee_asset must be quote or base")
+        raise _verr("fee_asset must be quote or base", _INVALID_FEE_ASSET, "order.fee_asset", "defined")
       if side == "sell" and fee_asset != "quote" and not s:
-        raise _err("sell orders must use fee_asset=quote", _FEE_ASSET_NOT_ALLOWED)
+        message = "sell orders must use fee_asset=quote"
+        raise _verr(message, _FEE_ASSET_NOT_ALLOWED, "order.fee_asset", "sell_quote_only")
       intent["feeAsset"] = _FEE_ASSETS[fee_asset]
     if request.get("self_trade_prevention_mode") is not None:
-      intent["selfTradePreventionMode"] = _stp_mode(request["self_trade_prevention_mode"])
+      stp = request["self_trade_prevention_mode"]
+      intent["selfTradePreventionMode"] = _stp_mode(stp, "order.self_trade_prevention_mode", "defined")
     # After the precise codes above: the API only falls back to no_attached_risk.
     if proceeds is not None and request.get("attached_risk") is not None and not s:
       raise _rule_err("quote proceeds sizing cannot carry attached risk", f"order.{field}_scaled", "no_attached_risk")
@@ -1276,7 +1283,7 @@ def polyester(
       if ref is not None:
         ticks = 0 if _negative(ref) else _resolve_price_ticks(ref, name, symbol)
         if ticks < 1:
-          raise _err(f"{name} must be positive", _BAD_PRICE)
+          raise _verr(f"{name} must be positive", _BAD_PRICE, "order.market_ioc.client_ref_price_ticks", "positive")
         market["clientRefPriceTicks"] = str(ticks)
       if slip_ticks is not None and slip_bps is not None:
         raise _err("market_ioc allows at most one of max_slippage_ticks or max_slippage_bps", _SLIPPAGE_BOUNDS_CONFLICT)
@@ -1487,50 +1494,66 @@ def polyester(
       )
     by_ticks = _has(data, "trailing_distance_ticks", "distance_ticks")
     by_bps = _has(data, "trailing_distance_bps", "distance_bps")
+    # A create's field, whose violation names the create handler's rule; a modify's, none.
+    def at(name):
+      return None if "new_" in risk_field else f"{risk_field}.trailing_stop.{name}"
+
     if by_ticks == by_bps:
       if by_ticks:
         raise _err("trailing_stop requires exactly one of trailing_distance_ticks or trailing_distance_bps")
       if not s:
-        raise _err(
-          "trailing_stop requires trailing_distance_ticks or trailing_distance_bps", _TRAILING_DISTANCE_INVALID
-        )
+        message = "trailing_stop requires trailing_distance_ticks or trailing_distance_bps"
+        raise _verr(message, _TRAILING_DISTANCE_INVALID, at("trailing_distance"), "required")
     stop = _put({}, "triggerPriceSource", _source(data, field, f"{risk_field}.trailing_stop", s))
     # A refused value carries the code a standalone trailing stop answers.
     if by_ticks:
+      name = "trailing_distance_ticks"
       stop["trailingDistanceTicks"] = _first(
         data,
-        lambda v: str(_coded(_TRAILING_DISTANCE_INVALID, _sv, s, _tick_count, v, "trailing_distance_ticks")),
-        "trailing_distance_ticks",
+        lambda v: str(_ruled(at(name), "positive", _coded, _TRAILING_DISTANCE_INVALID, _sv, s, _tick_count, v, name)),
+        name,
         "distance_ticks",
       )
     elif by_bps:
+      name = "trailing_distance_bps"
       stop["trailingDistanceBps"] = _first(
         data,
-        lambda v: _coded(_TRAILING_DISTANCE_INVALID, _sv, s, _bps, v, "trailing_distance_bps"),
-        "trailing_distance_bps",
+        lambda v: _ruled(at(name), "range", _coded, _TRAILING_DISTANCE_INVALID, _sv, s, _bps, v, name),
+        name,
         "distance_bps",
       )
     if _has(data, "max_slippage_ticks") and _has(data, "max_slippage_bps"):
       raise _err(
         "trailing_stop allows at most one of max_slippage_ticks or max_slippage_bps", _SLIPPAGE_BOUNDS_CONFLICT
       )
+    name = "max_slippage_ticks"
     slip = _first(
       data,
-      lambda v: str(_coded(_SLIPPAGE_TICKS_INVALID, _sv, s, _tick_count, v, "max_slippage_ticks")),
-      "max_slippage_ticks",
+      lambda v: str(_ruled(at(name), "positive", _coded, _SLIPPAGE_TICKS_INVALID, _sv, s, _tick_count, v, name)),
+      name,
     )
     _put(stop, "maxSlippageTicks", slip)
-    bps = _first(data, lambda v: _slippage_bps(v, _MAX_SELL_BPS, False, True, s), "max_slippage_bps")
+    name = "max_slippage_bps"
+    bps = _first(data, lambda v: _ruled(at(name), "range", _slippage_bps, v, _MAX_SELL_BPS, False, True, s), name)
     if bps is not None:
       stop["maxSlippageBps"] = bps
     if _has(data, "activation_price") and _has(data, "activation_price_ticks"):
       raise _err("trailing_stop accepts activation_price or activation_price_ticks, not both")
     path = f"{risk_field}.trailing_stop.activation_price_ticks"
 
+    # A negative activation price, which the create handler names non_negative.
+    def floor(v):
+      if _negative(v):
+        message = f"{field}.activation_price must be non-negative"
+        raise _verr(message, _ACTIVATION_PRICE_INVALID, at("activation_price_ticks"), "non_negative")
+      return v
+
     def activation(t):
       a = _first(
         data,
-        lambda v: _coded(_ACTIVATION_PRICE_INVALID, _sv, t, _exit_price, v, f"{field}.activation_price", symbol, path),
+        lambda v: _coded(
+          _ACTIVATION_PRICE_INVALID, _sv, t, _exit_price, floor(v), f"{field}.activation_price", symbol, path
+        ),
         "activation_price",
       )
       if a is None:
@@ -1796,12 +1819,12 @@ def polyester(
       raise _label_err(trigger_type, message, _INVALID_TRIGGER_TYPE)
     return key
 
-  def _market_slippage(slip_ticks, slip_bps, max_bps):
+  def _market_slippage(slip_ticks, slip_bps, max_bps, path=None):
     market = {}
     if slip_ticks is not None:
       market["maxSlippageTicks"] = str(_coded(_SLIPPAGE_TICKS_INVALID, _tick_count, slip_ticks, "max_slippage_ticks"))
     elif slip_bps is not None:
-      market["maxSlippageBps"] = _slippage_bps(slip_bps, max_bps)
+      market["maxSlippageBps"] = _slippage_bps(slip_bps, max_bps, path=path)
     return market
 
   def _child_price(limit_price, symbol, path=None):
@@ -1816,7 +1839,8 @@ def polyester(
         raise _err(
           "a market child allows at most one of max_slippage_ticks or max_slippage_bps", _SLIPPAGE_BOUNDS_CONFLICT
         )
-      return {"marketIoc": _market_slippage(slip_ticks, slip_bps, _max_slippage_bps_for_side(side))}
+      most, path = _max_slippage_bps_for_side(side), f"{at}.market_ioc.max_slippage_bps"
+      return {"marketIoc": _market_slippage(slip_ticks, slip_bps, most, path)}
     if slip_ticks is not None or slip_bps is not None:
       raise _err(
         "max_slippage_ticks and max_slippage_bps apply to a market child only; "
@@ -1875,7 +1899,7 @@ def polyester(
     if side not in ("buy", "sell"):
       if label is None and kind == "pov":
         raise _verr("side must be buy or sell", _INVALID_SIDE, "trigger.pov.side", "required")
-      raise _label_err(label, "side must be buy or sell", _INVALID_SIDE)
+      raise _label_err(label, "side must be buy or sell", _INVALID_SIDE, f"trigger.{kind}.side", "enum.defined_only")
     if order_type is not None and not isinstance(order_type, str):
       raise _err("order_type must be limit or market")
     if kind in ("ladder", "pov"):
@@ -1946,13 +1970,16 @@ def polyester(
       if fee_asset is not None:
         fee = fee_asset.lower() if isinstance(fee_asset, str) else ""
         if fee not in _FEE_ASSETS:
-          raise _label_err(fee_asset, "fee_asset must be quote or base", _FEE_ASSET_INVALID)
+          message = "fee_asset must be quote or base"
+          raise _label_err(fee_asset, message, _FEE_ASSET_INVALID, "trigger.fee_asset", "enum.defined_only")
         if side == "sell" and fee != "quote":
-          exc = _err("a sell trigger must use fee_asset=quote", _FEE_ASSET_NOT_ALLOWED)
+          message = "a sell trigger must use fee_asset=quote"
+          exc = _verr(message, _FEE_ASSET_NOT_ALLOWED, "trigger.fee_asset", "sell_quote_only")
           raise exc if kind == "pov" else _handler(exc)
         intent["feeAsset"] = _FEE_ASSETS[fee]
       if self_trade_prevention_mode is not None:
-        intent["selfTradePreventionMode"] = _stp_mode(self_trade_prevention_mode)
+        path = "trigger.self_trade_prevention_mode"
+        intent["selfTradePreventionMode"] = _stp_mode(self_trade_prevention_mode, path, "enum.defined_only")
 
     # The server's shape check, a TWAP's window or a POV's fee asset and STP,
     # comes before request validation's fields: symbol_id, qty, then the rest.
@@ -2082,8 +2109,16 @@ def polyester(
       )
     if dist_bps is not None:
       # At 100% a sell's trigger price is 0: a sell trails by at most 9999.
-      stop["trailingDistanceBps"] = _coded(
-        _TRAILING_DISTANCE_INVALID, _bps, dist_bps, "trailing_distance_bps", False, _max_slippage_bps_for_side(side)
+      stop["trailingDistanceBps"] = _ruled(
+        "trigger.trailing_stop.trailing_distance_bps",
+        "range",
+        _coded,
+        _TRAILING_DISTANCE_INVALID,
+        _bps,
+        dist_bps,
+        "trailing_distance_bps",
+        False,
+        _max_slippage_bps_for_side(side),
       )
     if activation is not None:
       at = "trigger.trailing_stop.activation_price_ticks"
@@ -2127,17 +2162,28 @@ def polyester(
     return twap
 
   def _twap_window(duration, interval, variance=None):
-    # Left out, either is 0 on the wire, which the contract refuses.
+    # Left out, either is 0 on the wire, which the contract refuses. The shape
+    # check names a window out of range at its field.
+    at, every = "trigger.twap.duration_ms", "trigger.twap.slice_interval_ms"
     if duration is None:
-      raise _err("twap_duration_ms is required for a twap", _TWAP_DURATION_INVALID)
+      raise _verr("twap_duration_ms is required for a twap", _TWAP_DURATION_INVALID, at, "range")
     if interval is None:
-      raise _err("twap_slice_interval_ms is required for a twap", _TWAP_INTERVAL_INVALID)
-    duration = _coded(_TWAP_DURATION_INVALID, _exact_integer, duration, "twap_duration_ms", *_TWAP_DURATION_MS)
-    interval = _coded(
-      _TWAP_INTERVAL_INVALID, _exact_integer, interval, "twap_slice_interval_ms", *_TWAP_SLICE_INTERVAL_MS
+      raise _verr("twap_slice_interval_ms is required for a twap", _TWAP_INTERVAL_INVALID, every, "range")
+    duration = _ruled(
+      at, "range", _coded, _TWAP_DURATION_INVALID, _exact_integer, duration, "twap_duration_ms", *_TWAP_DURATION_MS
+    )
+    interval = _ruled(
+      every,
+      "range",
+      _coded,
+      _TWAP_INTERVAL_INVALID,
+      _exact_integer,
+      interval,
+      "twap_slice_interval_ms",
+      *_TWAP_SLICE_INTERVAL_MS,
     )
     if interval > duration:
-      raise _err("twap_slice_interval_ms must not exceed twap_duration_ms", _TWAP_INTERVAL_INVALID)
+      raise _verr("twap_slice_interval_ms must not exceed twap_duration_ms", _TWAP_INTERVAL_INVALID, every, "range")
     if variance is not None:
       variance = _coded(
         _TWAP_VARIANCE_INVALID, _exact_integer, variance, "slice_size_variance_bps", *_TWAP_VARIANCE_BPS

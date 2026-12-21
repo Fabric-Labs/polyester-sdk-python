@@ -9,11 +9,15 @@ from google.protobuf.message import Message
 from polyester.catalogs import CatalogManager
 from polyester.codecs.contract_limits import contract_repeated_items, contract_string_max_bytes
 from polyester.codecs.correlation_id import exact_request_id
-from polyester.codecs.orders import cancel_scope_too_large, check_dry_run, held_sub_account
+from polyester.codecs.orders import (
+    batch_too_large,
+    cancel_scope_too_large,
+    check_dry_run,
+    held_sub_account,
+)
 from polyester.codecs.public_id import id_value
 from polyester.codecs.pure_bridge import call, exact_index, message, pure
 from polyester.codecs.refusal_codes import (
-    BATCH_TOO_LARGE,
     INVALID_SIDE,
     VALIDATION_ERROR,
     validation_order,
@@ -325,10 +329,10 @@ def batch_cancel_triggers_to_proto(
     # request_id, then trigger_ids: its count, its repeats, then each ID); then
     # the handler's refusal of a sub-account of 0.
     if count > BATCH_CANCEL_TRIGGERS_MAX_IDS:
-        raise PolyesterValidationError(
+        raise batch_too_large(
             f"batch_cancel accepts at most {BATCH_CANCEL_TRIGGERS_MAX_IDS} trigger IDs; "
             f"received {count}",
-            code=BATCH_TOO_LARGE,
+            "trigger_ids",
         )
     proto = triggers_pb2.BatchCancelTriggersRequest(
         request_id=exact_request_id(

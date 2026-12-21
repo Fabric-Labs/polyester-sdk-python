@@ -198,6 +198,14 @@ _PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
         (triggers_pb2.CreateOcoRequest, "oco.stop_loss.trigger_price_ticks"),
         (triggers_pb2.CreateOcoRequest, "oco.take_profit.child.limit_gtc.price_ticks"),
     ],
+    "enum.defined_only": [
+        (triggers_pb2.CreateTriggerRequest, "trigger.fee_asset"),
+        (triggers_pb2.CreateTriggerRequest, "trigger.self_trade_prevention_mode"),
+        *[
+            (triggers_pb2.CreateTriggerRequest, f"trigger.{kind}.side")
+            for kind in ("stop_loss", "take_profit", "trailing_stop", "twap", "ladder", "pov")
+        ],
+    ],
     "uint32.gt": [
         (orders_pb2.ModifyOrderRequest, "symbol_id"),
         (triggers_pb2.CreateTriggerRequest, "trigger.symbol_id"),

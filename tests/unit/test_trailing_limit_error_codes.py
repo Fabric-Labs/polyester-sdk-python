@@ -117,7 +117,9 @@ def test_a_trailing_stop_without_a_distance_is_trailing_distance_invalid() -> No
     with pytest.raises(PolyesterValidationError) as caught:
         _create("sell", {})
     assert caught.value.code == "ERROR_CODE_TRAILING_DISTANCE_INVALID"
-    assert caught.value.violations == []
+    assert [(v.field_path, v.rule_id) for v in caught.value.violations] == [
+        ("order.attached_risk.trailing_stop.trailing_distance", "required")
+    ]
 
 
 # Every maximum that is not positive reads as limit_price="0" does on a

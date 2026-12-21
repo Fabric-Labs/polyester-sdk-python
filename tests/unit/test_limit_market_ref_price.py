@@ -164,8 +164,10 @@ async def test_market_order_refuses_non_positive_market_client_ref_price_before_
     capture = CaptureUnary(RESPONSES[method])
     service = AsyncOrdersService(MagicMock(), _catalogs(), None)
     order = {**_order(side, "market"), "market_client_ref_price": ref_price}
-    # The refused order is the batch's second item, and its refusal names it.
-    item = "items[1]: " if method == "batch_create" else ""
+    # The refused order is the batch's second item: a coded refusal names it in
+    # its violation's path, as the API does, any other in its message.
+    batch = method == "batch_create"
+    item = "items[1]: " if batch and code is None else ""
     with (
         patch("polyester.services.orders.unary_auth_decoded", capture),
         pytest.raises(PolyesterValidationError) as refused,
@@ -177,6 +179,9 @@ async def test_market_order_refuses_non_positive_market_client_ref_price_before_
     assert capture.calls == 0
     assert str(refused.value) == f"{item}{refusal}"
     assert refused.value.code == code
+    path = f"{'items[1]' if batch else 'order'}.market_ioc.client_ref_price_ticks"
+    violations = [(v.field_path, v.rule_id) for v in refused.value.violations]
+    assert violations == ([(path, "positive")] if code else [])
 
 
 @pytest.mark.asyncio

@@ -134,6 +134,32 @@ def test_auth_error_code_is_none_for_errors_without_an_auth_code() -> None:
     assert auth_error_code(ValueError("x")) is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rest_code", "auth_code"),
+    [
+        ("AUTH_SESSION_ENDED", auth_pb2.AUTH_SESSION_ENDED),
+        ("UNAUTHENTICATED", auth_pb2.AUTH_AUTHENTICATION_REQUIRED),
+    ],
+)
+async def test_a_refused_session_is_an_auth_error_over_both_transports(
+    httpserver: HTTPServer, rest_code: str, auth_code: int
+) -> None:
+    # The same refusal, answered HTTP 401 or ConnectRPC unauthenticated with
+    # its AuthErrorDetail: one PolyesterAuthError with one code.
+    over_rest = await _rest_error(
+        httpserver, 401, {"status": 401, "code": rest_code, "title": "Unauthorized"}
+    )
+    over_connect = _connect_auth_error(auth_code, "session ended")
+
+    for error in (over_rest, over_connect):
+        assert isinstance(error, PolyesterAuthError), repr(error)
+        assert error.status_code == 401
+        assert auth_error_code(error) == auth_pb2.AuthErrorCode.Name(auth_code)
+        assert not is_retryable_error(error)
+        assert not mutation_outcome_unknown(error)
+
+
 def test_unknown_auth_code_number_does_not_crash() -> None:
     mapped = _connect_auth_error(999, "newer reason")
 

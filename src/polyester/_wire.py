@@ -41,12 +41,12 @@ from polyester.codecs.timestamp_window import (
     timestamp_window_from_proto,
 )
 from polyester.errors import (
-    API_KEY_AUTH_ERROR_CODES,
     AUTH_REPLAY_CAPACITY_EXHAUSTED,
     AUTH_SESSION_KIND_NOT_ALLOWED,
     AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED,
     AUTH_TEMPORARILY_UNAVAILABLE,
     AUTH_TIMESTAMP_SKEW,
+    CREDENTIAL_AUTH_ERROR_CODES,
     ORDER_PERMISSION_REFUSAL_CODES,
     REQUEST_TOO_LARGE,
     STATEMENT_HISTORY_UNAVAILABLE,
@@ -844,7 +844,7 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 status_code=403 if exc.code.value == "permission_denied" else None,
                 raw=auth_detail,
             )
-        if code_name in API_KEY_AUTH_ERROR_CODES:
+        if code_name in CREDENTIAL_AUTH_ERROR_CODES:
             return PolyesterAuthError(
                 message,
                 status_code=_auth_status(exc),

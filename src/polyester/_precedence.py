@@ -231,6 +231,12 @@ def connect_verdict(status: str, message: str, details: list[Message | None]) ->
             if _auth_like(code, status):
                 return DEFINITE
             return _retry_or_definite(package, code, status)
+        if name == "swap.v1.ErrorDetail":
+            _, code = _code_of(detail)
+            # INTERNAL_ERROR changed nothing, as its contract says: no Swap
+            # was created, reserved or canceled.
+            if code == "INTERNAL_ERROR":
+                return DEFINITE
         # Any other published service's detail reads by the status below.
     return _status_verdict(status, message)
 

@@ -37,7 +37,7 @@ from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
 from polyester.models import InternalTransferLeg
 from polyester.services.withdraw import PreparedTradingWithdraw
-from tests.hardening_support import make_test_credentials
+from tests.hardening_support import make_test_credentials, without_api_key_signing
 
 INVALID_REQUEST = "ERROR_CODE_INVALID_REQUEST"
 INVALID_AMOUNT = "ERROR_CODE_INVALID_AMOUNT"
@@ -67,9 +67,7 @@ NONCE_X1 = "nonce must be an integer or a decimal-integer string, not 'x1'"
 
 
 def _malformed_id(label: str) -> str:
-    return (
-        f"{label} must be a public ID, acc_ and base58: '0' is not base58"
-    )
+    return f"{label} must be a public ID, acc_ and base58: '0' is not base58"
 
 
 def _zero_id(label: str, text: bool = True) -> str:
@@ -1539,6 +1537,9 @@ async def test_a_held_sub_account_is_sent_as_given(
         api_private_key=_CREDS.private_key,
         hydrate_catalogs=False,
     )
+    # The wallet withdraw is session-only, refused before sending when signed
+    # with an API key: both requests are captured from a client that is not.
+    without_api_key_signing(client._transport)
     scope: dict[str, Any] = (
         {"account": sub} if isinstance(sub, (dict, str)) else {"sub_account_id": sub}
     )
@@ -1804,6 +1805,8 @@ async def test_a_well_formed_signer_wallet_is_sent_as_given(
         api_private_key=_CREDS.private_key,
         hydrate_catalogs=False,
     )
+    # Session-only: captured from a client that does not sign it with an API key.
+    without_api_key_signing(client._transport)
     async with client:
         with pytest.raises(PolyesterError):  # the test server answers 500
             await _wallet(wallet=wallet)(client)

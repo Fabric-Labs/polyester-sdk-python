@@ -118,7 +118,9 @@ async def test_ambiguous_or_invalid_amount_is_refused_before_dispatch(
     ],
 )
 async def test_declared_amount_scale_controls_round_trip(path, amount, scale, expected):
-    async with capture_transport() as (transport, requests):
+    # The wallet withdraw is session-only: captured from a client that does
+    # not sign it with an API key.
+    async with capture_transport(api_key_signed=path != "wallet") as (transport, requests):
         result = await send_amount(transport, path, amount, scale)
         if path == "prepare":
             assert requests == []

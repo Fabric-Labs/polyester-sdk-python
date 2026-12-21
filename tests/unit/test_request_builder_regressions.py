@@ -26,11 +26,12 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
     make_test_credentials,
+    without_api_key_signing,
 )
 
 
 @asynccontextmanager
-async def capture_transport():
+async def capture_transport(api_key_signed: bool = True):
     requests = []
 
     async def handler(req: ParsedRequest):
@@ -66,6 +67,10 @@ async def capture_transport():
     transport = TransportFactory(
         TransportConfig(api_url=http.base_url), credentials=make_test_credentials()
     )
+    if not api_key_signed:
+        # A session-only method is refused before sending when signed with
+        # an API key: its request is captured from a client that is not.
+        without_api_key_signing(transport)
     try:
         yield transport, requests
     finally:
@@ -259,7 +264,7 @@ async def test_omitted_selectors_use_authenticated_key_scope(method, default):
     ],
 )
 async def test_wallet_withdraw_still_encodes_scope(selectors, expected):
-    async with capture_transport() as (transport, requests):
+    async with capture_transport(api_key_signed=False) as (transport, requests):
         await AsyncWithdrawService(
             transport, format_public_id("account", 42)
         ).create_wallet_trading_withdraw(

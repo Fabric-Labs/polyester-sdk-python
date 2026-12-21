@@ -509,6 +509,22 @@ def _length_delimit(message: bytes) -> bytes:
     return bytes(out)
 
 
+def without_api_key_signing(transport: Any) -> Any:
+    """``transport`` with its signed clients no longer signing with its API key,
+    its credentials kept: a client that authenticates another way, as a session
+    caller's does. Tests of what a session-only wrapper sends capture it this
+    way, since the SDK refuses those before sending when it signs them with an
+    API key. Returns ``transport``."""
+    from polyester.auth_interceptor import ApiKeyAuthUnaryInterceptor
+
+    transport._auth_interceptors[:] = [
+        interceptor
+        for interceptor in transport._auth_interceptors
+        if not isinstance(interceptor, ApiKeyAuthUnaryInterceptor)
+    ]
+    return transport
+
+
 def make_test_credentials(key_id: str = "ak_test") -> ApiKeyCredentials:
     private = Ed25519PrivateKey.generate().private_bytes_raw()
     return ApiKeyCredentials(key_id=key_id, private_key=private)

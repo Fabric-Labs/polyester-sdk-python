@@ -4511,7 +4511,13 @@ portfolio equity reads, ...) refuses an account API key with
 `AUTH_SESSION_KIND_NOT_ALLOWED`, Connect `permission_denied` or REST 403. It
 raises `PolyesterSessionRequiredError` (`is_session_required(err)`), which is
 both a `PolyesterAuthError` and a `PolyesterApiError`, so existing handlers
-keep catching it. Call the method with a session token instead.
+keep catching it. A call the SDK signs with its API key is refused before it is
+signed or sent, without a status code: the address book writes, social
+verification start and ready, guard signer writes and wallet trading withdraws
+on `AsyncPolyester` and `Polyester`, and every method `testdata/rpc_auth.tsv`
+lists as `session` through a client the SDK signs. A client the SDK does not
+sign with its API key sends them unchanged. Call the method with a session
+token instead.
 
 A refused call's server message reaches the caller unchanged. An API key whose
 policy lacks the action a withdraw or auto-withdraw read checks raises

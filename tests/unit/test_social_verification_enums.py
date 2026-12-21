@@ -25,6 +25,7 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
     make_test_credentials,
+    without_api_key_signing,
 )
 
 SERVICE = "/auth.v1.SocialVerificationService/"
@@ -62,6 +63,9 @@ async def client() -> AsyncIterator[tuple[AsyncPolyester, list[Any]]]:
         api_private_key=creds.private_key,
         hydrate_catalogs=False,
     )
+    # Start and ready are session-only, refused before sending when signed
+    # with an API key: their requests are captured from a client that is not.
+    without_api_key_signing(out._transport)
     yield out, seen
     await out.aclose()
     await http.aclose()

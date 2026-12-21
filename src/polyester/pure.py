@@ -1415,7 +1415,8 @@ def polyester(
       "limit_price",
     )
     if ticks is None:
-      raise _err(f"{field} LIMIT child requires limit_price", price_code)
+      # Sent as 0, which the API refuses at the child's price.
+      raise _verr(f"{field} LIMIT child requires limit_price", price_code, path, rule)
     return {"limitGtc": {"priceTicks": str(ticks)}}
 
   def _risk_child(child, field, symbol, path, price_code, s=0):
@@ -1438,7 +1439,8 @@ def polyester(
       _reject_unknown(limit, _spellings("price_ticks price"), f"{field}.child.limit_gtc")
       ticks = _price_ticks(limit, "price", f"{field}.child.limit_gtc", symbol, f"{path}.child.limit_gtc", price_code, s)
       if ticks is None:
-        raise _err(f"{field} LIMIT child requires limit_price", price_code)
+        at = f"{path}.child.limit_gtc.price_ticks"
+        raise _verr(f"{field} LIMIT child requires limit_price", price_code, at, _leg_rule(path))
       return {"limitGtc": {"priceTicks": str(ticks)}}
 
     def market_ioc(market):

@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from polyester.codecs.pure_bridge import pure as impl
 from polyester.pure import polyester as pure
 from tests.unit.pure_equivalence import MARKET
 
@@ -75,4 +76,64 @@ def test_a_modifys_leg_names_its_field_with_request_validations_rule(
             "rule_id": "int64.gt",
             "message": "must be greater than 0",
         }
+    ]
+
+
+# A limit child without its limit price is sent with a price of 0, which the
+# API refuses at the child's price, as it refuses a price of 0.
+MISSING_LIMIT = [
+    {"trigger_price": "70000", "order_type": "limit"},
+    {"trigger_price": "70000", "child": {"limit_gtc": {}}},
+]
+MISSING_IDS = ["friendly", "child"]
+LIMIT_FIELD = "take_profit.child.limit_gtc.price_ticks"
+
+
+@pytest.mark.parametrize("leg", MISSING_LIMIT, ids=MISSING_IDS)
+def test_a_creates_limit_leg_without_a_price_names_its_field(leg: dict[str, Any]) -> None:
+    exc = _refusal(
+        lambda: pure.orders.create(
+            MARKET,
+            side="buy",
+            qty="0.01",
+            order_type="limit",
+            price="60000",
+            attached_risk={TP: leg},
+        )
+    )
+    assert exc.code == "ERROR_CODE_BAD_PRICE"  # type: ignore[attr-defined]
+    assert exc.violations == [  # type: ignore[attr-defined]
+        {
+            "field_path": f"order.attached_risk.{LIMIT_FIELD}",
+            "rule_id": "positive",
+            "message": str(exc),
+        }
+    ]
+
+
+@pytest.mark.parametrize("leg", MISSING_LIMIT, ids=MISSING_IDS)
+@pytest.mark.parametrize("request_kind", ["modify", "oco"])
+def test_a_limit_leg_without_a_price_names_its_field_with_request_validations_rule(
+    leg: dict[str, Any], request_kind: str
+) -> None:
+    if request_kind == "modify":
+        call = lambda: pure.orders.modify(  # noqa: E731
+            MARKET, key=pure.OrderId("ord_2gX"), new_attached_risk={TP: leg}
+        )
+        path = f"new_attached_risk.{LIMIT_FIELD}"
+    else:
+        call = lambda: impl._oco_request(  # noqa: E731
+            MARKET["symbol"],
+            MARKET["symbolId"],
+            "sell",
+            "0.001",
+            leg,
+            {"trigger_price": "60000"},
+            8,
+        )
+        path = f"oco.{LIMIT_FIELD}"
+    exc = _refusal(call)
+    assert exc.code == "ERROR_CODE_BAD_PRICE"  # type: ignore[attr-defined]
+    assert exc.violations == [  # type: ignore[attr-defined]
+        {"field_path": path, "rule_id": "int64.gt", "message": "must be greater than 0"}
     ]

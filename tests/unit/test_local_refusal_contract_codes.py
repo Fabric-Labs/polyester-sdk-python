@@ -569,7 +569,7 @@ ROWS: dict[str, Row] = {
         _risk("buy", {"take_profit": {"trigger_price": "110", "order_type": "limit"}}),
         "ERROR_CODE_BAD_PRICE",
         "take_profit LIMIT child requires limit_price",
-        [],
+        [("order.attached_risk.take_profit.child.limit_gtc.price_ticks", "positive")],
         False,
     ),
     "attached leg order_type label": (

@@ -1260,6 +1260,9 @@ RATE_CODES = {
 OWN_SERVICE_RETRYABLE = {
     ("orders", "ACCOUNT_REPAIRING"),
     ("orders", "BORROW_CAPACITY_UNAVAILABLE"),
+    ("orders", "CAPITAL_VIEW_UNAVAILABLE"),
+    ("orders", "INDEX_PRICE_STALE"),
+    ("orders", "LENDING_POOL_UNAVAILABLE"),
     ("orders", "REQUEST_DEADLINE_EXCEEDED"),
     ("orders", "REQUEST_TIMESTAMP_AHEAD"),
     ("transfer", "DUST_BUSY"),

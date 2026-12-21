@@ -2675,7 +2675,8 @@ reads.
 
 A trailing stop created with an activation price the market has already
 reached now ends `failed` with `failure_reason`
-`trigger_would_trigger_immediately` (244).
+`trigger_would_trigger_immediately` (302, the number of
+`ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY`).
 `ModifyTrigger` and order modifies that would make it act at once are refused
 with `ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY` (302), leaving the
 existing state unchanged. To start trailing from the market, clear the
@@ -2769,8 +2770,8 @@ waits for the next price through the trigger price; `min_notional`,
 market's minimum, and the trigger fires again once the position changes;
 `rate_limit_exceeded` or `account_repairing` (an automatic account repair)
 fires again shortly. A reason is the order error code of the same name and
-number: `rate_limit_exceeded` is `ERROR_CODE_RATE_LIMIT_EXCEEDED`. `fire_refused` is not terminal: the trigger stays `armed` or
-`running`. A refusal that ends the trigger is a `failed` event with
+number: `rate_limit_exceeded` is `ERROR_CODE_RATE_LIMIT_EXCEEDED`.
+`fire_refused` is not terminal: the trigger stays `armed` or `running`. A refusal that ends the trigger is a `failed` event with
 `failure_reason`. A ladder level that the book rejects when it arrives (a
 post-only level that would cross, for example) reads as its `fired` event
 followed by `fire_refused` with the same `child_seq`, its reason and the

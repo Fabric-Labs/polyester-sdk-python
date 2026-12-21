@@ -93,3 +93,43 @@ async def test_a_margin_code_over_rest_is_a_refusal(
         content_type="application/problem+json",
     )
     _assert_refusal(mapped, name, status, retryable)
+
+
+# "Retry shortly" names no status: a margin check that cannot be made right
+# now is retryable answered failed precondition as well as unavailable, as
+# 351 is at its own failed precondition.
+RETRY_SHORTLY = [
+    (356, "ERROR_CODE_INDEX_PRICE_STALE"),
+    (357, "ERROR_CODE_LENDING_POOL_UNAVAILABLE"),
+    (360, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"),
+]
+
+
+@pytest.mark.parametrize("code", [Code.FAILED_PRECONDITION, Code.UNAVAILABLE])
+@pytest.mark.parametrize(("number", "name"), RETRY_SHORTLY)
+def test_a_retry_shortly_code_over_connect_is_retryable_at_any_status(
+    number: int, name: str, code: Code
+) -> None:
+    detail = orders_pb2.ErrorDetail(code=number)  # type: ignore[arg-type]
+    mapped = map_connect_error(ConnectError(code, "refused", details=[detail]))
+    assert mapped.code == name
+    assert is_retryable_error(mapped), mapped
+    assert not mutation_outcome_unknown(mapped), mapped
+
+
+@pytest.mark.parametrize("procedure", WRITES)
+@pytest.mark.parametrize("status", [400, 503])
+@pytest.mark.parametrize(("number", "name"), RETRY_SHORTLY)
+async def test_a_retry_shortly_code_over_rest_is_retryable_at_any_status(
+    httpserver, procedure: str, status: int, number: int, name: str
+) -> None:
+    mapped = await _answer(
+        httpserver,
+        procedure,
+        status,
+        {"code": name.removeprefix("ERROR_CODE_"), "status": status, "detail": "retry shortly"},
+        content_type="application/problem+json",
+    )
+    assert mapped.code == name
+    assert is_retryable_error(mapped), mapped
+    assert not mutation_outcome_unknown(mapped), mapped

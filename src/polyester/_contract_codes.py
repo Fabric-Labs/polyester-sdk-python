@@ -244,6 +244,11 @@ RETRYABLE_REFUSAL_CODES: dict[str, frozenset[str]] = {
             "ACCOUNT_REPAIRING",
             # No borrow capacity right now: lenders supply and borrowers repay.
             "BORROW_CAPACITY_UNAVAILABLE",
+            # A margin check that cannot be made right now: "retry shortly",
+            # whatever status answers it (each is in the unavailable set too).
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "INDEX_PRICE_STALE",
+            "LENDING_POOL_UNAVAILABLE",
             "REQUEST_DEADLINE_EXCEEDED",
             "REQUEST_TIMESTAMP_AHEAD",
         }

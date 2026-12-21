@@ -17,6 +17,7 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
     make_test_credentials,
+    without_api_key_signing,
 )
 
 REQUESTS: dict[str, Any] = {
@@ -28,7 +29,9 @@ ADDRESS = "0x0000000000000000000000000000000000000001"
 OUT_OF_RANGE = [-1, 2**32, 2**32 + 1, 2**32 + 10, 2**63]
 
 
-async def _run(call) -> tuple[BaseException | None, list[tuple[str, Any]]]:
+async def _run(
+    call, *, api_key_signed: bool = True
+) -> tuple[BaseException | None, list[tuple[str, Any]]]:
     seen: list[tuple[str, Any]] = []
 
     async def handler(req: ParsedRequest):
@@ -44,6 +47,10 @@ async def _run(call) -> tuple[BaseException | None, list[tuple[str, Any]]]:
         api_private_key=creds.private_key,
         hydrate_catalogs=False,
     )
+    if not api_key_signed:
+        # A session-only method is refused before sending when signed with
+        # an API key: its request is captured from a client that is not.
+        without_api_key_signing(client._transport)
     error: BaseException | None = None
     try:
         await call(client)
@@ -108,7 +115,8 @@ async def test_guard_signing_sends_chain_ids_unchanged(chain_id: int) -> None:
                     "external_addresses": [ADDRESS],
                 }
             ]
-        )
+        ),
+        api_key_signed=False,
     )
     [(_, req)] = seen
     assert req.actions[0].args.external_whitelist.polychain_chain_id == chain_id

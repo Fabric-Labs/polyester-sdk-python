@@ -10,6 +10,7 @@ from connectrpc.errors import ConnectError
 from connectrpc.interceptor import UnaryInterceptor
 from connectrpc.request import RequestContext
 
+from polyester._session_only import refuse_session_only
 from polyester.auth import ApiKeyCredentials, _sign_request_async
 from polyester.errors import PolyesterValidationError
 from polyester.user_agent import SDK_HEADER, SDK_HEADER_VALUE, USER_AGENT, USER_AGENT_HEADER
@@ -55,6 +56,10 @@ SIGNED_GET_MESSAGE = "signed calls are sent as POST: remove use_get=True from au
 class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
     """Attach Polyester API-key headers to generated Connect unary calls.
 
+    A session-only method (``polyester._session_only``) raises
+    ``PolyesterSessionRequiredError`` before anything is signed or sent: the
+    API refuses an API key on each.
+
     A call is signed as the POST the SDK sends. A generated client's
     ``use_get=True`` on an authenticated client raises
     ``PolyesterValidationError`` with ``ERROR_CODE_INVALID_REQUEST`` before
@@ -86,12 +91,15 @@ class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
         request: REQ,
         ctx: RequestContext,
     ) -> RES:
+        info = ctx.method()
+        # A session-only method can't be sent with an API key: the API
+        # refuses every one. Refused before signing or sending.
+        refuse_session_only(f"/{info.service_name}/{info.name}")
         if ctx.http_method() == "GET":
             # Signed as POST, over the procedure URL and the message body: a
             # GET carries the message in its query and no body, which that
             # signature can't verify. Refused before signing or sending.
             raise PolyesterValidationError(SIGNED_GET_MESSAGE, code="ERROR_CODE_INVALID_REQUEST")
-        info = ctx.method()
         url = f"{self._base_url}/{info.service_name}/{info.name}"
         body = self._codec.encode(request)
         try:

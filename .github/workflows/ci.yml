@@ -91,6 +91,11 @@ jobs:
       - name: Environments file
         run: python scripts/check_environments.py
 
+      # testdata/rpc_auth.tsv names the descriptor it was written from; this
+      # fails when it is not the one manifest.json pins.
+      - name: RPC authentication table
+        run: python scripts/gen_rpc_auth.py --check
+
       # CI never commits. Regenerate the capability artifacts and fail if the
       # committed copies are stale; run the same command locally and commit.
       - name: Capability artifacts up to date

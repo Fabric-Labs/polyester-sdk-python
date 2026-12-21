@@ -139,11 +139,6 @@ NO_FIELD: dict[str, tuple[Any, str, str | None]] = {
         "to remove the order's attached risk, pass clear_attached_risk=True",
         None,
     ),
-    "replace new risk leg without trigger price": (
-        _replace({**TARGET, "new_attached_risk": {"take_profit": {}}}),
-        "items[1]: take_profit requires trigger_price",
-        "ERROR_CODE_TRIGGER_PRICE_INVALID",
-    ),
     "replace unsupported field": (
         _replace({**TARGET, "new_price": "1", "x": 1}),
         "items[1]: batch_replace item has unsupported fields: x",
@@ -181,6 +176,12 @@ def test_a_refusal_that_names_no_field_reads_items_i_colon(
 
 # A refusal that names a field: its message as a single request words it.
 WITH_FIELD: dict[str, tuple[Any, str, str | None, Paths]] = {
+    "replace new risk leg without trigger price": (
+        _replace({**TARGET, "new_attached_risk": {"take_profit": {}}}),
+        "take_profit requires trigger_price",
+        "ERROR_CODE_TRIGGER_PRICE_INVALID",
+        [("items[1].new_attached_risk.take_profit.trigger_price_ticks", "int64.gt")],
+    ),
     "create side label": (
         _create({**CREATE, "side": "x"}),
         "side must be 'buy' or 'sell'",
@@ -389,9 +390,9 @@ async def test_the_async_client_names_the_item_and_sends_nothing() -> None:
         symbol="BTC-USDT",
     )
     assert _seen(refused) == (
-        "items[1]: take_profit requires trigger_price",
+        "take_profit requires trigger_price",
         "ERROR_CODE_TRIGGER_PRICE_INVALID",
-        [],
+        [("items[1].new_attached_risk.take_profit.trigger_price_ticks", "int64.gt")],
     )
     refused = await _service_refusal("batch_cancel", items=[CANCEL, {"key": OrderId(0)}])
     assert _seen(refused) == (

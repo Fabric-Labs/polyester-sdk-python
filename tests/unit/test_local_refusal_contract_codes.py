@@ -562,7 +562,7 @@ ROWS: dict[str, Row] = {
         _risk("buy", {"take_profit": {"order_type": "market"}}),
         "ERROR_CODE_TRIGGER_PRICE_INVALID",
         "take_profit requires trigger_price",
-        [],
+        [("order.attached_risk.take_profit.trigger_price_ticks", "positive")],
         False,
     ),
     "attached LIMIT child without limit_price": (
@@ -1382,7 +1382,7 @@ ROWS: dict[str, Row] = {
         _oco(take_profit={"order_type": "market"}),
         "ERROR_CODE_TRIGGER_PRICE_INVALID",
         "take_profit requires trigger_price",
-        [],
+        [("oco.take_profit.trigger_price_ticks", "int64.gt")],
         False,
     ),
     "oco leg mark source": (
@@ -1934,11 +1934,12 @@ FIRST_OF_TWO: dict[str, Row] = {
         [("order.sizing", "required")],
         False,
     ),
-    "create: buy_only before client_order_id": (
+    "create: a bad client_order_id's precise code over buy_only": (
+        # buy_only answers only when no later field's rule has a precise code.
         _market(side="sell", max_quote_debit="5", client_order_id=BAD_ID),
-        VALIDATION_ERROR,
-        "max_quote_debit is only valid for buy market or limit IOC orders",
-        [("order.max_quote_debit_scaled", "buy_only")],
+        "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+        BAD_ID_CHARS,
+        [("order.client_order_id", "format")],
         False,
     ),
     "create: price 0 before a negative display_qty": (
@@ -1970,11 +1971,51 @@ FIRST_OF_TWO: dict[str, Row] = {
         [("order.max_quote_debit_scaled", "ioc_only")],
         False,
     ),
-    "create: the oco shape before a leg without trigger_price": (
+    "create: an STP label's precise code over sell_only": (
+        _market(side="buy", qty=None, quote_proceeds="5", self_trade_prevention_mode="cancel"),
+        "ERROR_CODE_INVALID_STP_MODE",
+        "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        [("order.self_trade_prevention_mode", "defined")],
+        False,
+    ),
+    # A trailing stop's fields in their order: the activation price, the
+    # source, then the limit price.
+    "create: a trailing activation price before its source": (
+        _limit(
+            attached_risk={
+                "trailing_stop": {
+                    "trailing_distance_bps": 50,
+                    "trigger_price_source": "nowhere",
+                    "activation_price": "-1",
+                }
+            }
+        ),
+        "ERROR_CODE_TRIGGER_ACTIVATION_PRICE_INVALID",
+        "attached_risk.trailing_stop.activation_price must be non-negative",
+        [("order.attached_risk.trailing_stop.activation_price_ticks", "non_negative")],
+        False,
+    ),
+    "create: a trailing source before its limit price": (
+        _limit(
+            attached_risk={
+                "trailing_stop": {
+                    "trailing_distance_bps": 50,
+                    "trigger_price_source": "nowhere",
+                    "limit_price": "0",
+                }
+            }
+        ),
+        "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+        "attached_risk.trailing_stop.trigger_price_source must be last or index",
+        [("order.attached_risk.trailing_stop.trigger_price_source", "defined_only")],
+        False,
+    ),
+    "create: a leg without trigger_price before the oco shape": (
+        # oco, the policy's last field, answers after its legs.
         _limit(attached_risk={"take_profit": {"order_type": "market"}, "oco": True}),
-        VALIDATION_ERROR,
-        OCO_LEGS,
-        [("order.attached_risk.oco", "oco_legs")],
+        "ERROR_CODE_TRIGGER_PRICE_INVALID",
+        "take_profit requires trigger_price",
+        [("order.attached_risk.take_profit.trigger_price_ticks", "positive")],
         False,
     ),
     "create: a side label, with no wire form, where it is read": (

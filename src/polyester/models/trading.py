@@ -998,9 +998,12 @@ class CancelAllOrdersResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     was cancelled, so read open orders instead. An unknown value keeps its
     number.
 
-    ``matched_triggers`` counts, with ``include_triggers=True``, the triggers
-    that matched, each stopped (canceled with reason ``cancel_all``) unless
-    it is a dry run; 0 without it.
+    ``matched_triggers`` counts the matching order lists whose working order
+    already filled and, with ``include_triggers=True``, also the matching
+    triggers and the lists still waiting on their working order, as they were
+    when the request was accepted. Each is stopped unless it is a dry run. A
+    list whose working order this request cancels shows as that order in
+    ``cancelled_orders``.
     """
 
     status: str = ""

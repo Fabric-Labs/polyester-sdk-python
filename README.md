@@ -1361,9 +1361,11 @@ from the order stream and reads. A dry run lists none. Retrying with the same
 empty list does not mean nothing was cancelled, so read open orders instead.
 
 By default `cancel_all` and the dead-man switch (`cancel_all_after`) cancel
-open orders only, never triggers: an armed stop still fires and places its
-order later, a TWAP keeps placing slices, and the triggers keep their reserved
-funds. With `include_triggers=True` one request halts all automated trading on
+matching orders, those triggers placed included, and canceling them can end
+ladders, standalone OCOs and attached legs. An armed stop still fires and
+places its order later, a TWAP or POV keeps placing slices, a paused trigger
+stays paused, and those triggers keep their reserved funds. With
+`include_triggers=True` one request halts all automated trading on
 the matched symbols and side: every trigger and attached leg created before the
 request was accepted (for the switch, before its expiry time) ends canceled
 with reason `cancel_all`, releases its reserved funds and places no order after

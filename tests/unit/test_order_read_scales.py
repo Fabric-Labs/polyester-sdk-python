@@ -201,7 +201,7 @@ def test_private_order_stream_orders_and_fills_carry_the_catalog_scales() -> Non
                         order_id=7,
                         version=2,
                         kind=pb.OrderEvent.FILLED,
-                        fill=pb.Fill(match_id=77, qty_scaled=4_148_504),
+                        fill=orders_read_pb2.Fill(match_id=77, qty_scaled=4_148_504),
                     )
                 )
             ],

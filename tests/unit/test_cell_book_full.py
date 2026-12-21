@@ -1,6 +1,6 @@
 """ERROR_CODE_CELL_BOOK_FULL (338): an order that cannot rest because the
 market's order book holds its maximum number of resting orders, and its
-trigger failure reason TRIGGER_FAILURE_REASON_CELL_BOOK_FULL (322), read by
+trigger failure reason TRIGGER_FAILURE_REASON_CELL_BOOK_FULL (338), read by
 their names over the binary and JSON wires. Answered unavailable (REST 503)
 it is a refusal that changed nothing, to retry with backoff, as
 PAIR_BACKLOGGED is."""
@@ -39,7 +39,7 @@ FAILURE = "TRIGGER_FAILURE_REASON_CELL_BOOK_FULL"
 
 def test_the_generated_enums_name_it_as_the_sdk_does() -> None:
     assert orders_pb2.ErrorCode.Name(338) == NAME
-    assert triggers_pb2.TriggerFailureReason.Name(322) == FAILURE
+    assert triggers_pb2.TriggerFailureReason.Name(338) == FAILURE
 
 
 def test_it_is_named_by_number_and_by_name() -> None:
@@ -79,13 +79,13 @@ async def test_a_rest_503_is_a_retryable_refusal(httpserver) -> None:
 
 
 def test_a_trigger_failure_reason_reads_cell_book_full() -> None:
-    trigger = trigger_from_proto(triggers_pb2.Trigger(trigger_id=1, failure_reason=322))  # type: ignore[arg-type]
+    trigger = trigger_from_proto(triggers_pb2.Trigger(trigger_id=1, failure_reason=338))  # type: ignore[arg-type]
     assert trigger.failure_reason == "cell_book_full"
     event = trigger_event_from_proto(
         triggers_pb2.TriggerEvent(
             trigger_id=1,
             event_type=triggers_pb2.EVENT_FAILED,
-            failure_reason=322,  # type: ignore[arg-type]
+            failure_reason=338,  # type: ignore[arg-type]
         )
     )
     assert event.failure_reason == "cell_book_full"
@@ -96,7 +96,7 @@ def test_a_fire_refused_for_a_full_book_reads_cell_book_full() -> None:
         triggers_pb2.TriggerEvent(
             trigger_id=1,
             event_type=triggers_pb2.EVENT_FIRE_REFUSED,
-            fire_refusal_reason=322,  # type: ignore[arg-type]
+            fire_refusal_reason=338,  # type: ignore[arg-type]
         )
     )
     assert event.fire_refusal_reason == "cell_book_full"

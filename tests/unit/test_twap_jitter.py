@@ -2,7 +2,7 @@
 sent as given, refused before sending outside the range with
 ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID (343) after the window checks, as the
 server's TWAP shape check orders them, and read back from the TWAP's
-configuration. TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID (329) reads by
+configuration. TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID (343) reads by
 its name."""
 
 from __future__ import annotations
@@ -180,7 +180,7 @@ def test_a_read_without_them_is_off() -> None:
 
 def test_the_codes_are_named() -> None:
     assert orders_pb2.ErrorCode.Name(343) == CODE
-    assert triggers_pb2.TriggerFailureReason.Name(329) == FAILURE
+    assert triggers_pb2.TriggerFailureReason.Name(343) == FAILURE
     assert order_error_code(343) == CODE
     assert order_error_code_from_name("TWAP_SIZE_VARIANCE_INVALID") == CODE
     assert reject_reason_label(343) == "twap_size_variance_invalid"
@@ -196,13 +196,13 @@ def test_the_server_refusal_is_a_final_refusal() -> None:
 
 
 def test_a_trigger_failure_reason_reads_its_label() -> None:
-    trigger = trigger_from_proto(triggers_pb2.Trigger(trigger_id=1, failure_reason=329))  # type: ignore[arg-type]
+    trigger = trigger_from_proto(triggers_pb2.Trigger(trigger_id=1, failure_reason=343))  # type: ignore[arg-type]
     assert trigger.failure_reason == "twap_size_variance_invalid"
     event = trigger_event_from_proto(
         triggers_pb2.TriggerEvent(
             trigger_id=1,
             event_type=triggers_pb2.EVENT_FAILED,
-            failure_reason=329,  # type: ignore[arg-type]
+            failure_reason=343,  # type: ignore[arg-type]
         )
     )
     assert event.failure_reason == "twap_size_variance_invalid"

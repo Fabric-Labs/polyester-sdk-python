@@ -3514,9 +3514,22 @@ the sort key (`"change_24h_bps"`, the absolute 24h change; `"volume_24h_usd"`;
 (`"asc"` or `"desc"`); unset, the server sorts by descending 24h USD volume.
 `sparkline_intervals` picks the sparklines `include_sparklines=True` returns
 (a list or tuple of `"SPARKLINE_1H"`, `"SPARKLINE_24H"`, `"SPARKLINE_1W"`,
-`"SPARKLINE_1M"`; 24h when unset). An unknown value raises `PolyesterValidationError` before sending. A
-`next_page_token` is bound to the symbols and sort it was issued for: pass it back
-with the same ones.
+`"SPARKLINE_1M"`; 24h when unset). An unknown value raises `PolyesterValidationError` before sending.
+`last_price`, `change_24h` and `volume_24h` keep only the markets within a range,
+as the API's fields of those names: a mapping of `min_ticks`/`max_ticks`,
+`min_bps`/`max_bps` (the signed 24h change) or `min_usd_scaled`/`max_usd_scaled`
+(USD scaled by 10^6), inclusive, either side optional. A market must match every
+filter given, and filters apply before sorting and paging. A
+`next_page_token` is bound to the symbols, range filters and sort it was issued
+for: pass it back with the same ones.
+
+```python
+page = await client.market_overview.list(
+    last_price={"min_ticks": 1_000_000_000},
+    change_24h={"min_bps": 0},
+    volume_24h={"min_usd_scaled": 1_000_000 * 10**6},
+)
+```
 
 Each row also carries the rolling stats: `open_24h` (the 24h open
 `change_24h_bp` is measured from), `trade_count_24h`, `vwap_24h` (the 24h
@@ -3633,7 +3646,10 @@ the list; a root key cannot subscribe to a sub-account's channels.
   no consumer's change reaches it.
 - Subscription queues are bounded. If the consumer falls behind, the SDK raises
   `PolyesterRealtimeOverflowError` and faults the subscription; it does **not**
-  silently drop updates.
+  silently drop updates. A managed order book or market overview subscription
+  with `on_event` delivers every view to it: until its iterator is read, the
+  iterator's queue keeps only the newest views instead, so a subscription read
+  only through `on_event` never overflows.
 - Reconnects use capped exponential backoff with per-subscription jitter.
   After an upgrade (such as HTTP 429 or 503) or a token request refused with
   `Retry-After`, the reconnect waits at least that long, read as for REST

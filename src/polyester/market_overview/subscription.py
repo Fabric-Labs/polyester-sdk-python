@@ -24,6 +24,9 @@ class MarketOverviewSubscription:
         self._close = close
         self._stream = stream
         self._start_task = start_task
+        # Whether the iterator has been read: until then, with on_event set,
+        # its queue keeps the newest views instead of failing when full.
+        self._read = False
 
     @property
     def _terminal_error(self) -> BaseException | None:
@@ -95,6 +98,7 @@ class MarketOverviewSubscription:
         return self
 
     async def __anext__(self) -> list[MarketOverviewEntry]:
+        self._read = True
         # Every reader ends once the subscription closes; see next_update.
         item: list[MarketOverviewEntry] = await next_update(self._queue, self._close)
         return item

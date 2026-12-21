@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import builtins
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import msgspec
@@ -16,7 +16,7 @@ from polyester.codecs.decode.market_overview import (
     spot_volume_history_from_proto,
 )
 from polyester.codecs.realtime_decode import decode_market_overview_batch_bytes
-from polyester.codecs.scalars import market_ids
+from polyester.codecs.scalars import INT64_MAX, exact_integer, market_ids
 from polyester.errors import PolyesterValidationError
 from polyester.gen.marketoverview.v1.marketoverview_connect import MarketOverviewServiceClient
 from polyester.gen.marketoverview.v1.marketoverview_pb2 import (
@@ -30,10 +30,13 @@ from polyester.gen.marketoverview.v1.marketoverview_pb2 import (
     SPARKLINE_1M,
     SPARKLINE_1W,
     SPARKLINE_24H,
+    BpsRange,
     GetCurrencyConversionConfigRequest,
     GetCurrencyConversionRatesRequest,
     GetSpotVolumeHistoryRequest,
     ListMarketOverviewRequest,
+    PriceTicksRange,
+    UsdVolumeRange,
 )
 from polyester.market_overview.subscription import MarketOverviewSubscription
 from polyester.models.market import (
@@ -43,7 +46,12 @@ from polyester.models.market import (
     MarketOverviewList,
     SpotVolumeHistory,
 )
-from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.client import (
+    AsyncRealtimeClient,
+    AsyncSubscription,
+    enqueue_newest,
+    enqueue_or_overflow,
+)
 from polyester.realtime.events import SubscriptionEvent
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
 from polyester.services._base import BaseService, CatalogWait
@@ -77,6 +85,39 @@ def _label(value: object, labels: dict[str, Any], field: str) -> Any:
             f"got {value!r}"
         )
     return labels[value]
+
+
+_INT64 = (-INT64_MAX - 1, INT64_MAX)
+_INT32 = (-(2**31), 2**31 - 1)
+# The contract's range filters: each request field, its message, and its bounds' wire limits.
+_RANGES: dict[str, tuple[Any, dict[str, tuple[int, int]]]] = {
+    "last_price": (PriceTicksRange, {"min_ticks": _INT64, "max_ticks": _INT64}),
+    "change_24h": (BpsRange, {"min_bps": _INT32, "max_bps": _INT32}),
+    "volume_24h": (UsdVolumeRange, {"min_usd_scaled": _INT64, "max_usd_scaled": _INT64}),
+}
+
+
+def _range(field: str, value: object) -> Any:
+    """The range message for ``field``, from a mapping of its bounds' names;
+    a bound left out or ``None`` is not sent. Anything the request cannot
+    carry is refused before sending."""
+    message_type, bounds = _RANGES[field]
+    label = f"market_overview.list {field}"
+    if not isinstance(value, Mapping):
+        raise PolyesterValidationError(
+            f"{label} must be a mapping of {' and/or '.join(bounds)}, got {value!r}"
+        )
+    unknown = sorted(str(name) for name in value if name not in bounds)
+    if unknown:
+        raise PolyesterValidationError(
+            f"{label} takes {' and/or '.join(bounds)}, not {', '.join(unknown)}"
+        )
+    message = message_type()
+    for name, (low, high) in bounds.items():
+        if value.get(name) is not None:
+            bound = exact_integer(value[name], f"{label}.{name}", min_value=low, max_value=high)
+            setattr(message, name, bound)
+    return message
 
 
 def _row_is_stale(row: MarketOverviewEntry, held: MarketOverviewEntry) -> bool:
@@ -114,6 +155,9 @@ class AsyncMarketOverviewService(BaseService):
         order_by: str | None = None,
         sort: str | None = None,
         sparkline_intervals: builtins.list[str] | tuple[str, ...] | None = None,
+        last_price: Mapping[str, int | None] | None = None,
+        change_24h: Mapping[str, int | None] | None = None,
+        volume_24h: Mapping[str, int | None] | None = None,
     ) -> MarketOverviewList:
         """One page of market overview rows.
 
@@ -130,7 +174,22 @@ class AsyncMarketOverviewService(BaseService):
         value or container raises :class:`PolyesterValidationError` before
         anything is sent.
 
-        ``next_page_token`` is bound to ``symbols``, ``order_by`` and ``sort``:
+        ``last_price``, ``change_24h`` and ``volume_24h`` keep only the markets
+        within a range, as the API's fields of those names: a mapping of
+        ``min_ticks``/``max_ticks`` (the last price in ticks),
+        ``min_bps``/``max_bps`` (the signed 24h change) or
+        ``min_usd_scaled``/``max_usd_scaled`` (the 24h USD volume, scaled by
+        10^6). Bounds are inclusive and integers; one left out leaves that
+        side open. With a bound set, a market with no trade yet, an unknown
+        24h open or no USD volume never matches. A market is returned only
+        when it matches every filter given, ``symbols`` included, and filters
+        apply before sorting and paging. Sorting by ``"change_24h_bps"`` still
+        uses the absolute change. A key or value the request cannot carry
+        raises :class:`PolyesterValidationError` before anything is sent; the
+        server checks the bounds' signs and order.
+
+        ``next_page_token`` is bound to ``symbols``, the range filters,
+        ``order_by`` and ``sort``:
         pass it back with the same ones, or the server refuses it; request the
         first page again to change them. Each page is cut from current values,
         so a market whose sort value changes between pages can appear twice or
@@ -151,6 +210,15 @@ class AsyncMarketOverviewService(BaseService):
             _label(interval, MARKET_OVERVIEW_SPARKLINE_INTERVALS, "sparkline_intervals")
             for interval in sparkline_intervals or ()
         ]
+        ranges = {
+            field: _range(field, value)
+            for field, value in (
+                ("last_price", last_price),
+                ("change_24h", change_24h),
+                ("volume_24h", volume_24h),
+            )
+            if value is not None
+        }
         # Rows are labelled and scaled from the catalogs; only a symbol filter needs them.
         await self._ensure_catalogs(required=bool(symbols))
         request = ListMarketOverviewRequest(
@@ -163,6 +231,8 @@ class AsyncMarketOverviewService(BaseService):
         if sort_value is not None:
             request.sort = sort_value
         request.sparkline_intervals.extend(interval_values)
+        for field, message in ranges.items():
+            getattr(request, field).CopyFrom(message)
         resolved_ids = resolve_symbol_ids(
             self._catalogs, symbols, label="market_overview.list symbols"
         )
@@ -299,8 +369,18 @@ class AsyncMarketOverviewService(BaseService):
         the snapshot and every live or buffered update keep only those
         markets (the channel itself publishes all markets). Without it, every
         market is included as its updates arrive. To follow a fixed set of
-        markets, pass ``symbols``.
+        markets, pass ``symbols``; the subscription keeps its own copy, so a
+        later change to the list changes neither the refresh nor the filter.
+
+        ``on_event`` receives every view. While the iterator has not been
+        read, its queue keeps the newest 50 views instead of failing when
+        full, so a subscription read only through ``on_event`` keeps going.
+        Once the iterator is read, a reader that falls 50 views behind fails
+        the subscription with :class:`PolyesterRealtimeOverflowError`, as
+        without ``on_event``.
         """
+        if isinstance(symbols, builtins.list):
+            symbols = builtins.list(symbols)
         realtime = require_realtime(self._realtime)
         channel = "public:spot:market_overview:updates:proto"
         await self._ensure_catalogs(required=bool(symbols))
@@ -311,6 +391,7 @@ class AsyncMarketOverviewService(BaseService):
         queue: asyncio.Queue[list[MarketOverviewEntry] | None] = asyncio.Queue(maxsize=50)
         close = asyncio.Event()
         stream_holder: dict[str, AsyncSnapshotThenStreamSubscription | None] = {"stream": None}
+        sub_holder: dict[str, MarketOverviewSubscription | None] = {"sub": None}
 
         def emit() -> None:
             if close.is_set():
@@ -320,9 +401,12 @@ class AsyncMarketOverviewService(BaseService):
                 on_event(snapshot)
             if close.is_set():
                 return
+            sub = sub_holder["sub"]
+            if on_event is not None and not (sub is not None and sub._read):
+                # Only the callback consumes it so far: keep the newest views.
+                enqueue_newest(queue, snapshot)
+                return
             try:
-                from polyester.realtime.client import enqueue_or_overflow
-
                 enqueue_or_overflow(
                     queue,
                     snapshot,
@@ -402,6 +486,7 @@ class AsyncMarketOverviewService(BaseService):
             close=close,
             stream=stream,
         )
+        sub_holder["sub"] = subscription
         try:
             await stream.start()
         except BaseException:

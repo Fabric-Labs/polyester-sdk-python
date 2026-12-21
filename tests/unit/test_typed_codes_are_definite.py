@@ -1780,3 +1780,19 @@ async def test_the_price_band_rest_route_at_503_is_a_refusal_to_retry(httpserver
     error = map_connect_error(caught.value)
     assert is_retryable_error(error)
     assert not mutation_outcome_unknown(error)
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_swap_internal_error_is_a_definite_failure(packed):
+    # Swap INTERNAL_ERROR (20, ConnectRPC internal) changed nothing, as its
+    # contract says: no Swap was created, reserved or canceled.
+    detail = swap_pb2.ErrorDetail(code=swap_pb2.INTERNAL_ERROR)
+    wire = detail
+    if packed:
+        wire = Any()
+        wire.Pack(detail)
+    error = map_connect_error(ConnectError(Code.INTERNAL, "unexpected", details=[wire]))
+    assert isinstance(error, PolyesterServerError), repr(error)
+    assert error.code == "INTERNAL_ERROR"
+    assert not mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)

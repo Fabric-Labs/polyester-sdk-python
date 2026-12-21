@@ -72,6 +72,16 @@ API_KEY_AUTH_ERROR_CODES = frozenset(
         AUTH_REPLAY_DETECTED,
     }
 )
+# The interactive session has ended: it was signed out or ended from another
+# session (REST ``AUTH_SESSION_ENDED``, HTTP 401). Terminal: sign in again.
+AUTH_SESSION_ENDED = "AUTH_SESSION_ENDED"
+# The codes that refuse the request's credentials, an API key's or a
+# session's, which REST answers HTTP 401 or 403 with: they raise
+# :class:`PolyesterAuthError` over ConnectRPC too.
+CREDENTIAL_AUTH_ERROR_CODES = API_KEY_AUTH_ERROR_CODES | {
+    AUTH_AUTHENTICATION_REQUIRED,
+    AUTH_SESSION_ENDED,
+}
 
 # A signed API-key request was refused because the key, or its account, holds
 # its full share of the record that keeps signed requests from being replayed

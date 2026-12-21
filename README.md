@@ -4661,7 +4661,8 @@ the answer has always raised.
    a refusal (the trigger was not admitted; contact support if it persists);
    `AUTH_TEMPORARILY_UNAVAILABLE` and claims `CLAIM_TEMPORARILY_UNAVAILABLE` are
    retryable; claims `CLAIM_PAYOUT_UNAVAILABLE` is a refusal (the claim is
-   kept).
+   kept); Swap `INTERNAL_ERROR` is a failure that changed nothing (no Swap was
+   created, reserved or canceled), not retryable.
 9. A code whose own contract status is unavailable, answered ConnectRPC
    `unavailable` or HTTP 503 by the orders, triggers, withdrawal, internal
    transfer or ledger service, means the request changed nothing

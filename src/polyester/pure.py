@@ -279,9 +279,6 @@ def polyester(
       raise held
     return out
 
-  def _raise(exc):
-    raise exc
-
   # A finite negative Decimal, or a string that, trimmed, is "-" and a decimal.
   def _negative(value):
     text = isinstance(value, str) and value.strip() or ""
@@ -1379,14 +1376,23 @@ def polyester(
 
   # The ticks of a price given as name (a decimal) or name_ticks, not both; None
   # when neither is given.
+  # The rule a leg's price not positive breaks at path: the create handler's on a
+  # create's leg, request validation's on a modify's or an OCO's.
+  def _leg_rule(path):
+    return "int64.gt" if "new_" in path or path[:4] == "oco." else "positive"
+
+  # One not positive names its field (_leg_rule).
   def _price_ticks(data, name, field, symbol, path, code, s=0):
     if _has(data, name) and _has(data, name + "_ticks"):
       raise _err(f"{field} accepts {name} or {name}_ticks, not both")
+    at, rule = f"{path}.{name}_ticks", _leg_rule(path)
     ticks = _first(
-      data, lambda v: _coded(code, _exit_price, v, f"{field}.{name}", symbol, f"{path}.{name}_ticks", s != 1), name
+      data, lambda v: _ruled(at, rule, _coded, code, _exit_price, v, f"{field}.{name}", symbol, at, s != 1), name
     )
     if ticks is None:
-      ticks = _first(data, lambda v: _coded(code, _sv, s, _tick_count, v, f"{field}.{name}_ticks"), name + "_ticks")
+      ticks = _first(
+        data, lambda v: _ruled(at, rule, _coded, code, _sv, s, _tick_count, v, f"{field}.{name}_ticks"), name + "_ticks"
+      )
     return ticks
 
   def _child_kind(order_type, field):
@@ -1402,9 +1408,11 @@ def polyester(
       if _has(data, "limit_price"):
         raise _err(f"{field} MARKET child must not set limit_price")
       return {"marketIoc": {}}
-    path = f"{path}.child.limit_gtc.price_ticks"
+    rule, path = _leg_rule(path), f"{path}.child.limit_gtc.price_ticks"
     ticks = _first(
-      data, lambda v: _coded(price_code, _exit_price, v, f"{field}.limit_price", symbol, path, s != 1), "limit_price"
+      data,
+      lambda v: _ruled(path, rule, _coded, price_code, _exit_price, v, f"{field}.limit_price", symbol, path, s != 1),
+      "limit_price",
     )
     if ticks is None:
       raise _err(f"{field} LIMIT child requires limit_price", price_code)
@@ -2438,13 +2446,7 @@ def polyester(
         raise _handler(_err(message + "decrement is not supported on an OCO", _STP_MODE_NOT_ALLOWED))
       intent["selfTradePreventionMode"] = mode
     for key, leg in (("take_profit", take_profit), ("stop_loss", stop_loss)):
-      try:
-        intent[_camel(key)] = _risk_leg(leg, key, symbol, "oco", _TRIGGER_PRICE_INVALID, _BAD_PRICE)
-      except ValueError as exc:
-        # A leg's price not positive, with the field's violation.
-        trigger = getattr(exc, "code", 0) == _TRIGGER_PRICE_INVALID
-        field = "trigger_price_ticks" if trigger else "child.limit_gtc.price_ticks"
-        _ruled(f"oco.{key}.{field}", "int64.gt", _raise, exc)
+      intent[_camel(key)] = _risk_leg(leg, key, symbol, "oco", _TRIGGER_PRICE_INVALID, _BAD_PRICE)
     request = {"oco": intent}
     _account(request, sub_account_id)
     return request

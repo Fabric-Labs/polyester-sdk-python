@@ -1139,7 +1139,26 @@ def polyester(
     return sizes
 
   # s 1: a batch create item, sent as given where the API rejects it alone.
+  # A create's OrderIntent. The API answers a batch create item as it answers a
+  # create: an item (s 1) sends a mistake the API rejects in it alone, so one it
+  # cannot send is refused as the create is, at the create's first mistake. A
+  # sizing kind the side cannot take answers only when no later field breaks a
+  # rule with a precise code (_after), as the API answers the first precise one.
   def _order_intent(request, quantity_scale=None, quote_quantity_scale=None, now=None, s=0):
+    args = request, quantity_scale, quote_quantity_scale, now
+    try:
+      return _order_build(*args, s)
+    except ValueError as exc:
+      if s:
+        _order_intent(*args)
+        raise
+      rule = (getattr(exc, "violations", None) or [{}])[0].get("rule_id")
+      if getattr(exc, "code", None) != _VALIDATION_ERROR or rule not in ("buy_only", "sell_only"):
+        raise
+      return _after(exc, _order_build, *args, 0, True)
+
+  # lax: the sizing's side is not checked (_order_intent).
+  def _order_build(request, quantity_scale=None, quote_quantity_scale=None, now=None, s=0, lax=False):
     given, request = request, dict(request)
     for k in "side", "order_type", "tif":
       if isinstance(given.get(k), str):
@@ -1196,7 +1215,7 @@ def polyester(
       # A positive amount, then its side.
       want = "buy" if debit is not None else "sell"
       eligible = f"{field} is only valid for {want} market or limit IOC orders"
-      if side != want and not s:
+      if side != want and not (s or lax):
         raise _rule_err(eligible, f"order.{field}_scaled", want + "_only")
     if symbol_id is None:
       raise _err(_UNRESOLVED)
@@ -1469,10 +1488,10 @@ def polyester(
       raise _err(f"{field} must be an object")
     _reject_unknown(data, _spellings(_RISK_LEG_KEYS), field)
     path = f"{risk_field}.{field}"
-    source = _source(data, field, path, s)
     ticks = _price_ticks(data, "trigger_price", field, symbol, path, trigger_code, s)
     if ticks is None:
-      raise _err(f"{field} requires trigger_price", trigger_code)
+      # Left out, it is 0 on the wire, which its field refuses.
+      raise _verr(f"{field} requires trigger_price", trigger_code, f"{path}.trigger_price_ticks", _leg_rule(path))
     child = data.get("child")
     if child is not None and _has(data, "order_type", "limit_price"):
       raise _err(f"{field} accepts friendly order_type/limit_price or child, not both")
@@ -1480,6 +1499,8 @@ def polyester(
       child = _risk_child(child, field, symbol, path, limit_code, s)
     else:
       child = _risk_child_friendly(data, field, symbol, path, limit_code, s)
+    # The source, the leg's last field, after its child.
+    source = _source(data, field, path, s)
     return _put({"triggerPriceTicks": str(ticks), "child": child}, "triggerPriceSource", source)
 
   def _trailing_stop(data, symbol, risk_field, side, s=0):
@@ -1504,7 +1525,7 @@ def polyester(
       if not s:
         message = "trailing_stop requires trailing_distance_ticks or trailing_distance_bps"
         raise _verr(message, _TRAILING_DISTANCE_INVALID, at("trailing_distance"), "required")
-    stop = _put({}, "triggerPriceSource", _source(data, field, f"{risk_field}.trailing_stop", s))
+    stop = {}
     # A refused value carries the code a standalone trailing stop answers.
     if by_ticks:
       name = "trailing_distance_ticks"
@@ -1570,6 +1591,8 @@ def polyester(
       activation(0)
     active = active or 0
     _put(stop, "activationPriceTicks", str(active) if active else "")
+    # The source, in field order: after the activation price, before the limit price.
+    _put(stop, "triggerPriceSource", _source(data, field, f"{risk_field}.trailing_stop", s))
     # The most a buy-back exit pays per unit. One that parses is refused on a
     # buying order; the order's side decides how one that is not positive is.
     if _has(data, "limit_price") and _has(data, "limit_price_ticks"):
@@ -1640,7 +1663,7 @@ def polyester(
       raise _err("attached_risk allows at most one of stop_loss or trailing_stop")
     if not (take_profit or stop_loss or trailing):
       raise _err("attached_risk requires take_profit and/or a stop leg")
-    risk = {}
+    risk, shape = {}, None
     oco = data.get("oco")
     if oco is not None:
       if not isinstance(oco, bool):
@@ -1649,7 +1672,8 @@ def polyester(
         message = "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)"
         if risk_field.endswith("new_attached_risk"):
           raise _rule_err(message, risk_field, "risk_policy.oco_requires_tp_and_one_stop")
-        raise _rule_err(message, risk_field + ".oco", "oco_legs")
+        # oco, the policy's last field, is a create's last to answer.
+        shape = _rule_err(message, risk_field + ".oco", "oco_legs")
       _put(risk, "oco", oco)
 
     def leg(key):
@@ -1660,6 +1684,8 @@ def polyester(
     trailing = _first(data, lambda v: _trailing_stop(v, symbol, risk_field, side, s), "trailing_stop")
     if trailing is not None:
       risk["trailingStop"] = trailing
+    if shape:
+      raise shape
     return risk
 
   # s 2: a batch replace item, which sends what the API's handler rejects alone.

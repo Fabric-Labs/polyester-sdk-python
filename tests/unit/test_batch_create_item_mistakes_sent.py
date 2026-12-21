@@ -705,12 +705,12 @@ def test_a_single_market_order_with_a_reference_price_keeps_its_checks(
     assert _single_create_refusal(order).code == code
 
 
-# Without a side, a trailing maximum of 0 is refused as the API refuses a
-# stop that buys back without its limit: BUY_REQUIRES_LIMIT at its field.
+# Without a side, a trailing maximum of 0 has no reading, so the item is
+# refused with the API's first answer for it, as for a create: its missing side.
 @pytest.mark.asyncio
-async def test_a_trailing_maximum_of_0_without_a_side_requires_a_limit() -> None:
+async def test_a_trailing_maximum_of_0_without_a_side_answers_the_side() -> None:
     refused = await _refused([GOOD, KEPT["trailing maximum 0 without a side"]])
-    assert refused.code == "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"
+    assert refused.code == "ERROR_CODE_INVALID_SIDE"
     assert [(v.field_path, v.rule_id) for v in refused.violations] == [
-        ("items[1].attached_risk.trailing_stop.limit_price_ticks", "buy_required")
+        ("items[1].side", "required")
     ]

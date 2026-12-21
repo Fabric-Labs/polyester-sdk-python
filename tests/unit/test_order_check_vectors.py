@@ -105,52 +105,7 @@ NOT_EXPRESSIBLE: dict[str, str] = {
 }
 
 # Vectors the SDK refuses differently today: method:name and what it answers.
-EXPECTED_MISMATCH: dict[str, str] = {
-    "BatchCreateOrders:quantity_before_unknown_fee": "SDK refuses it with no code",
-    "BatchCreateOrders:client_order_id_before_stp": "SDK answers INVALID_STP_MODE, no violation",
-    "CreateOrder:precise_fee_beside_generic_sizing": (
-        "SDK answers VALIDATION_ERROR order.max_quote_debit_scaled / buy_only"
-    ),
-    "PreviewOrder:precise_fee_beside_generic_sizing": (
-        "SDK answers VALIDATION_ERROR order.max_quote_debit_scaled / buy_only"
-    ),
-    "CreateOrder:precise_stp_beside_generic_sizing": (
-        "SDK answers VALIDATION_ERROR order.max_quote_debit_scaled / buy_only"
-    ),
-    "PreviewOrder:precise_stp_beside_generic_sizing": (
-        "SDK answers VALIDATION_ERROR order.max_quote_debit_scaled / buy_only"
-    ),
-    "BatchCreateOrders:precise_price_beside_negative_display": (
-        "SDK answers VALIDATION_ERROR items[1].limit_gtc.display_qty_scaled / non_negative"
-    ),
-    "CreateOrder:leg_trigger_before_oco_shape": (
-        "SDK answers VALIDATION_ERROR order.attached_risk.oco / oco_legs"
-    ),
-    "PreviewOrder:leg_trigger_before_oco_shape": (
-        "SDK answers VALIDATION_ERROR order.attached_risk.oco / oco_legs"
-    ),
-    "CreateOrder:leg_child_before_source": (
-        "SDK answers TRIGGER_PRICE_SOURCE_UNSUPPORTED, take_profit source first"
-    ),
-    "PreviewOrder:leg_child_before_source": (
-        "SDK answers TRIGGER_PRICE_SOURCE_UNSUPPORTED, take_profit source first"
-    ),
-    "BatchCreateOrders:leg_child_before_source": (
-        "SDK answers TRIGGER_PRICE_SOURCE_UNSUPPORTED, take_profit source first"
-    ),
-    "CreateOrder:trailing_distance_before_source": (
-        "SDK answers TRIGGER_PRICE_SOURCE_UNSUPPORTED, trailing_stop source first"
-    ),
-    "PreviewOrder:trailing_distance_before_source": (
-        "SDK answers TRIGGER_PRICE_SOURCE_UNSUPPORTED, trailing_stop source first"
-    ),
-    "BatchCreateOrders:trailing_distance_before_source": (
-        "SDK answers TRIGGER_PRICE_SOURCE_UNSUPPORTED, trailing_stop source first"
-    ),
-    "BatchCreateOrders:quantity_before_peg_offset": (
-        "SDK answers INVALID_PEG items[1].peg / combination"
-    ),
-}
+EXPECTED_MISMATCH: dict[str, str] = {}
 
 
 class NotExpressible(Exception):

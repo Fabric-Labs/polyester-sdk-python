@@ -196,6 +196,7 @@ _PURE_RULE_FIELDS: dict[str, list[tuple[Any, str]]] = {
         (triggers_pb2.ModifyTriggerRequest, "trailing_distance_ticks"),
         (triggers_pb2.CreateOcoRequest, "oco.qty_scaled"),
         (triggers_pb2.CreateOcoRequest, "oco.stop_loss.trigger_price_ticks"),
+        (triggers_pb2.CreateOcoRequest, "oco.take_profit.trigger_price_ticks"),
         (triggers_pb2.CreateOcoRequest, "oco.take_profit.child.limit_gtc.price_ticks"),
     ],
     "enum.defined_only": [

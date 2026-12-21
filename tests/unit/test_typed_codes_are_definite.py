@@ -633,7 +633,7 @@ MONEY_WRITES = {
         ("orders", "CONFLICT"),
         ("triggers", "CONFLICT"),
         ("orders", "ACCOUNT_SHARD_UNAVAILABLE"),
-        ("triggers", "CAPITAL_VIEW_UNAVAILABLE"),
+        ("triggers", "QUOTE_UNAVAILABLE"),
         ("withdraw", "QUOTE_UNAVAILABLE"),
         ("withdraw", "ADDRESS_UNAVAILABLE"),
         ("transfer", "QUOTE_UNAVAILABLE"),
@@ -1259,6 +1259,10 @@ RATE_CODES = {
 # Retryable only from the service that defines them.
 OWN_SERVICE_RETRYABLE = {
     ("orders", "ACCOUNT_REPAIRING"),
+    ("orders", "BORROW_CAPACITY_UNAVAILABLE"),
+    ("orders", "CAPITAL_VIEW_UNAVAILABLE"),
+    ("orders", "INDEX_PRICE_STALE"),
+    ("orders", "LENDING_POOL_UNAVAILABLE"),
     ("orders", "REQUEST_DEADLINE_EXCEEDED"),
     ("orders", "REQUEST_TIMESTAMP_AHEAD"),
     ("transfer", "DUST_BUSY"),

@@ -27,6 +27,9 @@ class LendingService(Protocol):
     async def cancel_withdrawal(self, request: lending_dot_v1_dot_lending__service__pb2.CancelWithdrawalRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__service__pb2.CancelWithdrawalResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def repay(self, request: lending_dot_v1_dot_lending__service__pb2.RepayRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__service__pb2.RepayResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class LendingServiceASGIApplication(ConnectASGIApplication[LendingService]):
     def __init__(self, service: LendingService | AsyncGenerator[LendingService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
@@ -62,6 +65,16 @@ class LendingServiceASGIApplication(ConnectASGIApplication[LendingService]):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.cancel_withdrawal,
+                ),
+                "/lending.v1.LendingService/Repay": Endpoint.unary(
+                    method=MethodInfo(
+                        name="Repay",
+                        service_name="lending.v1.LendingService",
+                        input=lending_dot_v1_dot_lending__service__pb2.RepayRequest,
+                        output=lending_dot_v1_dot_lending__service__pb2.RepayResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.repay,
                 ),
             },
             interceptors=interceptors,
@@ -137,6 +150,26 @@ class LendingServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def repay(
+        self,
+        request: lending_dot_v1_dot_lending__service__pb2.RepayRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> lending_dot_v1_dot_lending__service__pb2.RepayResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Repay",
+                service_name="lending.v1.LendingService",
+                input=lending_dot_v1_dot_lending__service__pb2.RepayRequest,
+                output=lending_dot_v1_dot_lending__service__pb2.RepayResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
 
 
 
@@ -147,6 +180,8 @@ class LendingServiceSync(Protocol):
     def withdraw(self, request: lending_dot_v1_dot_lending__service__pb2.WithdrawRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__service__pb2.WithdrawResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def cancel_withdrawal(self, request: lending_dot_v1_dot_lending__service__pb2.CancelWithdrawalRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__service__pb2.CancelWithdrawalResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def repay(self, request: lending_dot_v1_dot_lending__service__pb2.RepayRequest, ctx: RequestContext) -> lending_dot_v1_dot_lending__service__pb2.RepayResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -183,6 +218,16 @@ class LendingServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.cancel_withdrawal,
+                ),
+                "/lending.v1.LendingService/Repay": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="Repay",
+                        service_name="lending.v1.LendingService",
+                        input=lending_dot_v1_dot_lending__service__pb2.RepayRequest,
+                        output=lending_dot_v1_dot_lending__service__pb2.RepayResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.repay,
                 ),
             },
             interceptors=interceptors,
@@ -252,6 +297,26 @@ class LendingServiceClientSync(ConnectClientSync):
                 service_name="lending.v1.LendingService",
                 input=lending_dot_v1_dot_lending__service__pb2.CancelWithdrawalRequest,
                 output=lending_dot_v1_dot_lending__service__pb2.CancelWithdrawalResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def repay(
+        self,
+        request: lending_dot_v1_dot_lending__service__pb2.RepayRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> lending_dot_v1_dot_lending__service__pb2.RepayResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Repay",
+                service_name="lending.v1.LendingService",
+                input=lending_dot_v1_dot_lending__service__pb2.RepayRequest,
+                output=lending_dot_v1_dot_lending__service__pb2.RepayResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

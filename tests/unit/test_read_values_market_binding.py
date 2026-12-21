@@ -183,7 +183,7 @@ def test_private_stream_orders_and_fills_bind_to_their_order_market() -> None:
                 private_ws_pb2.UnitEvent(
                     order=private_ws_pb2.OrderEvent(
                         order_id=11,
-                        fill=private_ws_pb2.Fill(match_id=3, qty_scaled=4, price_ticks=TICKS),
+                        fill=orders_read_pb2.Fill(match_id=3, qty_scaled=4, price_ticks=TICKS),
                     )
                 )
             ],
@@ -191,9 +191,12 @@ def test_private_stream_orders_and_fills_bind_to_their_order_market() -> None:
         scales=_scales,
         symbols=_symbols,
     )
-    _assert_bound(unit, count=ORDER_MONEY + 2)
+    # The fill's quantity and price, and the event's cumulative quantity.
+    _assert_bound(unit, count=ORDER_MONEY + 3)
     fill = unit.events[0].fill  # type: ignore[union-attr]
     assert fill is not None and fill.qty.scale == 8
+    cumulative = unit.events[0].cumulative_qty  # type: ignore[union-attr]
+    assert cumulative is not None and cumulative.scale == 8
 
 
 def _trigger() -> triggers_pb2.Trigger:
@@ -245,7 +248,7 @@ def test_trigger_events_bind_their_fire_price() -> None:
 
 def test_public_trades_bind_price_and_quantity() -> None:
     trade = marketdata_pb2.MarketTrade(
-        symbol_id=SYMBOL_ID, match_id=3, price_ticks=TICKS, qty_scaled=4
+        symbol_id=SYMBOL_ID, first_trade_id=3, last_trade_id=3, price_ticks=TICKS, qty_scaled=4
     )
     _assert_bound(
         market_trades_from_proto(

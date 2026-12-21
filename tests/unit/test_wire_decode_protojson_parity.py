@@ -29,6 +29,7 @@ from polyester.codecs.decode import deposit as deposit_decode
 from polyester.codecs.decode import internal_transfers as internal_transfers_decode
 from polyester.codecs.decode import market_data as market_data_decode
 from polyester.codecs.decode import market_overview as market_overview_decode
+from polyester.codecs.decode import orders as orders_decode
 from polyester.codecs.decode import resolve as resolve_decode
 from polyester.codecs.decode import transfers as transfers_decode
 from polyester.codecs.decode import triggers as triggers_decode
@@ -40,6 +41,7 @@ from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.marketoverview.v1 import marketoverview_pb2
+from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from tests.ids import base58
@@ -369,7 +371,7 @@ _TRIGGER_EVENT = triggers_pb2.TriggerEvent(
     child_seq=2,
     child_order_id=77,
     fire_price_ticks=50_000_000_000_000,
-    fire_refusal_reason="TRIGGER_FAILURE_REASON_RATE_LIMITED",
+    fire_refusal_reason="TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED",
 )
 
 _MARKET_OVERVIEW = marketoverview_pb2.MarketOverview(
@@ -487,8 +489,10 @@ PARITY_CASES: dict[str, _Case] = {
     "decode_market_trade": (
         marketdata_pb2.MarketTrade(
             symbol_id=SYMBOL_ID,
-            match_id=99,
-            is_buy=True,
+            first_trade_id=97,
+            last_trade_id=99,
+            aggressor_side=marketdata_pb2.MarketTrade.NONE,
+            trade_type=marketdata_pb2.MarketTrade.AUCTION,
             price_ticks=74_900_000_000_000,
             qty_scaled=150_000,
             ts_ns=_TS_NS,
@@ -735,3 +739,68 @@ def test_every_converted_decoder_is_in_the_table() -> None:
         "decode_resolved_accounts",
         "decode_withdraw_intent",
     }
+
+
+# A dry run's answer leaves its status unspecified, which ProtoJSON omits, and
+# a trigger's may carry no time: its JSON must still decode as the dry run
+# the binary answer is, never as a create's outcome.
+_DRY_RUN = orders_pb2.DryRunResult(
+    admissible=True,
+    evaluated_at=_TS,
+    orders=[
+        orders_pb2.DryRunOrderEffect(order_id=123, effect=orders_pb2.DryRunOrderEffect.CANCELED)
+    ],
+    triggers=[
+        orders_pb2.DryRunTriggerEffect(trigger_id=9, effect=orders_pb2.DryRunTriggerEffect.PAUSED)
+    ],
+)
+_REFUSED_DRY_RUN = orders_pb2.DryRunResult(
+    rejection=orders_pb2.ErrorDetail(code=orders_pb2.ERROR_CODE_TRIGGER_STATUS_INVALID)
+)
+
+DRY_RUN_CASES: dict[str, _Case] = {
+    "decode_order_mutation (dry-run cancel)": (
+        orders_pb2.CancelOrderResponse(order_id=123, ts_ns=5, dry_run_result=_DRY_RUN),
+        lambda d: wire_decode.decode_order_mutation(d, market=None),
+        lambda m: orders_decode.order_mutation_from_proto(m, market=None),
+    ),
+    "decode_order_mutation (refused dry-run cancel)": (
+        orders_pb2.CancelOrderResponse(order_id=123, dry_run_result=_REFUSED_DRY_RUN),
+        lambda d: wire_decode.decode_order_mutation(d, market=None),
+        lambda m: orders_decode.order_mutation_from_proto(m, market=None),
+    ),
+    "decode_modify_order_result (dry run)": (
+        orders_pb2.ModifyOrderResponse(ts_ns=5, dry_run_result=_DRY_RUN),
+        wire_decode.decode_modify_order_result,
+        orders_decode.modify_order_from_proto,
+    ),
+    **{
+        f"decode_trigger_mutation (dry-run {name}{timed})": (
+            response(trigger_id=9, dry_run_result=_DRY_RUN, **times),
+            wire_decode.decode_trigger_mutation,
+            triggers_decode.trigger_mutation_from_proto,
+        )
+        for name, response in {
+            "cancel": triggers_pb2.CancelTriggerResponse,
+            "modify": triggers_pb2.ModifyTriggerResponse,
+            "pause": triggers_pb2.PauseTriggerResponse,
+            "resume": triggers_pb2.ResumeTriggerResponse,
+        }.items()
+        for timed, times in {"": {}, ", timed": {"ts": _TS, "ts_ns": _TS_NS}}.items()
+    },
+}
+
+
+@pytest.mark.parametrize("names", ["json", "proto"])
+@pytest.mark.parametrize("case", sorted(DRY_RUN_CASES))
+def test_a_dry_run_answer_decodes_from_json_as_binary(case: str, names: str) -> None:
+    message, decode_json, decode_binary = DRY_RUN_CASES[case]
+    expected = decode_binary(_binary(message))
+    assert expected.dry_run_result is not None
+    for full in (False, True):
+        payload = MessageToDict(
+            message,
+            preserving_proto_field_name=names == "proto",
+            always_print_fields_with_no_presence=full,
+        )
+        assert decode_json(payload) == expected, (case, full)

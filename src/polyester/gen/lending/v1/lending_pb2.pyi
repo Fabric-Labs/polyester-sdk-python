@@ -44,6 +44,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SETTINGS_FROZEN: _ClassVar[ErrorCode]
     POOL_STATE_BEHIND: _ClassVar[ErrorCode]
     ACCOUNT_STATE_UNAVAILABLE: _ClassVar[ErrorCode]
+    REPAY_ALREADY_OPEN: _ClassVar[ErrorCode]
 POOL_KIND_UNSPECIFIED: PoolKind
 REGULAR: PoolKind
 ERROR_UNSPECIFIED: ErrorCode
@@ -78,6 +79,7 @@ RATE_LIMIT_POLICY_UNAVAILABLE: ErrorCode
 SETTINGS_FROZEN: ErrorCode
 POOL_STATE_BEHIND: ErrorCode
 ACCOUNT_STATE_UNAVAILABLE: ErrorCode
+REPAY_ALREADY_OPEN: ErrorCode
 
 class ErrorDetail(_message.Message):
     __slots__ = ("code", "current_position_revision")

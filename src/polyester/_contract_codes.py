@@ -203,6 +203,8 @@ UNAVAILABLE_STATUS_CODES = frozenset(
         "DESTINATION_VALIDATION_UNAVAILABLE",
         "FEE_SCHEDULE_UNAVAILABLE",
         "FEE_UNAVAILABLE",
+        "INDEX_PRICE_STALE",
+        "LENDING_POOL_UNAVAILABLE",
         "ORDER_MODIFY_IN_PROGRESS",
         "ORDER_PLACEMENT_PENDING",
         "PAIR_BACKLOGGED",
@@ -238,7 +240,18 @@ UNAVAILABLE_REFUSAL_SERVICES = frozenset(
 # service that defines them.
 RETRYABLE_REFUSAL_CODES: dict[str, frozenset[str]] = {
     _ORDERS: frozenset(
-        {"ACCOUNT_REPAIRING", "REQUEST_DEADLINE_EXCEEDED", "REQUEST_TIMESTAMP_AHEAD"}
+        {
+            "ACCOUNT_REPAIRING",
+            # No borrow capacity right now: lenders supply and borrowers repay.
+            "BORROW_CAPACITY_UNAVAILABLE",
+            # A margin check that cannot be made right now: "retry shortly",
+            # whatever status answers it (each is in the unavailable set too).
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "INDEX_PRICE_STALE",
+            "LENDING_POOL_UNAVAILABLE",
+            "REQUEST_DEADLINE_EXCEEDED",
+            "REQUEST_TIMESTAMP_AHEAD",
+        }
     ),
     "transfer.v1": frozenset({"DUST_BUSY"}),
 }

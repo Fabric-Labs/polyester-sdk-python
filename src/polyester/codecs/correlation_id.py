@@ -13,6 +13,10 @@ REQUEST_ID_MAX_LEN: int = pure._REQUEST_ID_MAX_LEN
 # The API names the orders a trigger places "trg:<n>:<child_seq>" and refuses
 # the prefix in the client order ID of a new order.
 TRIGGER_CHILD_PREFIX = "trg:"
+# The API names the orders the exchange places to liquidate an account
+# "liq:..." and refuses the prefix in the client order ID of a new order and
+# in a modify's new client order ID.
+LIQUIDATION_PREFIX = "liq:"
 
 
 def check_correlation_id(value: str, field: str, max_len: int) -> str:
@@ -26,15 +30,17 @@ def optional_client_id(value: str | None, field: str = "client_order_id") -> str
 
 
 def refuse_trigger_child_prefix(value: str | None, field: str) -> str | None:
-    """``value`` unchanged, unless it starts with ``trg:`` (case-sensitive).
+    """``value`` unchanged, unless it starts with ``trg:`` or ``liq:``
+    (case-sensitive).
 
-    Applies only where a new order is created: the order intent of a create,
-    a preview or a batch create. A modify's or batch replace's new client
-    order ID is sent as given, since an order a trigger placed may keep its
-    own ``trg:`` name and only the API knows whether it is that order's own;
-    a lookup by client order ID takes a trigger's child by its ``trg:`` name.
-    The refusal carries ``ERROR_CODE_INVALID_CLIENT_ORDER_ID``, the code the
-    API answers.
+    Applies only where a new order is created: the order intent of a create
+    or a preview. A modify's or batch replace's new client order ID is sent
+    as given, since an order a trigger placed may keep its own ``trg:`` name
+    and only the API knows whether it is that order's own; a lookup by client
+    order ID takes a trigger's child by its ``trg:`` name. A modify's new
+    client order ID is still refused for ``liq:``
+    (:func:`refuse_liquidation_prefix`). The refusal carries
+    ``ERROR_CODE_INVALID_CLIENT_ORDER_ID``, the code the API answers.
     """
     if value is not None and value.startswith(TRIGGER_CHILD_PREFIX):
         raise PolyesterValidationError(
@@ -42,12 +48,26 @@ def refuse_trigger_child_prefix(value: str | None, field: str) -> str | None:
             "the orders a trigger places",
             code=INVALID_CLIENT_ORDER_ID,
         )
+    return refuse_liquidation_prefix(value, field)
+
+
+def refuse_liquidation_prefix(value: str | None, field: str) -> str | None:
+    """``value`` unchanged, unless it starts with ``liq:`` (case-sensitive),
+    the prefix of the orders the exchange places to liquidate an account. The
+    refusal carries ``ERROR_CODE_INVALID_CLIENT_ORDER_ID``, the code the API
+    answers."""
+    if value is not None and value.startswith(LIQUIDATION_PREFIX):
+        raise PolyesterValidationError(
+            f"{field} must not start with '{LIQUIDATION_PREFIX}': the API reserves it for "
+            "the orders the exchange places to liquidate an account",
+            code=INVALID_CLIENT_ORDER_ID,
+        )
     return value
 
 
 def new_order_client_id(value: str | None, field: str = "client_order_id") -> str | None:
     """A client order ID that names a new order: :func:`optional_client_id`'s
-    rule, and no ``trg:`` prefix (:func:`refuse_trigger_child_prefix`)."""
+    rule, and no ``trg:`` or ``liq:`` prefix (:func:`refuse_trigger_child_prefix`)."""
     return refuse_trigger_child_prefix(optional_client_id(value, field), field)
 
 

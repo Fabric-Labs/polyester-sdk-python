@@ -1,8 +1,7 @@
 import datetime
 
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
-from polyester.gen.google.api import annotations_pb2 as _annotations_pb2_1
+from polyester.gen.google.api import annotations_pb2 as _annotations_pb2
 from polyester.gen.google.api import field_behavior_pb2 as _field_behavior_pb2
 from google.protobuf import field_mask_pb2 as _field_mask_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
@@ -78,6 +77,7 @@ class PolicyAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EXPORT_TRADE_HISTORY: _ClassVar[PolicyAction]
     READ_LENDING_POSITIONS: _ClassVar[PolicyAction]
     TRADE_MARGIN: _ClassVar[PolicyAction]
+    LENDING_REPAY: _ClassVar[PolicyAction]
 UNSPECIFIED: PolicyAction
 TRADE_SPOT: PolicyAction
 INTERNAL_TRANSFER: PolicyAction
@@ -138,6 +138,7 @@ EXPORT_ORDER_HISTORY: PolicyAction
 EXPORT_TRADE_HISTORY: PolicyAction
 READ_LENDING_POSITIONS: PolicyAction
 TRADE_MARGIN: PolicyAction
+LENDING_REPAY: PolicyAction
 
 class MarketScope(_message.Message):
     __slots__ = ()

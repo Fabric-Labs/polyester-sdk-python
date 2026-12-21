@@ -751,7 +751,7 @@ def test_malformed_price_band_is_refused() -> None:
     ],
 )
 def test_new_trigger_failure_reasons_read_by_name(value: int, label: str) -> None:
-    assert value in (14, 24)
+    assert value in (60, 68)
     event = trigger_event_from_proto(
         triggers_pb2.TriggerEvent(
             trigger_id=1, event_type=triggers_pb2.EVENT_FAILED, failure_reason=value

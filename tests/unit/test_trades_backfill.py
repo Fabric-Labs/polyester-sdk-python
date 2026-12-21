@@ -31,11 +31,16 @@ async def test_backfill_sends_after_trade_id_and_decodes_the_walk() -> None:
         marketdata_pb2.GetTradesResponse(
             trades=[
                 marketdata_pb2.MarketTrade(
-                    symbol_id=1, match_id=41, price_ticks=83_589_000_000_000, qty_scaled=1
+                    symbol_id=1,
+                    first_trade_id=41,
+                    last_trade_id=41,
+                    price_ticks=83_589_000_000_000,
+                    qty_scaled=1,
                 ),
                 marketdata_pb2.MarketTrade(
                     symbol_id=1,
-                    match_id=EPOCH_2_START + 1,
+                    first_trade_id=EPOCH_2_START + 1,
+                    last_trade_id=EPOCH_2_START + 1,
                     price_ticks=83_590_000_000_000,
                     qty_scaled=2,
                 ),
@@ -51,7 +56,7 @@ async def test_backfill_sends_after_trade_id_and_decodes_the_walk() -> None:
     assert request.HasField("after_trade_id")
     assert request.after_trade_id == 40
     assert request.limit == 500
-    assert [t.match_id for t in result.trades] == ["41", str(EPOCH_2_START + 1)]
+    assert [t.last_trade_id for t in result.trades] == [41, EPOCH_2_START + 1]
     assert result.trades[0].price.format() == "83589"
     assert result.complete_through_trade_id == EPOCH_2_START + 5
     assert result.next_after_trade_id == EPOCH_2_START + 5

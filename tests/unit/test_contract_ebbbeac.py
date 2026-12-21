@@ -195,7 +195,7 @@ def test_api_key_reads_keep_policy_public_key_creator_and_microseconds() -> None
 
 def test_quote_size_renames_have_not_regressed() -> None:
     assert orders_pb2.ERROR_CODE_QUOTE_SIZE_TOO_SMALL == 68
-    assert triggers_pb2.TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL == 24
+    assert triggers_pb2.TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL == 68
     assert not hasattr(orders_pb2, "ERROR_CODE_MAX_QUOTE_DEBIT_TOO_SMALL")
     assert not hasattr(triggers_pb2, "TRIGGER_FAILURE_REASON_MAX_QUOTE_DEBIT_TOO_SMALL")
 

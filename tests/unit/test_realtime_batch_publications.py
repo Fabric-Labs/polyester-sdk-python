@@ -83,8 +83,9 @@ def _market_trade_batch(*match_ids: int) -> bytes:
         events=[
             MarketTrade(
                 symbol_id=7,
-                match_id=match_id,
-                is_buy=match_id % 2 == 0,
+                first_trade_id=match_id,
+                last_trade_id=match_id,
+                aggressor_side=MarketTrade.BUY if match_id % 2 == 0 else MarketTrade.SELL,
                 price_ticks=PRICE_1 * match_id,
                 qty_scaled=match_id * 100,
                 ts_ns=1_700_000_000_000_000_000 + match_id,
@@ -97,7 +98,7 @@ def _market_trade_batch(*match_ids: int) -> bytes:
 def test_market_trade_batch_decodes_every_trade_in_order() -> None:
     trades = decode_market_trade_batch_bytes(_market_trade_batch(1, 2, 3), quantity_scale=2)
 
-    assert [t.match_id for t in trades] == ["1", "2", "3"]  # type: ignore[union-attr]
+    assert [t.last_trade_id for t in trades] == [1, 2, 3]  # type: ignore[union-attr]
     assert [t.qty.format() for t in trades] == ["1", "2", "3"]  # type: ignore[union-attr]
     assert [t.price.format() for t in trades] == ["1", "2", "3"]  # type: ignore[union-attr]
     assert trades[2].ts_ns == "1700000000000000003"  # type: ignore[union-attr]
@@ -180,7 +181,7 @@ async def test_market_trade_subscription_emits_each_batched_trade() -> None:
         received = [await asyncio.wait_for(next_publication(sub), timeout=1.0) for _ in range(3)]
         await sub.aclose()
 
-    assert [t.match_id for t in received] == ["1", "2", "3"]
+    assert [t.last_trade_id for t in received] == [1, 2, 3]
 
 
 @pytest.mark.asyncio

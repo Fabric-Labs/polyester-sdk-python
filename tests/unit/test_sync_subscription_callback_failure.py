@@ -81,8 +81,9 @@ def _trade(match_id: int) -> bytes:
         events=[
             marketdata_pb2.MarketTrade(
                 symbol_id=1,
-                match_id=match_id,
-                is_buy=True,
+                first_trade_id=match_id,
+                last_trade_id=match_id,
+                aggressor_side=marketdata_pb2.MarketTrade.BUY,
                 price_ticks=2_000_000_000,
                 qty_scaled=100_000_000,
             )

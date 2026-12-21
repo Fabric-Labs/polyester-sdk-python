@@ -13,6 +13,7 @@ from polyester.codecs.decode.triggers import (
 )
 from polyester.codecs.realtime_decode import decode_trigger_event_batch_bytes
 from polyester.codecs.wire_decode import decode_trigger_event
+from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.triggers.v1 import triggers_pb2
 from polyester.models import TriggerEvent
 from polyester.transport import TransportConfig, codec_for_config
@@ -20,7 +21,21 @@ from polyester.transport import TransportConfig, codec_for_config
 
 def test_wire_numbers_match_the_published_contract() -> None:
     assert triggers_pb2.EVENT_FIRE_REFUSED == 7
-    assert triggers_pb2.TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING == 239
+    assert triggers_pb2.TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING == 300
+    assert triggers_pb2.TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING == 359
+    assert triggers_pb2.TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE == 360
+
+
+def test_a_failure_reason_is_the_order_code_of_its_number() -> None:
+    # The contract keeps the two enums one table: a reason's number is the
+    # orders ErrorCode of the same name after the prefix.
+    for value in triggers_pb2.TriggerFailureReason.DESCRIPTOR.values:
+        if not value.number:
+            continue
+        code = orders_pb2.ErrorCode.Name(value.number)
+        assert code.removeprefix("ERROR_CODE_") == value.name.removeprefix(
+            "TRIGGER_FAILURE_REASON_"
+        ), (value.name, code)
 
 
 def _refused(reason: int) -> triggers_pb2.TriggerEvent:
@@ -38,8 +53,13 @@ def _refused(reason: int) -> triggers_pb2.TriggerEvent:
 @pytest.mark.parametrize(
     ("reason", "label"),
     [
-        (triggers_pb2.TRIGGER_FAILURE_REASON_RATE_LIMITED, "rate_limited"),
+        (triggers_pb2.TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED, "rate_limit_exceeded"),
         (triggers_pb2.TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING, "account_repairing"),
+        (triggers_pb2.TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING, "account_liquidating"),
+        (
+            triggers_pb2.TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE,
+            "capital_view_unavailable",
+        ),
         (triggers_pb2.TRIGGER_FAILURE_REASON_MARKET_HALTED, "market_halted"),
         (triggers_pb2.TRIGGER_FAILURE_REASON_MIN_NOTIONAL, "min_notional"),
     ],
@@ -67,11 +87,14 @@ def test_other_events_carry_no_fire_refusal_reason() -> None:
 def test_stream_and_json_decode_the_refused_fire() -> None:
     [streamed] = decode_trigger_event_batch_bytes(
         triggers_pb2.TriggerEventBatch(
-            events=[_refused(triggers_pb2.TRIGGER_FAILURE_REASON_RATE_LIMITED)]
+            events=[_refused(triggers_pb2.TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED)]
         ).SerializeToString()
     )
     assert isinstance(streamed, TriggerEvent)
-    assert (streamed.event_type, streamed.fire_refusal_reason) == ("fire_refused", "rate_limited")
+    assert (streamed.event_type, streamed.fire_refusal_reason) == (
+        "fire_refused",
+        "rate_limit_exceeded",
+    )
 
     codec = codec_for_config(TransportConfig(api_url="https://example.test", wire_format="json"))
     decoded = codec.decode(
@@ -87,10 +110,10 @@ def test_stream_and_json_decode_the_refused_fire() -> None:
             "triggerId": "9",
             "eventType": "EVENT_FIRE_REFUSED",
             "childSeq": 1,
-            "fireRefusalReason": "TRIGGER_FAILURE_REASON_RATE_LIMITED",
+            "fireRefusalReason": "TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED",
         }
     )
-    assert (event.event_type, event.fire_refusal_reason) == ("fire_refused", "rate_limited")
+    assert (event.event_type, event.fire_refusal_reason) == ("fire_refused", "rate_limit_exceeded")
 
 
 def test_unknown_event_type_and_reason_numbers_decode() -> None:

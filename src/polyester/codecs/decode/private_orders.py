@@ -19,6 +19,8 @@ from polyester.codecs.decode.orders import (
 from polyester.codecs.proto_helpers import proto_enum_name
 from polyester.codecs.public_id import id_text, id_texts
 from polyester.errors import PolyesterResponseContractError
+from polyester.gen.orders.v1 import orders_pb2
+from polyester.gen.orders.v1.orders_read_pb2 import Fill as FillPb
 from polyester.gen.orders.v1.orders_read_pb2 import Order as OrderPb
 from polyester.gen.privatews.v1 import private_ws_pb2
 from polyester.models.private_orders import (
@@ -57,7 +59,7 @@ def stale_order_ids_from_proto(msg: private_ws_pb2.Unavailable) -> list[str]:
 
 
 def _fill_from_proto(
-    msg: private_ws_pb2.Fill,
+    msg: FillPb,
     *,
     quantity_scale: int | None = None,
     symbol: str | None = None,
@@ -66,7 +68,7 @@ def _fill_from_proto(
     return PrivateOrderFill(
         match_id=str(msg.match_id),
         ordinal=int(msg.ordinal),
-        role=proto_enum_name(private_ws_pb2.Fill.Role, msg.role),
+        role=proto_enum_name(FillPb.Role, int(msg.role)),
         qty=Quantity.from_scaled(
             qty_scaled_from_response(msg.qty_scaled, field="OrderEvent.fill.qty_scaled"),
             scale=quantity_scale,
@@ -97,6 +99,15 @@ def _order_event_from_proto(
             )
             if msg.HasField("fill")
             else None
+        ),
+        side=proto_enum_name(orders_pb2.Side, int(msg.side)),
+        cumulative_qty=Quantity.from_scaled(
+            qty_scaled_from_response(
+                msg.cumulative_qty_scaled, field="OrderEvent.cumulative_qty_scaled"
+            ),
+            scale=quantity_scale,
+            symbol=symbol,
+            symbol_id=symbol_id or None,
         ),
     )
 

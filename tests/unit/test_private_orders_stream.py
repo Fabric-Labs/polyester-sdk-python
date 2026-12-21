@@ -318,13 +318,26 @@ async def test_units_deliver_orders_removed_ids_and_events(
                         order_id=1,
                         version=2,
                         kind=pb.OrderEvent.FILLED,
-                        fill=pb.Fill(
+                        fill=orders_read_pb2.Fill(
                             match_id=77,
                             ordinal=1,
-                            role=pb.Fill.TAKER,
+                            role=orders_read_pb2.Fill.TAKER,
                             qty_scaled=100_000,
                             price_ticks=2_420_000_000_000,
                         ),
+                        side=orders_pb2.SELL,
+                        cumulative_qty_scaled=250_000,
+                    )
+                ),
+                pb.UnitEvent(
+                    order=pb.OrderEvent(
+                        order_id=1,
+                        version=3,
+                        kind=pb.OrderEvent.FILLED,
+                        fill=orders_read_pb2.Fill(
+                            match_id=78, ordinal=2, role=orders_read_pb2.Fill.AUCTION
+                        ),
+                        side=orders_pb2.SELL,
                     )
                 ),
                 pb.UnitEvent(
@@ -341,7 +354,7 @@ async def test_units_deliver_orders_removed_ids_and_events(
     assert isinstance(unit, PrivateOrdersUnit)
     assert [(o.order_id, o.version) for o in unit.orders] == [(format_public_id("order", 1), 2)]
     assert unit.removed_order_ids == [format_public_id("order", 2)]
-    filled, outcome = unit.events
+    filled, auction, outcome = unit.events
     assert isinstance(filled, PrivateOrderEvent)
     assert filled.kind == "filled"
     assert filled.fill is not None
@@ -349,6 +362,14 @@ async def test_units_deliver_orders_removed_ids_and_events(
     assert filled.fill.role == "taker"
     assert filled.fill.price is not None
     assert filled.fill.price.format() == "2420"
+    # The order's own side and its lineage's executed quantity after the event.
+    assert filled.side == "sell"
+    assert filled.cumulative_qty is not None
+    assert filled.cumulative_qty.scaled == 250_000
+    # A call auction fill: neither side took liquidity, the order keeps its side.
+    assert isinstance(auction, PrivateOrderEvent)
+    assert auction.fill is not None
+    assert (auction.fill.role, auction.side) == ("auction", "sell")
     assert isinstance(outcome, PrivateOrderCommandOutcome)
     assert outcome.kind == "cancel_rejected"
     assert outcome.order_id == format_public_id("order", 3)
@@ -383,7 +404,7 @@ async def test_seq_repeat_resubscribes(
     sub, conn = await open_stream(server, stream)
     await conn.snapshot("s1", "c1", [])
     assert isinstance(await next_event(sub), PrivateOrdersSnapshot)
-    await conn.send("s1", 3, covered=pb.Covered(cursor="c2"))
+    await conn.send("s1", 3, ready=pb.Ready())
     assert (await conn.expect("subscribe")).cursor == "c1"
 
 
@@ -616,7 +637,7 @@ async def test_forbidden_resubscribe_ends_a_running_stream(
     sub, conn = await open_stream(server, stream)
     await conn.snapshot("s1", "c1", [])
     assert isinstance(await next_event(sub), PrivateOrdersSnapshot)
-    await conn.send("s1", 9, covered=pb.Covered(cursor="c2"))
+    await conn.send("s1", 9, ready=pb.Ready())
     request = await conn.expect("subscribe")
     await conn.send(
         error=pb.RequestError(id=request.id, code=pb.RequestError.FORBIDDEN, message="forbidden")
@@ -633,7 +654,7 @@ async def test_invalid_cursor_retries_with_a_fresh_snapshot(
     sub, conn = await open_stream(server, stream)
     await conn.snapshot("s1", "c1", [])
     assert isinstance(await next_event(sub), PrivateOrdersSnapshot)
-    await conn.send("s1", 9, covered=pb.Covered(cursor="c2"))
+    await conn.send("s1", 9, ready=pb.Ready())
     request = await conn.expect("subscribe")
     assert request.cursor == "c1"
     await conn.send(error=pb.RequestError(id=request.id, code=pb.RequestError.CURSOR_INVALID))
@@ -679,7 +700,7 @@ async def test_ready_follows_the_snapshot_once_per_server_subscription(
     assert isinstance(await next_event(sub), PrivateOrdersUnit)
 
     # A resubscribe on the same connection starts a new server subscription.
-    await conn.send("s1", 9, covered=pb.Covered(cursor="c3"))
+    await conn.send("s1", 9, ready=pb.Ready())
     request = await conn.expect("subscribe")
     assert request.cursor == "c2"
     assert isinstance(await next_event(sub), PrivateOrdersDisconnected)
@@ -1382,9 +1403,7 @@ async def test_an_update_that_keeps_failing_ends_its_account_only(
             await conn.send("b", 1, ready=pb.Ready())
             assert isinstance(await next_event(a), PrivateOrdersReady)
             assert isinstance(await next_event(b), PrivateOrdersReady)
-            # Covered at the cursor it already has moves nothing either.
-            await conn.send("a", 2, covered=pb.Covered(cursor="c1"))
-            await conn.send("a", 3, unit=poisoned)
+            await conn.send("a", 2, unit=poisoned)
 
     # The account whose update never applied ends truthfully.
     assert isinstance(await next_event(a), PrivateOrdersDisconnected)

@@ -126,9 +126,9 @@ def test_order_stream_fill_refuses_a_negative_quantity() -> None:
 
 
 def test_market_trade_refuses_a_negative_quantity() -> None:
-    msg = marketdata_pb2.MarketTrade(symbol_id=1, match_id=1, price_ticks=5, qty_scaled=-1)
+    msg = marketdata_pb2.MarketTrade(symbol_id=1, last_trade_id=1, price_ticks=5, qty_scaled=-1)
     _refused(lambda: market_trade_from_proto(msg, quantity_scale=8), "MarketTrade.qty_scaled", -1)
-    data = {"symbolId": 1, "matchId": "1", "priceTicks": "5", "qtyScaled": "-1"}
+    data = {"symbolId": 1, "lastTradeId": "1", "priceTicks": "5", "qtyScaled": "-1"}
     _refused(lambda: decode_market_trade(data, quantity_scale=8), "MarketTrade.qty_scaled", -1)
 
 

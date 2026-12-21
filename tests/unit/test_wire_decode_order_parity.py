@@ -101,7 +101,7 @@ def _trade() -> orders_read_pb2.UserTrade:
             "matchId": "12",
             "orderId": "4611686018427387911",
             "side": "SELL",
-            "isMaker": True,
+            "liquidity": "MAKER",
             "priceTicks": "65000000000000",
             "qtyScaled": "250000",
             "feeAmountE18": _u128(5),

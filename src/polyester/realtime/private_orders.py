@@ -1005,10 +1005,6 @@ class PrivateOrderStream:
             self._on_snapshot_end(ws, s, msg.snapshot_end)
         elif kind == "unit":
             self._on_unit(ws, s, msg.unit)
-        elif kind == "covered":
-            cursor = s.cursor
-            s.cursor = msg.covered.cursor
-            self._progressed(s, cursor)
         elif kind == "ready":
             # A resumed subscription on a quiet account delivers no data, only this.
             # It does not show that anything that failed has applied since.

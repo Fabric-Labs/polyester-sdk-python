@@ -163,7 +163,7 @@ def test_ts_ns_decodes_millisecond_shaped_values() -> None:
     trade = market_trade_from_proto(
         marketdata_pb2.MarketTrade(
             symbol_id=1,
-            match_id=1,
+            last_trade_id=1,
             price_ticks=1,
             qty_scaled=1,
             ts_ns=1_700_000_000_000,

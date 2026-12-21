@@ -40,6 +40,9 @@ class MarketDataService(Protocol):
     async def get_price_band(self, request: marketdata_dot_v1_dot_marketdata__pb2.GetPriceBandRequest, ctx: RequestContext) -> marketdata_dot_v1_dot_marketdata__pb2.GetPriceBandResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def get_auction(self, request: marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest, ctx: RequestContext) -> marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class MarketDataServiceASGIApplication(ConnectASGIApplication[MarketDataService]):
     def __init__(self, service: MarketDataService | AsyncGenerator[MarketDataService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None, codecs: Iterable[Codec] | None = None) -> None:
@@ -115,6 +118,16 @@ class MarketDataServiceASGIApplication(ConnectASGIApplication[MarketDataService]
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.get_price_band,
+                ),
+                "/marketdata.v1.MarketDataService/GetAuction": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetAuction",
+                        service_name="marketdata.v1.MarketDataService",
+                        input=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest,
+                        output=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_auction,
                 ),
             },
             interceptors=interceptors,
@@ -272,6 +285,26 @@ class MarketDataServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def get_auction(
+        self,
+        request: marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetAuction",
+                service_name="marketdata.v1.MarketDataService",
+                input=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest,
+                output=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
 
 
 
@@ -290,6 +323,8 @@ class MarketDataServiceSync(Protocol):
     def get_spot_config(self, request: marketdata_dot_v1_dot_marketdata__pb2.GetSpotConfigRequest, ctx: RequestContext) -> marketdata_dot_v1_dot_marketdata__pb2.GetSpotConfigResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_price_band(self, request: marketdata_dot_v1_dot_marketdata__pb2.GetPriceBandRequest, ctx: RequestContext) -> marketdata_dot_v1_dot_marketdata__pb2.GetPriceBandResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_auction(self, request: marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest, ctx: RequestContext) -> marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -366,6 +401,16 @@ class MarketDataServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.get_price_band,
+                ),
+                "/marketdata.v1.MarketDataService/GetAuction": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetAuction",
+                        service_name="marketdata.v1.MarketDataService",
+                        input=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest,
+                        output=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_auction,
                 ),
             },
             interceptors=interceptors,
@@ -517,6 +562,26 @@ class MarketDataServiceClientSync(ConnectClientSync):
                 service_name="marketdata.v1.MarketDataService",
                 input=marketdata_dot_v1_dot_marketdata__pb2.GetPriceBandRequest,
                 output=marketdata_dot_v1_dot_marketdata__pb2.GetPriceBandResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_auction(
+        self,
+        request: marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetAuction",
+                service_name="marketdata.v1.MarketDataService",
+                input=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionRequest,
+                output=marketdata_dot_v1_dot_marketdata__pb2.GetAuctionResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

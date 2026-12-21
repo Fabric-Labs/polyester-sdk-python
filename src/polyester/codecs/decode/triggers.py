@@ -16,6 +16,7 @@ from polyester.codecs.decode.orders import (
     OrderScales,
     PairSymbols,
     _field_violations_from_proto,
+    dry_run_result_from_proto,
     pair_scales,
     pair_symbol,
 )
@@ -550,6 +551,13 @@ def trigger_mutation_from_proto(
     # CreateTriggerResponse no longer carries a status field:
     # reaching the client means the trigger was admitted, so synthesize
     # "accepted". Cancel/Modify/Pause/Resume still return a status enum.
+    if not isinstance(msg, triggers_pb2.CreateTriggerResponse) and msg.HasField("dry_run_result"):
+        # A dry run's answer: its status is unspecified and nothing changed.
+        return TriggerMutationResult(
+            trigger_id=id_text(msg, "trigger_id"),
+            ts_ns=paired_ts_ns(msg, "ts_ns", "ts"),
+            dry_run_result=dry_run_result_from_proto(msg.dry_run_result),
+        )
     require_id(msg.DESCRIPTOR.name.removesuffix("Response"), "trigger_id", msg.trigger_id)
     if any(field.name == "status" for field in msg.DESCRIPTOR.fields):
         # Every response here but a create's carries a status.
@@ -591,6 +599,13 @@ def create_oco_from_proto(msg: triggers_pb2.CreateOcoResponse) -> CreateOcoResul
 
 
 def cancel_oco_from_proto(msg: triggers_pb2.CancelOcoResponse) -> CancelOcoResult:
+    if msg.HasField("dry_run_result"):
+        # A dry run's answer: its status is unspecified and nothing changed.
+        return CancelOcoResult(
+            order_list_id=id_text(msg, "order_list_id"),
+            ts_ns=paired_ts_ns(msg, "ts_ns", "ts"),
+            dry_run_result=dry_run_result_from_proto(msg.dry_run_result),
+        )
     require_id("CancelOco", "order_list_id", msg.order_list_id)
     return CancelOcoResult(
         order_list_id=id_text(msg, "order_list_id"),

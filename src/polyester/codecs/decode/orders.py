@@ -24,7 +24,7 @@ from polyester.codecs.proto_helpers import (
     timestamp_to_ms,
     timestamp_to_rfc3339,
 )
-from polyester.codecs.public_id import id_text
+from polyester.codecs.public_id import id_text, id_texts
 from polyester.codecs.scalars import format_qty_scaled
 from polyester.errors import PolyesterResponseContractError
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
@@ -60,7 +60,13 @@ from polyester.models import (
     CancelAllOrdersResult,
     CancelledOrder,
     DeadManSwitchScope,
+    DryRunHold,
+    DryRunOrderEffect,
+    DryRunResult,
+    DryRunTriggerEffect,
+    DryRunUnplacedLeg,
     GetOrderResult,
+    MarketCheck,
     ModifyOrderResult,
     ModifyResultRead,
     OrderErrorDetail,
@@ -549,7 +555,7 @@ def user_trade_from_proto(
         match_id=str(msg.match_id),
         order_id=id_text(msg, "order_id"),
         side=proto_enum_name(orders_pb2.Side, msg.side),
-        is_maker=bool(msg.is_maker),
+        liquidity=proto_enum_name(orders_read_pb2.Fill.Role, int(msg.liquidity)),
         price=_price(msg.price_ticks, symbol=symbol) if msg.price_ticks else None,
         qty=_qty(
             msg.qty_scaled,
@@ -683,6 +689,13 @@ def order_mutation_from_proto(msg, *, market: OrderMarket | None) -> OrderMutati
     """
     client_order_id = getattr(msg, "client_order_id", "") or ""
     message_name = msg.DESCRIPTOR.name
+    if message_name == "CancelOrderResponse" and msg.HasField("dry_run_result"):
+        # A dry run's answer: its status is unspecified and nothing was canceled.
+        return OrderMutationResult(
+            status="",
+            order_id=id_text(msg, "order_id"),
+            dry_run_result=dry_run_result_from_proto(msg.dry_run_result),
+        )
     # CreateOrderResponse no longer carries a status field: reaching
     # the client means the order was admitted, so synthesize "accepted".
     if message_name == "CancelOrderResponse":
@@ -770,6 +783,75 @@ def _order_error_detail_from_proto(
     )
 
 
+def dry_run_result_from_proto(
+    msg: orders_pb2.DryRunResult, *, symbol: str | None = None
+) -> DryRunResult:
+    """Decode what a request sent with ``dry_run`` would do. Its market check
+    prices carry ``symbol``, the pair's name, when given."""
+    return DryRunResult(
+        admissible=bool(msg.admissible),
+        rejection=(
+            _order_error_detail_from_proto(msg.rejection, symbol=symbol)
+            if msg.HasField("rejection")
+            else None
+        ),
+        evaluated_at_ms=timestamp_to_ms(msg.evaluated_at),
+        holds=[
+            DryRunHold(
+                asset_id=int(hold.asset_id),
+                reserve=hold.reserve or "0",
+                fee_reserve=hold.fee_reserve or "0",
+                release=hold.release or "0",
+                fee_release=hold.fee_release or "0",
+            )
+            for hold in msg.holds
+        ],
+        orders=[
+            DryRunOrderEffect(
+                order_id=id_text(effect, "order_id"),
+                effect=proto_enum_name(orders_pb2.DryRunOrderEffect.Effect, int(effect.effect)),
+            )
+            for effect in msg.orders
+        ],
+        triggers=[
+            DryRunTriggerEffect(
+                trigger_id=id_text(effect, "trigger_id"),
+                effect=proto_enum_name(orders_pb2.DryRunTriggerEffect.Effect, int(effect.effect)),
+                leg=proto_enum_name(orders_pb2.DryRunTriggerEffect.Leg, int(effect.leg)),
+                if_unfilled=bool(effect.if_unfilled),
+                pause_kept=bool(effect.pause_kept),
+                replaces_trigger_id=id_text(effect, "replaces_trigger_id"),
+            )
+            for effect in msg.triggers
+        ],
+        ended_order_list_ids=id_texts(msg, "ended_order_list_ids"),
+        unplaced_legs=[
+            DryRunUnplacedLeg(
+                leg=proto_enum_name(orders_pb2.DryRunTriggerEffect.Leg, int(leg.leg)),
+                code=order_error_code(int(leg.code)) if leg.code else "",
+            )
+            for leg in msg.unplaced_legs
+        ],
+        market_checks=[
+            MarketCheck(
+                kind=proto_enum_name(orders_pb2.MarketCheck.Kind, int(check.kind)),
+                result=proto_enum_name(orders_pb2.MarketCheck.Result, int(check.result)),
+                price=(
+                    _price(check.price_ticks, symbol=symbol)
+                    if check.HasField("price_ticks")
+                    else None
+                ),
+                observed_at_ms=(
+                    timestamp_to_ms(check.observed_at) if check.HasField("observed_at") else None
+                ),
+            )
+            for check in msg.market_checks
+        ],
+        replays_earlier_request=bool(msg.replays_earlier_request),
+        modify_action=proto_enum_name(orders_pb2.ModifyActionTaken, int(msg.modify_action)),
+    )
+
+
 def preview_order_from_proto(
     msg: orders_pb2.PreviewOrderResponse,
     *,
@@ -816,7 +898,15 @@ def preview_order_from_proto(
     )
 
 
-def modify_order_from_proto(msg: orders_pb2.ModifyOrderResponse) -> ModifyOrderResult:
+def modify_order_from_proto(
+    msg: orders_pb2.ModifyOrderResponse, *, symbol: str | None = None
+) -> ModifyOrderResult:
+    if msg.HasField("dry_run_result"):
+        # A dry run's answer: the other outcome fields are empty.
+        return ModifyOrderResult(
+            ts_ns=paired_ts_ns(msg, "ts_ns", "ts"),
+            dry_run_result=dry_run_result_from_proto(msg.dry_run_result, symbol=symbol),
+        )
     action_taken = proto_enum_name(orders_pb2.ModifyActionTaken, msg.action_taken)
     if not action_taken or not msg.old_order_id or not msg.final_order_id:
         raise PolyesterResponseContractError(

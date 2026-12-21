@@ -10,7 +10,7 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class ClientFrame(_message.Message):
-    __slots__ = ("seq", "correlation_id", "timestamp_ms", "recv_window_ms", "ping", "create_order", "cancel_order", "modify_order", "cancel_all_orders", "batch_create_orders", "batch_replace_orders", "batch_cancel_orders", "cancel_all_after", "create_oco", "cancel_oco", "supply", "withdraw", "create_order_list", "cancel_order_list")
+    __slots__ = ("seq", "correlation_id", "timestamp_ms", "recv_window_ms", "ping", "create_order", "cancel_order", "modify_order", "cancel_all_orders", "batch_create_orders", "batch_replace_orders", "batch_cancel_orders", "cancel_all_after", "create_oco", "cancel_oco", "supply", "withdraw", "create_order_list", "cancel_order_list", "create_trigger", "cancel_trigger", "batch_cancel_triggers", "pause_trigger", "resume_trigger", "modify_trigger", "cancel_all_triggers")
     SEQ_FIELD_NUMBER: _ClassVar[int]
     CORRELATION_ID_FIELD_NUMBER: _ClassVar[int]
     TIMESTAMP_MS_FIELD_NUMBER: _ClassVar[int]
@@ -30,6 +30,13 @@ class ClientFrame(_message.Message):
     WITHDRAW_FIELD_NUMBER: _ClassVar[int]
     CREATE_ORDER_LIST_FIELD_NUMBER: _ClassVar[int]
     CANCEL_ORDER_LIST_FIELD_NUMBER: _ClassVar[int]
+    CREATE_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    CANCEL_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    BATCH_CANCEL_TRIGGERS_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    RESUME_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    MODIFY_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    CANCEL_ALL_TRIGGERS_FIELD_NUMBER: _ClassVar[int]
     seq: int
     correlation_id: str
     timestamp_ms: int
@@ -49,7 +56,14 @@ class ClientFrame(_message.Message):
     withdraw: _lending_service_pb2.WithdrawRequest
     create_order_list: _orders_pb2.CreateOrderListRequest
     cancel_order_list: _orders_pb2.CancelOrderListRequest
-    def __init__(self, seq: _Optional[int] = ..., correlation_id: _Optional[str] = ..., timestamp_ms: _Optional[int] = ..., recv_window_ms: _Optional[int] = ..., ping: _Optional[_Union[PingRequest, _Mapping]] = ..., create_order: _Optional[_Union[_orders_pb2.CreateOrderRequest, _Mapping]] = ..., cancel_order: _Optional[_Union[_orders_pb2.CancelOrderRequest, _Mapping]] = ..., modify_order: _Optional[_Union[_orders_pb2.ModifyOrderRequest, _Mapping]] = ..., cancel_all_orders: _Optional[_Union[_orders_pb2.CancelAllOrdersRequest, _Mapping]] = ..., batch_create_orders: _Optional[_Union[_orders_pb2.BatchCreateOrdersRequest, _Mapping]] = ..., batch_replace_orders: _Optional[_Union[_orders_pb2.BatchReplaceOrdersRequest, _Mapping]] = ..., batch_cancel_orders: _Optional[_Union[_orders_pb2.BatchCancelOrdersRequest, _Mapping]] = ..., cancel_all_after: _Optional[_Union[_orders_pb2.CancelAllAfterRequest, _Mapping]] = ..., create_oco: _Optional[_Union[_triggers_pb2.CreateOcoRequest, _Mapping]] = ..., cancel_oco: _Optional[_Union[_triggers_pb2.CancelOcoRequest, _Mapping]] = ..., supply: _Optional[_Union[_lending_service_pb2.SupplyRequest, _Mapping]] = ..., withdraw: _Optional[_Union[_lending_service_pb2.WithdrawRequest, _Mapping]] = ..., create_order_list: _Optional[_Union[_orders_pb2.CreateOrderListRequest, _Mapping]] = ..., cancel_order_list: _Optional[_Union[_orders_pb2.CancelOrderListRequest, _Mapping]] = ...) -> None: ...
+    create_trigger: _triggers_pb2.CreateTriggerRequest
+    cancel_trigger: _triggers_pb2.CancelTriggerRequest
+    batch_cancel_triggers: _triggers_pb2.BatchCancelTriggersRequest
+    pause_trigger: _triggers_pb2.PauseTriggerRequest
+    resume_trigger: _triggers_pb2.ResumeTriggerRequest
+    modify_trigger: _triggers_pb2.ModifyTriggerRequest
+    cancel_all_triggers: _triggers_pb2.CancelAllTriggersRequest
+    def __init__(self, seq: _Optional[int] = ..., correlation_id: _Optional[str] = ..., timestamp_ms: _Optional[int] = ..., recv_window_ms: _Optional[int] = ..., ping: _Optional[_Union[PingRequest, _Mapping]] = ..., create_order: _Optional[_Union[_orders_pb2.CreateOrderRequest, _Mapping]] = ..., cancel_order: _Optional[_Union[_orders_pb2.CancelOrderRequest, _Mapping]] = ..., modify_order: _Optional[_Union[_orders_pb2.ModifyOrderRequest, _Mapping]] = ..., cancel_all_orders: _Optional[_Union[_orders_pb2.CancelAllOrdersRequest, _Mapping]] = ..., batch_create_orders: _Optional[_Union[_orders_pb2.BatchCreateOrdersRequest, _Mapping]] = ..., batch_replace_orders: _Optional[_Union[_orders_pb2.BatchReplaceOrdersRequest, _Mapping]] = ..., batch_cancel_orders: _Optional[_Union[_orders_pb2.BatchCancelOrdersRequest, _Mapping]] = ..., cancel_all_after: _Optional[_Union[_orders_pb2.CancelAllAfterRequest, _Mapping]] = ..., create_oco: _Optional[_Union[_triggers_pb2.CreateOcoRequest, _Mapping]] = ..., cancel_oco: _Optional[_Union[_triggers_pb2.CancelOcoRequest, _Mapping]] = ..., supply: _Optional[_Union[_lending_service_pb2.SupplyRequest, _Mapping]] = ..., withdraw: _Optional[_Union[_lending_service_pb2.WithdrawRequest, _Mapping]] = ..., create_order_list: _Optional[_Union[_orders_pb2.CreateOrderListRequest, _Mapping]] = ..., cancel_order_list: _Optional[_Union[_orders_pb2.CancelOrderListRequest, _Mapping]] = ..., create_trigger: _Optional[_Union[_triggers_pb2.CreateTriggerRequest, _Mapping]] = ..., cancel_trigger: _Optional[_Union[_triggers_pb2.CancelTriggerRequest, _Mapping]] = ..., batch_cancel_triggers: _Optional[_Union[_triggers_pb2.BatchCancelTriggersRequest, _Mapping]] = ..., pause_trigger: _Optional[_Union[_triggers_pb2.PauseTriggerRequest, _Mapping]] = ..., resume_trigger: _Optional[_Union[_triggers_pb2.ResumeTriggerRequest, _Mapping]] = ..., modify_trigger: _Optional[_Union[_triggers_pb2.ModifyTriggerRequest, _Mapping]] = ..., cancel_all_triggers: _Optional[_Union[_triggers_pb2.CancelAllTriggersRequest, _Mapping]] = ...) -> None: ...
 
 class PingRequest(_message.Message):
     __slots__ = ("payload",)
@@ -82,7 +96,7 @@ class PongResponse(_message.Message):
     def __init__(self, payload: _Optional[bytes] = ...) -> None: ...
 
 class AckResponse(_message.Message):
-    __slots__ = ("create_order", "cancel_order", "modify_order", "cancel_all_orders", "batch_create_orders", "batch_replace_orders", "batch_cancel_orders", "cancel_all_after", "create_oco", "cancel_oco", "supply", "withdraw", "create_order_list", "cancel_order_list")
+    __slots__ = ("create_order", "cancel_order", "modify_order", "cancel_all_orders", "batch_create_orders", "batch_replace_orders", "batch_cancel_orders", "cancel_all_after", "create_oco", "cancel_oco", "supply", "withdraw", "create_order_list", "cancel_order_list", "create_trigger", "cancel_trigger", "batch_cancel_triggers", "pause_trigger", "resume_trigger", "modify_trigger", "cancel_all_triggers")
     CREATE_ORDER_FIELD_NUMBER: _ClassVar[int]
     CANCEL_ORDER_FIELD_NUMBER: _ClassVar[int]
     MODIFY_ORDER_FIELD_NUMBER: _ClassVar[int]
@@ -97,6 +111,13 @@ class AckResponse(_message.Message):
     WITHDRAW_FIELD_NUMBER: _ClassVar[int]
     CREATE_ORDER_LIST_FIELD_NUMBER: _ClassVar[int]
     CANCEL_ORDER_LIST_FIELD_NUMBER: _ClassVar[int]
+    CREATE_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    CANCEL_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    BATCH_CANCEL_TRIGGERS_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    RESUME_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    MODIFY_TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    CANCEL_ALL_TRIGGERS_FIELD_NUMBER: _ClassVar[int]
     create_order: _orders_pb2.CreateOrderResponse
     cancel_order: _orders_pb2.CancelOrderResponse
     modify_order: _orders_pb2.ModifyOrderResponse
@@ -111,7 +132,14 @@ class AckResponse(_message.Message):
     withdraw: _lending_service_pb2.WithdrawResponse
     create_order_list: _orders_pb2.CreateOrderListResponse
     cancel_order_list: _orders_pb2.CancelOrderListResponse
-    def __init__(self, create_order: _Optional[_Union[_orders_pb2.CreateOrderResponse, _Mapping]] = ..., cancel_order: _Optional[_Union[_orders_pb2.CancelOrderResponse, _Mapping]] = ..., modify_order: _Optional[_Union[_orders_pb2.ModifyOrderResponse, _Mapping]] = ..., cancel_all_orders: _Optional[_Union[_orders_pb2.CancelAllOrdersResponse, _Mapping]] = ..., batch_create_orders: _Optional[_Union[_orders_pb2.BatchCreateOrdersResponse, _Mapping]] = ..., batch_replace_orders: _Optional[_Union[_orders_pb2.BatchReplaceOrdersResponse, _Mapping]] = ..., batch_cancel_orders: _Optional[_Union[_orders_pb2.BatchCancelOrdersResponse, _Mapping]] = ..., cancel_all_after: _Optional[_Union[_orders_pb2.CancelAllAfterResponse, _Mapping]] = ..., create_oco: _Optional[_Union[_triggers_pb2.CreateOcoResponse, _Mapping]] = ..., cancel_oco: _Optional[_Union[_triggers_pb2.CancelOcoResponse, _Mapping]] = ..., supply: _Optional[_Union[_lending_service_pb2.SupplyResponse, _Mapping]] = ..., withdraw: _Optional[_Union[_lending_service_pb2.WithdrawResponse, _Mapping]] = ..., create_order_list: _Optional[_Union[_orders_pb2.CreateOrderListResponse, _Mapping]] = ..., cancel_order_list: _Optional[_Union[_orders_pb2.CancelOrderListResponse, _Mapping]] = ...) -> None: ...
+    create_trigger: _triggers_pb2.CreateTriggerResponse
+    cancel_trigger: _triggers_pb2.CancelTriggerResponse
+    batch_cancel_triggers: _triggers_pb2.BatchCancelTriggersResponse
+    pause_trigger: _triggers_pb2.PauseTriggerResponse
+    resume_trigger: _triggers_pb2.ResumeTriggerResponse
+    modify_trigger: _triggers_pb2.ModifyTriggerResponse
+    cancel_all_triggers: _triggers_pb2.CancelAllTriggersResponse
+    def __init__(self, create_order: _Optional[_Union[_orders_pb2.CreateOrderResponse, _Mapping]] = ..., cancel_order: _Optional[_Union[_orders_pb2.CancelOrderResponse, _Mapping]] = ..., modify_order: _Optional[_Union[_orders_pb2.ModifyOrderResponse, _Mapping]] = ..., cancel_all_orders: _Optional[_Union[_orders_pb2.CancelAllOrdersResponse, _Mapping]] = ..., batch_create_orders: _Optional[_Union[_orders_pb2.BatchCreateOrdersResponse, _Mapping]] = ..., batch_replace_orders: _Optional[_Union[_orders_pb2.BatchReplaceOrdersResponse, _Mapping]] = ..., batch_cancel_orders: _Optional[_Union[_orders_pb2.BatchCancelOrdersResponse, _Mapping]] = ..., cancel_all_after: _Optional[_Union[_orders_pb2.CancelAllAfterResponse, _Mapping]] = ..., create_oco: _Optional[_Union[_triggers_pb2.CreateOcoResponse, _Mapping]] = ..., cancel_oco: _Optional[_Union[_triggers_pb2.CancelOcoResponse, _Mapping]] = ..., supply: _Optional[_Union[_lending_service_pb2.SupplyResponse, _Mapping]] = ..., withdraw: _Optional[_Union[_lending_service_pb2.WithdrawResponse, _Mapping]] = ..., create_order_list: _Optional[_Union[_orders_pb2.CreateOrderListResponse, _Mapping]] = ..., cancel_order_list: _Optional[_Union[_orders_pb2.CancelOrderListResponse, _Mapping]] = ..., create_trigger: _Optional[_Union[_triggers_pb2.CreateTriggerResponse, _Mapping]] = ..., cancel_trigger: _Optional[_Union[_triggers_pb2.CancelTriggerResponse, _Mapping]] = ..., batch_cancel_triggers: _Optional[_Union[_triggers_pb2.BatchCancelTriggersResponse, _Mapping]] = ..., pause_trigger: _Optional[_Union[_triggers_pb2.PauseTriggerResponse, _Mapping]] = ..., resume_trigger: _Optional[_Union[_triggers_pb2.ResumeTriggerResponse, _Mapping]] = ..., modify_trigger: _Optional[_Union[_triggers_pb2.ModifyTriggerResponse, _Mapping]] = ..., cancel_all_triggers: _Optional[_Union[_triggers_pb2.CancelAllTriggersResponse, _Mapping]] = ...) -> None: ...
 
 class CommandReject(_message.Message):
     __slots__ = ("code", "detail", "error", "ts_ns", "lending_error")

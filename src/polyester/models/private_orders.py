@@ -12,7 +12,10 @@ from polyester.types.money import Price, Quantity
 
 @dataclass(frozen=True, slots=True)
 class PrivateOrderFill:
-    """One execution of an order. ``match_id`` is the user trade's ``match_id``."""
+    """One execution of an order. ``match_id`` is the user trade's ``match_id``.
+    ``role`` is the order's role in it, ``maker``, ``taker`` or ``auction``
+    (a call auction, where neither side took liquidity), as the user trade's
+    ``liquidity``."""
 
     match_id: str
     ordinal: int
@@ -33,6 +36,10 @@ class PrivateOrderEvent:
     of the order a replace ended. Both are ``None`` otherwise, including on the
     ``replaced`` event that installs the successor.
     ``replacement_order_id`` is set for ``replaced``; ``fill`` for ``filled``.
+    ``side`` is the order's own side, ``buy`` or ``sell``, an auction fill's
+    included; empty when the server does not report it. ``cumulative_qty`` is
+    the base quantity executed across the order's replace lineage after the
+    event.
     """
 
     order_id: str
@@ -42,6 +49,8 @@ class PrivateOrderEvent:
     cancel_reason: str | None = None
     replacement_order_id: str = ""
     fill: PrivateOrderFill | None = None
+    side: str = ""
+    cumulative_qty: Quantity | None = None
 
 
 @dataclass(frozen=True, slots=True)

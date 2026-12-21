@@ -105,7 +105,7 @@ class Ping(_message.Message):
     def __init__(self, id: _Optional[str] = ...) -> None: ...
 
 class ServerMessage(_message.Message):
-    __slots__ = ("sub", "seq", "authenticated", "token_expiring", "subscribed", "subscribe_refreshed", "unsubscribed", "subscribe_expiring", "snapshot_begin", "snapshot_page", "snapshot_end", "unit", "covered", "ready", "synced", "resync_required", "unavailable", "available", "error", "heartbeat", "pong")
+    __slots__ = ("sub", "seq", "authenticated", "token_expiring", "subscribed", "subscribe_refreshed", "unsubscribed", "subscribe_expiring", "snapshot_begin", "snapshot_page", "snapshot_end", "unit", "ready", "synced", "resync_required", "unavailable", "available", "error", "heartbeat", "pong")
     SUB_FIELD_NUMBER: _ClassVar[int]
     SEQ_FIELD_NUMBER: _ClassVar[int]
     AUTHENTICATED_FIELD_NUMBER: _ClassVar[int]
@@ -118,7 +118,6 @@ class ServerMessage(_message.Message):
     SNAPSHOT_PAGE_FIELD_NUMBER: _ClassVar[int]
     SNAPSHOT_END_FIELD_NUMBER: _ClassVar[int]
     UNIT_FIELD_NUMBER: _ClassVar[int]
-    COVERED_FIELD_NUMBER: _ClassVar[int]
     READY_FIELD_NUMBER: _ClassVar[int]
     SYNCED_FIELD_NUMBER: _ClassVar[int]
     RESYNC_REQUIRED_FIELD_NUMBER: _ClassVar[int]
@@ -139,7 +138,6 @@ class ServerMessage(_message.Message):
     snapshot_page: SnapshotPage
     snapshot_end: SnapshotEnd
     unit: Unit
-    covered: Covered
     ready: Ready
     synced: Synced
     resync_required: ResyncRequired
@@ -148,7 +146,7 @@ class ServerMessage(_message.Message):
     error: RequestError
     heartbeat: Heartbeat
     pong: Pong
-    def __init__(self, sub: _Optional[str] = ..., seq: _Optional[int] = ..., authenticated: _Optional[_Union[Authenticated, _Mapping]] = ..., token_expiring: _Optional[_Union[TokenExpiring, _Mapping]] = ..., subscribed: _Optional[_Union[Subscribed, _Mapping]] = ..., subscribe_refreshed: _Optional[_Union[SubscribeRefreshed, _Mapping]] = ..., unsubscribed: _Optional[_Union[Unsubscribed, _Mapping]] = ..., subscribe_expiring: _Optional[_Union[SubscribeExpiring, _Mapping]] = ..., snapshot_begin: _Optional[_Union[SnapshotBegin, _Mapping]] = ..., snapshot_page: _Optional[_Union[SnapshotPage, _Mapping]] = ..., snapshot_end: _Optional[_Union[SnapshotEnd, _Mapping]] = ..., unit: _Optional[_Union[Unit, _Mapping]] = ..., covered: _Optional[_Union[Covered, _Mapping]] = ..., ready: _Optional[_Union[Ready, _Mapping]] = ..., synced: _Optional[_Union[Synced, _Mapping]] = ..., resync_required: _Optional[_Union[ResyncRequired, _Mapping]] = ..., unavailable: _Optional[_Union[Unavailable, _Mapping]] = ..., available: _Optional[_Union[Available, _Mapping]] = ..., error: _Optional[_Union[RequestError, _Mapping]] = ..., heartbeat: _Optional[_Union[Heartbeat, _Mapping]] = ..., pong: _Optional[_Union[Pong, _Mapping]] = ...) -> None: ...
+    def __init__(self, sub: _Optional[str] = ..., seq: _Optional[int] = ..., authenticated: _Optional[_Union[Authenticated, _Mapping]] = ..., token_expiring: _Optional[_Union[TokenExpiring, _Mapping]] = ..., subscribed: _Optional[_Union[Subscribed, _Mapping]] = ..., subscribe_refreshed: _Optional[_Union[SubscribeRefreshed, _Mapping]] = ..., unsubscribed: _Optional[_Union[Unsubscribed, _Mapping]] = ..., subscribe_expiring: _Optional[_Union[SubscribeExpiring, _Mapping]] = ..., snapshot_begin: _Optional[_Union[SnapshotBegin, _Mapping]] = ..., snapshot_page: _Optional[_Union[SnapshotPage, _Mapping]] = ..., snapshot_end: _Optional[_Union[SnapshotEnd, _Mapping]] = ..., unit: _Optional[_Union[Unit, _Mapping]] = ..., ready: _Optional[_Union[Ready, _Mapping]] = ..., synced: _Optional[_Union[Synced, _Mapping]] = ..., resync_required: _Optional[_Union[ResyncRequired, _Mapping]] = ..., unavailable: _Optional[_Union[Unavailable, _Mapping]] = ..., available: _Optional[_Union[Available, _Mapping]] = ..., error: _Optional[_Union[RequestError, _Mapping]] = ..., heartbeat: _Optional[_Union[Heartbeat, _Mapping]] = ..., pong: _Optional[_Union[Pong, _Mapping]] = ...) -> None: ...
 
 class Authenticated(_message.Message):
     __slots__ = ("expires_ts_sec",)
@@ -244,12 +242,6 @@ class Unit(_message.Message):
     removed_swap_ids: _containers.RepeatedScalarFieldContainer[int]
     def __init__(self, prev_cursor: _Optional[str] = ..., next_cursor: _Optional[str] = ..., orders: _Optional[_Iterable[_Union[_orders_read_pb2.Order, _Mapping]]] = ..., removed_order_ids: _Optional[_Iterable[int]] = ..., events: _Optional[_Iterable[_Union[UnitEvent, _Mapping]]] = ..., swaps: _Optional[_Iterable[_Union[_swap_pb2.Swap, _Mapping]]] = ..., removed_swap_ids: _Optional[_Iterable[int]] = ...) -> None: ...
 
-class Covered(_message.Message):
-    __slots__ = ("cursor",)
-    CURSOR_FIELD_NUMBER: _ClassVar[int]
-    cursor: str
-    def __init__(self, cursor: _Optional[str] = ...) -> None: ...
-
 class Ready(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
@@ -335,7 +327,7 @@ class UnitEvent(_message.Message):
     def __init__(self, order: _Optional[_Union[OrderEvent, _Mapping]] = ..., outcome: _Optional[_Union[CommandOutcome, _Mapping]] = ...) -> None: ...
 
 class OrderEvent(_message.Message):
-    __slots__ = ("order_id", "version", "kind", "reject_reason", "cancel_reason", "replacement_order_id", "fill")
+    __slots__ = ("order_id", "version", "kind", "reject_reason", "cancel_reason", "replacement_order_id", "fill", "side", "cumulative_qty_scaled")
     class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         KIND_UNSPECIFIED: _ClassVar[OrderEvent.Kind]
@@ -359,36 +351,18 @@ class OrderEvent(_message.Message):
     CANCEL_REASON_FIELD_NUMBER: _ClassVar[int]
     REPLACEMENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     FILL_FIELD_NUMBER: _ClassVar[int]
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    CUMULATIVE_QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
     order_id: int
     version: int
     kind: OrderEvent.Kind
     reject_reason: _orders_pb2.ErrorCode
     cancel_reason: _orders_read_pb2.CancelReason
     replacement_order_id: int
-    fill: Fill
-    def __init__(self, order_id: _Optional[int] = ..., version: _Optional[int] = ..., kind: _Optional[_Union[OrderEvent.Kind, str]] = ..., reject_reason: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., cancel_reason: _Optional[_Union[_orders_read_pb2.CancelReason, str]] = ..., replacement_order_id: _Optional[int] = ..., fill: _Optional[_Union[Fill, _Mapping]] = ...) -> None: ...
-
-class Fill(_message.Message):
-    __slots__ = ("match_id", "ordinal", "role", "qty_scaled", "price_ticks")
-    class Role(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-        __slots__ = ()
-        ROLE_UNSPECIFIED: _ClassVar[Fill.Role]
-        MAKER: _ClassVar[Fill.Role]
-        TAKER: _ClassVar[Fill.Role]
-    ROLE_UNSPECIFIED: Fill.Role
-    MAKER: Fill.Role
-    TAKER: Fill.Role
-    MATCH_ID_FIELD_NUMBER: _ClassVar[int]
-    ORDINAL_FIELD_NUMBER: _ClassVar[int]
-    ROLE_FIELD_NUMBER: _ClassVar[int]
-    QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
-    PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
-    match_id: int
-    ordinal: int
-    role: Fill.Role
-    qty_scaled: int
-    price_ticks: int
-    def __init__(self, match_id: _Optional[int] = ..., ordinal: _Optional[int] = ..., role: _Optional[_Union[Fill.Role, str]] = ..., qty_scaled: _Optional[int] = ..., price_ticks: _Optional[int] = ...) -> None: ...
+    fill: _orders_read_pb2.Fill
+    side: _orders_pb2.Side
+    cumulative_qty_scaled: int
+    def __init__(self, order_id: _Optional[int] = ..., version: _Optional[int] = ..., kind: _Optional[_Union[OrderEvent.Kind, str]] = ..., reject_reason: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., cancel_reason: _Optional[_Union[_orders_read_pb2.CancelReason, str]] = ..., replacement_order_id: _Optional[int] = ..., fill: _Optional[_Union[_orders_read_pb2.Fill, _Mapping]] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., cumulative_qty_scaled: _Optional[int] = ...) -> None: ...
 
 class CommandOutcome(_message.Message):
     __slots__ = ("kind", "order_id", "new_order_id", "client_order_id", "reason")

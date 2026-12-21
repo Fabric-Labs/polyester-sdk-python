@@ -23,18 +23,17 @@ _sym_db = _symbol_database.Default()
 
 
 from polyester.gen.buf.validate import validate_pb2 as buf_dot_validate_dot_validate__pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as gnostic_dot_openapi_dot_v3_dot_annotations__pb2
 from polyester.gen.polyester.api import options_pb2 as polyester_dot_api_dot_options__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!chain/guard/v1/guard_signer.proto\x12\x0e\x63hain.guard.v1\x1a\x1b\x62uf/validate/validate.proto\x1a$gnostic/openapi/v3/annotations.proto\x1a\x1bpolyester/api/options.proto\"\xc9\x01\n\x11GuardSignerStatus\x12%\n\x0esigner_address\x18\x01 \x01(\tR\rsignerAddress\x12\x34\n\x16onchain_signer_address\x18\x02 \x01(\tR\x14onchainSignerAddress\x12 \n\x0binitialized\x18\x03 \x01(\x08R\x0binitialized\x12\x14\n\x05nonce\x18\x04 \x01(\tR\x05nonce\x12\x1f\n\x0bnonce_space\x18\x05 \x01(\x04R\nnonceSpace\"|\n\rGuardApproval\x12\x1f\n\x0bnonce_space\x18\x01 \x01(\x04R\nnonceSpace\x12#\n\rdeadline_unix\x18\x02 \x01(\x04R\x0c\x64\x65\x61\x64lineUnix\x12%\n\tsignature\x18\x03 \x01(\x0c\x42\x07\xbaH\x04z\x02\x10\x01R\tsignature\"\x93\x01\n\x15\x45xternalWhitelistArgs\x12\x35\n\x12polychain_chain_id\x18\x01 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x10polychainChainId\x12\x43\n\taddresses\x18\x02 \x03(\tB%\xbaH\"\x92\x01\x1f\x08\x01\"\x1br\x19\x10\x04\x32\x15^0x([0-9a-fA-F]{2})+$R\taddresses\"[\n\x15InternalWhitelistArgs\x12\x42\n\taddresses\x18\x01 \x03(\tB$\xbaH!\x92\x01\x1e\x08\x01\"\x1ar\x18\x32\x13^0x[0-9a-fA-F]{40}$\x98\x01*R\taddresses\"6\n\x18WhitelistRequirementArgs\x12\x1a\n\x08required\x18\x01 \x01(\x08R\x08required\"\xae\x02\n\x13ProtectedActionArgs\x12V\n\x12\x65xternal_whitelist\x18\x01 \x01(\x0b\x32%.chain.guard.v1.ExternalWhitelistArgsH\x00R\x11\x65xternalWhitelist\x12V\n\x12internal_whitelist\x18\x02 \x01(\x0b\x32%.chain.guard.v1.InternalWhitelistArgsH\x00R\x11internalWhitelist\x12_\n\x15whitelist_requirement\x18\x03 \x01(\x0b\x32(.chain.guard.v1.WhitelistRequirementArgsH\x00R\x14whitelistRequirementB\x06\n\x04\x61rgs\"\\\n\x1e\x43reateGuardSignerWalletRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"g\n\x1f\x43reateGuardSignerWalletResponse\x12\x44\n\x0esigner_address\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x32\x13^0x[0-9a-fA-F]{40}$\x98\x01*R\rsignerAddress\"Y\n\x1bGetGuardSignerStatusRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"Y\n\x1cGetGuardSignerStatusResponse\x12\x39\n\x06status\x18\x01 \x01(\x0b\x32!.chain.guard.v1.GuardSignerStatusR\x06status\"\xd7\x01\n\x1aSignProtectedActionRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\x12\x44\n\x06\x61\x63tion\x18\x02 \x01(\x0e\x32\x1f.chain.guard.v1.ProtectedActionB\x0b\xbaH\x08\x82\x01\x02\x10\x01\xc8\x01\x01R\x06\x61\x63tion\x12\x37\n\x04\x61rgs\x18\x03 \x01(\x0b\x32#.chain.guard.v1.ProtectedActionArgsR\x04\x61rgs\"X\n\x1bSignProtectedActionResponse\x12\x39\n\x08\x61pproval\x18\x01 \x01(\x0b\x32\x1d.chain.guard.v1.GuardApprovalR\x08\x61pproval\"\x9d\x01\n\x1c\x42\x61tchSignProtectedActionItem\x12\x44\n\x06\x61\x63tion\x18\x01 \x01(\x0e\x32\x1f.chain.guard.v1.ProtectedActionB\x0b\xbaH\x08\x82\x01\x02\x10\x01\xc8\x01\x01R\x06\x61\x63tion\x12\x37\n\x04\x61rgs\x18\x02 \x01(\x0b\x32#.chain.guard.v1.ProtectedActionArgsR\x04\x61rgs\"\xb2\x01\n BatchSignProtectedActionsRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\x12R\n\x07\x61\x63tions\x18\x02 \x03(\x0b\x32,.chain.guard.v1.BatchSignProtectedActionItemB\n\xbaH\x07\x92\x01\x04\x08\x01\x10\x14R\x07\x61\x63tions\"`\n!BatchSignProtectedActionsResponse\x12;\n\tapprovals\x18\x01 \x03(\x0b\x32\x1d.chain.guard.v1.GuardApprovalR\tapprovals\"\\\n\x1eRotateGuardSignerWalletRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"\xa9\x01\n\x1fRotateGuardSignerWalletResponse\x12K\n\x12new_signer_address\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x32\x13^0x[0-9a-fA-F]{40}$\x98\x01*R\x10newSignerAddress\x12\x39\n\x08\x61pproval\x18\x02 \x01(\x0b\x32\x1d.chain.guard.v1.GuardApprovalR\x08\x61pproval\"\\\n\x1e\x45xportGuardSignerWalletRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"a\n\x1f\x45xportGuardSignerWalletResponse\x12>\n\x0bprivate_key\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x32\x13^0x[0-9a-fA-F]{64}$\x98\x01\x42R\nprivateKey*\x89\x03\n\x0fProtectedAction\x12 \n\x1cPROTECTED_ACTION_UNSPECIFIED\x10\x00\x12<\n8PROTECTED_ACTION_FUNDING_SET_EXTERNAL_WHITELIST_REQUIRED\x10\x01\x12\x33\n/PROTECTED_ACTION_FUNDING_ADD_EXTERNAL_WHITELIST\x10\x02\x12\x36\n2PROTECTED_ACTION_FUNDING_REMOVE_EXTERNAL_WHITELIST\x10\x03\x12\x33\n/PROTECTED_ACTION_FUNDING_ADD_INTERNAL_WHITELIST\x10\x04\x12\x36\n2PROTECTED_ACTION_FUNDING_REMOVE_INTERNAL_WHITELIST\x10\x05\x12<\n8PROTECTED_ACTION_FUNDING_SET_INTERNAL_WHITELIST_REQUIRED\x10\x06\x32\xcf\x0c\n\x12GuardSignerService\x12\xf2\x01\n\x17\x43reateGuardSignerWallet\x12..chain.guard.v1.CreateGuardSignerWalletRequest\x1a/.chain.guard.v1.CreateGuardSignerWalletResponse\"v\xbaGn\n\x0cGuard Signer\x12\x1a\x43reate Guard Signer Wallet\x1a\x42\x43reate a guard signer wallet for one authenticated account target.\xa2\xb5\x18\x01\x01\x12\xa9\x02\n\x14GetGuardSignerStatus\x12+.chain.guard.v1.GetGuardSignerStatusRequest\x1a,.chain.guard.v1.GetGuardSignerStatusResponse\"\xb5\x01\xbaG\xab\x01\n\x0cGuard Signer\x12\x17Get Guard Signer Status\x1a\x81\x01Return stored and live guard signer status. An API key needs READ_GUARD_SIGNER_STATUS and reads only within its own main account.\xa2\xb5\x18\x02\x01\x02\x12\xe1\x01\n\x13SignProtectedAction\x12*.chain.guard.v1.SignProtectedActionRequest\x1a+.chain.guard.v1.SignProtectedActionResponse\"q\xbaGe\n\x0cGuard Signer\x12\x15Sign Protected Action\x1a>Create an approval signature for a supported protected action.\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x12\x98\x02\n\x19\x42\x61tchSignProtectedActions\x12\x30.chain.guard.v1.BatchSignProtectedActionsRequest\x1a\x31.chain.guard.v1.BatchSignProtectedActionsResponse\"\x95\x01\xbaG\x88\x01\n\x0cGuard Signer\x12\x1c\x42\x61tch Sign Protected Actions\x1aZCreate ordered approval signatures for a batched SmartAccount protected action submission.\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x12\x88\x02\n\x17RotateGuardSignerWallet\x12..chain.guard.v1.RotateGuardSignerWalletRequest\x1a/.chain.guard.v1.RotateGuardSignerWalletResponse\"\x8b\x01\xbaG\x7f\n\x0cGuard Signer\x12\x1aRotate Guard Signer Wallet\x1aSGenerate a backend-managed replacement signer and return the rotateSigner approval.\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x12\x82\x02\n\x17\x45xportGuardSignerWallet\x12..chain.guard.v1.ExportGuardSignerWalletRequest\x1a/.chain.guard.v1.ExportGuardSignerWalletResponse\"\x85\x01\xbaGy\n\x0cGuard Signer\x12\x1a\x45xport Guard Signer Wallet\x1aMExport guard signer key material after owner authorization and fresh step-up.\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x1a\t\x8a\xb5\x18\x05\x63hainB\xba\x01ZGgithub.com/Fabric-Labs/polyester-sdk-go/gen/chain/guard/v1;chainguardv1\xbaGn:l\n\x0cGuard Signer\x12\\Manage guard signer wallets and approval signatures for protected Polyester account actions.b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!chain/guard/v1/guard_signer.proto\x12\x0e\x63hain.guard.v1\x1a\x1b\x62uf/validate/validate.proto\x1a\x1bpolyester/api/options.proto\"\xc9\x01\n\x11GuardSignerStatus\x12%\n\x0esigner_address\x18\x01 \x01(\tR\rsignerAddress\x12\x34\n\x16onchain_signer_address\x18\x02 \x01(\tR\x14onchainSignerAddress\x12 \n\x0binitialized\x18\x03 \x01(\x08R\x0binitialized\x12\x14\n\x05nonce\x18\x04 \x01(\tR\x05nonce\x12\x1f\n\x0bnonce_space\x18\x05 \x01(\x04R\nnonceSpace\"|\n\rGuardApproval\x12\x1f\n\x0bnonce_space\x18\x01 \x01(\x04R\nnonceSpace\x12#\n\rdeadline_unix\x18\x02 \x01(\x04R\x0c\x64\x65\x61\x64lineUnix\x12%\n\tsignature\x18\x03 \x01(\x0c\x42\x07\xbaH\x04z\x02\x10\x01R\tsignature\"\x93\x01\n\x15\x45xternalWhitelistArgs\x12\x35\n\x12polychain_chain_id\x18\x01 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x10polychainChainId\x12\x43\n\taddresses\x18\x02 \x03(\tB%\xbaH\"\x92\x01\x1f\x08\x01\"\x1br\x19\x10\x04\x32\x15^0x([0-9a-fA-F]{2})+$R\taddresses\"[\n\x15InternalWhitelistArgs\x12\x42\n\taddresses\x18\x01 \x03(\tB$\xbaH!\x92\x01\x1e\x08\x01\"\x1ar\x18\x32\x13^0x[0-9a-fA-F]{40}$\x98\x01*R\taddresses\"6\n\x18WhitelistRequirementArgs\x12\x1a\n\x08required\x18\x01 \x01(\x08R\x08required\"\xae\x02\n\x13ProtectedActionArgs\x12V\n\x12\x65xternal_whitelist\x18\x01 \x01(\x0b\x32%.chain.guard.v1.ExternalWhitelistArgsH\x00R\x11\x65xternalWhitelist\x12V\n\x12internal_whitelist\x18\x02 \x01(\x0b\x32%.chain.guard.v1.InternalWhitelistArgsH\x00R\x11internalWhitelist\x12_\n\x15whitelist_requirement\x18\x03 \x01(\x0b\x32(.chain.guard.v1.WhitelistRequirementArgsH\x00R\x14whitelistRequirementB\x06\n\x04\x61rgs\"\\\n\x1e\x43reateGuardSignerWalletRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"g\n\x1f\x43reateGuardSignerWalletResponse\x12\x44\n\x0esigner_address\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x32\x13^0x[0-9a-fA-F]{40}$\x98\x01*R\rsignerAddress\"Y\n\x1bGetGuardSignerStatusRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"Y\n\x1cGetGuardSignerStatusResponse\x12\x39\n\x06status\x18\x01 \x01(\x0b\x32!.chain.guard.v1.GuardSignerStatusR\x06status\"\xd7\x01\n\x1aSignProtectedActionRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\x12\x44\n\x06\x61\x63tion\x18\x02 \x01(\x0e\x32\x1f.chain.guard.v1.ProtectedActionB\x0b\xbaH\x08\x82\x01\x02\x10\x01\xc8\x01\x01R\x06\x61\x63tion\x12\x37\n\x04\x61rgs\x18\x03 \x01(\x0b\x32#.chain.guard.v1.ProtectedActionArgsR\x04\x61rgs\"X\n\x1bSignProtectedActionResponse\x12\x39\n\x08\x61pproval\x18\x01 \x01(\x0b\x32\x1d.chain.guard.v1.GuardApprovalR\x08\x61pproval\"\x9d\x01\n\x1c\x42\x61tchSignProtectedActionItem\x12\x44\n\x06\x61\x63tion\x18\x01 \x01(\x0e\x32\x1f.chain.guard.v1.ProtectedActionB\x0b\xbaH\x08\x82\x01\x02\x10\x01\xc8\x01\x01R\x06\x61\x63tion\x12\x37\n\x04\x61rgs\x18\x02 \x01(\x0b\x32#.chain.guard.v1.ProtectedActionArgsR\x04\x61rgs\"\xb2\x01\n BatchSignProtectedActionsRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\x12R\n\x07\x61\x63tions\x18\x02 \x03(\x0b\x32,.chain.guard.v1.BatchSignProtectedActionItemB\n\xbaH\x07\x92\x01\x04\x08\x01\x10\x14R\x07\x61\x63tions\"`\n!BatchSignProtectedActionsResponse\x12;\n\tapprovals\x18\x01 \x03(\x0b\x32\x1d.chain.guard.v1.GuardApprovalR\tapprovals\"\\\n\x1eRotateGuardSignerWalletRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"\xa9\x01\n\x1fRotateGuardSignerWalletResponse\x12K\n\x12new_signer_address\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x32\x13^0x[0-9a-fA-F]{40}$\x98\x01*R\x10newSignerAddress\x12\x39\n\x08\x61pproval\x18\x02 \x01(\x0b\x32\x1d.chain.guard.v1.GuardApprovalR\x08\x61pproval\"\\\n\x1e\x45xportGuardSignerWalletRequest\x12:\n\rsubaccount_id\x18\x01 \x01(\x06\x42\x15\xbaH\x0eR\t!\x00\x00\x00\x00\x00\x00\x00\x00\xd8\x01\x01\x88\xb5\x18\x01R\x0csubaccountId\"a\n\x1f\x45xportGuardSignerWalletResponse\x12>\n\x0bprivate_key\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x18\x32\x13^0x[0-9a-fA-F]{64}$\x98\x01\x42R\nprivateKey*\x89\x03\n\x0fProtectedAction\x12 \n\x1cPROTECTED_ACTION_UNSPECIFIED\x10\x00\x12<\n8PROTECTED_ACTION_FUNDING_SET_EXTERNAL_WHITELIST_REQUIRED\x10\x01\x12\x33\n/PROTECTED_ACTION_FUNDING_ADD_EXTERNAL_WHITELIST\x10\x02\x12\x36\n2PROTECTED_ACTION_FUNDING_REMOVE_EXTERNAL_WHITELIST\x10\x03\x12\x33\n/PROTECTED_ACTION_FUNDING_ADD_INTERNAL_WHITELIST\x10\x04\x12\x36\n2PROTECTED_ACTION_FUNDING_REMOVE_INTERNAL_WHITELIST\x10\x05\x12<\n8PROTECTED_ACTION_FUNDING_SET_INTERNAL_WHITELIST_REQUIRED\x10\x06\x32\xb7\x06\n\x12GuardSignerService\x12\x81\x01\n\x17\x43reateGuardSignerWallet\x12..chain.guard.v1.CreateGuardSignerWalletRequest\x1a/.chain.guard.v1.CreateGuardSignerWalletResponse\"\x05\xa2\xb5\x18\x01\x01\x12y\n\x14GetGuardSignerStatus\x12+.chain.guard.v1.GetGuardSignerStatusRequest\x1a,.chain.guard.v1.GetGuardSignerStatusResponse\"\x06\xa2\xb5\x18\x02\x01\x02\x12y\n\x13SignProtectedAction\x12*.chain.guard.v1.SignProtectedActionRequest\x1a+.chain.guard.v1.SignProtectedActionResponse\"\t\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x12\x8b\x01\n\x19\x42\x61tchSignProtectedActions\x12\x30.chain.guard.v1.BatchSignProtectedActionsRequest\x1a\x31.chain.guard.v1.BatchSignProtectedActionsResponse\"\t\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x12\x85\x01\n\x17RotateGuardSignerWallet\x12..chain.guard.v1.RotateGuardSignerWalletRequest\x1a/.chain.guard.v1.RotateGuardSignerWalletResponse\"\t\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x12\x85\x01\n\x17\x45xportGuardSignerWallet\x12..chain.guard.v1.ExportGuardSignerWalletRequest\x1a/.chain.guard.v1.ExportGuardSignerWalletResponse\"\t\x98\xb5\x18\x02\xa2\xb5\x18\x01\x01\x1a\t\x8a\xb5\x18\x05\x63hainBIZGgithub.com/Fabric-Labs/polyester-sdk-go/gen/chain/guard/v1;chainguardv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'chain.guard.v1.guard_signer_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
-  _globals['DESCRIPTOR']._serialized_options = b'ZGgithub.com/Fabric-Labs/polyester-sdk-go/gen/chain/guard/v1;chainguardv1\272Gn:l\n\014Guard Signer\022\\Manage guard signer wallets and approval signatures for protected Polyester account actions.'
+  _globals['DESCRIPTOR']._serialized_options = b'ZGgithub.com/Fabric-Labs/polyester-sdk-go/gen/chain/guard/v1;chainguardv1'
   _globals['_GUARDAPPROVAL'].fields_by_name['signature']._loaded_options = None
   _globals['_GUARDAPPROVAL'].fields_by_name['signature']._serialized_options = b'\272H\004z\002\020\001'
   _globals['_EXTERNALWHITELISTARGS'].fields_by_name['polychain_chain_id']._loaded_options = None
@@ -70,57 +69,57 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_GUARDSIGNERSERVICE']._loaded_options = None
   _globals['_GUARDSIGNERSERVICE']._serialized_options = b'\212\265\030\005chain'
   _globals['_GUARDSIGNERSERVICE'].methods_by_name['CreateGuardSignerWallet']._loaded_options = None
-  _globals['_GUARDSIGNERSERVICE'].methods_by_name['CreateGuardSignerWallet']._serialized_options = b'\272Gn\n\014Guard Signer\022\032Create Guard Signer Wallet\032BCreate a guard signer wallet for one authenticated account target.\242\265\030\001\001'
+  _globals['_GUARDSIGNERSERVICE'].methods_by_name['CreateGuardSignerWallet']._serialized_options = b'\242\265\030\001\001'
   _globals['_GUARDSIGNERSERVICE'].methods_by_name['GetGuardSignerStatus']._loaded_options = None
-  _globals['_GUARDSIGNERSERVICE'].methods_by_name['GetGuardSignerStatus']._serialized_options = b'\272G\253\001\n\014Guard Signer\022\027Get Guard Signer Status\032\201\001Return stored and live guard signer status. An API key needs READ_GUARD_SIGNER_STATUS and reads only within its own main account.\242\265\030\002\001\002'
+  _globals['_GUARDSIGNERSERVICE'].methods_by_name['GetGuardSignerStatus']._serialized_options = b'\242\265\030\002\001\002'
   _globals['_GUARDSIGNERSERVICE'].methods_by_name['SignProtectedAction']._loaded_options = None
-  _globals['_GUARDSIGNERSERVICE'].methods_by_name['SignProtectedAction']._serialized_options = b'\272Ge\n\014Guard Signer\022\025Sign Protected Action\032>Create an approval signature for a supported protected action.\230\265\030\002\242\265\030\001\001'
+  _globals['_GUARDSIGNERSERVICE'].methods_by_name['SignProtectedAction']._serialized_options = b'\230\265\030\002\242\265\030\001\001'
   _globals['_GUARDSIGNERSERVICE'].methods_by_name['BatchSignProtectedActions']._loaded_options = None
-  _globals['_GUARDSIGNERSERVICE'].methods_by_name['BatchSignProtectedActions']._serialized_options = b'\272G\210\001\n\014Guard Signer\022\034Batch Sign Protected Actions\032ZCreate ordered approval signatures for a batched SmartAccount protected action submission.\230\265\030\002\242\265\030\001\001'
+  _globals['_GUARDSIGNERSERVICE'].methods_by_name['BatchSignProtectedActions']._serialized_options = b'\230\265\030\002\242\265\030\001\001'
   _globals['_GUARDSIGNERSERVICE'].methods_by_name['RotateGuardSignerWallet']._loaded_options = None
-  _globals['_GUARDSIGNERSERVICE'].methods_by_name['RotateGuardSignerWallet']._serialized_options = b'\272G\177\n\014Guard Signer\022\032Rotate Guard Signer Wallet\032SGenerate a backend-managed replacement signer and return the rotateSigner approval.\230\265\030\002\242\265\030\001\001'
+  _globals['_GUARDSIGNERSERVICE'].methods_by_name['RotateGuardSignerWallet']._serialized_options = b'\230\265\030\002\242\265\030\001\001'
   _globals['_GUARDSIGNERSERVICE'].methods_by_name['ExportGuardSignerWallet']._loaded_options = None
-  _globals['_GUARDSIGNERSERVICE'].methods_by_name['ExportGuardSignerWallet']._serialized_options = b'\272Gy\n\014Guard Signer\022\032Export Guard Signer Wallet\032MExport guard signer key material after owner authorization and fresh step-up.\230\265\030\002\242\265\030\001\001'
-  _globals['_PROTECTEDACTION']._serialized_start=2671
-  _globals['_PROTECTEDACTION']._serialized_end=3064
-  _globals['_GUARDSIGNERSTATUS']._serialized_start=150
-  _globals['_GUARDSIGNERSTATUS']._serialized_end=351
-  _globals['_GUARDAPPROVAL']._serialized_start=353
-  _globals['_GUARDAPPROVAL']._serialized_end=477
-  _globals['_EXTERNALWHITELISTARGS']._serialized_start=480
-  _globals['_EXTERNALWHITELISTARGS']._serialized_end=627
-  _globals['_INTERNALWHITELISTARGS']._serialized_start=629
-  _globals['_INTERNALWHITELISTARGS']._serialized_end=720
-  _globals['_WHITELISTREQUIREMENTARGS']._serialized_start=722
-  _globals['_WHITELISTREQUIREMENTARGS']._serialized_end=776
-  _globals['_PROTECTEDACTIONARGS']._serialized_start=779
-  _globals['_PROTECTEDACTIONARGS']._serialized_end=1081
-  _globals['_CREATEGUARDSIGNERWALLETREQUEST']._serialized_start=1083
-  _globals['_CREATEGUARDSIGNERWALLETREQUEST']._serialized_end=1175
-  _globals['_CREATEGUARDSIGNERWALLETRESPONSE']._serialized_start=1177
-  _globals['_CREATEGUARDSIGNERWALLETRESPONSE']._serialized_end=1280
-  _globals['_GETGUARDSIGNERSTATUSREQUEST']._serialized_start=1282
-  _globals['_GETGUARDSIGNERSTATUSREQUEST']._serialized_end=1371
-  _globals['_GETGUARDSIGNERSTATUSRESPONSE']._serialized_start=1373
-  _globals['_GETGUARDSIGNERSTATUSRESPONSE']._serialized_end=1462
-  _globals['_SIGNPROTECTEDACTIONREQUEST']._serialized_start=1465
-  _globals['_SIGNPROTECTEDACTIONREQUEST']._serialized_end=1680
-  _globals['_SIGNPROTECTEDACTIONRESPONSE']._serialized_start=1682
-  _globals['_SIGNPROTECTEDACTIONRESPONSE']._serialized_end=1770
-  _globals['_BATCHSIGNPROTECTEDACTIONITEM']._serialized_start=1773
-  _globals['_BATCHSIGNPROTECTEDACTIONITEM']._serialized_end=1930
-  _globals['_BATCHSIGNPROTECTEDACTIONSREQUEST']._serialized_start=1933
-  _globals['_BATCHSIGNPROTECTEDACTIONSREQUEST']._serialized_end=2111
-  _globals['_BATCHSIGNPROTECTEDACTIONSRESPONSE']._serialized_start=2113
-  _globals['_BATCHSIGNPROTECTEDACTIONSRESPONSE']._serialized_end=2209
-  _globals['_ROTATEGUARDSIGNERWALLETREQUEST']._serialized_start=2211
-  _globals['_ROTATEGUARDSIGNERWALLETREQUEST']._serialized_end=2303
-  _globals['_ROTATEGUARDSIGNERWALLETRESPONSE']._serialized_start=2306
-  _globals['_ROTATEGUARDSIGNERWALLETRESPONSE']._serialized_end=2475
-  _globals['_EXPORTGUARDSIGNERWALLETREQUEST']._serialized_start=2477
-  _globals['_EXPORTGUARDSIGNERWALLETREQUEST']._serialized_end=2569
-  _globals['_EXPORTGUARDSIGNERWALLETRESPONSE']._serialized_start=2571
-  _globals['_EXPORTGUARDSIGNERWALLETRESPONSE']._serialized_end=2668
-  _globals['_GUARDSIGNERSERVICE']._serialized_start=3067
-  _globals['_GUARDSIGNERSERVICE']._serialized_end=4682
+  _globals['_GUARDSIGNERSERVICE'].methods_by_name['ExportGuardSignerWallet']._serialized_options = b'\230\265\030\002\242\265\030\001\001'
+  _globals['_PROTECTEDACTION']._serialized_start=2633
+  _globals['_PROTECTEDACTION']._serialized_end=3026
+  _globals['_GUARDSIGNERSTATUS']._serialized_start=112
+  _globals['_GUARDSIGNERSTATUS']._serialized_end=313
+  _globals['_GUARDAPPROVAL']._serialized_start=315
+  _globals['_GUARDAPPROVAL']._serialized_end=439
+  _globals['_EXTERNALWHITELISTARGS']._serialized_start=442
+  _globals['_EXTERNALWHITELISTARGS']._serialized_end=589
+  _globals['_INTERNALWHITELISTARGS']._serialized_start=591
+  _globals['_INTERNALWHITELISTARGS']._serialized_end=682
+  _globals['_WHITELISTREQUIREMENTARGS']._serialized_start=684
+  _globals['_WHITELISTREQUIREMENTARGS']._serialized_end=738
+  _globals['_PROTECTEDACTIONARGS']._serialized_start=741
+  _globals['_PROTECTEDACTIONARGS']._serialized_end=1043
+  _globals['_CREATEGUARDSIGNERWALLETREQUEST']._serialized_start=1045
+  _globals['_CREATEGUARDSIGNERWALLETREQUEST']._serialized_end=1137
+  _globals['_CREATEGUARDSIGNERWALLETRESPONSE']._serialized_start=1139
+  _globals['_CREATEGUARDSIGNERWALLETRESPONSE']._serialized_end=1242
+  _globals['_GETGUARDSIGNERSTATUSREQUEST']._serialized_start=1244
+  _globals['_GETGUARDSIGNERSTATUSREQUEST']._serialized_end=1333
+  _globals['_GETGUARDSIGNERSTATUSRESPONSE']._serialized_start=1335
+  _globals['_GETGUARDSIGNERSTATUSRESPONSE']._serialized_end=1424
+  _globals['_SIGNPROTECTEDACTIONREQUEST']._serialized_start=1427
+  _globals['_SIGNPROTECTEDACTIONREQUEST']._serialized_end=1642
+  _globals['_SIGNPROTECTEDACTIONRESPONSE']._serialized_start=1644
+  _globals['_SIGNPROTECTEDACTIONRESPONSE']._serialized_end=1732
+  _globals['_BATCHSIGNPROTECTEDACTIONITEM']._serialized_start=1735
+  _globals['_BATCHSIGNPROTECTEDACTIONITEM']._serialized_end=1892
+  _globals['_BATCHSIGNPROTECTEDACTIONSREQUEST']._serialized_start=1895
+  _globals['_BATCHSIGNPROTECTEDACTIONSREQUEST']._serialized_end=2073
+  _globals['_BATCHSIGNPROTECTEDACTIONSRESPONSE']._serialized_start=2075
+  _globals['_BATCHSIGNPROTECTEDACTIONSRESPONSE']._serialized_end=2171
+  _globals['_ROTATEGUARDSIGNERWALLETREQUEST']._serialized_start=2173
+  _globals['_ROTATEGUARDSIGNERWALLETREQUEST']._serialized_end=2265
+  _globals['_ROTATEGUARDSIGNERWALLETRESPONSE']._serialized_start=2268
+  _globals['_ROTATEGUARDSIGNERWALLETRESPONSE']._serialized_end=2437
+  _globals['_EXPORTGUARDSIGNERWALLETREQUEST']._serialized_start=2439
+  _globals['_EXPORTGUARDSIGNERWALLETREQUEST']._serialized_end=2531
+  _globals['_EXPORTGUARDSIGNERWALLETRESPONSE']._serialized_start=2533
+  _globals['_EXPORTGUARDSIGNERWALLETRESPONSE']._serialized_end=2630
+  _globals['_GUARDSIGNERSERVICE']._serialized_start=3029
+  _globals['_GUARDSIGNERSERVICE']._serialized_end=3852
 # @@protoc_insertion_point(module_scope)

@@ -183,13 +183,14 @@ def decode_order_mutation(
 ) -> OrderMutationResult:
     """Decode a create or cancel answer in its protobuf JSON form, exactly as
     ``order_mutation_from_proto`` decodes the binary response. A cancel answer
-    carries ``status``; a create answer does not, and needs ``market``, the
-    market the order was sent to."""
+    carries ``status``, or ``dryRunResult`` for a dry run, whose unspecified
+    status the JSON leaves out; a create answer carries neither, and needs
+    ``market``, the market the order was sent to."""
     from polyester.codecs.decode.orders import order_mutation_from_proto
     from polyester.gen.orders.v1 import orders_pb2
 
     message: orders_pb2.CreateOrderResponse | orders_pb2.CancelOrderResponse
-    if isinstance(data, dict) and "status" in data:
+    if isinstance(data, dict) and not {"status", "dryRunResult", "dry_run_result"}.isdisjoint(data):
         message = _contract_message(data, orders_pb2.CancelOrderResponse(), "CancelOrder")
     else:
         message = _contract_message(data, orders_pb2.CreateOrderResponse(), "CreateOrder")
@@ -724,13 +725,15 @@ def decode_triggers_list(
 def decode_trigger_mutation(data: dict[str, Any]) -> TriggerMutationResult:
     """Decode a trigger write answer in its protobuf JSON form, exactly as
     ``trigger_mutation_from_proto`` decodes the binary response. A cancel,
-    modify, pause or resume answer carries ``status``, ``ts`` or ``tsNs``
-    (the four share one shape); a create answer carries none of them."""
+    modify, pause or resume answer carries ``status``, ``ts``, ``tsNs`` or,
+    for a dry run, ``dryRunResult`` (the four share one shape); a create
+    answer carries none of them."""
     from polyester.codecs.decode.triggers import trigger_mutation_from_proto
     from polyester.gen.triggers.v1 import triggers_pb2
 
     message: triggers_pb2.CreateTriggerResponse | triggers_pb2.CancelTriggerResponse
-    if isinstance(data, dict) and not {"status", "ts", "tsNs", "ts_ns"}.isdisjoint(data):
+    keys = {"status", "ts", "tsNs", "ts_ns", "dryRunResult", "dry_run_result"}
+    if isinstance(data, dict) and not keys.isdisjoint(data):
         message = _contract_message(data, triggers_pb2.CancelTriggerResponse(), "CancelTrigger")
     else:
         message = _contract_message(data, triggers_pb2.CreateTriggerResponse(), "CreateTrigger")

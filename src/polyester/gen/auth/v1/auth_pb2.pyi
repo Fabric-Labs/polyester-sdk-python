@@ -4,8 +4,7 @@ from polyester.gen.auth.v1 import account_scope_pb2 as _account_scope_pb2
 from polyester.gen.auth.v1 import mfa_pb2 as _mfa_pb2
 from polyester.gen.auth.v1 import sessions_pb2 as _sessions_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
-from polyester.gen.google.api import annotations_pb2 as _annotations_pb2_1
+from polyester.gen.google.api import annotations_pb2 as _annotations_pb2
 from polyester.gen.google.api import field_behavior_pb2 as _field_behavior_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2

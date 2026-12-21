@@ -766,6 +766,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         symbol: str | None = None,
         symbol_id: int | None = None,
         sub_account_id: str | int | None = None,
+        dry_run: bool = False,
     ) -> OrderMutationResult:
         """Cancel one order.
 
@@ -782,6 +783,15 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         order you placed, read it with :meth:`get` and treat it as done if it
         ended. Retrying by order ID does not tell the two apart. Every cancel,
         a repeat included, counts against the cancel rate limit.
+
+        ``dry_run=True`` sends the cancel as a preview only: the result's
+        ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
+        what it would do now, and nothing is changed, reserved or claimed.
+        A refusal the cancel itself would get is reported in
+        ``dry_run_result.rejection`` with the same code; the exchange decides
+        again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         if symbol is not None and symbol_id is not None:
             raise PolyesterValidationError("cancel accepts only one of symbol or symbol_id")
@@ -800,6 +810,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         built = call(pure._cancel_order, key, exact_index(symbol_id))
         scope = self._resolve_sub_account_id(sub_account_id, account=account)
         request = message(call(pure._account, built, scope), CancelOrderRequest())
+        request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,
@@ -822,6 +833,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         behavior: str | None = None,
         new_client_order_id: str | None = None,
         clear_attached_risk: bool = False,
+        dry_run: bool = False,
     ) -> ModifyOrderResult:
         """Modify an open order: set at least one of ``new_price``, ``new_qty``,
         ``new_attached_risk`` or ``clear_attached_risk``.
@@ -842,6 +854,15 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         generates one but does not return it, so the modify cannot be retried
         or read back by it; supply your own whenever a retry or a read may
         follow.
+
+        ``dry_run=True`` sends the modification as a preview only: the
+        result's ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`)
+        says what it would do now, and nothing is changed, reserved or claimed,
+        the ``request_id`` included. A refusal the modification itself would
+        get is reported in ``dry_run_result.rejection`` with the same code; the
+        exchange decides again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides them. They come in request validation's order: no
@@ -885,12 +906,13 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
                 quantity_scale=scale,
                 clear_attached_risk=clear_attached_risk,
             )
+        proto_request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,
             lambda client, req: client.modify_order(req),
             proto_request,
-            modify_order_from_proto,
+            functools.partial(modify_order_from_proto, symbol=symbol),
         )
 
     async def get_modify_result(
@@ -1687,6 +1709,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         order_list_id: str | int,
         account: AccountScope | None = None,
         sub_account_id: str | int | None = None,
+        dry_run: bool = False,
     ) -> CancelOrderListResult:
         """Cancel an order list by the ``order_list_id``
         :meth:`create_order_list` returned (``ol_`` and base58, or the ID as
@@ -1701,6 +1724,15 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         Until order lists open, the API answers this call with
         ``ERROR_CODE_ORDER_LIST_NOT_SUPPORTED``, raised as
         :class:`PolyesterApiError` with that code.
+
+        ``dry_run=True`` sends the cancel as a preview only: the result's
+        ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
+        what it would do now, and nothing is changed, reserved or claimed.
+        A refusal the cancel itself would get is reported in
+        ``dry_run_result.rejection`` with the same code; the exchange decides
+        again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         request = orders_pb2.CancelOrderListRequest(
             order_list_id=id_value(
@@ -1716,6 +1748,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
         await self._ensure_catalogs(required=False)
+        request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             OrdersServiceClient,

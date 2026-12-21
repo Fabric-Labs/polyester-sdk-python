@@ -35,7 +35,7 @@ from tests.unit.support import CaptureUnary
 def test_wire_numbers_match_the_published_contract() -> None:
     assert orders_read_pb2.CANCEL_REASON_ATTACHED_EXIT_FIRED == 18
     assert orders_pb2.ERROR_CODE_SELF_TRADE_PREVENTED == 307
-    assert triggers_pb2.TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED == 249
+    assert triggers_pb2.TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED == 307
 
 
 def test_order_read_and_stream_label_the_attached_exit_cancel() -> None:

@@ -14,6 +14,7 @@ from polyester.codecs.correlation_id import (
     REQUEST_ID_MAX_LEN,
     check_correlation_id,
     exact_request_id,
+    refuse_liquidation_prefix,
     refuse_trigger_child_prefix,
 )
 from polyester.codecs.public_id import PUBLIC_ID_PREFIXES, field_kind
@@ -1023,6 +1024,8 @@ def modify_order_to_proto(
             quantity_scale,
             clear_attached_risk,
         )
+        # The handler's check, after request validation's.
+        refuse_liquidation_prefix(built.get("newClientOrderId"), "new_client_order_id")
     return message(built, orders_pb2.ModifyOrderRequest())
 
 

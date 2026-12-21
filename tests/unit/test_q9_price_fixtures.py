@@ -320,8 +320,9 @@ async def test_public_trade_price_decodes_from_q9_and_qty_keeps_base_scale() -> 
             trades=[
                 marketdata_pb2.MarketTrade(
                     symbol_id=BTC_SYMBOL_ID,
-                    match_id=12,
-                    is_buy=True,
+                    first_trade_id=12,
+                    last_trade_id=12,
+                    aggressor_side=marketdata_pb2.MarketTrade.BUY,
                     price_ticks=83_589_000_000_000,
                     qty_scaled=2_500_000,
                 )
@@ -341,8 +342,9 @@ async def test_public_trade_price_decodes_from_q9_and_qty_keeps_base_scale() -> 
 def test_realtime_public_trade_price_decodes_from_q9() -> None:
     payload = marketdata_pb2.MarketTrade(
         symbol_id=ETH_SYMBOL_ID,
-        match_id=13,
-        is_buy=False,
+        first_trade_id=13,
+        last_trade_id=13,
+        aggressor_side=marketdata_pb2.MarketTrade.SELL,
         price_ticks=2_420_000_000_000,
         qty_scaled=231_500,
     ).SerializeToString()

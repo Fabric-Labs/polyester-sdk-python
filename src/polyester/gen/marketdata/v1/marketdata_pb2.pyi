@@ -4,6 +4,7 @@ from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.marketdata.v1 import asset_info_pb2 as _asset_info_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
+from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -110,7 +111,7 @@ LISTING_REFERENCE: PriceBandReferenceSource
 INDEX_PRICE: PriceBandReferenceSource
 
 class GetTradesRequest(_message.Message):
-    __slots__ = ("symbol_id", "limit", "start_time", "end_time", "side", "page_token", "after_trade_id")
+    __slots__ = ("symbol_id", "limit", "start_time", "end_time", "side", "page_token", "after_trade_id", "through_trade_id")
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     START_TIME_FIELD_NUMBER: _ClassVar[int]
@@ -118,6 +119,7 @@ class GetTradesRequest(_message.Message):
     SIDE_FIELD_NUMBER: _ClassVar[int]
     PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
     AFTER_TRADE_ID_FIELD_NUMBER: _ClassVar[int]
+    THROUGH_TRADE_ID_FIELD_NUMBER: _ClassVar[int]
     symbol_id: int
     limit: int
     start_time: _timestamp_pb2.Timestamp
@@ -125,23 +127,46 @@ class GetTradesRequest(_message.Message):
     side: SideFilter
     page_token: str
     after_trade_id: int
-    def __init__(self, symbol_id: _Optional[int] = ..., limit: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., side: _Optional[_Union[SideFilter, str]] = ..., page_token: _Optional[str] = ..., after_trade_id: _Optional[int] = ...) -> None: ...
+    through_trade_id: int
+    def __init__(self, symbol_id: _Optional[int] = ..., limit: _Optional[int] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., side: _Optional[_Union[SideFilter, str]] = ..., page_token: _Optional[str] = ..., after_trade_id: _Optional[int] = ..., through_trade_id: _Optional[int] = ...) -> None: ...
 
 class MarketTrade(_message.Message):
-    __slots__ = ("symbol_id", "match_id", "is_buy", "price_ticks", "qty_scaled", "ts_ns")
+    __slots__ = ("symbol_id", "last_trade_id", "aggressor_side", "price_ticks", "qty_scaled", "ts_ns", "first_trade_id", "trade_type")
+    class TradeType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        TRADE_TYPE_UNSPECIFIED: _ClassVar[MarketTrade.TradeType]
+        CONTINUOUS: _ClassVar[MarketTrade.TradeType]
+        AUCTION: _ClassVar[MarketTrade.TradeType]
+    TRADE_TYPE_UNSPECIFIED: MarketTrade.TradeType
+    CONTINUOUS: MarketTrade.TradeType
+    AUCTION: MarketTrade.TradeType
+    class AggressorSide(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        AGGRESSOR_SIDE_UNSPECIFIED: _ClassVar[MarketTrade.AggressorSide]
+        BUY: _ClassVar[MarketTrade.AggressorSide]
+        SELL: _ClassVar[MarketTrade.AggressorSide]
+        NONE: _ClassVar[MarketTrade.AggressorSide]
+    AGGRESSOR_SIDE_UNSPECIFIED: MarketTrade.AggressorSide
+    BUY: MarketTrade.AggressorSide
+    SELL: MarketTrade.AggressorSide
+    NONE: MarketTrade.AggressorSide
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
-    MATCH_ID_FIELD_NUMBER: _ClassVar[int]
-    IS_BUY_FIELD_NUMBER: _ClassVar[int]
+    LAST_TRADE_ID_FIELD_NUMBER: _ClassVar[int]
+    AGGRESSOR_SIDE_FIELD_NUMBER: _ClassVar[int]
     PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
     QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    FIRST_TRADE_ID_FIELD_NUMBER: _ClassVar[int]
+    TRADE_TYPE_FIELD_NUMBER: _ClassVar[int]
     symbol_id: int
-    match_id: int
-    is_buy: bool
+    last_trade_id: int
+    aggressor_side: MarketTrade.AggressorSide
     price_ticks: int
     qty_scaled: int
     ts_ns: int
-    def __init__(self, symbol_id: _Optional[int] = ..., match_id: _Optional[int] = ..., is_buy: _Optional[bool] = ..., price_ticks: _Optional[int] = ..., qty_scaled: _Optional[int] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    first_trade_id: int
+    trade_type: MarketTrade.TradeType
+    def __init__(self, symbol_id: _Optional[int] = ..., last_trade_id: _Optional[int] = ..., aggressor_side: _Optional[_Union[MarketTrade.AggressorSide, str]] = ..., price_ticks: _Optional[int] = ..., qty_scaled: _Optional[int] = ..., ts_ns: _Optional[int] = ..., first_trade_id: _Optional[int] = ..., trade_type: _Optional[_Union[MarketTrade.TradeType, str]] = ...) -> None: ...
 
 class MarketTradeBatch(_message.Message):
     __slots__ = ("events",)
@@ -494,6 +519,66 @@ class GetPriceBandResponse(_message.Message):
     BAND_FIELD_NUMBER: _ClassVar[int]
     band: LivePriceBand
     def __init__(self, band: _Optional[_Union[LivePriceBand, _Mapping]] = ...) -> None: ...
+
+class LiveAuction(_message.Message):
+    __slots__ = ("symbol_id", "phase", "close_ts_ns", "indicative_price_ticks", "executable_qty_scaled", "imbalance_qty_scaled", "imbalance_side", "epoch", "update_id", "as_of_ts_ns", "valid_until_ts_ns")
+    class Phase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        PHASE_UNSPECIFIED: _ClassVar[LiveAuction.Phase]
+        COLLECTING: _ClassVar[LiveAuction.Phase]
+        EXTENDED: _ClassVar[LiveAuction.Phase]
+        CLOSED: _ClassVar[LiveAuction.Phase]
+        UNKNOWN: _ClassVar[LiveAuction.Phase]
+    PHASE_UNSPECIFIED: LiveAuction.Phase
+    COLLECTING: LiveAuction.Phase
+    EXTENDED: LiveAuction.Phase
+    CLOSED: LiveAuction.Phase
+    UNKNOWN: LiveAuction.Phase
+    class ImbalanceSide(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        IMBALANCE_SIDE_UNSPECIFIED: _ClassVar[LiveAuction.ImbalanceSide]
+        BUY: _ClassVar[LiveAuction.ImbalanceSide]
+        SELL: _ClassVar[LiveAuction.ImbalanceSide]
+        NONE: _ClassVar[LiveAuction.ImbalanceSide]
+    IMBALANCE_SIDE_UNSPECIFIED: LiveAuction.ImbalanceSide
+    BUY: LiveAuction.ImbalanceSide
+    SELL: LiveAuction.ImbalanceSide
+    NONE: LiveAuction.ImbalanceSide
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    CLOSE_TS_NS_FIELD_NUMBER: _ClassVar[int]
+    INDICATIVE_PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
+    EXECUTABLE_QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
+    IMBALANCE_QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
+    IMBALANCE_SIDE_FIELD_NUMBER: _ClassVar[int]
+    EPOCH_FIELD_NUMBER: _ClassVar[int]
+    UPDATE_ID_FIELD_NUMBER: _ClassVar[int]
+    AS_OF_TS_NS_FIELD_NUMBER: _ClassVar[int]
+    VALID_UNTIL_TS_NS_FIELD_NUMBER: _ClassVar[int]
+    symbol_id: int
+    phase: LiveAuction.Phase
+    close_ts_ns: int
+    indicative_price_ticks: int
+    executable_qty_scaled: _u128_pb2.U128
+    imbalance_qty_scaled: _u128_pb2.U128
+    imbalance_side: LiveAuction.ImbalanceSide
+    epoch: int
+    update_id: int
+    as_of_ts_ns: int
+    valid_until_ts_ns: int
+    def __init__(self, symbol_id: _Optional[int] = ..., phase: _Optional[_Union[LiveAuction.Phase, str]] = ..., close_ts_ns: _Optional[int] = ..., indicative_price_ticks: _Optional[int] = ..., executable_qty_scaled: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., imbalance_qty_scaled: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., imbalance_side: _Optional[_Union[LiveAuction.ImbalanceSide, str]] = ..., epoch: _Optional[int] = ..., update_id: _Optional[int] = ..., as_of_ts_ns: _Optional[int] = ..., valid_until_ts_ns: _Optional[int] = ...) -> None: ...
+
+class GetAuctionRequest(_message.Message):
+    __slots__ = ("symbol_id",)
+    SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    symbol_id: int
+    def __init__(self, symbol_id: _Optional[int] = ...) -> None: ...
+
+class GetAuctionResponse(_message.Message):
+    __slots__ = ("auction",)
+    AUCTION_FIELD_NUMBER: _ClassVar[int]
+    auction: LiveAuction
+    def __init__(self, auction: _Optional[_Union[LiveAuction, _Mapping]] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
     __slots__ = ("reason",)

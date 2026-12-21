@@ -47,6 +47,7 @@ from polyester.errors import (
     PolyesterCatalogHydrationError,
     PolyesterError,
     PolyesterServerError,
+    PolyesterTransportError,
     PolyesterValidationError,
 )
 from polyester.gen.chain.zipper.v1 import zipper_pb2
@@ -561,7 +562,8 @@ async def test_persistently_dropped_funding_read_names_a_closed_connection(
         assert error.attempts == 3 == harness.api.count(FUNDING)
         assert "connection closed" in str(error)
         assert "close_notify" in str(error)
-        assert isinstance(error.__cause__, PolyesterServerError)
+        # A dropped connection is no answer at all.
+        assert type(error.__cause__) is PolyesterTransportError
         _assert_redacted(error)
 
 
@@ -573,8 +575,9 @@ async def test_a_dropped_order_is_never_retried(tmp_path: Path) -> None:
     async with _ProxiedApi(plan, tmp_path) as harness:
         client = harness.client(timeout=5.0)
         await client.wait_for_catalogs()
-        with pytest.raises(PolyesterServerError, match="close_notify"):
+        with pytest.raises(PolyesterTransportError, match="close_notify") as info:
             await client.orders.create(**_LIMIT_ORDER)
+        assert type(info.value) is PolyesterTransportError
         assert harness.api.count("orders.v1.OrdersService/CreateOrder") == 1
 
 

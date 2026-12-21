@@ -4609,7 +4609,11 @@ detail of any service reads, not a retryable server error.
 
 A request whose deadline expires raises `PolyesterTimeoutError`, a
 `PolyesterTransportError`: non-retryable with outcome unknown. Read back first
-(`mutation_outcome_unknown(error)` is true); retry reads explicitly.
+(`mutation_outcome_unknown(error)` is true); retry reads explicitly. A request
+that gets no complete HTTP answer, such as a connection refused or reset or a
+body cut short, raises `PolyesterTransportError` itself, the same way: the
+request may or may not have reached the server. `PolyesterServerError` is for
+an HTTP error answer.
 
 
 
@@ -4663,7 +4667,8 @@ the answer has always raised.
    transfer or ledger service, means the request changed nothing
    and may succeed later: retryable. These are the orders codes
    `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE`,
-   `RATE_LIMIT_POLICY_UNAVAILABLE`, `PAIR_BACKLOGGED`, `SETTLEMENT_BACKLOGGED`,
+   `RATE_LIMIT_POLICY_UNAVAILABLE`, `PAIR_BACKLOGGED`, `CELL_BACKLOGGED`,
+   `SHARD_BACKLOGGED`, `SETTLEMENT_BACKLOGGED`,
    `ORDER_MODIFY_IN_PROGRESS`, `ORDER_PLACEMENT_PENDING`, `TRIGGER_CONTROLS_BUSY`,
    `TRIGGER_CONTROL_IN_PROGRESS`, `QUICKSWAP_ACCOUNT_OWNER_UNKNOWN`,
    `QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE` and

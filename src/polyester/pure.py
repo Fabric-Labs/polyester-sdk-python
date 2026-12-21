@@ -696,8 +696,13 @@ def polyester(
       raise _verr("tif='gtd' requires expires_at", _INVALID_TIF, path, "timestamp")
     if text.endswith("Z"):
       text = text[:-1] + "+00:00"
+    # The fraction as written: a datetime keeps 6 digits, a Timestamp 9.
+    frac = text[20:] if text[19:20] == "." else ""
+    n = len(frac) - len(frac.lstrip("0123456789"))
     try:
       parsed = _datetime.fromisoformat(text)
+      if n > 9:
+        raise ValueError
     except ValueError:
       raise _err("expires_at must be an RFC3339 UTC timestamp") from None
     if parsed.tzinfo is None:
@@ -708,6 +713,8 @@ def polyester(
     delta = parsed - _aware(now, "now").astimezone(_UTC)
     if not s and (delta < _timedelta(seconds=1) or delta > _timedelta(days=30)):
       raise _verr("expires_at must be between 1 second and 30 days after validation", _INVALID_TIF, path, "range")
+    if n > 6 and int(frac[:6]) == parsed.microsecond:
+      return _rfc3339(parsed.replace(microsecond=0))[:-1] + "." + frac[:n] + "Z"
     return _rfc3339(parsed)
 
   def _is(value, kind):

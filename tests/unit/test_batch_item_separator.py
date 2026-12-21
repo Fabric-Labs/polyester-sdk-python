@@ -97,10 +97,10 @@ NO_FIELD: dict[str, tuple[Any, str, str | None]] = {
         "items[1]: batch_create item scope is unsupported; use the batch-level sub_account_id",
         None,
     ),
-    "create side label": (
-        _create({**CREATE, "side": "x"}),
-        "items[1]: side must be 'buy' or 'sell'",
-        "ERROR_CODE_INVALID_SIDE",
+    "create order_type label": (
+        _create({**CREATE, "order_type": "x"}),
+        "items[1]: order_type must be 'limit' or 'market'",
+        "ERROR_CODE_INVALID_ORDER_TYPE",
     ),
     "create unknown argument echoing the item": (
         _create({**CREATE, "items[1].x": 1}),
@@ -181,6 +181,12 @@ def test_a_refusal_that_names_no_field_reads_items_i_colon(
 
 # A refusal that names a field: its message as a single request words it.
 WITH_FIELD: dict[str, tuple[Any, str, str | None, Paths]] = {
+    "create side label": (
+        _create({**CREATE, "side": "x"}),
+        "side must be 'buy' or 'sell'",
+        "ERROR_CODE_INVALID_SIDE",
+        [("items[1].side", "defined")],
+    ),
     "create qty past the scale": (
         _create({**CREATE, "qty": "0.000000001"}),
         "qty supports at most 8 decimal places: 0.000000001",
@@ -261,8 +267,8 @@ def test_a_refusal_that_names_a_field_keeps_its_message(
 
 @pytest.mark.parametrize("index", [0, 1, 10])
 def test_the_item_is_named_at_its_own_index(index: int) -> None:
-    assert str(_refusal(_create({**CREATE, "side": "x"}, index))) == (
-        f"items[{index}]: side must be 'buy' or 'sell'"
+    assert str(_refusal(_create({**CREATE, "order_type": "x"}, index))) == (
+        f"items[{index}]: order_type must be 'limit' or 'market'"
     )
     assert str(_refusal(_replace({**TARGET, "new_price": "1", "x": 1}, index))) == (
         f"items[{index}]: batch_replace item has unsupported fields: x"
@@ -406,9 +412,9 @@ def test_the_sync_client_names_the_item_and_sends_nothing() -> None:
             lambda: client.orders.batch_create(items=[{**CREATE, "side": "x"}, CREATE])
         )
         assert _seen(refused) == (
-            "items[0]: side must be 'buy' or 'sell'",
+            "side must be 'buy' or 'sell'",
             "ERROR_CODE_INVALID_SIDE",
-            [],
+            [("items[0].side", "defined")],
         )
         refused = _refusal(
             lambda: client.orders.batch_create(items=[CREATE, {**CREATE, "qty": "0.000000001"}])

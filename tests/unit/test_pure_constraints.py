@@ -27,9 +27,10 @@ SOURCE = Path(pure.__file__).read_text(encoding="utf-8")
 # The size budget bounds what importing pure.py costs the restricted runtime.
 # It grew from 104 KiB for the 0.94.10 ladder shape: a range or custom prices,
 # five size distributions, a ratio and weights, with their contract checks,
-# and to 109 KiB for a TWAP's jitter_enabled and slice_size_variance_bps, and
-# to 113 KiB for the field violations a trigger modify's and an OCO's refusals carry.
-MAX_BYTES = 113 * 1024
+# and to 109 KiB for a TWAP's jitter_enabled and slice_size_variance_bps, to
+# 113 KiB for the field violations a trigger modify's and an OCO's refusals carry,
+# and to 115 KiB for those of the API's published order-check vectors.
+MAX_BYTES = 115 * 1024
 
 ALLOWED_MODULES = {
     "bisect",

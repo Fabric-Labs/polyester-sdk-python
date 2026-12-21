@@ -130,7 +130,7 @@ def test_quote_proceeds_without_attached_risk_and_quote_debit_with_it_are_sent()
             {"attached_risk": STOP_LOSS, "fee_asset": "base"},
             "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
             None,
-            [],
+            [("order.fee_asset", "sell_quote_only")],
         ),
         (
             {"attached_risk": STOP_LOSS, "client_order_id": "a b"},
@@ -142,7 +142,7 @@ def test_quote_proceeds_without_attached_risk_and_quote_debit_with_it_are_sent()
             {"attached_risk": STOP_LOSS, "self_trade_prevention_mode": "nope"},
             "ERROR_CODE_INVALID_STP_MODE",
             None,
-            [],
+            [("order.self_trade_prevention_mode", "defined")],
         ),
     ],
     ids=[

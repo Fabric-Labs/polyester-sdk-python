@@ -112,15 +112,20 @@ def held_sub_account(sub_account_id: object) -> PolyesterValidationError | None:
     return None
 
 
+def batch_too_large(message: str, field: str) -> PolyesterValidationError:
+    """``ERROR_CODE_BATCH_TOO_LARGE`` with ``message``, naming ``field`` and
+    its ``max_items`` rule, as the server answers a batch over its limit."""
+    violation = OrderFieldViolation(field_path=field, rule_id="max_items", message=message)
+    return PolyesterValidationError(message, code=BATCH_TOO_LARGE, violations=[violation])
+
+
 def refuse_batch_too_large(operation: str, length: int) -> None:
     """Refuse a batch over its limit, ``ERROR_CODE_BATCH_TOO_LARGE``, which
     the server answers before any other refusal of the batch."""
     limit = BATCH_MAX_ITEMS[operation]
     if length > limit:
-        raise PolyesterValidationError(
-            f"{operation} accepts at most {limit} items; received {length}",
-            code=BATCH_TOO_LARGE,
-        )
+        message = f"{operation} accepts at most {limit} items; received {length}"
+        raise batch_too_large(message, "items")
 
 
 # What each batch takes per item, besides a mapping, and how a refusal says it.

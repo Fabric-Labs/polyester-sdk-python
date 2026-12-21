@@ -411,7 +411,7 @@ ROWS: dict[str, Row] = {
         _limit(side="hold"),
         "ERROR_CODE_INVALID_SIDE",
         "side must be 'buy' or 'sell'",
-        [],
+        [("order.side", "defined")],
         False,
     ),
     "order_type label": (
@@ -432,7 +432,7 @@ ROWS: dict[str, Row] = {
         _limit(self_trade_prevention_mode="never"),
         "ERROR_CODE_INVALID_STP_MODE",
         "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
-        [],
+        [("order.self_trade_prevention_mode", "defined")],
         False,
     ),
     "unknown symbol in the catalog": (
@@ -609,7 +609,7 @@ ROWS: dict[str, Row] = {
         _risk("buy", {"trailing_stop": {"max_slippage_bps": 50}}),
         "ERROR_CODE_TRAILING_DISTANCE_INVALID",
         "trailing_stop requires trailing_distance_ticks or trailing_distance_bps",
-        [],
+        [("order.attached_risk.trailing_stop.trailing_distance", "required")],
         False,
     ),
     "attached trailing with a maximum on a buy": (
@@ -639,14 +639,14 @@ ROWS: dict[str, Row] = {
         _risk("buy", {"trailing_stop": {"trailing_distance_bps": 100, "max_slippage_bps": 10001}}),
         "ERROR_CODE_MAX_SLIPPAGE_INVALID",
         "max_slippage_bps must be between 1 and 10000",
-        [],
+        [("order.attached_risk.trailing_stop.max_slippage_bps", "range")],
         False,
     ),
     "attached trailing bps 0 keeps its code": (
         _risk("buy", {"trailing_stop": {"trailing_distance_bps": 100, "max_slippage_bps": 0}}),
         "ERROR_CODE_SLIPPAGE_BPS_INVALID",
         "max_slippage_bps must be between 1 and 10000",
-        [],
+        [("order.attached_risk.trailing_stop.max_slippage_bps", "range")],
         False,
     ),
     # Wrong types stay uncoded and name the field.
@@ -691,28 +691,28 @@ ROWS: dict[str, Row] = {
         lambda: validate_batch_size("batch_create", 21),
         "ERROR_CODE_BATCH_TOO_LARGE",
         "batch_create accepts at most 20 items; received 21",
-        [],
+        [("items", "max_items")],
         False,
     ),
     "batch_replace 51 items": (
         lambda: validate_batch_size("batch_replace", 51),
         "ERROR_CODE_BATCH_TOO_LARGE",
         "batch_replace accepts at most 50 items; received 51",
-        [],
+        [("items", "max_items")],
         False,
     ),
     "batch_cancel 51 items": (
         lambda: validate_batch_size("batch_cancel", 51),
         "ERROR_CODE_BATCH_TOO_LARGE",
         "batch_cancel accepts at most 50 items; received 51",
-        [],
+        [("items", "max_items")],
         False,
     ),
     "triggers batch_cancel 51 IDs": (
         lambda: batch_cancel_triggers_to_proto(trigger_ids=list(range(1, 52))),
         "ERROR_CODE_BATCH_TOO_LARGE",
         "batch_cancel accepts at most 50 trigger IDs; received 51",
-        [],
+        [("trigger_ids", "max_items")],
         False,
     ),
     "triggers batch_cancel sub_account 0": (
@@ -957,7 +957,7 @@ ROWS: dict[str, Row] = {
         _trigger(side="hold"),
         "ERROR_CODE_INVALID_SIDE",
         "side must be buy or sell",
-        [],
+        [("trigger.stop_loss.side", "enum.defined_only")],
         False,
     ),
     "trigger type label": (
@@ -1041,14 +1041,14 @@ ROWS: dict[str, Row] = {
         _trigger(self_trade_prevention_mode="never"),
         "ERROR_CODE_INVALID_STP_MODE",
         "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
-        [],
+        [("trigger.self_trade_prevention_mode", "enum.defined_only")],
         False,
     ),
     "trigger fee_asset label": (
         _trigger(fee_asset="usd"),
         "ERROR_CODE_FEE_ASSET_INVALID",
         "fee_asset must be quote or base",
-        [],
+        [("trigger.fee_asset", "enum.defined_only")],
         False,
     ),
     "trigger fee_asset not a string": (
@@ -1235,6 +1235,43 @@ ROWS: dict[str, Row] = {
         [],
         False,
     ),
+    # The shape check names a TWAP's window out of range at its field.
+    "twap interval 99": (
+        _trigger(
+            trigger_type="twap",
+            trigger_price=None,
+            twap_duration_ms=60000,
+            twap_slice_interval_ms=99,
+        ),
+        "ERROR_CODE_TWAP_INTERVAL_INVALID",
+        "twap_slice_interval_ms 99 is outside 100..9223372036854775807",
+        [("trigger.twap.slice_interval_ms", "range")],
+        False,
+    ),
+    "twap without duration": (
+        _trigger(trigger_type="twap", trigger_price=None, twap_slice_interval_ms=1000),
+        "ERROR_CODE_TWAP_DURATION_INVALID",
+        "twap_duration_ms is required for a twap",
+        [("trigger.twap.duration_ms", "range")],
+        False,
+    ),
+    "take_profit sell market child bps 10000": (
+        _trigger(trigger_type="take_profit", trigger_price="110", max_slippage_bps=10000),
+        "ERROR_CODE_MAX_SLIPPAGE_INVALID",
+        "max_slippage_bps must be between 1 and 9999",
+        [("trigger.take_profit.child.market_ioc.max_slippage_bps", "sell_below_10000")],
+        False,
+    ),
+    # A modify's trailing stop names no create handler's rule.
+    "modify trailing distance 0 names no field": (
+        _modify(
+            new_price=None, new_attached_risk={"trailing_stop": {"trailing_distance_ticks": 0}}
+        ),
+        "ERROR_CODE_TRAILING_DISTANCE_INVALID",
+        "trailing_distance_ticks must be positive",
+        [],
+        False,
+    ),
     "trigger modify slippage ticks and bps": (
         _modify_trigger(max_slippage_ticks=5, max_slippage_bps=5),
         "ERROR_CODE_SLIPPAGE_BOUNDS_CONFLICT",
@@ -1402,14 +1439,14 @@ VALIDATION_ROWS: dict[str, Row] = {
     # orders.create, preview and batch create: the create handler's rules.
     "create without symbol or symbol_id": (
         _limit(symbol=None, symbol_id=None),
-        VALIDATION_ERROR,
+        "ERROR_CODE_SYMBOL_REQUIRED",
         "orders.create requires symbol or symbol_id",
         [("order.symbol_id", "required")],
         False,
     ),
     "create symbol_id 0": (
         _limit(symbol=None, symbol_id=0),
-        VALIDATION_ERROR,
+        "ERROR_CODE_SYMBOL_REQUIRED",
         "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
         [("order.symbol_id", "required")],
         False,
@@ -1521,12 +1558,13 @@ VALIDATION_ROWS: dict[str, Row] = {
         [("order.side", "required")],
         False,
     ),
-    "create fee_asset label stays uncoded": (
-        # The create handler answers an undefined fee asset with FEE_ASSET_INVALID.
+    "create fee_asset label": (
+        # The create handler answers an undefined fee asset with INVALID_FEE_ASSET
+        # (a trigger with FEE_ASSET_INVALID).
         _limit(fee_asset="eth"),
-        None,
+        "ERROR_CODE_INVALID_FEE_ASSET",
         "fee_asset must be quote or base",
-        [],
+        [("order.fee_asset", "defined")],
         False,
     ),
     "batch_create without items": (
@@ -1877,7 +1915,7 @@ FIRST_OF_TWO: dict[str, Row] = {
     # orders.create: the create handler's order
     "create: symbol_id 0 before qty 0": (
         _limit(symbol=None, symbol_id=0, qty="0"),
-        VALIDATION_ERROR,
+        "ERROR_CODE_SYMBOL_REQUIRED",
         "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
         [("order.symbol_id", "required")],
         False,
@@ -1943,7 +1981,7 @@ FIRST_OF_TWO: dict[str, Row] = {
         _limit(side="hold", qty="0"),
         "ERROR_CODE_INVALID_SIDE",
         "side must be 'buy' or 'sell'",
-        [],
+        [("order.side", "defined")],
         False,
     ),
     # orders.batch_create
@@ -1951,7 +1989,7 @@ FIRST_OF_TWO: dict[str, Row] = {
         lambda: batch_create_orders_to_proto(items=[LIMIT] * 21, request_id=BAD_ID),
         "ERROR_CODE_BATCH_TOO_LARGE",
         "batch_create accepts at most 20 items; received 21",
-        [],
+        [("items", "max_items")],
         False,
     ),
     "batch_create: the request_id before an item's qty 0": (
@@ -1975,7 +2013,7 @@ FIRST_OF_TWO: dict[str, Row] = {
         ),
         "ERROR_CODE_BATCH_TOO_LARGE",
         "batch_cancel accepts at most 50 items; received 51",
-        [],
+        [("items", "max_items")],
         False,
     ),
     "batch_cancel: the request_id before an item's key": (
@@ -2213,7 +2251,7 @@ FIRST_OF_TWO: dict[str, Row] = {
         lambda: batch_cancel_triggers_to_proto(trigger_ids=list(range(2, 53)), request_id=""),
         "ERROR_CODE_BATCH_TOO_LARGE",
         "batch_cancel accepts at most 50 trigger IDs; received 51",
-        [],
+        [("trigger_ids", "max_items")],
         False,
     ),
     "triggers batch_cancel: the request_id before the handler's sub-account of 0": (
@@ -2255,7 +2293,7 @@ FIRST_OF_TWO: dict[str, Row] = {
         ),
         "ERROR_CODE_TWAP_DURATION_INVALID",
         "twap_duration_ms 999 is outside 1000..9223372036854775807",
-        [],
+        [("trigger.twap.duration_ms", "range")],
         False,
     ),
     "trigger: a POV's fee asset, the server's shape check, before symbol_id 0": (
@@ -2270,7 +2308,7 @@ FIRST_OF_TWO: dict[str, Row] = {
         ),
         "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
         "a sell trigger must use fee_asset=quote",
-        [],
+        [("trigger.fee_asset", "sell_quote_only")],
         False,
     ),
     "trigger: symbol_id 0 before a stop-loss's fee asset": (
@@ -2353,7 +2391,7 @@ REVIEW_ROWS: dict[str, Row] = {
         ),
         "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
         "a sell trigger must use fee_asset=quote",
-        [],
+        [("trigger.fee_asset", "sell_quote_only")],
         False,
     ),
     "trigger: qty 0 before a sub-account of 0": (
@@ -2470,14 +2508,14 @@ REVIEW_ROWS: dict[str, Row] = {
     # The create handler's order for missing fields: symbol, side, sizing, execution.
     "create: no symbol before no side": (
         _create_kwargs(symbol=None, symbol_id=None, side=None),
-        VALIDATION_ERROR,
+        "ERROR_CODE_SYMBOL_REQUIRED",
         "orders.create requires symbol or symbol_id",
         [("order.symbol_id", "required")],
         False,
     ),
     "create: symbol_id 0 before no order_type": (
         _create_kwargs(symbol=None, symbol_id=0, order_type=None),
-        VALIDATION_ERROR,
+        "ERROR_CODE_SYMBOL_REQUIRED",
         "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
         [("order.symbol_id", "required")],
         False,
@@ -2523,21 +2561,21 @@ REVIEW_ROWS: dict[str, Row] = {
         _create_kwargs(order_type=None, side="sell", fee_asset="base"),
         "ERROR_CODE_FEE_ASSET_NOT_ALLOWED",
         "sell orders must use fee_asset=quote",
-        [],
+        [("order.fee_asset", "sell_quote_only")],
         False,
     ),
     "create: a fee asset label before no order_type": (
         _create_kwargs(order_type=None, fee_asset="eth"),
-        None,
+        "ERROR_CODE_INVALID_FEE_ASSET",
         "fee_asset must be quote or base",
-        [],
+        [("order.fee_asset", "defined")],
         False,
     ),
     "create: an STP label before no order_type": (
         _create_kwargs(order_type=None, self_trade_prevention_mode="cancel"),
         "ERROR_CODE_INVALID_STP_MODE",
         "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
-        [],
+        [("order.self_trade_prevention_mode", "defined")],
         False,
     ),
     "create: no order_type before a GTD expiry outside its window": (
@@ -2557,7 +2595,7 @@ REVIEW_ROWS: dict[str, Row] = {
     # A mistake the request cannot carry keeps its code, at its field's place.
     "create: symbol_id 0 before a market order's tif gtc": (
         _market(symbol=None, symbol_id=0, tif="gtc"),
-        VALIDATION_ERROR,
+        "ERROR_CODE_SYMBOL_REQUIRED",
         "orders.create requires a resolved symbol_id; pass symbol_id or wait for catalogs",
         [("order.symbol_id", "required")],
         False,
@@ -2706,7 +2744,11 @@ def _server_texts(path: str, rule: str) -> set[str]:
             "ERROR_CODE_MAX_SLIPPAGE_INVALID",
             [("order.market_ioc.max_slippage_bps", "range")],
         ),
-        ({"client_order_id": None, "side": "hold"}, "ERROR_CODE_INVALID_SIDE", []),
+        (
+            {"client_order_id": None, "side": "hold"},
+            "ERROR_CODE_INVALID_SIDE",
+            [("order.side", "defined")],
+        ),
         ({"tif": "gtc"}, "ERROR_CODE_INVALID_TIME_IN_FORCE", []),
     ],
 )
@@ -3211,7 +3253,7 @@ _DUPLICATE_TARGETS = [
             ),
             "ERROR_CODE_TWAP_DURATION_INVALID",
             "twap_duration_ms 999 is outside 1000..9223372036854775807",
-            [],
+            [("trigger.twap.duration_ms", "range")],
         ),
     ],
     ids=[

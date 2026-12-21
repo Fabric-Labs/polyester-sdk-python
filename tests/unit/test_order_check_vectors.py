@@ -106,51 +106,8 @@ NOT_EXPRESSIBLE: dict[str, str] = {
 
 # Vectors the SDK refuses differently today: method:name and what it answers.
 EXPECTED_MISMATCH: dict[str, str] = {
-    "CreateOrder:side_unknown": "SDK answers INVALID_SIDE, no violation",
-    "PreviewOrder:side_unknown": "SDK answers INVALID_SIDE, no violation",
-    "BatchCreateOrders:side_unknown": "SDK answers INVALID_SIDE, no violation",
-    "CreateOrder:fee_asset_unknown": "SDK refuses it with no code",
-    "PreviewOrder:fee_asset_unknown": "SDK refuses it with no code",
-    "BatchCreateOrders:fee_asset_unknown": "SDK refuses it with no code",
-    "CreateOrder:sell_fee_in_base": "SDK answers FEE_ASSET_NOT_ALLOWED, no violation",
-    "PreviewOrder:sell_fee_in_base": "SDK answers FEE_ASSET_NOT_ALLOWED, no violation",
-    "CreateOrder:stp_unknown": "SDK answers INVALID_STP_MODE, no violation",
-    "PreviewOrder:stp_unknown": "SDK answers INVALID_STP_MODE, no violation",
-    "BatchCreateOrders:stp_unknown": "SDK answers INVALID_STP_MODE, no violation",
-    "CreateOrder:market_reference_zero": "SDK answers BAD_PRICE, no violation",
-    "PreviewOrder:market_reference_zero": "SDK answers BAD_PRICE, no violation",
-    "BatchCreateOrders:market_reference_zero": "SDK answers BAD_PRICE, no violation",
-    "CreateOrder:trailing_distance_zero": "SDK answers TRAILING_DISTANCE_INVALID, no violation",
-    "PreviewOrder:trailing_distance_zero": "SDK answers TRAILING_DISTANCE_INVALID, no violation",
-    "CreateOrder:trailing_distance_missing": "SDK answers TRAILING_DISTANCE_INVALID, no violation",
-    "PreviewOrder:trailing_distance_missing": "SDK answers TRAILING_DISTANCE_INVALID, no violation",
-    "CreateOrder:trailing_slippage_ticks_zero": "SDK answers SLIPPAGE_TICKS_INVALID, no violation",
-    "PreviewOrder:trailing_slippage_ticks_zero": "SDK answers SLIPPAGE_TICKS_INVALID, no violation",
-    "CreateOrder:trailing_slippage_bps_zero": "SDK answers SLIPPAGE_BPS_INVALID, no violation",
-    "PreviewOrder:trailing_slippage_bps_zero": "SDK answers SLIPPAGE_BPS_INVALID, no violation",
-    "CreateOrder:trailing_slippage_bps_above_range": (
-        "SDK answers MAX_SLIPPAGE_INVALID, no violation"
-    ),
-    "PreviewOrder:trailing_slippage_bps_above_range": (
-        "SDK answers MAX_SLIPPAGE_INVALID, no violation"
-    ),
-    "CreateOrder:trailing_activation_negative": (
-        "SDK answers TRIGGER_ACTIVATION_PRICE_INVALID, no violation"
-    ),
-    "PreviewOrder:trailing_activation_negative": (
-        "SDK answers TRIGGER_ACTIVATION_PRICE_INVALID, no violation"
-    ),
-    "BatchCreateOrders:trailing_activation_negative": (
-        "SDK answers TRIGGER_ACTIVATION_PRICE_INVALID, no violation"
-    ),
-    "CreateOrder:side_before_quantity": "SDK answers INVALID_SIDE, no violation",
-    "PreviewOrder:side_before_quantity": "SDK answers INVALID_SIDE, no violation",
-    "BatchCreateOrders:side_before_quantity": "SDK answers INVALID_SIDE, no violation",
     "BatchCreateOrders:quantity_before_unknown_fee": "SDK refuses it with no code",
     "BatchCreateOrders:client_order_id_before_stp": "SDK answers INVALID_STP_MODE, no violation",
-    "CreateOrder:fee_before_market_reference": "SDK refuses it with no code",
-    "PreviewOrder:fee_before_market_reference": "SDK refuses it with no code",
-    "BatchCreateOrders:fee_before_market_reference": "SDK refuses it with no code",
     "CreateOrder:precise_fee_beside_generic_sizing": (
         "SDK answers VALIDATION_ERROR order.max_quote_debit_scaled / buy_only"
     ),
@@ -162,9 +119,6 @@ EXPECTED_MISMATCH: dict[str, str] = {
     ),
     "PreviewOrder:precise_stp_beside_generic_sizing": (
         "SDK answers VALIDATION_ERROR order.max_quote_debit_scaled / buy_only"
-    ),
-    "BatchCreateOrders:precise_stp_beside_generic_sizing": (
-        "SDK answers INVALID_STP_MODE, no violation"
     ),
     "BatchCreateOrders:precise_price_beside_negative_display": (
         "SDK answers VALIDATION_ERROR items[1].limit_gtc.display_qty_scaled / non_negative"
@@ -193,50 +147,9 @@ EXPECTED_MISMATCH: dict[str, str] = {
     "BatchCreateOrders:trailing_distance_before_source": (
         "SDK answers TRIGGER_PRICE_SOURCE_UNSUPPORTED, trailing_stop source first"
     ),
-    "CreateOrder:symbol_missing": "SDK answers VALIDATION_ERROR order.symbol_id / required",
-    "PreviewOrder:symbol_missing": "SDK answers VALIDATION_ERROR order.symbol_id / required",
-    "BatchCreateOrders:symbol_missing": (
-        "SDK answers VALIDATION_ERROR items[1].symbol_id / required"
-    ),
-    "CreateOrder:symbol_before_quantity": "SDK answers VALIDATION_ERROR order.symbol_id / required",
-    "PreviewOrder:symbol_before_quantity": (
-        "SDK answers VALIDATION_ERROR order.symbol_id / required"
-    ),
-    "BatchCreateOrders:symbol_before_quantity": (
-        "SDK answers VALIDATION_ERROR items[1].symbol_id / required"
-    ),
-    "CreateOrder:symbol_before_side": "SDK answers VALIDATION_ERROR order.symbol_id / required",
-    "PreviewOrder:symbol_before_side": "SDK answers VALIDATION_ERROR order.symbol_id / required",
-    "BatchCreateOrders:symbol_before_side": "SDK answers INVALID_SIDE, no violation",
     "BatchCreateOrders:quantity_before_peg_offset": (
         "SDK answers INVALID_PEG items[1].peg / combination"
     ),
-    "CreateOrder:trailing_distance_bps_zero": "SDK answers TRAILING_DISTANCE_INVALID, no violation",
-    "PreviewOrder:trailing_distance_bps_zero": (
-        "SDK answers TRAILING_DISTANCE_INVALID, no violation"
-    ),
-    "CreateOrder:trailing_distance_bps_above_range": (
-        "SDK answers TRAILING_DISTANCE_INVALID, no violation"
-    ),
-    "PreviewOrder:trailing_distance_bps_above_range": (
-        "SDK answers TRAILING_DISTANCE_INVALID, no violation"
-    ),
-    "BatchCreateOrders:batch_too_large": "SDK answers BATCH_TOO_LARGE, no violation",
-    "CreateTrigger:trigger_stop_sell_market_full_slippage": (
-        "SDK answers MAX_SLIPPAGE_INVALID, no violation"
-    ),
-    "CreateTrigger:trigger_sell_fee_in_base": "SDK answers FEE_ASSET_NOT_ALLOWED, no violation",
-    "CreateTrigger:trigger_trailing_sell_distance_full": (
-        "SDK answers TRAILING_DISTANCE_INVALID, no violation"
-    ),
-    "CreateTrigger:trigger_twap_duration_short": "SDK answers TWAP_DURATION_INVALID, no violation",
-    "CreateTrigger:trigger_twap_interval_above_duration": (
-        "SDK answers TWAP_INTERVAL_INVALID, no violation"
-    ),
-    "CreateTrigger:trigger_pov_side_unknown": "SDK answers INVALID_SIDE, no violation",
-    "CreateTrigger:trigger_pov_sell_fee_in_base": "SDK answers FEE_ASSET_NOT_ALLOWED, no violation",
-    "CreateTrigger:trigger_pov_fee_asset_unknown": "SDK answers FEE_ASSET_INVALID, no violation",
-    "CreateTrigger:trigger_pov_stp_unknown": "SDK answers INVALID_STP_MODE, no violation",
 }
 
 

@@ -140,6 +140,13 @@ jobs:
       - name: Compile generated modules
         run: python -m compileall src/polyester
 
+      # The API's published order-check vectors (tests/fixtures, copied from
+      # polyester-proto) against the SDK's own refusals: code, field path and
+      # rule ID. A new vector or a changed refusal fails until it is triaged in
+      # tests/unit/test_order_check_vectors.py. The unit run below runs it too.
+      - name: Published order-check vectors
+        run: pytest tests/unit/test_order_check_vectors.py -q --no-cov
+
       # Required PR gate: focused tests plus deterministic public-API local
       # HTTP/WS integration tests. Live staging tests run separately.
       - name: Pytest unit and local L2

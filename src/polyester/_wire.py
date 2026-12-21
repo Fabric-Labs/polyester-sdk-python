@@ -84,6 +84,7 @@ from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
 from polyester.models.trading import OrderFieldViolation
 from polyester.transport import (
     AMBIGUOUS_CONNECT_CODES,
+    NO_ANSWER_ERRORS,
     ROUTE_NOT_FOUND_MESSAGES,
     UNREAD_ANSWER_ATTR,
     GatewayProblemError,
@@ -565,9 +566,24 @@ def _is_policy_permission_refusal(code_name: str, exc: ConnectError) -> bool:
     return "POLICY" in code_name and exc.code.value in ("permission_denied", "unauthenticated")
 
 
+def _is_no_answer(exc: ConnectError) -> bool:
+    """Whether the call failed before a complete HTTP answer: no answer's
+    status was recorded, and the HTTP client's own failure is the cause. A
+    deadline stays a timeout."""
+    return (
+        getattr(exc, "http_status", None) is None
+        and exc.code.value in _SERVER_FAILURE_CODES - {"deadline_exceeded"}
+        and isinstance(exc.__cause__, NO_ANSWER_ERRORS)
+    )
+
+
 def _map_connect_error(exc: ConnectError):
     if isinstance(exc, SignedRedirectRefused):
         return exc.refusal
+    if _is_no_answer(exc):
+        # No answer, so no server error: the request may or may not have
+        # reached the server.
+        return PolyesterTransportError(exc.message or _EMPTY_ERROR_MESSAGE)
     if isinstance(exc, GatewayProblemError) and exc.http_status == 504:
         # Before any code-named refusal below: a 504 is an unknown outcome
         # whatever its body names (see _map_gateway_problem).

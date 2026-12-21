@@ -204,6 +204,11 @@ _TYPE_URL_PREFIX = "type.googleapis.com/"
 # Connect codes the contract never uses. None of them says a request was refused.
 AMBIGUOUS_CONNECT_CODES = frozenset({"unknown", "data_loss", "canceled"})
 
+# What the HTTP client raises for a request that got no complete answer, a
+# timeout apart: a connection refused or reset, or a body cut short or broken.
+# connectrpc wraps it in a ConnectError it raises from it.
+NO_ANSWER_ERRORS = (OSError, pyqwest.ReadError, pyqwest.WriteError, pyqwest.RemoteProtocolError)
+
 # A router's own answer for a path it doesn't know.
 ROUTE_NOT_FOUND_MESSAGES = frozenset({"not found", "404 page not found", "404 not found"})
 

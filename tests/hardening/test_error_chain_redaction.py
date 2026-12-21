@@ -20,6 +20,7 @@ from polyester.errors import (
     PolyesterCatalogHydrationError,
     PolyesterError,
     PolyesterServerError,
+    PolyesterTransportError,
 )
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from tests.hardening_support import HttpScript, MockHttpServer, ParsedRequest
@@ -194,8 +195,9 @@ async def test_a_transport_os_error_is_redacted_in_every_field(make_error) -> No
     )
     client._transport._connect_http = _FailingHTTP(make_error())  # type: ignore[assignment]
     try:
-        with pytest.raises(PolyesterServerError) as info:
+        with pytest.raises(PolyesterTransportError) as info:
             await client.market_data.get_spot_config()
+        assert type(info.value) is PolyesterTransportError
         cause = info.value.__cause__
         assert isinstance(cause, ConnectError)
         assert isinstance(cause.__cause__, OSError)

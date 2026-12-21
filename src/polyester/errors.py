@@ -1320,6 +1320,8 @@ def _is_known_admission_refusal(code: str | None) -> bool:
         "POLICY_UNAVAILABLE",
         "RATE_LIMIT_POLICY_UNAVAILABLE",
         "PAIR_BACKLOGGED",
+        "CELL_BACKLOGGED",
+        "SHARD_BACKLOGGED",
         "CELL_BOOK_FULL",
         "SETTLEMENT_BACKLOGGED",
         "ORDER_MODIFY_IN_PROGRESS",

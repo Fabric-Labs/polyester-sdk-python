@@ -57,6 +57,11 @@ def polyester_models(
     swap_id: str = ""
 
   @_dataclass
+  class OrderListMembership:
+    order_list_id: str = ""
+    role: str = ""
+
+  @_dataclass
   class AttachedRiskLegState:
     status: str = ""
     armed_ts_ns: str = ""
@@ -122,6 +127,7 @@ def polyester_models(
     attached_risk: AttachedRisk | None = None
     lineage: OrderLineage | None = None
     origin: OrderOrigin | None = None
+    order_list: OrderListMembership | None = None
     market_client_ref_price: _Price | None = None
     market_max_slippage: _Price | None = None
     market_max_slippage_bps: int = 0
@@ -371,6 +377,10 @@ def polyester_models(
     )
     return None if origin == OrderOrigin() else origin
 
+  def _member(data):
+    role = _label(data.get("role", 0))
+    return OrderListMembership(_id(data.get("orderListId", 0), "order_list"), role.removeprefix("list_"))
+
   def _order(data, market=None):
     """The SDK's ``Order`` of a proto-JSON ``orders.v1.Order``, bound to ``market``, its pair (a
     ``GetSpotConfig`` pair dict or ``polyester.market(pair)``); ``None``, or no pair, leaves it unbound.
@@ -439,6 +449,7 @@ def polyester_models(
       attached_risk=attached,
       lineage=lineage,
       origin=_origin(data["origin"]) if "origin" in data else None,
+      order_list=_member(data["orderList"]) if "orderList" in data else None,
       market_client_ref_price=_price(data, "marketClientRefPriceTicks", symbol, True),
       market_max_slippage=_price(data, "marketMaxSlippageTicks", symbol, True),
       market_max_slippage_bps=_num(data, "marketMaxSlippageBps"),
@@ -647,6 +658,7 @@ def polyester_models(
     TriggerTrailingDetails,
     TriggerTwapDetails,
     TriggerLadderDetails,
+    OrderListMembership,
   )
 
   class _Namespace:
@@ -668,6 +680,7 @@ def polyester_models(
     TriggerTrailingDetails = _types[11]
     TriggerTwapDetails = _types[12]
     TriggerLadderDetails = _types[13]
+    OrderListMembership = _types[14]
 
   return _Namespace
 

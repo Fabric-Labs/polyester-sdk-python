@@ -32,7 +32,8 @@ class MarketTradesResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     """Public trades. ``next_page_token`` pages a newest-first listing.
 
     The backfill fields are set only for a call with ``after_trade_id``:
-    every trade up to ``complete_through_trade_id`` exists and is returned;
+    every trade up to ``complete_through_trade_id`` exists and is returned by
+    the backfill, across its calls rather than in this one page;
     ``next_after_trade_id`` is the next call's ``after_trade_id`` (equal to the
     one sent when nothing newer is available yet); ``epoch_ends`` lists the
     epochs that ended in the walked range.

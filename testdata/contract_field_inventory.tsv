@@ -566,7 +566,7 @@ orders.v1.ListOrderListsRequest.subaccount_id	covered	orders.list_order_lists ac
 orders.v1.ListOrderListsRequest.symbol_id	covered	orders.list_order_lists symbol_id, symbol
 orders.v1.ListOrderListsResponse.next_page_token	covered	OrderListsPage.next_page_token
 orders.v1.ListOrderListsResponse.order_lists	covered	OrderListsPage.order_lists
-orders.v1.Order.order_list	omitted	an order's list membership is not decoded on Order yet: orders.get_order_list names a list's members (working_order_id, pending_order_id)
+orders.v1.Order.order_list	covered	Order.order_list
 orders.v1.OrderList.canceled_by_cancel_all	covered	OrderList.canceled_by_cancel_all
 orders.v1.OrderList.client_list_id	covered	OrderList.client_list_id
 orders.v1.OrderList.created_at_ts_ns	covered	OrderList.created_ts_ns
@@ -592,8 +592,8 @@ orders.v1.OrderListLimit.fee_asset	covered	OrderListLimit.fee_asset
 orders.v1.OrderListLimit.post_only	covered	OrderListLimit.post_only
 orders.v1.OrderListLimit.price_ticks	covered	OrderListLimit.price
 orders.v1.OrderListLimit.side	covered	OrderListLimit.side
-orders.v1.OrderListMembership.order_list_id	omitted	an order's list membership is not decoded on Order yet: orders.get_order_list names a list's members (working_order_id, pending_order_id)
-orders.v1.OrderListMembership.role	omitted	an order's list membership is not decoded on Order yet: orders.get_order_list names a list's members (working_order_id, pending_order_id)
+orders.v1.OrderListMembership.order_list_id	covered	OrderListMembership.order_list_id
+orders.v1.OrderListMembership.role	covered	OrderListMembership.role
 orders.v1.OrderListOco.base_qty_scaled	covered	OrderListOco.qty
 orders.v1.OrderListOco.side	covered	OrderListOco.side
 orders.v1.OrderListOco.stop_loss	covered	OrderListOco.stop_loss

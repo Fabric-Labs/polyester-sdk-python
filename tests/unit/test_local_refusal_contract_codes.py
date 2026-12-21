@@ -1246,7 +1246,7 @@ ROWS: dict[str, Row] = {
         _modify_trigger(max_slippage_bps=-1),
         "ERROR_CODE_SLIPPAGE_BPS_INVALID",
         "max_slippage_bps must be between 0 and 2147483647",
-        [],
+        [("max_slippage_bps", "int32.gte")],
         False,
     ),
     # A trigger quantity or price finer than its scale.
@@ -2287,18 +2287,20 @@ FIRST_OF_TWO: dict[str, Row] = {
         [("trigger.symbol_id", "uint32.gt")],
         False,
     ),
-    "oco: symbol_id 0 before qty 0": (
+    # Request validation answers the first precise code of the fields it
+    # validates: a zero ID's rule answers VALIDATION_ERROR.
+    "oco: qty 0's own code over symbol_id 0": (
         _oco(symbol_id=0, qty="0"),
-        VALIDATION_ERROR,
-        "create OCO requires a resolved symbol_id",
-        [("oco.symbol_id", "uint32.gt")],
+        "ERROR_CODE_TRIGGER_QTY_INVALID",
+        "qty must be positive",
+        [("oco.qty_scaled", "int64.gt")],
         False,
     ),
-    "trigger modify: trigger_id 0 before trigger_price 0": (
+    "trigger modify: trigger_price 0's own code over trigger_id 0": (
         lambda: modify_trigger_to_proto(trigger_id=0, trigger_price="0"),
-        VALIDATION_ERROR,
-        NON_ZERO_TRIGGER,
-        [("trigger_id", "fixed64.gt")],
+        "ERROR_CODE_TRIGGER_PRICE_INVALID",
+        "trigger_price must be positive",
+        [("trigger_price_ticks", "int64.gt")],
         False,
     ),
     "trigger modify: trigger_id 0 before the handler's empty patch": (
@@ -2329,7 +2331,7 @@ REVIEW_ROWS: dict[str, Row] = {
         lambda: modify_trigger_to_proto(trigger_id=5, trigger_price="0", sub_account_id=0),
         "ERROR_CODE_TRIGGER_PRICE_INVALID",
         "trigger_price must be positive",
-        [],
+        [("trigger_price_ticks", "int64.gt")],
         False,
     ),
     "trigger: a sub-account of 0 before a sell stop's base fee": (
@@ -2443,7 +2445,7 @@ REVIEW_ROWS: dict[str, Row] = {
         _oco(qty="0", sub_account_id=0),
         "ERROR_CODE_TRIGGER_QTY_INVALID",
         "qty must be positive",
-        [],
+        [("oco.qty_scaled", "int64.gt")],
         False,
     ),
     "modify: a sub-account of 0 before an attached mark leg": (
@@ -3121,9 +3123,9 @@ _DUPLICATE_TARGETS = [
         ),
         (
             lambda c: c.triggers.modify(trigger_id=0, trigger_price="0"),
-            VALIDATION_ERROR,
-            NON_ZERO_TRIGGER,
-            [("trigger_id", "fixed64.gt")],
+            "ERROR_CODE_TRIGGER_PRICE_INVALID",
+            "trigger_price must be positive",
+            [("trigger_price_ticks", "int64.gt")],
         ),
         (
             lambda c: c.orders.batch_create(
@@ -3236,7 +3238,7 @@ _DUPLICATE_TARGETS = [
         "triggers.cancel_all: a pair ID of 0 before a side label",
         "triggers.cancel_all: a pair ID of 0 before the request_id",
         "triggers.resume: trigger_id 0 before the handler's market",
-        "triggers.modify: trigger_id 0 before trigger_price 0",
+        "triggers.modify: trigger_price 0's own code over trigger_id 0",
         "orders.batch_create: the request_id before the items",
         "orders.batch_create: the request_id before an item's market",
         "orders.batch_replace: a repeated target before the request_id",
@@ -3673,7 +3675,7 @@ def _services_with_catalogs_loading() -> tuple[AsyncOrdersService, AsyncTriggers
             ),
             "ERROR_CODE_TRIGGER_QTY_INVALID",
             "qty must be positive",
-            [],
+            [("oco.qty_scaled", "int64.gt")],
         ),
         (
             lambda o, t: t.modify(
@@ -3681,7 +3683,7 @@ def _services_with_catalogs_loading() -> tuple[AsyncOrdersService, AsyncTriggers
             ),
             "ERROR_CODE_TRIGGER_PRICE_INVALID",
             "trigger_price must be positive",
-            [],
+            [("trigger_price_ticks", "int64.gt")],
         ),
         # An unknown market, once the catalogs are loaded, still gives way.
         (

@@ -92,9 +92,10 @@ async def test_market_overview_terminal_lifecycle(mode):
 
         try:
             expect_price(await asyncio.wait_for(events.get(), 10), 1)
-            if mode != "overflow":
-                expect_price(await asyncio.wait_for(anext(sub), 10), 1)
-            last = 51 if mode == "overflow" else 3
+            # Read once, the iterator's queue fails the subscription when it falls
+            # 50 views behind; unread, with on_event set, it would keep the newest.
+            expect_price(await asyncio.wait_for(anext(sub), 10), 1)
+            last = 52 if mode == "overflow" else 3
             for price in range(2, last + 1):
                 await send(publication(price))
                 expect_price(await asyncio.wait_for(events.get(), 10), price)
@@ -125,7 +126,7 @@ async def test_market_overview_terminal_lifecycle(mode):
                 except StopAsyncIteration:
                     break
                 received.append(rows[0].last_price.ticks)
-            assert received == (list(range(1, 51)) if mode == "overflow" else [2, 3])
+            assert received == (list(range(2, 52)) if mode == "overflow" else [2, 3])
             assert connections == 1
             await asyncio.wait_for(sub.aclose(), 10)
             await asyncio.wait_for(socket_released.wait(), 10)

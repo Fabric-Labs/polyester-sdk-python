@@ -183,6 +183,17 @@ def enqueue_or_overflow(
     raise error
 
 
+def enqueue_newest(queue: asyncio.Queue[Any], item: Any) -> None:
+    """Put an item, dropping the oldest one when the queue is full.
+
+    For the iterator of a subscription that delivers every item to its
+    callback and that nobody has read: the iterator, read later, starts at
+    the newest items it holds."""
+    if queue.full():
+        queue.get_nowait()
+    queue.put_nowait(item)
+
+
 async def next_update(queue: asyncio.Queue[Any], close: asyncio.Event) -> Any:
     """The next update of a subscription, for any number of concurrent readers.
 

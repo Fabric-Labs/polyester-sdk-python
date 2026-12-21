@@ -30,6 +30,9 @@ class OrderbookSubscription:
         self._set_bucket = set_bucket
         self._start_task = start_task
         self._on_aclose = on_aclose
+        # Whether the iterator has been read: until then, with on_event set,
+        # its queue keeps the newest views instead of failing when full.
+        self._read = False
         started = time.monotonic()
         self._publication_age = publication_age or (lambda: time.monotonic() - started)
 
@@ -38,6 +41,11 @@ class OrderbookSubscription:
 
         An invalid bucket raises :class:`PolyesterValidationError` and keeps the current
         bucket; see ``parse_bucket_ticks``.
+
+        It takes effect at once on a ready subscription, and from ``on_event``
+        while a view is being delivered, a refreshed snapshot's included: the
+        grouped view comes right after that one. Called while a snapshot is
+        loading, the loaded snapshot's view is grouped by it.
         """
         self._set_bucket(bucket)
 
@@ -128,6 +136,7 @@ class OrderbookSubscription:
         return self
 
     async def __anext__(self) -> OrderbookData:
+        self._read = True
         # Every reader ends once the subscription closes; see next_update.
         item: OrderbookData = await next_update(self._queue, self._close)
         return item

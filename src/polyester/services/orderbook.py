@@ -32,7 +32,12 @@ from polyester.orderbook.local_book import (
     parse_bucket_ticks,
 )
 from polyester.orderbook.subscription import OrderbookSubscription
-from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
+from polyester.realtime.client import (
+    AsyncRealtimeClient,
+    AsyncSubscription,
+    enqueue_newest,
+    enqueue_or_overflow,
+)
 from polyester.realtime.events import SubscriptionEvent
 from polyester.realtime.snapshot_then_stream import AsyncSnapshotThenStreamSubscription
 from polyester.services._base import BaseService, CatalogWait
@@ -151,6 +156,12 @@ class AsyncOrderbookService(BaseService):
         ``bucket`` is ``None`` or ``""`` for no bucketing, or a positive price with at most
         9 decimal places, such as ``"0.01"``; any other bucket raises
         :class:`PolyesterValidationError` before connecting, as ``set_bucket`` does.
+
+        ``on_event`` receives every view. While the iterator has not been read, its
+        queue keeps the newest 200 views instead of failing when full, so a
+        subscription read only through ``on_event`` keeps going. Once the iterator is
+        read, a reader that falls 200 views behind fails the subscription with
+        :class:`PolyesterRealtimeOverflowError`, as without ``on_event``.
         """
         stream_depth = orderbook_stream_tier(depth)
         bucket_ticks: int | None = parse_bucket_ticks(bucket)
@@ -214,6 +225,7 @@ class AsyncOrderbookService(BaseService):
         queue: asyncio.Queue[OrderbookData | None] = asyncio.Queue(maxsize=200)
         close = asyncio.Event()
         stream_holder: dict[str, AsyncSnapshotThenStreamSubscription | None] = {"stream": None}
+        sub_holder: dict[str, OrderbookSubscription | None] = {"sub": None}
 
         # Views built while one is being delivered, such as by a set_bucket() from
         # on_event, wait their turn: on_event and the iterator see one order.
@@ -266,9 +278,12 @@ class AsyncOrderbookService(BaseService):
                 on_event(data)
             if close.is_set():
                 return
+            sub = sub_holder["sub"]
+            if on_event is not None and not (sub is not None and sub._read):
+                # Only the callback consumes it so far: keep the newest views.
+                enqueue_newest(queue, data)
+                return
             try:
-                from polyester.realtime.client import enqueue_or_overflow
-
                 enqueue_or_overflow(
                     queue,
                     data,
@@ -283,7 +298,10 @@ class AsyncOrderbookService(BaseService):
         def set_bucket(value: str | None) -> None:
             nonlocal bucket_ticks
             bucket_ticks = parse_bucket_ticks(value)
-            if stream_holder["stream"] is not None and stream_holder["stream"].is_ready():
+            stream = stream_holder["stream"]
+            # A view being delivered shows the current book, a refreshed
+            # snapshot's included: the grouped view follows it.
+            if stream is not None and (stream.is_ready() or undelivered):
                 emit()
 
         async def fetch_snapshot():
@@ -292,6 +310,7 @@ class AsyncOrderbookService(BaseService):
             request = GetOrderBookRequest(
                 symbol_id=resolved_symbol_id, depth=depth_tier_value(stream_depth)
             )
+
             def checked(msg):
                 # The snapshot must be of the tier the deltas diff.
                 require_served_tier("GetOrderBook", int(msg.depth), stream_depth)
@@ -496,6 +515,7 @@ class AsyncOrderbookService(BaseService):
             on_aclose=cancel_recheck,
             publication_age=publication_age,
         )
+        sub_holder["sub"] = subscription
         try:
             await stream.start()
         except BaseException:

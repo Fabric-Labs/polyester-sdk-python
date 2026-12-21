@@ -3057,7 +3057,8 @@ _DUPLICATE_TARGETS = [
             lambda c: c.orders.create(
                 symbol_id=0, side="buy", order_type="limit", qty="0.01", price="1"
             ),
-            VALIDATION_ERROR,
+            # 0 is a missing symbol_id on the wire.
+            "ERROR_CODE_SYMBOL_REQUIRED",
             "orders.create symbol_id must be non-zero when explicitly supplied",
             [("order.symbol_id", "required")],
         ),
@@ -3368,13 +3369,6 @@ async def test_the_client_refuses_a_validation_mistake_before_sending(
     ("build", "message", "violations"),
     [
         (
-            lambda: pure.orders.create(
-                MARKET, symbol_id=0, side="buy", order_type="limit", qty="0.002", price="1"
-            ),
-            "orders.create symbol_id must be non-zero when explicitly supplied",
-            [("order.symbol_id", "required")],
-        ),
-        (
             lambda: pure.orders.create(MARKET, side="buy", order_type="limit", price="1"),
             "orders.create requires exactly one of qty, max_quote_debit or quote_proceeds",
             [("order.sizing", "required")],
@@ -3423,7 +3417,6 @@ async def test_the_client_refuses_a_validation_mistake_before_sending(
         ),
     ],
     ids=[
-        "orders.create symbol_id 0",
         "orders.create without a size",
         "orders.create without order_type",
         "orders.create oco without a stop leg",
@@ -3446,6 +3439,20 @@ def test_the_single_file_builders_carry_validation_error(
     assert caught.value.code == VALIDATION_ERROR  # type: ignore[attr-defined]
     found = caught.value.violations  # type: ignore[attr-defined]
     assert [(v["field_path"], v["rule_id"]) for v in found] == violations
+
+
+def test_the_single_file_builder_reads_symbol_id_0_as_a_missing_one() -> None:
+    """A bot leaves the market out only as symbol_id 0, which the wire reads
+    as missing: SYMBOL_REQUIRED, as the API answers it."""
+    with pytest.raises(ValueError) as caught:
+        pure.orders.create(
+            MARKET, symbol_id=0, side="buy", order_type="limit", qty="0.002", price="1"
+        )
+
+    assert str(caught.value) == "orders.create symbol_id must be non-zero when explicitly supplied"
+    assert caught.value.code == "ERROR_CODE_SYMBOL_REQUIRED"  # type: ignore[attr-defined]
+    found = caught.value.violations  # type: ignore[attr-defined]
+    assert [(v["field_path"], v["rule_id"]) for v in found] == [("order.symbol_id", "required")]
 
 
 class _CatalogLoadFailed(Exception):

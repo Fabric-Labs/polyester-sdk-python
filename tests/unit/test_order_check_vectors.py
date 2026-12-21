@@ -28,6 +28,7 @@ undefined value.
 
 from __future__ import annotations
 
+import copy
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -35,6 +36,7 @@ from typing import Any
 
 import pytest
 
+from polyester import Price
 from polyester.codecs.oco import create_oco_to_proto
 from polyester.codecs.orders import (
     batch_create_orders_to_proto,
@@ -42,8 +44,10 @@ from polyester.codecs.orders import (
     normalize_create_order_request,
     preview_order_to_proto,
 )
+from polyester.codecs.pure_bridge import call
 from polyester.codecs.triggers import create_trigger_to_proto
 from polyester.errors import PolyesterValidationError
+from polyester.pure import polyester as pure
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "order_check_vectors.json"
 VECTORS: list[dict[str, Any]] = json.loads(FIXTURE.read_text())["vectors"]
@@ -120,6 +124,11 @@ def _decimal(scaled: str | int, scale: int) -> str:
     return format(Decimal(int(scaled)).scaleb(-scale), "f")
 
 
+def _price(ticks: str | int, in_ticks: bool) -> str | Price:
+    """A price as a decimal, the SDK's documented input, or in ticks."""
+    return Price.from_ticks(int(ticks)) if in_ticks else _decimal(ticks, PRICE_SCALE)
+
+
 def _label(value: Any) -> str:
     """An enum as the SDK's label: a wire name lowercased, an undefined
     number as a label that names nothing."""
@@ -130,26 +139,28 @@ def _snake(name: str) -> str:
     return "".join(f"_{c.lower()}" if c.isupper() else c for c in name)
 
 
-# Prices the SDK takes as decimals, its documented input.
+# Prices the SDK takes as decimals or as their own ticks field.
 _PRICES = {"trigger_price_ticks", "limit_price_ticks", "activation_price_ticks", "price_ticks"}
 
 
-def _risk(value: Any) -> Any:
+def _risk(value: Any, in_ticks: bool = False) -> Any:
     """Attached risk or an OCO leg in the SDK's dict shape: the wire's field
-    names in snake case, a price as a decimal, other ticks as integers and
-    enums as labels."""
+    names in snake case, a price as a decimal (or, in_ticks, its ticks field
+    as the wire's string), other ticks as integers and enums as labels."""
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for name, item in value.items():
             field = _snake(name)
             if field == "trigger_price_source":
                 out[field] = _label(item)
+            elif field in _PRICES and in_ticks:
+                out[field] = item
             elif field in _PRICES:
                 out[field.removesuffix("_ticks")] = _decimal(item, PRICE_SCALE)
             elif field.endswith("_ticks") and isinstance(item, str):
                 out[field] = int(item)
             else:
-                out[field] = _risk(item)
+                out[field] = _risk(item, in_ticks)
         return out
     return value
 
@@ -176,7 +187,7 @@ _ORDER_FIELDS = {
 }
 
 
-def _order(intent: dict[str, Any]) -> dict[str, Any]:
+def _order(intent: dict[str, Any], in_ticks: bool = False) -> dict[str, Any]:
     """An ``OrderIntent`` as the SDK's create request."""
     unknown = set(intent) - _ORDER_FIELDS
     if unknown:
@@ -207,7 +218,7 @@ def _order(intent: dict[str, Any]) -> dict[str, Any]:
             if leg in risk and "child" not in risk[leg]:
                 # The SDK reads a leg without a child as a market child.
                 raise NotExpressible(f"attached {leg} without a child")
-        request["attached_risk"] = _risk(risk)
+        request["attached_risk"] = _risk(risk, in_ticks)
     if "peg" in intent:
         peg = intent["peg"]
         request["peg"] = {
@@ -229,7 +240,7 @@ def _order(intent: dict[str, Any]) -> dict[str, Any]:
             request["tif"] = tif
         execution = intent[name]
         if "priceTicks" in execution:
-            request["price"] = _decimal(execution["priceTicks"], PRICE_SCALE)
+            request["price"] = _price(execution["priceTicks"], in_ticks)
         if "postOnly" in execution:
             request["post_only"] = execution["postOnly"]
         if "displayQtyScaled" in execution:
@@ -237,9 +248,7 @@ def _order(intent: dict[str, Any]) -> dict[str, Any]:
         if "expireAt" in execution:
             request["expires_at"] = execution["expireAt"]
         if "clientRefPriceTicks" in execution:
-            request["market_client_ref_price"] = _decimal(
-                execution["clientRefPriceTicks"], PRICE_SCALE
-            )
+            request["market_client_ref_price"] = _price(execution["clientRefPriceTicks"], in_ticks)
         for wire, field in (
             ("maxSlippageTicks", "max_slippage_ticks"),
             ("maxSlippageBps", "max_slippage_bps"),
@@ -258,7 +267,7 @@ _STRATEGIES = {
 }
 
 
-def _trigger(intent: dict[str, Any]) -> dict[str, Any]:
+def _trigger(intent: dict[str, Any], in_ticks: bool = False) -> dict[str, Any]:
     """A ``TriggerIntent`` as the SDK's trigger create arguments."""
     strategies = [name for name in _STRATEGIES if name in intent]
     if len(strategies) != 1:
@@ -285,7 +294,7 @@ def _trigger(intent: dict[str, Any]) -> dict[str, Any]:
     }
     for wire, field in prices.items():
         if wire in strategy:
-            args[field] = _decimal(strategy[wire], PRICE_SCALE)
+            args[field] = _price(strategy[wire], in_ticks)
     numbers = {
         "trailingDistanceTicks": "trailing_distance_ticks",
         "trailingDistanceBps": "trailing_distance_bps",
@@ -316,20 +325,76 @@ def _trigger(intent: dict[str, Any]) -> dict[str, Any]:
                 args[field] = int(child["marketIoc"][wire])
     elif "limitGtc" in child:
         args["order_type"] = "limit"
-        args["limit_price"] = _decimal(child["limitGtc"]["priceTicks"], PRICE_SCALE)
+        args["limit_price"] = _price(child["limitGtc"]["priceTicks"], in_ticks)
     return args
 
 
-def _build(vector: dict[str, Any]) -> None:
-    """Encode the vector's request as the SDK does, raising its refusal."""
+# The forms a caller can also state a vector's request in, each driven too:
+# a missing symbol_id given as 0, which the wire reads as missing, through the
+# codecs and through polyester.pure's orders.create, a bot's only way to leave
+# the market out; and every price in ticks, an attached-risk or OCO price as its
+# own ticks field (with the wire's string) and any other as Price.from_ticks.
+DECIMAL, SYMBOL_ID_0, PURE_SYMBOL_ID_0, TICKS = (
+    "decimal",
+    "symbol_id 0",
+    "pure symbol_id 0",
+    "ticks",
+)
+_ORDER_METHODS = ("CreateOrder", "PreviewOrder", "BatchCreateOrders")
+_WIRE_PRICES = {"triggerPriceTicks", "limitPriceTicks", "activationPriceTicks", "priceTicks"}
+_WIRE_PRICES |= {"clientRefPriceTicks"}
+# A market for polyester.pure's orders.create: the vectors' pair.
+MARKET = {
+    "symbol": PAIR,
+    "symbol_id": PAIR_ID,
+    "base_quantity_scale": BASE_SCALE,
+    "quote_quantity_scale": QUOTE_SCALE,
+}
+
+
+def _orders(request: dict[str, Any]) -> list[dict[str, Any]]:
+    return [request["order"]] if "order" in request else list(request.get("items", []))
+
+
+def _has_price(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(k in _WIRE_PRICES or _has_price(v) for k, v in value.items())
+    return isinstance(value, list) and any(_has_price(v) for v in value)
+
+
+def _forms(vector: dict[str, Any]) -> list[str]:
+    """The forms other than the decimal one that ``vector`` is driven in."""
+    method = vector["method"].rsplit("/", 1)[-1]
+    forms = []
+    if method in _ORDER_METHODS and any("symbolId" not in o for o in _orders(vector["request"])):
+        forms.append(SYMBOL_ID_0)
+        if method != "BatchCreateOrders":
+            forms.append(PURE_SYMBOL_ID_0)
+    if _has_price(vector["request"]):
+        forms.append(TICKS)
+    return forms
+
+
+def _build(vector: dict[str, Any], form: str = DECIMAL) -> None:
+    """Encode the vector's request in ``form`` as the SDK does, raising its refusal."""
     method = vector["method"].rsplit("/", 1)[-1]
     request = vector["request"]
+    in_ticks = form == TICKS
+    if form in (SYMBOL_ID_0, PURE_SYMBOL_ID_0):
+        request = copy.deepcopy(request)
+        for order in _orders(request):
+            order.setdefault("symbolId", 0)
+    if form == PURE_SYMBOL_ID_0:
+        # The host assigns a bot's client order ID.
+        order = {k: v for k, v in _order(request["order"]).items() if k != "client_order_id"}
+        call(pure.orders.create, MARKET, **order)
+        return
     scales = {"quantity_scale": BASE_SCALE, "quote_quantity_scale": QUOTE_SCALE}
     if method in ("CreateOrder", "PreviewOrder"):
         encode = create_order_to_proto if method == "CreateOrder" else preview_order_to_proto
-        encode(normalize_create_order_request(_order(request["order"])), **scales)
+        encode(normalize_create_order_request(_order(request["order"], in_ticks)), **scales)
     elif method == "BatchCreateOrders":
-        items = [_order(item) for item in request["items"]]
+        items = [_order(item, in_ticks) for item in request["items"]]
         batch_create_orders_to_proto(
             items=items,
             # A request ID left out is empty on the wire; the SDK generates
@@ -338,7 +403,7 @@ def _build(vector: dict[str, Any]) -> None:
             item_scales=[(BASE_SCALE, QUOTE_SCALE)] * len(items),
         )
     elif method == "CreateTrigger":
-        create_trigger_to_proto(**_trigger(request["trigger"]))
+        create_trigger_to_proto(**_trigger(request["trigger"], in_ticks))
     elif method == "CreateOco":
         oco = request["oco"]
         create_oco_to_proto(
@@ -346,8 +411,8 @@ def _build(vector: dict[str, Any]) -> None:
             symbol_id=oco["symbolId"],
             side=_label(oco["side"]),
             qty=_decimal(oco["qtyScaled"], BASE_SCALE),
-            take_profit=_risk(oco["takeProfit"]),
-            stop_loss=_risk(oco["stopLoss"]),
+            take_profit=_risk(oco["takeProfit"], in_ticks),
+            stop_loss=_risk(oco["stopLoss"], in_ticks),
             quantity_scale=BASE_SCALE,
             client_list_id=oco.get("clientListId"),
         )
@@ -359,10 +424,10 @@ def _short(code: str | None) -> str:
     return (code or "").removeprefix("ERROR_CODE_")
 
 
-def outcome(vector: dict[str, Any]) -> tuple[str, str]:
-    """``(outcome, what the SDK did)`` for ``vector``."""
+def outcome(vector: dict[str, Any], form: str = DECIMAL) -> tuple[str, str]:
+    """``(outcome, what the SDK did)`` for ``vector`` in ``form``."""
     try:
-        _build(vector)
+        _build(vector, form)
     except NotExpressible as exc:
         return "not expressible", str(exc)
     except PolyesterValidationError as exc:
@@ -410,3 +475,41 @@ def test_each_vector_answers_as_its_triage_says(vector: dict[str, Any]) -> None:
     got, detail = outcome(vector)
     listed = next((kind for kind, entries in LISTS.items() if key in entries), "match")
     assert got == listed, f"{key}: {got} ({detail}), triaged as {listed}"
+
+
+# Vectors whose request in another form answers otherwise than in the decimal
+# form: form, then method:name, its outcome and why.
+TICKS_ITEM = (
+    "sent",
+    "a batch item's negative ticks are sent for the API to reject that item; "
+    "a signed decimal is refused before sending",
+)
+FORM_TRIAGE: dict[str, dict[str, tuple[str, str]]] = {
+    TICKS: {
+        "BatchCreateOrders:trailing_activation_negative": TICKS_ITEM,
+        "BatchCreateOrders:trailing_limit_negative": TICKS_ITEM,
+    },
+}
+
+FORM_CASES = [(vector, form) for vector in VECTORS for form in _forms(vector)]
+
+
+def _form_id(case: tuple[dict[str, Any], str]) -> str:
+    return f"{_key(case[0])} [{case[1]}]"
+
+
+def test_every_form_entry_names_a_vector_driven_in_that_form() -> None:
+    driven = {(form, _key(vector)) for vector, form in FORM_CASES}
+    listed = {(form, key) for form, entries in FORM_TRIAGE.items() for key in entries}
+    assert sorted(listed - driven) == [], "entries that name no vector driven in that form"
+    assert all(reason.strip() for entries in FORM_TRIAGE.values() for _, reason in entries.values())
+
+
+@pytest.mark.parametrize("case", FORM_CASES, ids=[_form_id(case) for case in FORM_CASES])
+def test_each_form_answers_as_the_vector(case: tuple[dict[str, Any], str]) -> None:
+    vector, form = case
+    key = _key(vector)
+    got, detail = outcome(vector, form)
+    listed = next((kind for kind, entries in LISTS.items() if key in entries), "match")
+    want = FORM_TRIAGE.get(form, {}).get(key, (listed, ""))[0]
+    assert got == want, f"{key} [{form}]: {got} ({detail}), triaged as {want}"

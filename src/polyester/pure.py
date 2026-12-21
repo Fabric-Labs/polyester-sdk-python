@@ -952,7 +952,9 @@ def polyester(
     if symbol_id is not None:
       explicit = _market_id(symbol_id, f"{label} symbol_id")
       if explicit == 0:
-        raise _rule_err(f"{label} symbol_id must be non-zero when explicitly supplied", path, "required")
+        # 0 is a missing symbol_id on the wire: a create's market field answers it.
+        message = f"{label} symbol_id must be non-zero when explicitly supplied"
+        raise _verr(message, path and _SYMBOL_REQUIRED, path, "required")
       if symbol and lookup is None:
         raise _err(
           f"{label} cannot check {symbol!r} against symbol_id {explicit} without a market; pass one of them, or pass market to check both"
@@ -1562,10 +1564,10 @@ def polyester(
       raise _err("trailing_stop accepts activation_price or activation_price_ticks, not both")
     path = f"{risk_field}.trailing_stop.activation_price_ticks"
 
-    # A negative activation price, which the create handler names non_negative.
-    def floor(v):
-      if _negative(v):
-        message = f"{field}.activation_price must be non-negative"
+    # A negative activation price, in name's spelling, which the create handler names non_negative.
+    def floor(v, name="activation_price"):
+      if _negative(v) or type(v) is int and v < 0:
+        message = f"{field}.{name} must be non-negative"
         raise _verr(message, _ACTIVATION_PRICE_INVALID, at("activation_price_ticks"), "non_negative")
       return v
 
@@ -1580,7 +1582,14 @@ def polyester(
       if a is None:
         a = _first(
           data,
-          lambda v: _coded(_ACTIVATION_PRICE_INVALID, _sv, t, _tick_count, v, "activation_price_ticks"),
+          lambda v: _coded(
+            _ACTIVATION_PRICE_INVALID,
+            _sv,
+            t,
+            _tick_count,
+            v if t else floor(v, "activation_price_ticks"),
+            "activation_price_ticks",
+          ),
           "activation_price_ticks",
         )
       return a

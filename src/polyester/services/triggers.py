@@ -22,6 +22,7 @@ from polyester.codecs.ladders import check_ladder_lots
 from polyester.codecs.oco import create_oco_to_proto, validate_client_list_id
 from polyester.codecs.orders import (
     catalog_order_scales,
+    check_dry_run,
     parse_optional_subaccount_id,
     resolve_quantity_scale,
 )
@@ -614,6 +615,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         account: AccountScope | None = None,
         trigger_id: str | int,
         sub_account_id: str | int | None = None,
+        dry_run: bool = False,
     ) -> TriggerMutationResult:
         """Cancel a trigger (a TWAP's, ladder's or POV's open child orders with it).
 
@@ -627,11 +629,21 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         :func:`~polyester.errors.is_trigger_already_ended` tells the first
         apart; ``TRIGGER_NOT_FOUND`` also names an ID that is none of the
         account's triggers, so the helper leaves it out.
+
+        ``dry_run=True`` sends the cancel as a preview only: the result's
+        ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
+        what it would do now, and nothing is changed, reserved or claimed.
+        A refusal the cancel itself would get is reported in
+        ``dry_run_result.rejection`` with the same code; the exchange decides
+        again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         # The ID is checked before the account scope, as before.
         built = call(pure._cancel_trigger, trigger_id)
         scope = self._resolve_sub_account_id(sub_account_id, account=account)
         request = message(call(pure._account, built, scope), CancelTriggerRequest())
+        request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -761,6 +773,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         account: AccountScope | None = None,
         order_list_id: str | int,
         sub_account_id: str | int | None = None,
+        dry_run: bool = False,
     ) -> CancelOcoResult:
         """Cancel an OCO by the ``order_list_id`` :meth:`create_oco` returned.
 
@@ -775,6 +788,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         that the ID named an OCO: read the legs (:meth:`list` with
         ``order_list_id``, or :meth:`get` by each leg's trigger ID) to tell an
         ended OCO from an ID that names none.
+
+        ``dry_run=True`` sends the cancel as a preview only: the result's
+        ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
+        what it would do now, and nothing is changed, reserved or claimed.
+        A refusal the cancel itself would get is reported in
+        ``dry_run_result.rejection`` with the same code; the exchange decides
+        again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         request = CancelOcoRequest(
             order_list_id=id_value(CancelOcoRequest, "order_list_id", order_list_id)
@@ -784,6 +806,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
+        request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -958,6 +981,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         activation_price: str | Decimal | Price | None = None,
         max_slippage_ticks: int | None = None,
         max_slippage_bps: int | None = None,
+        dry_run: bool = False,
     ) -> TriggerMutationResult:
         """Patch a live trigger; omitted fields stay unchanged.
 
@@ -993,6 +1017,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         An ended ladder, TWAP or POV answers the same; a running one still
         answers ``ERROR_CODE_TRIGGER_NOT_MODIFIABLE``, since it supports only
         cancel.
+
+        ``dry_run=True`` sends the modification as a preview only: the result's
+        ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
+        what it would do now, and nothing is changed, reserved or claimed.
+        A refusal the modification itself would get is reported in
+        ``dry_run_result.rejection`` with the same code; the exchange decides
+        again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         # Request validation's trigger_id comes first, before the catalogs are
         # awaited and before the market is checked. It lists the patch's fields
@@ -1049,6 +1082,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
                 max_slippage_ticks=max_slippage_ticks,
                 max_slippage_bps=max_slippage_bps,
             )
+        request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -1063,6 +1097,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         account: AccountScope | None = None,
         trigger_id: str | int,
         sub_account_id: str | int | None = None,
+        dry_run: bool = False,
     ) -> TriggerMutationResult:
         """Pause a live trigger.
 
@@ -1075,6 +1110,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         :func:`~polyester.errors.is_trigger_already_ended` tells the first
         apart; ``TRIGGER_NOT_FOUND`` also names an ID that is none of the
         account's triggers, so the helper leaves it out.
+
+        ``dry_run=True`` sends the pause as a preview only: the result's
+        ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
+        what it would do now, and nothing is changed, reserved or claimed.
+        A refusal the pause itself would get is reported in
+        ``dry_run_result.rejection`` with the same code; the exchange decides
+        again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         request = PauseTriggerRequest(trigger_id=trigger_id_to_int(trigger_id, PauseTriggerRequest))
         parsed_sub = parse_optional_subaccount_id(
@@ -1082,6 +1126,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
+        request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,
@@ -1098,6 +1143,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         symbol: str | None = None,
         symbol_id: int | None = None,
         sub_account_id: str | int | None = None,
+        dry_run: bool = False,
     ) -> TriggerMutationResult:
         """Resume a paused trigger; ``symbol`` is optional as for :meth:`modify`.
 
@@ -1117,6 +1163,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         price has not activated it; an attached leg ``"running"`` once its
         parent order has a settled fill, else ``"created"``; an OCO leg
         ``"running"``. A TWAP, ladder or POV cannot be paused or resumed.
+
+        ``dry_run=True`` sends the resume as a preview only: the result's
+        ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
+        what it would do now, and nothing is changed, reserved or claimed.
+        A refusal the resume itself would get is reported in
+        ``dry_run_result.rejection`` with the same code; the exchange decides
+        again when it is sent for real. A dry run counts against the
+        account's trading read budget. ``dry_run`` that is not a ``bool``
+        raises :class:`PolyesterValidationError`.
         """
         request = ResumeTriggerRequest(
             trigger_id=trigger_id_to_int(trigger_id, ResumeTriggerRequest)
@@ -1132,6 +1187,7 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         parsed_sub = parse_optional_subaccount_id(scope)
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
+        request.dry_run = check_dry_run(dry_run)
         return await unary_auth_decoded(
             self._transport,
             TriggersServiceClient,

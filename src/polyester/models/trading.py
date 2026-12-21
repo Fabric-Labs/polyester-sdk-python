@@ -503,6 +503,9 @@ class OrderMutationResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     # When a create's admission completed, in nanoseconds since the Unix
     # epoch; None when the server sent no time, and on a cancel.
     accepted_ts_ns: int | None = None
+    # What the request would do, when it was sent with ``dry_run=True``;
+    # the other fields are then empty. ``None`` for every other request.
+    dry_run_result: DryRunResult | None = None
 
 
 class OrderFieldViolation(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -529,6 +532,118 @@ class OrderErrorDetail(msgspec.Struct, kw_only=True, omit_defaults=True):
     violations: list[OrderFieldViolation] = []
     rate_limit: RateLimitDetail | None = None
     price_band_limit: Price | None = None
+
+
+class DryRunHold(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """What a submit would take from and give back to one asset's free
+    balance. Amounts are decimal strings in asset units.
+
+    ``reserve`` is taken when the submit is accepted (and when the change
+    applies, if it then takes more than it gives back); ``fee_reserve`` is
+    the part of it held for the most fee the order can pay. ``release`` is
+    given back when the change applies, net of what it then takes;
+    ``fee_release`` is the part of it held for fees.
+    """
+
+    asset_id: int
+    reserve: str = "0"
+    fee_reserve: str = "0"
+    release: str = "0"
+    fee_release: str = "0"
+
+
+class DryRunOrderEffect(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """What a submit would do to an order: ``amended`` (in place, keeping its
+    queue priority), ``replaced`` (by a new order under a new ID),
+    ``canceled``, or ``ends_at_filled_quantity`` (a new total at or below the
+    filled quantity ends it with no replacement)."""
+
+    order_id: str
+    effect: str = ""
+
+
+class DryRunTriggerEffect(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """What a submit would do to a trigger or an attached leg.
+
+    ``effect`` is ``ends``, ``moves_to_replacement`` (keeps its ID and moves
+    to the replacement order, its pause state included), ``replaced`` (a new
+    leg under a new ID takes its place, never paused), ``kept``, ``changed``,
+    ``paused``, ``resumed`` or ``installed`` (new: ``trigger_id`` is "" and
+    ``replaces_trigger_id`` names the leg it replaces, if any). ``leg`` is
+    ``stop_loss``, ``take_profit`` or ``trailing_stop``, and "" for a
+    standalone trigger. ``if_unfilled`` is true when the effect happens only
+    if the order is still unfilled when the submit applies. ``pause_kept`` is
+    true when the leg keeps its pause state.
+    """
+
+    trigger_id: str = ""
+    effect: str = ""
+    leg: str = ""
+    if_unfilled: bool = False
+    pause_kept: bool = False
+    replaces_trigger_id: str = ""
+
+
+class DryRunUnplacedLeg(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """An attached leg the request declares that a submit would never place:
+    ``leg`` (``stop_loss``, ``take_profit`` or ``trailing_stop``) and
+    ``code``, the error code a submit refusing it returns
+    (``ERROR_CODE_...``)."""
+
+    leg: str = ""
+    code: str = ""
+
+
+class MarketCheck(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """A check against a recently published market price, or of a trigger's
+    state.
+
+    ``kind`` is ``price_band``, ``post_only_cross``, ``peg_price``,
+    ``fok_visible_liquidity``, ``trigger_state`` or ``trailing_exit_bid``.
+    ``result`` is ``passed``, ``refused`` (a submit would be refused unless
+    the market moves), ``not_checked`` (no recent price, nothing checked) or
+    ``at_risk`` (advisory: a submit may still be refused). ``price`` is the
+    price the check used and ``observed_at_ms`` when it was published, in
+    Unix milliseconds; both unset for ``not_checked``. The exchange decides
+    again when a submit arrives.
+    """
+
+    kind: str = ""
+    result: str = ""
+    price: Price | None = None
+    observed_at_ms: int | None = None
+
+
+class DryRunResult(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """What a request sent with ``dry_run=True`` would do now. Nothing is
+    changed, reserved or claimed, the request's ``request_id`` included.
+
+    ``admissible`` is true when a submit at ``evaluated_at_ms`` would pass
+    every check reported here (a ``not_checked`` or ``at_risk`` market check
+    does not make it false); otherwise ``rejection`` is the refusal a submit
+    would get, with the same code. ``holds`` lists, per asset, what a submit
+    would take from and give back to the free balance (empty when not
+    admissible). ``orders``, ``triggers`` and ``ended_order_list_ids`` are
+    what it would amend, replace, end, move, keep, change, pause, resume or
+    install; ``unplaced_legs`` the declared attached legs it would never
+    place; ``market_checks`` the price and trigger state checks, in the order
+    a submit meets them. ``replays_earlier_request`` is true when
+    ``request_id`` names an earlier request, whose result a submit would
+    return, changing nothing. ``modify_action`` is ``amended`` or
+    ``replaced`` for an admissible modification, "" otherwise.
+    """
+
+    admissible: bool = False
+    rejection: OrderErrorDetail | None = None
+    evaluated_at_ms: int = 0
+    holds: list[DryRunHold] = []
+    orders: list[DryRunOrderEffect] = []
+    triggers: list[DryRunTriggerEffect] = []
+    ended_order_list_ids: list[str] = []
+    unplaced_legs: list[DryRunUnplacedLeg] = []
+    market_checks: list[MarketCheck] = []
+    replays_earlier_request: bool = False
+    modify_action: str = ""
 
 
 class PreviewOrderResult(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -980,6 +1095,9 @@ class ModifyOrderResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     # When the server answered the modify, in nanoseconds since the Unix
     # epoch; None when it sent no time.
     ts_ns: int | None = None
+    # What the request would do, when it was sent with ``dry_run=True``;
+    # the other fields are then empty. ``None`` for every other request.
+    dry_run_result: DryRunResult | None = None
 
 
 class ModifyResultRead(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1254,6 +1372,9 @@ class TriggerMutationResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     # since the Unix epoch, as CancelAllTriggersResult.ts_ns; None when the
     # server sent no time, and for a create.
     ts_ns: int | None = None
+    # What the request would do, when it was sent with ``dry_run=True``;
+    # the other fields are then empty. ``None`` for every other request.
+    dry_run_result: DryRunResult | None = None
 
 
 class CreateOcoResult(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1279,6 +1400,9 @@ class CancelOcoResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     # When the cancel was answered, in nanoseconds since the Unix epoch; None
     # when the server sent no time.
     ts_ns: int | None = None
+    # What the request would do, when it was sent with ``dry_run=True``;
+    # the other fields are then empty. ``None`` for every other request.
+    dry_run_result: DryRunResult | None = None
 
 
 class OrderListLimit(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1441,6 +1565,9 @@ class CancelOrderListResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     # the server sent no time.
     updated_ts_ns: int | None = None
     client_list_id: str = ""
+    # What the request would do, when it was sent with ``dry_run=True``;
+    # the other fields are then empty. ``None`` for every other request.
+    dry_run_result: DryRunResult | None = None
 
 
 class BatchCancelTriggerResultItem(msgspec.Struct, kw_only=True, omit_defaults=True):

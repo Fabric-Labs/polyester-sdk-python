@@ -18,6 +18,7 @@ from polyester.codecs.decode.orders import (
     _price,
     _qty,
     _risk_leg_from_policy,
+    dry_run_result_from_proto,
     pair_scales,
     pair_symbol,
     reject_reason_label,
@@ -240,6 +241,12 @@ def create_order_list_from_proto(
 def cancel_order_list_from_proto(
     msg: orders_pb2.CancelOrderListResponse, *, symbols: PairSymbols | None = None
 ) -> CancelOrderListResult:
+    if msg.HasField("dry_run_result"):
+        # A dry run's answer: the other fields but the list's ID are empty.
+        return CancelOrderListResult(
+            order_list_id=id_text(msg, "order_list_id"),
+            dry_run_result=dry_run_result_from_proto(msg.dry_run_result),
+        )
     require_id("CancelOrderList", "order_list_id", msg.order_list_id)
     return CancelOrderListResult(
         order_list_id=id_text(msg, "order_list_id"),

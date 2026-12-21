@@ -959,13 +959,21 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
     ) -> CancelAllOrdersResult:
         """Cancel every matching open order, including those triggers placed.
 
-        Without ``include_triggers`` triggers keep running: a standalone
-        stop-loss, take-profit, trailing stop or TWAP can still place new
-        orders. An attached leg whose exit order is canceled ends, and so do
-        its OCO siblings, so the position loses that protection. With
-        ``include_triggers=True`` one request halts all automated trading on
-        the matched symbols and side: every trigger and attached leg created
-        before the request was accepted ends canceled (reason
+        Canceling those orders (a TWAP's working slice, a ladder's levels, a
+        fired stop's order, a working OCO or attached exit) can end their
+        strategies, and matching order lists that have not placed their
+        pending member end too. Without ``include_triggers``, an unfired
+        stop-loss, take-profit or trailing stop stays armed, a running TWAP or
+        POV can still place slices and a paused trigger stays paused. A ladder
+        ends once none of its levels is open, and canceling a standalone OCO's
+        working exit ends both legs. An attached leg whose working exit is
+        canceled ends canceled, with the parent's other legs when OCO is set.
+        Attached legs without a working exit keep protecting the filled
+        position.
+
+        With ``include_triggers=True`` one request halts all automated
+        trading on the matched symbols and side: every trigger and attached
+        leg created before the request was accepted ends canceled (reason
         ``cancel_all``), releases its reserved funds and places no order
         after the response; ``matched_triggers`` counts the triggers that
         matched. A ``dry_run`` counts them and stops none.
@@ -1508,9 +1516,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         include_triggers: bool = False,
     ) -> CancelAllAfterResult:
         """Arm the dead-man switch: cancel open orders after ``timeout_sec``
-        unless it is armed again. Like :meth:`cancel_all`, without
-        ``include_triggers`` it leaves triggers running, and an attached leg
-        whose exit order it cancels ends (with its OCO siblings). With
+        unless it is armed again. Like :meth:`cancel_all`, it cancels the
+        orders triggers placed too. Without ``include_triggers``, unfired stops
+        stay armed and TWAPs and POVs keep running, and an attached leg whose
+        working exit it cancels ends canceled (with its OCO siblings). With
         ``include_triggers=True`` the switch also stops every trigger created
         before its expiry time, even when the expiry is processed later; a
         trigger created at or after that time is not stopped.

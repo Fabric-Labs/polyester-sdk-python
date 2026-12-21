@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Breaking
+- **Breaking (contract):** A public trade (`MarketTrade`, from `market_data.get_trades` and the public trades subscription) is a print: one match in continuous trading, or a whole call auction at one price. `match_id` and `is_buy` are removed. `first_trade_id` and `last_trade_id` (`int`) are the print's inclusive range of match IDs, equal for a single match; `last_trade_id` identifies the print, so a print received again with the same `last_trade_id` replaces the earlier copy. `aggressor_side` is `"buy"` or `"sell"` for a continuous trade and `"none"` for an auction, where neither side took liquidity, and `trade_type` is `"continuous"` or `"auction"`. Migration: read `last_trade_id` where you read `match_id`, and `aggressor_side == "buy"` where you read `is_buy`.
+- **Breaking (contract):** A user trade (`UserTrade`, from `trades.list`, `trades.subscribe` and `orders.get`) names the order's role in the fill with `liquidity`: `"maker"`, `"taker"` or `"auction"`, a call auction fill, which keeps its own side and `match_id`. `is_maker` is removed. Migration: read `liquidity == "maker"` where you read `is_maker`.
+
+### Added
+- The private order stream's order events (`orders.subscribe`, `realtime.subscribe_private_orders`) carry the order's own `side` (`"buy"` or `"sell"`, an auction fill's included) and `cumulative_qty`, the base quantity executed across the order's replace lineage after the event. A fill's `role` can be `"auction"`.
+
 ### Fixed
 - Swap `INTERNAL_ERROR` (20, ConnectRPC `internal`) is a failure that changed nothing, as its contract says: no Swap was created, reserved or canceled. `mutation_outcome_unknown` is now false, where it was true; `is_retryable_error` stays false, as retrying does not resolve it. It is still a `PolyesterServerError` with `code` `INTERNAL_ERROR`. Swap `SERVICE_UNAVAILABLE` is still an unknown outcome.
 - A ConnectRPC `auth.v1.AuthErrorDetail` with `AUTH_SESSION_ENDED` or `AUTH_AUTHENTICATION_REQUIRED` raises `PolyesterAuthError`, as the same refusal does over REST (HTTP 401 `AUTH_SESSION_ENDED` or `UNAUTHENTICATED`), where it raised `PolyesterApiError`: `except PolyesterAuthError` now catches the refused credentials on both transports. `auth_error_code` returns the same code either way. Neither is retryable, and nothing was done.

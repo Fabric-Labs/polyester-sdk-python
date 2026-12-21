@@ -57,8 +57,12 @@ def market_trade_from_proto(
     symbol_id = int(msg.symbol_id)
     return MarketTrade(
         symbol_id=symbol_id,
-        match_id=str(msg.match_id),
-        is_buy=bool(msg.is_buy),
+        first_trade_id=int(msg.first_trade_id),
+        last_trade_id=int(msg.last_trade_id),
+        aggressor_side=proto_enum_name(
+            marketdata_pb2.MarketTrade.AggressorSide, int(msg.aggressor_side)
+        ),
+        trade_type=proto_enum_name(marketdata_pb2.MarketTrade.TradeType, int(msg.trade_type)),
         price=Price.from_ticks(int(msg.price_ticks), symbol=symbol),
         qty=Quantity.from_scaled(
             qty_scaled_from_response(msg.qty_scaled, field="MarketTrade.qty_scaled"),

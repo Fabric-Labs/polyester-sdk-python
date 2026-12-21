@@ -556,7 +556,12 @@ class UserTrade(msgspec.Struct, kw_only=True, omit_defaults=True):
     match_id: str = ""
     order_id: str = ""
     side: str = ""
-    is_maker: bool = False
+    # The order's role in the fill: ``"maker"`` (it rested), ``"taker"`` (it
+    # took resting liquidity) or ``"auction"`` (a call auction, where neither
+    # side took liquidity; the fill keeps its own side and ``match_id``, which
+    # the auction's public print covers). A role newer than this SDK reads as
+    # its number.
+    liquidity: str = ""
     price: Price | None = None
     qty: Quantity | None = None
     fee_amount_e18: str = "0"

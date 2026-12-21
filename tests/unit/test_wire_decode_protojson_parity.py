@@ -487,8 +487,10 @@ PARITY_CASES: dict[str, _Case] = {
     "decode_market_trade": (
         marketdata_pb2.MarketTrade(
             symbol_id=SYMBOL_ID,
-            match_id=99,
-            is_buy=True,
+            first_trade_id=97,
+            last_trade_id=99,
+            aggressor_side=marketdata_pb2.MarketTrade.NONE,
+            trade_type=marketdata_pb2.MarketTrade.AUCTION,
             price_ticks=74_900_000_000_000,
             qty_scaled=150_000,
             ts_ns=_TS_NS,

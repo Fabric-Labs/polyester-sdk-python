@@ -167,19 +167,36 @@ def test_market_trades_from_proto() -> None:
         trades=[
             marketdata_pb2.MarketTrade(
                 symbol_id=1,
-                match_id=55,
-                is_buy=True,
+                first_trade_id=55,
+                last_trade_id=55,
+                aggressor_side=marketdata_pb2.MarketTrade.BUY,
+                trade_type=marketdata_pb2.MarketTrade.CONTINUOUS,
                 price_ticks=100,
                 qty_scaled=200,
                 ts_ns=300,
-            )
+            ),
+            # A call auction's one print: matches 56 to 60, no aggressor.
+            marketdata_pb2.MarketTrade(
+                symbol_id=1,
+                first_trade_id=56,
+                last_trade_id=60,
+                aggressor_side=marketdata_pb2.MarketTrade.NONE,
+                trade_type=marketdata_pb2.MarketTrade.AUCTION,
+                price_ticks=100,
+                qty_scaled=900,
+                ts_ns=301,
+            ),
         ],
         next_page_token="56",
     )
     result = market_trades_from_proto(msg, quantity_scale=8)
-    assert len(result.trades) == 1
+    assert len(result.trades) == 2
     trade = market_trade_from_proto(msg.trades[0])
-    assert trade.match_id == "55"
+    assert (trade.first_trade_id, trade.last_trade_id) == (55, 55)
+    assert (trade.aggressor_side, trade.trade_type) == ("buy", "continuous")
+    auction = result.trades[1]
+    assert (auction.first_trade_id, auction.last_trade_id) == (56, 60)
+    assert (auction.aggressor_side, auction.trade_type) == ("none", "auction")
     assert result.next_page_token == "56"
     assert result.complete_through_trade_id == 0
     assert result.epoch_ends == []

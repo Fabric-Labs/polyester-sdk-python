@@ -9,9 +9,25 @@ from polyester.types.money import Price, Quantity
 
 
 class MarketTrade(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """A public trade print: one match in continuous trading, or a whole call
+    auction at one price.
+
+    ``first_trade_id`` and ``last_trade_id`` are the print's inclusive range
+    of match IDs, equal for a single match. ``last_trade_id`` identifies the
+    print within its pair: a print received again with the same
+    ``last_trade_id`` replaces the earlier copy, and the next print starts at
+    ``last_trade_id + 1`` within an epoch. ``aggressor_side`` is ``"buy"`` or
+    ``"sell"`` for a continuous trade, the side that took liquidity, and
+    ``"none"`` for an auction, where neither side did. ``trade_type`` is
+    ``"continuous"`` or ``"auction"``. A value newer than this SDK reads as
+    its number.
+    """
+
     symbol_id: int
-    match_id: str = ""
-    is_buy: bool = False
+    first_trade_id: int = 0
+    last_trade_id: int = 0
+    aggressor_side: str = ""
+    trade_type: str = ""
     price: Price | None = None
     qty: Quantity | None = None
     ts_ns: str = ""

@@ -549,7 +549,7 @@ def user_trade_from_proto(
         match_id=str(msg.match_id),
         order_id=id_text(msg, "order_id"),
         side=proto_enum_name(orders_pb2.Side, msg.side),
-        is_maker=bool(msg.is_maker),
+        liquidity=proto_enum_name(orders_read_pb2.Fill.Role, int(msg.liquidity)),
         price=_price(msg.price_ticks, symbol=symbol) if msg.price_ticks else None,
         qty=_qty(
             msg.qty_scaled,

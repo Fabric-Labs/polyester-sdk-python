@@ -161,6 +161,30 @@ LIST_WORKING_REFUSED: OrderListFailureStage
 LIST_ACTIVATION_REFUSED: OrderListFailureStage
 LIST_PENDING_REFUSED: OrderListFailureStage
 
+class Fill(_message.Message):
+    __slots__ = ("match_id", "ordinal", "role", "qty_scaled", "price_ticks")
+    class Role(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        ROLE_UNSPECIFIED: _ClassVar[Fill.Role]
+        MAKER: _ClassVar[Fill.Role]
+        TAKER: _ClassVar[Fill.Role]
+        AUCTION: _ClassVar[Fill.Role]
+    ROLE_UNSPECIFIED: Fill.Role
+    MAKER: Fill.Role
+    TAKER: Fill.Role
+    AUCTION: Fill.Role
+    MATCH_ID_FIELD_NUMBER: _ClassVar[int]
+    ORDINAL_FIELD_NUMBER: _ClassVar[int]
+    ROLE_FIELD_NUMBER: _ClassVar[int]
+    QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
+    PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
+    match_id: int
+    ordinal: int
+    role: Fill.Role
+    qty_scaled: int
+    price_ticks: int
+    def __init__(self, match_id: _Optional[int] = ..., ordinal: _Optional[int] = ..., role: _Optional[_Union[Fill.Role, str]] = ..., qty_scaled: _Optional[int] = ..., price_ticks: _Optional[int] = ...) -> None: ...
+
 class OrderOrigin(_message.Message):
     __slots__ = ("scope", "trigger_type", "trigger_id", "parent_order_id", "child_seq", "swap_id")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
@@ -354,12 +378,12 @@ class Order(_message.Message):
     def __init__(self, order_list: _Optional[_Union[OrderListMembership, _Mapping]] = ..., order_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., client_order_id: _Optional[str] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., status: _Optional[_Union[OrderStatus, str]] = ..., order_type: _Optional[_Union[_orders_pb2.OrderType, str]] = ..., time_in_force: _Optional[_Union[_orders_pb2.TimeInForce, str]] = ..., self_trade_prevention_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., post_only: _Optional[bool] = ..., orig_qty_scaled: _Optional[int] = ..., cum_qty_scaled: _Optional[int] = ..., inherited_cum_qty_scaled: _Optional[int] = ..., leaves_qty_scaled: _Optional[int] = ..., display_qty_scaled: _Optional[int] = ..., hidden_qty_scaled: _Optional[int] = ..., stp_reduced_quantity: _Optional[int] = ..., avg_price_ticks: _Optional[int] = ..., avg_price_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., cum_notional: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., fee_total: _Optional[_Union[OrderFeeTotal, _Mapping]] = ..., price_ticks: _Optional[int] = ..., created_ts_ns: _Optional[int] = ..., terminal_ts_ns: _Optional[int] = ..., reject_reason: _Optional[_Union[_orders_pb2.ErrorCode, str]] = ..., cancel_reason: _Optional[_Union[CancelReason, str]] = ..., attached_risk: _Optional[_Union[AttachedRisk, _Mapping]] = ..., origin: _Optional[_Union[OrderOrigin, _Mapping]] = ..., market_client_ref_price_ticks: _Optional[int] = ..., market_max_slippage_ticks: _Optional[int] = ..., market_max_slippage_bps: _Optional[int] = ..., version: _Optional[int] = ..., batch_request_id: _Optional[int] = ..., submitted_max_quote_debit_scaled: _Optional[int] = ..., submitted_quote_proceeds_scaled: _Optional[int] = ..., lineage: _Optional[_Union[OrderLineage, _Mapping]] = ..., expire_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class UserTrade(_message.Message):
-    __slots__ = ("symbol_id", "match_id", "order_id", "side", "is_maker", "price_ticks", "qty_scaled", "fee_amount_e18", "fee_asset", "referral_share_amount_e18", "ts_ns", "fee_is_rebate", "lineage", "integrator_id", "integrator_fee_amount_e18")
+    __slots__ = ("symbol_id", "match_id", "order_id", "side", "liquidity", "price_ticks", "qty_scaled", "fee_amount_e18", "fee_asset", "referral_share_amount_e18", "ts_ns", "fee_is_rebate", "lineage", "integrator_id", "integrator_fee_amount_e18")
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     MATCH_ID_FIELD_NUMBER: _ClassVar[int]
     ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
-    IS_MAKER_FIELD_NUMBER: _ClassVar[int]
+    LIQUIDITY_FIELD_NUMBER: _ClassVar[int]
     PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
     QTY_SCALED_FIELD_NUMBER: _ClassVar[int]
     FEE_AMOUNT_E18_FIELD_NUMBER: _ClassVar[int]
@@ -374,7 +398,7 @@ class UserTrade(_message.Message):
     match_id: int
     order_id: int
     side: _orders_pb2.Side
-    is_maker: bool
+    liquidity: Fill.Role
     price_ticks: int
     qty_scaled: int
     fee_amount_e18: _u128_pb2.U128
@@ -385,7 +409,7 @@ class UserTrade(_message.Message):
     lineage: OrderLineage
     integrator_id: int
     integrator_fee_amount_e18: _u128_pb2.U128
-    def __init__(self, symbol_id: _Optional[int] = ..., match_id: _Optional[int] = ..., order_id: _Optional[int] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., is_maker: _Optional[bool] = ..., price_ticks: _Optional[int] = ..., qty_scaled: _Optional[int] = ..., fee_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., referral_share_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., ts_ns: _Optional[int] = ..., fee_is_rebate: _Optional[bool] = ..., lineage: _Optional[_Union[OrderLineage, _Mapping]] = ..., integrator_id: _Optional[int] = ..., integrator_fee_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
+    def __init__(self, symbol_id: _Optional[int] = ..., match_id: _Optional[int] = ..., order_id: _Optional[int] = ..., side: _Optional[_Union[_orders_pb2.Side, str]] = ..., liquidity: _Optional[_Union[Fill.Role, str]] = ..., price_ticks: _Optional[int] = ..., qty_scaled: _Optional[int] = ..., fee_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., referral_share_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., ts_ns: _Optional[int] = ..., fee_is_rebate: _Optional[bool] = ..., lineage: _Optional[_Union[OrderLineage, _Mapping]] = ..., integrator_id: _Optional[int] = ..., integrator_fee_amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...
 
 class UserTradeBatch(_message.Message):
     __slots__ = ("events",)

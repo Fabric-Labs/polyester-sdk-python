@@ -23,20 +23,19 @@ _sym_db = _symbol_database.Default()
 
 
 from polyester.gen.buf.validate import validate_pb2 as buf_dot_validate_dot_validate__pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as gnostic_dot_openapi_dot_v3_dot_annotations__pb2
 from google.protobuf import field_mask_pb2 as google_dot_protobuf_dot_field__mask__pb2
 from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 from polyester.gen.polyester.api import options_pb2 as polyester_dot_api_dot_options__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1c\x61lerts/v1/price_alerts.proto\x12\talerts.v1\x1a\x1b\x62uf/validate/validate.proto\x1a$gnostic/openapi/v3/annotations.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bpolyester/api/options.proto\"i\n\x0b\x45rrorDetail\x12(\n\x04\x63ode\x18\x01 \x01(\x0e\x32\x14.alerts.v1.ErrorCodeR\x04\x63ode\x12\x30\n\x11\x65xisting_alert_id\x18\x02 \x01(\x06\x42\x04\x88\xb5\x18\x14R\x0f\x65xistingAlertId\"\x98\x05\n\nPriceAlert\x12\x1f\n\x08\x61lert_id\x18\x01 \x01(\x06\x42\x04\x88\xb5\x18\x14R\x07\x61lertId\x12\x1b\n\tsymbol_id\x18\x02 \x01(\rR\x08symbolId\x12\x37\n\tdirection\x18\x03 \x01(\x0e\x32\x19.alerts.v1.AlertDirectionR\tdirection\x12>\n\x0cprice_source\x18\x04 \x01(\x0e\x32\x1b.alerts.v1.AlertPriceSourceR\x0bpriceSource\x12\x1f\n\x0bprice_ticks\x18\x05 \x01(\x03R\npriceTicks\x12\x32\n\x15reference_price_ticks\x18\x06 \x01(\x03R\x13referencePriceTicks\x12\x14\n\x05\x61rmed\x18\x07 \x01(\x08R\x05\x61rmed\x12.\n\x06status\x18\x08 \x01(\x0e\x32\x16.alerts.v1.AlertStatusR\x06status\x12\x33\n\x08\x63hannels\x18\t \x03(\x0e\x32\x17.alerts.v1.AlertChannelR\x08\x63hannels\x12\x1a\n\x08revision\x18\n \x01(\x04R\x08revision\x12\x39\n\ncreated_at\x18\x0b \x01(\x0b\x32\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x39\n\nupdated_at\x18\x0c \x01(\x0b\x32\x1a.google.protobuf.TimestampR\tupdatedAt\x12=\n\x0ctriggered_at\x18\r \x01(\x0b\x32\x1a.google.protobuf.TimestampR\x0btriggeredAt\x12\x32\n\x15triggered_price_ticks\x18\x0e \x01(\x03R\x13triggeredPriceTicks\"\x8d\x03\n\x12\x43reateAlertRequest\x12$\n\tsymbol_id\x18\x01 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x08symbolId\x12\x44\n\tdirection\x18\x02 \x01(\x0e\x32\x19.alerts.v1.AlertDirectionB\x0b\xbaH\x08\x82\x01\x02\x10\x01\xc8\x01\x01R\tdirection\x12H\n\x0cprice_source\x18\x03 \x01(\x0e\x32\x1b.alerts.v1.AlertPriceSourceB\x08\xbaH\x05\x82\x01\x02\x10\x01R\x0bpriceSource\x12(\n\x0bprice_ticks\x18\x04 \x01(\x03\x42\x07\xbaH\x04\"\x02 \x00R\npriceTicks\x12J\n\x08\x63hannels\x18\x05 \x03(\x0e\x32\x17.alerts.v1.AlertChannelB\x15\xbaH\x12\x92\x01\x0f\x08\x01\x10\x02\x18\x01\"\x07\x82\x01\x04\x10\x01 \x00R\x08\x63hannels\x12K\n\x0fidempotency_key\x18\x06 \x01(\tB\"\xbaH\x1fr\x1d\x32\x1b^([A-Za-z0-9._:-]{1,128})?$R\x0eidempotencyKey\"B\n\x13\x43reateAlertResponse\x12+\n\x05\x61lert\x18\x01 \x01(\x0b\x32\x15.alerts.v1.PriceAlertR\x05\x61lert\"\xc2\x01\n\x11ListAlertsRequest\x12G\n\x08statuses\x18\x01 \x03(\x0e\x32\x16.alerts.v1.AlertStatusB\x13\xbaH\x10\x92\x01\r\x10\x03\x18\x01\"\x07\x82\x01\x04\x10\x01 \x00R\x08statuses\x12\x1b\n\tsymbol_id\x18\x02 \x01(\rR\x08symbolId\x12\x1e\n\x05limit\x18\x03 \x01(\rB\x08\xbaH\x05*\x03\x18\xc8\x01R\x05limit\x12\'\n\npage_token\x18\x04 \x01(\tB\x08\xbaH\x05r\x03\x18\x80\x02R\tpageToken\"k\n\x12ListAlertsResponse\x12-\n\x06\x61lerts\x18\x01 \x03(\x0b\x32\x15.alerts.v1.PriceAlertR\x06\x61lerts\x12&\n\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x9c\x01\n\x0b\x41lertUpdate\x12\x37\n\tdirection\x18\x01 \x01(\x0e\x32\x19.alerts.v1.AlertDirectionR\tdirection\x12\x1f\n\x0bprice_ticks\x18\x02 \x01(\x03R\npriceTicks\x12\x33\n\x08\x63hannels\x18\x03 \x03(\x0e\x32\x17.alerts.v1.AlertChannelR\x08\x63hannels\"\xc3\x02\n\x12UpdateAlertRequest\x12-\n\x08\x61lert_id\x18\x01 \x01(\x06\x42\x12\xbaH\x0bR\t!\x00\x00\x00\x00\x00\x00\x00\x00\x88\xb5\x18\x14R\x07\x61lertId\x12\x36\n\x06update\x18\x02 \x01(\x0b\x32\x16.alerts.v1.AlertUpdateB\x06\xbaH\x03\xc8\x01\x01R\x06update\x12\x43\n\x0bupdate_mask\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.FieldMaskB\x06\xbaH\x03\xc8\x01\x01R\nupdateMask\x12\x34\n\x11\x65xpected_revision\x18\x04 \x01(\x04\x42\x07\xbaH\x04\x32\x02 \x00R\x10\x65xpectedRevision\x12K\n\x0fidempotency_key\x18\x05 \x01(\tB\"\xbaH\x1fr\x1d\x32\x1b^([A-Za-z0-9._:-]{1,128})?$R\x0eidempotencyKey\"v\n\x13UpdateAlertResponse\x12+\n\x05\x61lert\x18\x01 \x01(\x0b\x32\x15.alerts.v1.PriceAlertR\x05\x61lert\x12\x32\n\x07outcome\x18\x02 \x01(\x0e\x32\x18.alerts.v1.UpdateOutcomeR\x07outcome\"C\n\x12\x43\x61ncelAlertRequest\x12-\n\x08\x61lert_id\x18\x01 \x01(\x06\x42\x12\xbaH\x0bR\t!\x00\x00\x00\x00\x00\x00\x00\x00\x88\xb5\x18\x14R\x07\x61lertId\"B\n\x13\x43\x61ncelAlertResponse\x12+\n\x05\x61lert\x18\x01 \x01(\x0b\x32\x15.alerts.v1.PriceAlertR\x05\x61lert*\x96\x03\n\tErrorCode\x12\x15\n\x11\x45RROR_UNSPECIFIED\x10\x00\x12\x13\n\x0f\x41LERT_NOT_FOUND\x10\x01\x12\x12\n\x0eUNKNOWN_SYMBOL\x10\x02\x12\x15\n\x11PRICE_UNAVAILABLE\x10\x03\x12\x1c\n\x18PRICE_SOURCE_UNSUPPORTED\x10\x04\x12\x17\n\x13\x41LERT_LIMIT_REACHED\x10\x05\x12\x15\n\x11REVISION_CONFLICT\x10\x06\x12\x13\n\x0f\x41LERT_CANCELLED\x10\x07\x12\x13\n\x0f\x41LERT_TRIGGERED\x10\x08\x12\x18\n\x14IDEMPOTENCY_CONFLICT\x10\t\x12\x17\n\x13SERVICE_UNAVAILABLE\x10\n\x12\x1a\n\x16SUBACCOUNT_KEY_REFUSED\x10\x0b\x12\x1e\n\x1a\x41LERT_UPDATE_LIMIT_REACHED\x10\x0c\x12\x17\n\x13TELEGRAM_NOT_LINKED\x10\r\x12\x18\n\x14TELEGRAM_UNAVAILABLE\x10\x0e\x12\x18\n\x14\x41LERT_ALREADY_EXISTS\x10\x0f*A\n\x0e\x41lertDirection\x12\x19\n\x15\x44IRECTION_UNSPECIFIED\x10\x00\x12\t\n\x05\x41\x42OVE\x10\x01\x12\t\n\x05\x42\x45LOW\x10\x02*Q\n\x10\x41lertPriceSource\x12\x1c\n\x18PRICE_SOURCE_UNSPECIFIED\x10\x00\x12\x0e\n\nLAST_PRICE\x10\x01\x12\x0f\n\x0bINDEX_PRICE\x10\x02*O\n\x0b\x41lertStatus\x12\x16\n\x12STATUS_UNSPECIFIED\x10\x00\x12\n\n\x06\x41\x43TIVE\x10\x01\x12\r\n\tTRIGGERED\x10\x02\x12\r\n\tCANCELLED\x10\x03*Y\n\rUpdateOutcome\x12\x1e\n\x1aUPDATE_OUTCOME_UNSPECIFIED\x10\x00\x12\x0b\n\x07\x41PPLIED\x10\x01\x12\r\n\tUNCHANGED\x10\x02\x12\x0c\n\x08REPLAYED\x10\x03*A\n\x0c\x41lertChannel\x12\x17\n\x13\x43HANNEL_UNSPECIFIED\x10\x00\x12\n\n\x06IN_APP\x10\x01\x12\x0c\n\x08TELEGRAM\x10\x02\x32\xc9\x08\n\x11PriceAlertService\x12\xa1\x02\n\x0b\x43reateAlert\x12\x1d.alerts.v1.CreateAlertRequest\x1a\x1e.alerts.v1.CreateAlertResponse\"\xd2\x01\xbaG\xc8\x01\n\x13Price Alert Service\x12\x0c\x43reate Alert\x1a\xa2\x01\x43reate a price alert that fires once when the market\'s price crosses the alert price. An API key needs MANAGE_PRICE_ALERTS and must be scoped to the main account.\xa2\xb5\x18\x02\x01\x02\x12\xf5\x01\n\nListAlerts\x12\x1c.alerts.v1.ListAlertsRequest\x1a\x1d.alerts.v1.ListAlertsResponse\"\xa9\x01\x90\x02\x01\xbaG\x9c\x01\n\x13Price Alert Service\x12\x0bList Alerts\x1axList the caller\'s price alerts, newest first. An API key needs READ_PRICE_ALERTS and must be scoped to the main account.\xa2\xb5\x18\x02\x01\x02\x12\x9c\x02\n\x0bUpdateAlert\x12\x1d.alerts.v1.UpdateAlertRequest\x1a\x1e.alerts.v1.UpdateAlertResponse\"\xcd\x01\xbaG\xc3\x01\n\x13Price Alert Service\x12\x0cUpdate Alert\x1a\x9d\x01\x43hange a price alert\'s direction, price or channels, or set a fired alert again. An API key needs MANAGE_PRICE_ALERTS and must be scoped to the main account.\xa2\xb5\x18\x02\x01\x02\x12\xeb\x01\n\x0b\x43\x61ncelAlert\x12\x1d.alerts.v1.CancelAlertRequest\x1a\x1e.alerts.v1.CancelAlertResponse\"\x9c\x01\x90\x02\x02\xbaG\x8f\x01\n\x13Price Alert Service\x12\x0c\x43\x61ncel Alert\x1ajCancel an active price alert. An API key needs MANAGE_PRICE_ALERTS and must be scoped to the main account.\xa2\xb5\x18\x02\x01\x02\x1a\x0b\x8a\xb5\x18\x07\x61\x63\x63ountB\xb8\x01Z>github.com/Fabric-Labs/polyester-sdk-go/gen/alerts/v1;alertsv1\xbaGu:s\n\x13Price Alert Service\x12\\Durable price alerts: a notification when a market\'s price crosses a level the caller chose.b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1c\x61lerts/v1/price_alerts.proto\x12\talerts.v1\x1a\x1b\x62uf/validate/validate.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bpolyester/api/options.proto\"i\n\x0b\x45rrorDetail\x12(\n\x04\x63ode\x18\x01 \x01(\x0e\x32\x14.alerts.v1.ErrorCodeR\x04\x63ode\x12\x30\n\x11\x65xisting_alert_id\x18\x02 \x01(\x06\x42\x04\x88\xb5\x18\x14R\x0f\x65xistingAlertId\"\x98\x05\n\nPriceAlert\x12\x1f\n\x08\x61lert_id\x18\x01 \x01(\x06\x42\x04\x88\xb5\x18\x14R\x07\x61lertId\x12\x1b\n\tsymbol_id\x18\x02 \x01(\rR\x08symbolId\x12\x37\n\tdirection\x18\x03 \x01(\x0e\x32\x19.alerts.v1.AlertDirectionR\tdirection\x12>\n\x0cprice_source\x18\x04 \x01(\x0e\x32\x1b.alerts.v1.AlertPriceSourceR\x0bpriceSource\x12\x1f\n\x0bprice_ticks\x18\x05 \x01(\x03R\npriceTicks\x12\x32\n\x15reference_price_ticks\x18\x06 \x01(\x03R\x13referencePriceTicks\x12\x14\n\x05\x61rmed\x18\x07 \x01(\x08R\x05\x61rmed\x12.\n\x06status\x18\x08 \x01(\x0e\x32\x16.alerts.v1.AlertStatusR\x06status\x12\x33\n\x08\x63hannels\x18\t \x03(\x0e\x32\x17.alerts.v1.AlertChannelR\x08\x63hannels\x12\x1a\n\x08revision\x18\n \x01(\x04R\x08revision\x12\x39\n\ncreated_at\x18\x0b \x01(\x0b\x32\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x39\n\nupdated_at\x18\x0c \x01(\x0b\x32\x1a.google.protobuf.TimestampR\tupdatedAt\x12=\n\x0ctriggered_at\x18\r \x01(\x0b\x32\x1a.google.protobuf.TimestampR\x0btriggeredAt\x12\x32\n\x15triggered_price_ticks\x18\x0e \x01(\x03R\x13triggeredPriceTicks\"\x8d\x03\n\x12\x43reateAlertRequest\x12$\n\tsymbol_id\x18\x01 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x08symbolId\x12\x44\n\tdirection\x18\x02 \x01(\x0e\x32\x19.alerts.v1.AlertDirectionB\x0b\xbaH\x08\x82\x01\x02\x10\x01\xc8\x01\x01R\tdirection\x12H\n\x0cprice_source\x18\x03 \x01(\x0e\x32\x1b.alerts.v1.AlertPriceSourceB\x08\xbaH\x05\x82\x01\x02\x10\x01R\x0bpriceSource\x12(\n\x0bprice_ticks\x18\x04 \x01(\x03\x42\x07\xbaH\x04\"\x02 \x00R\npriceTicks\x12J\n\x08\x63hannels\x18\x05 \x03(\x0e\x32\x17.alerts.v1.AlertChannelB\x15\xbaH\x12\x92\x01\x0f\x08\x01\x10\x02\x18\x01\"\x07\x82\x01\x04\x10\x01 \x00R\x08\x63hannels\x12K\n\x0fidempotency_key\x18\x06 \x01(\tB\"\xbaH\x1fr\x1d\x32\x1b^([A-Za-z0-9._:-]{1,128})?$R\x0eidempotencyKey\"B\n\x13\x43reateAlertResponse\x12+\n\x05\x61lert\x18\x01 \x01(\x0b\x32\x15.alerts.v1.PriceAlertR\x05\x61lert\"\xc2\x01\n\x11ListAlertsRequest\x12G\n\x08statuses\x18\x01 \x03(\x0e\x32\x16.alerts.v1.AlertStatusB\x13\xbaH\x10\x92\x01\r\x10\x03\x18\x01\"\x07\x82\x01\x04\x10\x01 \x00R\x08statuses\x12\x1b\n\tsymbol_id\x18\x02 \x01(\rR\x08symbolId\x12\x1e\n\x05limit\x18\x03 \x01(\rB\x08\xbaH\x05*\x03\x18\xc8\x01R\x05limit\x12\'\n\npage_token\x18\x04 \x01(\tB\x08\xbaH\x05r\x03\x18\x80\x02R\tpageToken\"k\n\x12ListAlertsResponse\x12-\n\x06\x61lerts\x18\x01 \x03(\x0b\x32\x15.alerts.v1.PriceAlertR\x06\x61lerts\x12&\n\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x9c\x01\n\x0b\x41lertUpdate\x12\x37\n\tdirection\x18\x01 \x01(\x0e\x32\x19.alerts.v1.AlertDirectionR\tdirection\x12\x1f\n\x0bprice_ticks\x18\x02 \x01(\x03R\npriceTicks\x12\x33\n\x08\x63hannels\x18\x03 \x03(\x0e\x32\x17.alerts.v1.AlertChannelR\x08\x63hannels\"\xc3\x02\n\x12UpdateAlertRequest\x12-\n\x08\x61lert_id\x18\x01 \x01(\x06\x42\x12\xbaH\x0bR\t!\x00\x00\x00\x00\x00\x00\x00\x00\x88\xb5\x18\x14R\x07\x61lertId\x12\x36\n\x06update\x18\x02 \x01(\x0b\x32\x16.alerts.v1.AlertUpdateB\x06\xbaH\x03\xc8\x01\x01R\x06update\x12\x43\n\x0bupdate_mask\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.FieldMaskB\x06\xbaH\x03\xc8\x01\x01R\nupdateMask\x12\x34\n\x11\x65xpected_revision\x18\x04 \x01(\x04\x42\x07\xbaH\x04\x32\x02 \x00R\x10\x65xpectedRevision\x12K\n\x0fidempotency_key\x18\x05 \x01(\tB\"\xbaH\x1fr\x1d\x32\x1b^([A-Za-z0-9._:-]{1,128})?$R\x0eidempotencyKey\"v\n\x13UpdateAlertResponse\x12+\n\x05\x61lert\x18\x01 \x01(\x0b\x32\x15.alerts.v1.PriceAlertR\x05\x61lert\x12\x32\n\x07outcome\x18\x02 \x01(\x0e\x32\x18.alerts.v1.UpdateOutcomeR\x07outcome\"C\n\x12\x43\x61ncelAlertRequest\x12-\n\x08\x61lert_id\x18\x01 \x01(\x06\x42\x12\xbaH\x0bR\t!\x00\x00\x00\x00\x00\x00\x00\x00\x88\xb5\x18\x14R\x07\x61lertId\"B\n\x13\x43\x61ncelAlertResponse\x12+\n\x05\x61lert\x18\x01 \x01(\x0b\x32\x15.alerts.v1.PriceAlertR\x05\x61lert*\x96\x03\n\tErrorCode\x12\x15\n\x11\x45RROR_UNSPECIFIED\x10\x00\x12\x13\n\x0f\x41LERT_NOT_FOUND\x10\x01\x12\x12\n\x0eUNKNOWN_SYMBOL\x10\x02\x12\x15\n\x11PRICE_UNAVAILABLE\x10\x03\x12\x1c\n\x18PRICE_SOURCE_UNSUPPORTED\x10\x04\x12\x17\n\x13\x41LERT_LIMIT_REACHED\x10\x05\x12\x15\n\x11REVISION_CONFLICT\x10\x06\x12\x13\n\x0f\x41LERT_CANCELLED\x10\x07\x12\x13\n\x0f\x41LERT_TRIGGERED\x10\x08\x12\x18\n\x14IDEMPOTENCY_CONFLICT\x10\t\x12\x17\n\x13SERVICE_UNAVAILABLE\x10\n\x12\x1a\n\x16SUBACCOUNT_KEY_REFUSED\x10\x0b\x12\x1e\n\x1a\x41LERT_UPDATE_LIMIT_REACHED\x10\x0c\x12\x17\n\x13TELEGRAM_NOT_LINKED\x10\r\x12\x18\n\x14TELEGRAM_UNAVAILABLE\x10\x0e\x12\x18\n\x14\x41LERT_ALREADY_EXISTS\x10\x0f*A\n\x0e\x41lertDirection\x12\x19\n\x15\x44IRECTION_UNSPECIFIED\x10\x00\x12\t\n\x05\x41\x42OVE\x10\x01\x12\t\n\x05\x42\x45LOW\x10\x02*Q\n\x10\x41lertPriceSource\x12\x1c\n\x18PRICE_SOURCE_UNSPECIFIED\x10\x00\x12\x0e\n\nLAST_PRICE\x10\x01\x12\x0f\n\x0bINDEX_PRICE\x10\x02*O\n\x0b\x41lertStatus\x12\x16\n\x12STATUS_UNSPECIFIED\x10\x00\x12\n\n\x06\x41\x43TIVE\x10\x01\x12\r\n\tTRIGGERED\x10\x02\x12\r\n\tCANCELLED\x10\x03*Y\n\rUpdateOutcome\x12\x1e\n\x1aUPDATE_OUTCOME_UNSPECIFIED\x10\x00\x12\x0b\n\x07\x41PPLIED\x10\x01\x12\r\n\tUNCHANGED\x10\x02\x12\x0c\n\x08REPLAYED\x10\x03*A\n\x0c\x41lertChannel\x12\x17\n\x13\x43HANNEL_UNSPECIFIED\x10\x00\x12\n\n\x06IN_APP\x10\x01\x12\x0c\n\x08TELEGRAM\x10\x02\x32\xfb\x02\n\x11PriceAlertService\x12T\n\x0b\x43reateAlert\x12\x1d.alerts.v1.CreateAlertRequest\x1a\x1e.alerts.v1.CreateAlertResponse\"\x06\xa2\xb5\x18\x02\x01\x02\x12T\n\nListAlerts\x12\x1c.alerts.v1.ListAlertsRequest\x1a\x1d.alerts.v1.ListAlertsResponse\"\t\x90\x02\x01\xa2\xb5\x18\x02\x01\x02\x12T\n\x0bUpdateAlert\x12\x1d.alerts.v1.UpdateAlertRequest\x1a\x1e.alerts.v1.UpdateAlertResponse\"\x06\xa2\xb5\x18\x02\x01\x02\x12W\n\x0b\x43\x61ncelAlert\x12\x1d.alerts.v1.CancelAlertRequest\x1a\x1e.alerts.v1.CancelAlertResponse\"\t\x90\x02\x02\xa2\xb5\x18\x02\x01\x02\x1a\x0b\x8a\xb5\x18\x07\x61\x63\x63ountB@Z>github.com/Fabric-Labs/polyester-sdk-go/gen/alerts/v1;alertsv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'alerts.v1.price_alerts_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
-  _globals['DESCRIPTOR']._serialized_options = b'Z>github.com/Fabric-Labs/polyester-sdk-go/gen/alerts/v1;alertsv1\272Gu:s\n\023Price Alert Service\022\\Durable price alerts: a notification when a market\'s price crosses a level the caller chose.'
+  _globals['DESCRIPTOR']._serialized_options = b'Z>github.com/Fabric-Labs/polyester-sdk-go/gen/alerts/v1;alertsv1'
   _globals['_ERRORDETAIL'].fields_by_name['existing_alert_id']._loaded_options = None
   _globals['_ERRORDETAIL'].fields_by_name['existing_alert_id']._serialized_options = b'\210\265\030\024'
   _globals['_PRICEALERT'].fields_by_name['alert_id']._loaded_options = None
@@ -74,47 +73,47 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_PRICEALERTSERVICE']._loaded_options = None
   _globals['_PRICEALERTSERVICE']._serialized_options = b'\212\265\030\007account'
   _globals['_PRICEALERTSERVICE'].methods_by_name['CreateAlert']._loaded_options = None
-  _globals['_PRICEALERTSERVICE'].methods_by_name['CreateAlert']._serialized_options = b'\272G\310\001\n\023Price Alert Service\022\014Create Alert\032\242\001Create a price alert that fires once when the market\'s price crosses the alert price. An API key needs MANAGE_PRICE_ALERTS and must be scoped to the main account.\242\265\030\002\001\002'
+  _globals['_PRICEALERTSERVICE'].methods_by_name['CreateAlert']._serialized_options = b'\242\265\030\002\001\002'
   _globals['_PRICEALERTSERVICE'].methods_by_name['ListAlerts']._loaded_options = None
-  _globals['_PRICEALERTSERVICE'].methods_by_name['ListAlerts']._serialized_options = b'\220\002\001\272G\234\001\n\023Price Alert Service\022\013List Alerts\032xList the caller\'s price alerts, newest first. An API key needs READ_PRICE_ALERTS and must be scoped to the main account.\242\265\030\002\001\002'
+  _globals['_PRICEALERTSERVICE'].methods_by_name['ListAlerts']._serialized_options = b'\220\002\001\242\265\030\002\001\002'
   _globals['_PRICEALERTSERVICE'].methods_by_name['UpdateAlert']._loaded_options = None
-  _globals['_PRICEALERTSERVICE'].methods_by_name['UpdateAlert']._serialized_options = b'\272G\303\001\n\023Price Alert Service\022\014Update Alert\032\235\001Change a price alert\'s direction, price or channels, or set a fired alert again. An API key needs MANAGE_PRICE_ALERTS and must be scoped to the main account.\242\265\030\002\001\002'
+  _globals['_PRICEALERTSERVICE'].methods_by_name['UpdateAlert']._serialized_options = b'\242\265\030\002\001\002'
   _globals['_PRICEALERTSERVICE'].methods_by_name['CancelAlert']._loaded_options = None
-  _globals['_PRICEALERTSERVICE'].methods_by_name['CancelAlert']._serialized_options = b'\220\002\002\272G\217\001\n\023Price Alert Service\022\014Cancel Alert\032jCancel an active price alert. An API key needs MANAGE_PRICE_ALERTS and must be scoped to the main account.\242\265\030\002\001\002'
-  _globals['_ERRORCODE']._serialized_start=2497
-  _globals['_ERRORCODE']._serialized_end=2903
-  _globals['_ALERTDIRECTION']._serialized_start=2905
-  _globals['_ALERTDIRECTION']._serialized_end=2970
-  _globals['_ALERTPRICESOURCE']._serialized_start=2972
-  _globals['_ALERTPRICESOURCE']._serialized_end=3053
-  _globals['_ALERTSTATUS']._serialized_start=3055
-  _globals['_ALERTSTATUS']._serialized_end=3134
-  _globals['_UPDATEOUTCOME']._serialized_start=3136
-  _globals['_UPDATEOUTCOME']._serialized_end=3225
-  _globals['_ALERTCHANNEL']._serialized_start=3227
-  _globals['_ALERTCHANNEL']._serialized_end=3292
-  _globals['_ERRORDETAIL']._serialized_start=206
-  _globals['_ERRORDETAIL']._serialized_end=311
-  _globals['_PRICEALERT']._serialized_start=314
-  _globals['_PRICEALERT']._serialized_end=978
-  _globals['_CREATEALERTREQUEST']._serialized_start=981
-  _globals['_CREATEALERTREQUEST']._serialized_end=1378
-  _globals['_CREATEALERTRESPONSE']._serialized_start=1380
-  _globals['_CREATEALERTRESPONSE']._serialized_end=1446
-  _globals['_LISTALERTSREQUEST']._serialized_start=1449
-  _globals['_LISTALERTSREQUEST']._serialized_end=1643
-  _globals['_LISTALERTSRESPONSE']._serialized_start=1645
-  _globals['_LISTALERTSRESPONSE']._serialized_end=1752
-  _globals['_ALERTUPDATE']._serialized_start=1755
-  _globals['_ALERTUPDATE']._serialized_end=1911
-  _globals['_UPDATEALERTREQUEST']._serialized_start=1914
-  _globals['_UPDATEALERTREQUEST']._serialized_end=2237
-  _globals['_UPDATEALERTRESPONSE']._serialized_start=2239
-  _globals['_UPDATEALERTRESPONSE']._serialized_end=2357
-  _globals['_CANCELALERTREQUEST']._serialized_start=2359
-  _globals['_CANCELALERTREQUEST']._serialized_end=2426
-  _globals['_CANCELALERTRESPONSE']._serialized_start=2428
-  _globals['_CANCELALERTRESPONSE']._serialized_end=2494
-  _globals['_PRICEALERTSERVICE']._serialized_start=3295
-  _globals['_PRICEALERTSERVICE']._serialized_end=4392
+  _globals['_PRICEALERTSERVICE'].methods_by_name['CancelAlert']._serialized_options = b'\220\002\002\242\265\030\002\001\002'
+  _globals['_ERRORCODE']._serialized_start=2459
+  _globals['_ERRORCODE']._serialized_end=2865
+  _globals['_ALERTDIRECTION']._serialized_start=2867
+  _globals['_ALERTDIRECTION']._serialized_end=2932
+  _globals['_ALERTPRICESOURCE']._serialized_start=2934
+  _globals['_ALERTPRICESOURCE']._serialized_end=3015
+  _globals['_ALERTSTATUS']._serialized_start=3017
+  _globals['_ALERTSTATUS']._serialized_end=3096
+  _globals['_UPDATEOUTCOME']._serialized_start=3098
+  _globals['_UPDATEOUTCOME']._serialized_end=3187
+  _globals['_ALERTCHANNEL']._serialized_start=3189
+  _globals['_ALERTCHANNEL']._serialized_end=3254
+  _globals['_ERRORDETAIL']._serialized_start=168
+  _globals['_ERRORDETAIL']._serialized_end=273
+  _globals['_PRICEALERT']._serialized_start=276
+  _globals['_PRICEALERT']._serialized_end=940
+  _globals['_CREATEALERTREQUEST']._serialized_start=943
+  _globals['_CREATEALERTREQUEST']._serialized_end=1340
+  _globals['_CREATEALERTRESPONSE']._serialized_start=1342
+  _globals['_CREATEALERTRESPONSE']._serialized_end=1408
+  _globals['_LISTALERTSREQUEST']._serialized_start=1411
+  _globals['_LISTALERTSREQUEST']._serialized_end=1605
+  _globals['_LISTALERTSRESPONSE']._serialized_start=1607
+  _globals['_LISTALERTSRESPONSE']._serialized_end=1714
+  _globals['_ALERTUPDATE']._serialized_start=1717
+  _globals['_ALERTUPDATE']._serialized_end=1873
+  _globals['_UPDATEALERTREQUEST']._serialized_start=1876
+  _globals['_UPDATEALERTREQUEST']._serialized_end=2199
+  _globals['_UPDATEALERTRESPONSE']._serialized_start=2201
+  _globals['_UPDATEALERTRESPONSE']._serialized_end=2319
+  _globals['_CANCELALERTREQUEST']._serialized_start=2321
+  _globals['_CANCELALERTREQUEST']._serialized_end=2388
+  _globals['_CANCELALERTRESPONSE']._serialized_start=2390
+  _globals['_CANCELALERTRESPONSE']._serialized_end=2456
+  _globals['_PRICEALERTSERVICE']._serialized_start=3257
+  _globals['_PRICEALERTSERVICE']._serialized_end=3636
 # @@protoc_insertion_point(module_scope)

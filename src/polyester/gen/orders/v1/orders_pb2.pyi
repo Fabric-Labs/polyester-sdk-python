@@ -1,7 +1,6 @@
 import datetime
 
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from polyester.gen.google.api import field_behavior_pb2 as _field_behavior_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
@@ -259,6 +258,8 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_SYMBOL_REQUIRED: _ClassVar[ErrorCode]
     ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_TIME_RANGE_TOO_LONG: _ClassVar[ErrorCode]
+    ERROR_CODE_INDEX_PRICE_UNAVAILABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_TRIGGER_STOPPING: _ClassVar[ErrorCode]
     ERROR_CODE_REQUEST_DEADLINE_EXCEEDED: _ClassVar[ErrorCode]
     ERROR_CODE_ICEBERG_NOT_ALLOWED: _ClassVar[ErrorCode]
     ERROR_CODE_ICEBERG_DISPLAY_TOO_SMALL: _ClassVar[ErrorCode]
@@ -290,11 +291,21 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_ORDER_LIST_NOT_SUPPORTED: _ClassVar[ErrorCode]
     ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE: _ClassVar[ErrorCode]
     ERROR_CODE_PAIR_NOT_IN_SERVICE: _ClassVar[ErrorCode]
+    ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED: _ClassVar[ErrorCode]
     ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_ROLE_MARGIN_TRADE_DENY: _ClassVar[ErrorCode]
     ERROR_CODE_API_KEY_MARGIN_TRADE_DENY: _ClassVar[ErrorCode]
     ERROR_CODE_POLICY_MARGIN_TRADE_DENY: _ClassVar[ErrorCode]
-    ERROR_CODE_BORROW_NOT_AVAILABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_ASSET_NOT_BORROWABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED: _ClassVar[ErrorCode]
+    ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED: _ClassVar[ErrorCode]
+    ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY: _ClassVar[ErrorCode]
+    ERROR_CODE_INSUFFICIENT_MARGIN: _ClassVar[ErrorCode]
+    ERROR_CODE_INDEX_PRICE_STALE: _ClassVar[ErrorCode]
+    ERROR_CODE_LENDING_POOL_UNAVAILABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_ACCOUNT_LIQUIDATING: _ClassVar[ErrorCode]
+    ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE: _ClassVar[ErrorCode]
 
 class TriggerPriceSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -568,6 +579,8 @@ ERROR_CODE_PATH_BODY_ID_MISMATCH: ErrorCode
 ERROR_CODE_SYMBOL_REQUIRED: ErrorCode
 ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
 ERROR_CODE_TIME_RANGE_TOO_LONG: ErrorCode
+ERROR_CODE_INDEX_PRICE_UNAVAILABLE: ErrorCode
+ERROR_CODE_TRIGGER_STOPPING: ErrorCode
 ERROR_CODE_REQUEST_DEADLINE_EXCEEDED: ErrorCode
 ERROR_CODE_ICEBERG_NOT_ALLOWED: ErrorCode
 ERROR_CODE_ICEBERG_DISPLAY_TOO_SMALL: ErrorCode
@@ -599,11 +612,21 @@ ERROR_CODE_CELL_BOOK_FULL: ErrorCode
 ERROR_CODE_ORDER_LIST_NOT_SUPPORTED: ErrorCode
 ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE: ErrorCode
 ERROR_CODE_PAIR_NOT_IN_SERVICE: ErrorCode
+ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED: ErrorCode
 ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID: ErrorCode
 ERROR_CODE_ROLE_MARGIN_TRADE_DENY: ErrorCode
 ERROR_CODE_API_KEY_MARGIN_TRADE_DENY: ErrorCode
 ERROR_CODE_POLICY_MARGIN_TRADE_DENY: ErrorCode
-ERROR_CODE_BORROW_NOT_AVAILABLE: ErrorCode
+ERROR_CODE_ASSET_NOT_BORROWABLE: ErrorCode
+ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE: ErrorCode
+ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED: ErrorCode
+ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED: ErrorCode
+ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY: ErrorCode
+ERROR_CODE_INSUFFICIENT_MARGIN: ErrorCode
+ERROR_CODE_INDEX_PRICE_STALE: ErrorCode
+ERROR_CODE_LENDING_POOL_UNAVAILABLE: ErrorCode
+ERROR_CODE_ACCOUNT_LIQUIDATING: ErrorCode
+ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE: ErrorCode
 TRIGGER_PRICE_SOURCE_UNSPECIFIED: TriggerPriceSource
 LAST_PRICE: TriggerPriceSource
 INDEX_PRICE: TriggerPriceSource
@@ -786,19 +809,21 @@ class PreviewOrderResponse(_message.Message):
     def __init__(self, admissible: _Optional[bool] = ..., rejection: _Optional[_Union[ErrorDetail, _Mapping]] = ..., resolved_base_qty_scaled: _Optional[int] = ..., protected_price_bound_ticks: _Optional[int] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class CancelOrderRequest(_message.Message):
-    __slots__ = ("order_id", "client_order_id", "symbol_id", "subaccount_id")
+    __slots__ = ("order_id", "client_order_id", "symbol_id", "subaccount_id", "dry_run")
     ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     order_id: int
     client_order_id: str
     symbol_id: int
     subaccount_id: int
-    def __init__(self, order_id: _Optional[int] = ..., client_order_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, order_id: _Optional[int] = ..., client_order_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class CancelOrderResponse(_message.Message):
-    __slots__ = ("status", "order_id", "ts", "ts_ns")
+    __slots__ = ("status", "order_id", "ts", "ts_ns", "dry_run_result")
     class Status(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         STATUS_UNSPECIFIED: _ClassVar[CancelOrderResponse.Status]
@@ -809,11 +834,13 @@ class CancelOrderResponse(_message.Message):
     ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     TS_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     status: CancelOrderResponse.Status
     order_id: int
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
-    def __init__(self, status: _Optional[_Union[CancelOrderResponse.Status, str]] = ..., order_id: _Optional[int] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    dry_run_result: DryRunResult
+    def __init__(self, status: _Optional[_Union[CancelOrderResponse.Status, str]] = ..., order_id: _Optional[int] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ..., dry_run_result: _Optional[_Union[DryRunResult, _Mapping]] = ...) -> None: ...
 
 class FieldViolation(_message.Message):
     __slots__ = ("field_path", "rule_id", "message")
@@ -1098,7 +1125,7 @@ class BatchCreateOrdersResponse(_message.Message):
     def __init__(self, results: _Optional[_Iterable[_Union[BatchCreateResultItem, _Mapping]]] = ..., accepted_count: _Optional[int] = ..., rejected_count: _Optional[int] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
 
 class ModifyOrderRequest(_message.Message):
-    __slots__ = ("subaccount_id", "order_id", "client_order_id", "request_id", "new_price_ticks", "new_qty_scaled", "new_attached_risk", "behavior", "new_client_order_id", "symbol_id")
+    __slots__ = ("subaccount_id", "order_id", "client_order_id", "request_id", "new_price_ticks", "new_qty_scaled", "new_attached_risk", "behavior", "new_client_order_id", "symbol_id", "dry_run")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1109,6 +1136,7 @@ class ModifyOrderRequest(_message.Message):
     BEHAVIOR_FIELD_NUMBER: _ClassVar[int]
     NEW_CLIENT_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     order_id: int
     client_order_id: str
@@ -1119,10 +1147,11 @@ class ModifyOrderRequest(_message.Message):
     behavior: ModifyBehavior
     new_client_order_id: str
     symbol_id: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., order_id: _Optional[int] = ..., client_order_id: _Optional[str] = ..., request_id: _Optional[str] = ..., new_price_ticks: _Optional[int] = ..., new_qty_scaled: _Optional[int] = ..., new_attached_risk: _Optional[_Union[RiskPolicy, _Mapping]] = ..., behavior: _Optional[_Union[ModifyBehavior, str]] = ..., new_client_order_id: _Optional[str] = ..., symbol_id: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, subaccount_id: _Optional[int] = ..., order_id: _Optional[int] = ..., client_order_id: _Optional[str] = ..., request_id: _Optional[str] = ..., new_price_ticks: _Optional[int] = ..., new_qty_scaled: _Optional[int] = ..., new_attached_risk: _Optional[_Union[RiskPolicy, _Mapping]] = ..., behavior: _Optional[_Union[ModifyBehavior, str]] = ..., new_client_order_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class ModifyOrderResponse(_message.Message):
-    __slots__ = ("action_taken", "old_order_id", "final_order_id", "code", "take_profit_trigger_id", "stop_loss_trigger_id", "trailing_stop_trigger_id", "ts", "ts_ns")
+    __slots__ = ("action_taken", "old_order_id", "final_order_id", "code", "take_profit_trigger_id", "stop_loss_trigger_id", "trailing_stop_trigger_id", "ts", "ts_ns", "dry_run_result")
     ACTION_TAKEN_FIELD_NUMBER: _ClassVar[int]
     OLD_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     FINAL_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1132,6 +1161,7 @@ class ModifyOrderResponse(_message.Message):
     TRAILING_STOP_TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     TS_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     action_taken: ModifyActionTaken
     old_order_id: int
     final_order_id: int
@@ -1141,7 +1171,162 @@ class ModifyOrderResponse(_message.Message):
     trailing_stop_trigger_id: int
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
-    def __init__(self, action_taken: _Optional[_Union[ModifyActionTaken, str]] = ..., old_order_id: _Optional[int] = ..., final_order_id: _Optional[int] = ..., code: _Optional[str] = ..., take_profit_trigger_id: _Optional[int] = ..., stop_loss_trigger_id: _Optional[int] = ..., trailing_stop_trigger_id: _Optional[int] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    dry_run_result: DryRunResult
+    def __init__(self, action_taken: _Optional[_Union[ModifyActionTaken, str]] = ..., old_order_id: _Optional[int] = ..., final_order_id: _Optional[int] = ..., code: _Optional[str] = ..., take_profit_trigger_id: _Optional[int] = ..., stop_loss_trigger_id: _Optional[int] = ..., trailing_stop_trigger_id: _Optional[int] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ..., dry_run_result: _Optional[_Union[DryRunResult, _Mapping]] = ...) -> None: ...
+
+class DryRunResult(_message.Message):
+    __slots__ = ("admissible", "rejection", "evaluated_at", "holds", "orders", "triggers", "ended_order_list_ids", "unplaced_legs", "market_checks", "replays_earlier_request", "modify_action")
+    ADMISSIBLE_FIELD_NUMBER: _ClassVar[int]
+    REJECTION_FIELD_NUMBER: _ClassVar[int]
+    EVALUATED_AT_FIELD_NUMBER: _ClassVar[int]
+    HOLDS_FIELD_NUMBER: _ClassVar[int]
+    ORDERS_FIELD_NUMBER: _ClassVar[int]
+    TRIGGERS_FIELD_NUMBER: _ClassVar[int]
+    ENDED_ORDER_LIST_IDS_FIELD_NUMBER: _ClassVar[int]
+    UNPLACED_LEGS_FIELD_NUMBER: _ClassVar[int]
+    MARKET_CHECKS_FIELD_NUMBER: _ClassVar[int]
+    REPLAYS_EARLIER_REQUEST_FIELD_NUMBER: _ClassVar[int]
+    MODIFY_ACTION_FIELD_NUMBER: _ClassVar[int]
+    admissible: bool
+    rejection: ErrorDetail
+    evaluated_at: _timestamp_pb2.Timestamp
+    holds: _containers.RepeatedCompositeFieldContainer[DryRunHold]
+    orders: _containers.RepeatedCompositeFieldContainer[DryRunOrderEffect]
+    triggers: _containers.RepeatedCompositeFieldContainer[DryRunTriggerEffect]
+    ended_order_list_ids: _containers.RepeatedScalarFieldContainer[int]
+    unplaced_legs: _containers.RepeatedCompositeFieldContainer[DryRunUnplacedLeg]
+    market_checks: _containers.RepeatedCompositeFieldContainer[MarketCheck]
+    replays_earlier_request: bool
+    modify_action: ModifyActionTaken
+    def __init__(self, admissible: _Optional[bool] = ..., rejection: _Optional[_Union[ErrorDetail, _Mapping]] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., holds: _Optional[_Iterable[_Union[DryRunHold, _Mapping]]] = ..., orders: _Optional[_Iterable[_Union[DryRunOrderEffect, _Mapping]]] = ..., triggers: _Optional[_Iterable[_Union[DryRunTriggerEffect, _Mapping]]] = ..., ended_order_list_ids: _Optional[_Iterable[int]] = ..., unplaced_legs: _Optional[_Iterable[_Union[DryRunUnplacedLeg, _Mapping]]] = ..., market_checks: _Optional[_Iterable[_Union[MarketCheck, _Mapping]]] = ..., replays_earlier_request: _Optional[bool] = ..., modify_action: _Optional[_Union[ModifyActionTaken, str]] = ...) -> None: ...
+
+class DryRunHold(_message.Message):
+    __slots__ = ("asset_id", "reserve", "fee_reserve", "release", "fee_release")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    RESERVE_FIELD_NUMBER: _ClassVar[int]
+    FEE_RESERVE_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_FIELD_NUMBER: _ClassVar[int]
+    FEE_RELEASE_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    reserve: str
+    fee_reserve: str
+    release: str
+    fee_release: str
+    def __init__(self, asset_id: _Optional[int] = ..., reserve: _Optional[str] = ..., fee_reserve: _Optional[str] = ..., release: _Optional[str] = ..., fee_release: _Optional[str] = ...) -> None: ...
+
+class DryRunOrderEffect(_message.Message):
+    __slots__ = ("order_id", "effect")
+    class Effect(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        EFFECT_UNSPECIFIED: _ClassVar[DryRunOrderEffect.Effect]
+        AMENDED: _ClassVar[DryRunOrderEffect.Effect]
+        REPLACED: _ClassVar[DryRunOrderEffect.Effect]
+        CANCELED: _ClassVar[DryRunOrderEffect.Effect]
+        ENDS_AT_FILLED_QUANTITY: _ClassVar[DryRunOrderEffect.Effect]
+    EFFECT_UNSPECIFIED: DryRunOrderEffect.Effect
+    AMENDED: DryRunOrderEffect.Effect
+    REPLACED: DryRunOrderEffect.Effect
+    CANCELED: DryRunOrderEffect.Effect
+    ENDS_AT_FILLED_QUANTITY: DryRunOrderEffect.Effect
+    ORDER_ID_FIELD_NUMBER: _ClassVar[int]
+    EFFECT_FIELD_NUMBER: _ClassVar[int]
+    order_id: int
+    effect: DryRunOrderEffect.Effect
+    def __init__(self, order_id: _Optional[int] = ..., effect: _Optional[_Union[DryRunOrderEffect.Effect, str]] = ...) -> None: ...
+
+class DryRunTriggerEffect(_message.Message):
+    __slots__ = ("trigger_id", "effect", "leg", "if_unfilled", "pause_kept", "replaces_trigger_id")
+    class Effect(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        TRIGGER_EFFECT_UNSPECIFIED: _ClassVar[DryRunTriggerEffect.Effect]
+        ENDS: _ClassVar[DryRunTriggerEffect.Effect]
+        MOVES_TO_REPLACEMENT: _ClassVar[DryRunTriggerEffect.Effect]
+        REPLACED: _ClassVar[DryRunTriggerEffect.Effect]
+        KEPT: _ClassVar[DryRunTriggerEffect.Effect]
+        CHANGED: _ClassVar[DryRunTriggerEffect.Effect]
+        PAUSED: _ClassVar[DryRunTriggerEffect.Effect]
+        RESUMED: _ClassVar[DryRunTriggerEffect.Effect]
+        INSTALLED: _ClassVar[DryRunTriggerEffect.Effect]
+    TRIGGER_EFFECT_UNSPECIFIED: DryRunTriggerEffect.Effect
+    ENDS: DryRunTriggerEffect.Effect
+    MOVES_TO_REPLACEMENT: DryRunTriggerEffect.Effect
+    REPLACED: DryRunTriggerEffect.Effect
+    KEPT: DryRunTriggerEffect.Effect
+    CHANGED: DryRunTriggerEffect.Effect
+    PAUSED: DryRunTriggerEffect.Effect
+    RESUMED: DryRunTriggerEffect.Effect
+    INSTALLED: DryRunTriggerEffect.Effect
+    class Leg(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        LEG_UNSPECIFIED: _ClassVar[DryRunTriggerEffect.Leg]
+        STOP_LOSS: _ClassVar[DryRunTriggerEffect.Leg]
+        TAKE_PROFIT: _ClassVar[DryRunTriggerEffect.Leg]
+        TRAILING_STOP: _ClassVar[DryRunTriggerEffect.Leg]
+    LEG_UNSPECIFIED: DryRunTriggerEffect.Leg
+    STOP_LOSS: DryRunTriggerEffect.Leg
+    TAKE_PROFIT: DryRunTriggerEffect.Leg
+    TRAILING_STOP: DryRunTriggerEffect.Leg
+    TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
+    EFFECT_FIELD_NUMBER: _ClassVar[int]
+    LEG_FIELD_NUMBER: _ClassVar[int]
+    IF_UNFILLED_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_KEPT_FIELD_NUMBER: _ClassVar[int]
+    REPLACES_TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
+    trigger_id: int
+    effect: DryRunTriggerEffect.Effect
+    leg: DryRunTriggerEffect.Leg
+    if_unfilled: bool
+    pause_kept: bool
+    replaces_trigger_id: int
+    def __init__(self, trigger_id: _Optional[int] = ..., effect: _Optional[_Union[DryRunTriggerEffect.Effect, str]] = ..., leg: _Optional[_Union[DryRunTriggerEffect.Leg, str]] = ..., if_unfilled: _Optional[bool] = ..., pause_kept: _Optional[bool] = ..., replaces_trigger_id: _Optional[int] = ...) -> None: ...
+
+class DryRunUnplacedLeg(_message.Message):
+    __slots__ = ("leg", "code")
+    LEG_FIELD_NUMBER: _ClassVar[int]
+    CODE_FIELD_NUMBER: _ClassVar[int]
+    leg: DryRunTriggerEffect.Leg
+    code: ErrorCode
+    def __init__(self, leg: _Optional[_Union[DryRunTriggerEffect.Leg, str]] = ..., code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...
+
+class MarketCheck(_message.Message):
+    __slots__ = ("kind", "result", "price_ticks", "observed_at")
+    class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        KIND_UNSPECIFIED: _ClassVar[MarketCheck.Kind]
+        PRICE_BAND: _ClassVar[MarketCheck.Kind]
+        POST_ONLY_CROSS: _ClassVar[MarketCheck.Kind]
+        PEG_PRICE: _ClassVar[MarketCheck.Kind]
+        FOK_VISIBLE_LIQUIDITY: _ClassVar[MarketCheck.Kind]
+        TRIGGER_STATE: _ClassVar[MarketCheck.Kind]
+        TRAILING_EXIT_BID: _ClassVar[MarketCheck.Kind]
+    KIND_UNSPECIFIED: MarketCheck.Kind
+    PRICE_BAND: MarketCheck.Kind
+    POST_ONLY_CROSS: MarketCheck.Kind
+    PEG_PRICE: MarketCheck.Kind
+    FOK_VISIBLE_LIQUIDITY: MarketCheck.Kind
+    TRIGGER_STATE: MarketCheck.Kind
+    TRAILING_EXIT_BID: MarketCheck.Kind
+    class Result(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        RESULT_UNSPECIFIED: _ClassVar[MarketCheck.Result]
+        PASSED: _ClassVar[MarketCheck.Result]
+        REFUSED: _ClassVar[MarketCheck.Result]
+        NOT_CHECKED: _ClassVar[MarketCheck.Result]
+        AT_RISK: _ClassVar[MarketCheck.Result]
+    RESULT_UNSPECIFIED: MarketCheck.Result
+    PASSED: MarketCheck.Result
+    REFUSED: MarketCheck.Result
+    NOT_CHECKED: MarketCheck.Result
+    AT_RISK: MarketCheck.Result
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
+    OBSERVED_AT_FIELD_NUMBER: _ClassVar[int]
+    kind: MarketCheck.Kind
+    result: MarketCheck.Result
+    price_ticks: int
+    observed_at: _timestamp_pb2.Timestamp
+    def __init__(self, kind: _Optional[_Union[MarketCheck.Kind, str]] = ..., result: _Optional[_Union[MarketCheck.Result, str]] = ..., price_ticks: _Optional[int] = ..., observed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class BatchReplaceOrderItem(_message.Message):
     __slots__ = ("order_id", "client_order_id", "new_price_ticks", "new_qty_scaled", "new_attached_risk", "new_client_order_id")
@@ -1324,15 +1509,17 @@ class CreateOrderListResponse(_message.Message):
     def __init__(self, order_list_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., symbol_id: _Optional[int] = ..., working_order_id: _Optional[int] = ..., accepted_at_ts_ns: _Optional[int] = ...) -> None: ...
 
 class CancelOrderListRequest(_message.Message):
-    __slots__ = ("subaccount_id", "order_list_id")
+    __slots__ = ("subaccount_id", "order_list_id", "dry_run")
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     subaccount_id: int
     order_list_id: int
-    def __init__(self, subaccount_id: _Optional[int] = ..., order_list_id: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, subaccount_id: _Optional[int] = ..., order_list_id: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class CancelOrderListResponse(_message.Message):
-    __slots__ = ("order_list_id", "revision", "phase", "drained", "working_order_id", "symbol_id", "updated_at_ts_ns", "client_list_id")
+    __slots__ = ("order_list_id", "revision", "phase", "drained", "working_order_id", "symbol_id", "updated_at_ts_ns", "client_list_id", "dry_run_result")
     ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     PHASE_FIELD_NUMBER: _ClassVar[int]
@@ -1341,6 +1528,7 @@ class CancelOrderListResponse(_message.Message):
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
     UPDATED_AT_TS_NS_FIELD_NUMBER: _ClassVar[int]
     CLIENT_LIST_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     order_list_id: int
     revision: int
     phase: OrderListPhase
@@ -1349,4 +1537,5 @@ class CancelOrderListResponse(_message.Message):
     symbol_id: int
     updated_at_ts_ns: int
     client_list_id: str
-    def __init__(self, order_list_id: _Optional[int] = ..., revision: _Optional[int] = ..., phase: _Optional[_Union[OrderListPhase, str]] = ..., drained: _Optional[bool] = ..., working_order_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., updated_at_ts_ns: _Optional[int] = ..., client_list_id: _Optional[str] = ...) -> None: ...
+    dry_run_result: DryRunResult
+    def __init__(self, order_list_id: _Optional[int] = ..., revision: _Optional[int] = ..., phase: _Optional[_Union[OrderListPhase, str]] = ..., drained: _Optional[bool] = ..., working_order_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., updated_at_ts_ns: _Optional[int] = ..., client_list_id: _Optional[str] = ..., dry_run_result: _Optional[_Union[DryRunResult, _Mapping]] = ...) -> None: ...

@@ -1,8 +1,7 @@
 import datetime
 
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
-from polyester.gen.google.api import annotations_pb2 as _annotations_pb2_1
+from polyester.gen.google.api import annotations_pb2 as _annotations_pb2
 from polyester.gen.google.api import field_behavior_pb2 as _field_behavior_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.orders.v1 import orders_pb2 as _orders_pb2
@@ -72,110 +71,113 @@ class TriggerCancelReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
 class TriggerFailureReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     TRIGGER_FAILURE_REASON_UNSPECIFIED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_PAIR_DISABLED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MIN_NOTIONAL: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TICK_SIZE: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_RISK_LIMIT: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MARKET_HALTED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ENGINE_BUSY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_BAD_PRICE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_BAD_QTY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MIN_NOTIONAL: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_QTY_STEP_SIZE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_UNAVAILABLE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PAIR_DISABLED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_ORDER_UNKNOWN: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INTERNAL_ERROR: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MIN_QTY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PAIR_POST_ONLY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_RISK_LIMIT: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MARKET_HALTED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_POST_ONLY_CROSS: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_REDUCE_ONLY_BLOCKED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_MARKET_CAP_VIOLATION: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_EMPTY_BOOK: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_STALE_QUOTE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MIN_QUANTITY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_STEP_SIZE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_INVALID_SIZING: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_RATE_LIMITED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MAX_QUANTITY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_STALE_QUOTE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MAX_QTY: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_MAX_NOTIONAL: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_PAIR_POST_ONLY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_QTY_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_INVALID_ORDER_ID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_INVALID_SIDE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_INVALID_STP_MODE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_FEE_CEILING_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_UNSUPPORTED_FIELD_SET: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_TRIGGER_FIRE_LIMIT_REACHED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_CONDITION_FLAGS_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_TRIGGER_STOPPING: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INVALID_SIDE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INVALID_STP_MODE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_POV_RATE_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_POV_DURATION_INVALID: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_CELL_BOOK_FULL: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_MISSING_REASON_CODE: _ClassVar[TriggerFailureReason]
-    TRIGGER_FAILURE_REASON_INTERNAL_ERROR: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE: _ClassVar[TriggerFailureReason]
 
 class LadderDistribution(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -233,110 +235,113 @@ TRIGGER_CANCEL_REASON_CANCEL_ALL: TriggerCancelReason
 TRIGGER_CANCEL_REASON_MISSING_REASON_CODE: TriggerCancelReason
 TRIGGER_CANCEL_REASON_INTERNAL_ERROR: TriggerCancelReason
 TRIGGER_FAILURE_REASON_UNSPECIFIED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL: TriggerFailureReason
-TRIGGER_FAILURE_REASON_PAIR_DISABLED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MIN_NOTIONAL: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TICK_SIZE: TriggerFailureReason
 TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS: TriggerFailureReason
-TRIGGER_FAILURE_REASON_RISK_LIMIT: TriggerFailureReason
-TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MARKET_HALTED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ENGINE_BUSY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN: TriggerFailureReason
+TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL: TriggerFailureReason
+TRIGGER_FAILURE_REASON_BAD_PRICE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_BAD_QTY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MIN_NOTIONAL: TriggerFailureReason
+TRIGGER_FAILURE_REASON_QTY_STEP_SIZE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_UNAVAILABLE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PAIR_DISABLED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_ORDER_UNKNOWN: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INTERNAL_ERROR: TriggerFailureReason
+TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL: TriggerFailureReason
+TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MIN_QTY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PAIR_POST_ONLY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_RISK_LIMIT: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MARKET_HALTED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN: TriggerFailureReason
 TRIGGER_FAILURE_REASON_POST_ONLY_CROSS: TriggerFailureReason
 TRIGGER_FAILURE_REASON_REDUCE_ONLY_BLOCKED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION: TriggerFailureReason
 TRIGGER_FAILURE_REASON_MARKET_CAP_VIOLATION: TriggerFailureReason
 TRIGGER_FAILURE_REASON_EMPTY_BOOK: TriggerFailureReason
 TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_STALE_QUOTE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MIN_QUANTITY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_STEP_SIZE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_INVALID_SIZING: TriggerFailureReason
-TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL: TriggerFailureReason
-TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE: TriggerFailureReason
 TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL: TriggerFailureReason
-TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_RATE_LIMITED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL: TriggerFailureReason
-TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS: TriggerFailureReason
-TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MAX_QUANTITY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_STALE_QUOTE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL: TriggerFailureReason
+TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MAX_QTY: TriggerFailureReason
 TRIGGER_FAILURE_REASON_MAX_NOTIONAL: TriggerFailureReason
-TRIGGER_FAILURE_REASON_PAIR_POST_ONLY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR: TriggerFailureReason
-TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_QTY_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW: TriggerFailureReason
-TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_INVALID_ORDER_ID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT: TriggerFailureReason
-TRIGGER_FAILURE_REASON_INVALID_SIDE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_INVALID_STP_MODE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS: TriggerFailureReason
-TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT: TriggerFailureReason
 TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_FEE_CEILING_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_UNSUPPORTED_FIELD_SET: TriggerFailureReason
 TRIGGER_FAILURE_REASON_TRIGGER_FIRE_LIMIT_REACHED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_CONDITION_FLAGS_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET: TriggerFailureReason
-TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT: TriggerFailureReason
-TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET: TriggerFailureReason
-TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION: TriggerFailureReason
-TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION: TriggerFailureReason
 TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING: TriggerFailureReason
 TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY: TriggerFailureReason
-TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_TRIGGER_STOPPING: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL: TriggerFailureReason
+TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INVALID_SIDE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INVALID_STP_MODE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED: TriggerFailureReason
+TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET: TriggerFailureReason
+TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW: TriggerFailureReason
+TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION: TriggerFailureReason
+TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING: TriggerFailureReason
+TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY: TriggerFailureReason
+TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR: TriggerFailureReason
+TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED: TriggerFailureReason
 TRIGGER_FAILURE_REASON_POV_RATE_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_POV_DURATION_INVALID: TriggerFailureReason
 TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT: TriggerFailureReason
 TRIGGER_FAILURE_REASON_CELL_BOOK_FULL: TriggerFailureReason
 TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID: TriggerFailureReason
-TRIGGER_FAILURE_REASON_MISSING_REASON_CODE: TriggerFailureReason
-TRIGGER_FAILURE_REASON_INTERNAL_ERROR: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN: TriggerFailureReason
+TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING: TriggerFailureReason
+TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE: TriggerFailureReason
 LADDER_DISTRIBUTION_UNSPECIFIED: LadderDistribution
 EVEN: LadderDistribution
 LINEAR_INCREASING: LadderDistribution
@@ -597,24 +602,28 @@ class CreateOcoResponse(_message.Message):
     def __init__(self, order_list_id: _Optional[int] = ..., client_list_id: _Optional[str] = ..., take_profit_trigger_id: _Optional[int] = ..., stop_loss_trigger_id: _Optional[int] = ..., accepted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., accepted_at_ts_ns: _Optional[int] = ...) -> None: ...
 
 class CancelOcoRequest(_message.Message):
-    __slots__ = ("order_list_id", "subaccount_id")
+    __slots__ = ("order_list_id", "subaccount_id", "dry_run")
     ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     order_list_id: int
     subaccount_id: int
-    def __init__(self, order_list_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, order_list_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class CancelOcoResponse(_message.Message):
-    __slots__ = ("order_list_id", "status", "ts", "ts_ns")
+    __slots__ = ("order_list_id", "status", "ts", "ts_ns", "dry_run_result")
     ORDER_LIST_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     TS_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     order_list_id: int
     status: TriggerStatus
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
-    def __init__(self, order_list_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    dry_run_result: _orders_pb2.DryRunResult
+    def __init__(self, order_list_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ..., dry_run_result: _Optional[_Union[_orders_pb2.DryRunResult, _Mapping]] = ...) -> None: ...
 
 class GetTriggerRequest(_message.Message):
     __slots__ = ("trigger_id", "subaccount_id")
@@ -719,24 +728,28 @@ class ListTriggerEventsResponse(_message.Message):
     def __init__(self, events: _Optional[_Iterable[_Union[TriggerEvent, _Mapping]]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 class CancelTriggerRequest(_message.Message):
-    __slots__ = ("trigger_id", "subaccount_id")
+    __slots__ = ("trigger_id", "subaccount_id", "dry_run")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     subaccount_id: int
-    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class CancelTriggerResponse(_message.Message):
-    __slots__ = ("trigger_id", "status", "ts", "ts_ns")
+    __slots__ = ("trigger_id", "status", "ts", "ts_ns", "dry_run_result")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     TS_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     status: TriggerStatus
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
-    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    dry_run_result: _orders_pb2.DryRunResult
+    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ..., dry_run_result: _Optional[_Union[_orders_pb2.DryRunResult, _Mapping]] = ...) -> None: ...
 
 class BatchCancelTriggersRequest(_message.Message):
     __slots__ = ("subaccount_id", "request_id", "trigger_ids")
@@ -819,7 +832,7 @@ class CancelAllTriggersResponse(_message.Message):
     def __init__(self, status: _Optional[_Union[CancelAllTriggersResponse.Status, str]] = ..., matched_triggers: _Optional[int] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
 
 class ModifyTriggerRequest(_message.Message):
-    __slots__ = ("trigger_id", "subaccount_id", "symbol_id", "trigger_price_ticks", "limit_price_ticks", "trailing_distance_ticks", "trailing_distance_bps", "activation_price_ticks", "max_slippage_ticks", "max_slippage_bps")
+    __slots__ = ("trigger_id", "subaccount_id", "symbol_id", "trigger_price_ticks", "limit_price_ticks", "trailing_distance_ticks", "trailing_distance_bps", "activation_price_ticks", "max_slippage_ticks", "max_slippage_bps", "dry_run")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
@@ -830,6 +843,7 @@ class ModifyTriggerRequest(_message.Message):
     ACTIVATION_PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
     MAX_SLIPPAGE_TICKS_FIELD_NUMBER: _ClassVar[int]
     MAX_SLIPPAGE_BPS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     subaccount_id: int
     symbol_id: int
@@ -840,61 +854,72 @@ class ModifyTriggerRequest(_message.Message):
     activation_price_ticks: int
     max_slippage_ticks: int
     max_slippage_bps: int
-    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., trigger_price_ticks: _Optional[int] = ..., limit_price_ticks: _Optional[int] = ..., trailing_distance_ticks: _Optional[int] = ..., trailing_distance_bps: _Optional[int] = ..., activation_price_ticks: _Optional[int] = ..., max_slippage_ticks: _Optional[int] = ..., max_slippage_bps: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., trigger_price_ticks: _Optional[int] = ..., limit_price_ticks: _Optional[int] = ..., trailing_distance_ticks: _Optional[int] = ..., trailing_distance_bps: _Optional[int] = ..., activation_price_ticks: _Optional[int] = ..., max_slippage_ticks: _Optional[int] = ..., max_slippage_bps: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class ModifyTriggerResponse(_message.Message):
-    __slots__ = ("trigger_id", "status", "ts", "ts_ns")
+    __slots__ = ("trigger_id", "status", "ts", "ts_ns", "dry_run_result")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     TS_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     status: TriggerStatus
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
-    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    dry_run_result: _orders_pb2.DryRunResult
+    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ..., dry_run_result: _Optional[_Union[_orders_pb2.DryRunResult, _Mapping]] = ...) -> None: ...
 
 class PauseTriggerRequest(_message.Message):
-    __slots__ = ("trigger_id", "subaccount_id")
+    __slots__ = ("trigger_id", "subaccount_id", "dry_run")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     subaccount_id: int
-    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class PauseTriggerResponse(_message.Message):
-    __slots__ = ("trigger_id", "status", "ts", "ts_ns")
+    __slots__ = ("trigger_id", "status", "ts", "ts_ns", "dry_run_result")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     TS_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     status: TriggerStatus
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
-    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    dry_run_result: _orders_pb2.DryRunResult
+    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ..., dry_run_result: _Optional[_Union[_orders_pb2.DryRunResult, _Mapping]] = ...) -> None: ...
 
 class ResumeTriggerRequest(_message.Message):
-    __slots__ = ("trigger_id", "subaccount_id", "symbol_id")
+    __slots__ = ("trigger_id", "subaccount_id", "symbol_id", "dry_run")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     subaccount_id: int
     symbol_id: int
-    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ...) -> None: ...
+    dry_run: bool
+    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., dry_run: _Optional[bool] = ...) -> None: ...
 
 class ResumeTriggerResponse(_message.Message):
-    __slots__ = ("trigger_id", "status", "ts", "ts_ns")
+    __slots__ = ("trigger_id", "status", "ts", "ts_ns", "dry_run_result")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     TS_FIELD_NUMBER: _ClassVar[int]
     TS_NS_FIELD_NUMBER: _ClassVar[int]
+    DRY_RUN_RESULT_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     status: TriggerStatus
     ts: _timestamp_pb2.Timestamp
     ts_ns: int
-    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ...) -> None: ...
+    dry_run_result: _orders_pb2.DryRunResult
+    def __init__(self, trigger_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ts_ns: _Optional[int] = ..., dry_run_result: _Optional[_Union[_orders_pb2.DryRunResult, _Mapping]] = ...) -> None: ...
 
 class StopDetails(_message.Message):
     __slots__ = ("trigger_price_ticks", "trigger_price_source", "trigger_direction")

@@ -1,7 +1,6 @@
 import datetime
 
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import struct_pb2 as _struct_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.marketdata.v1 import marketdata_pb2 as _marketdata_pb2
@@ -30,7 +29,6 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     FUNDING_INVALID: _ClassVar[ErrorCode]
     VERSION_INVALID: _ClassVar[ErrorCode]
     SCENARIOS_FAILING: _ClassVar[ErrorCode]
-    BACKTEST_MISSING: _ClassVar[ErrorCode]
     MARKET_NOT_ALLOWED: _ClassVar[ErrorCode]
     INSUFFICIENT_FUNDS: _ClassVar[ErrorCode]
     BOT_CAP_REACHED: _ClassVar[ErrorCode]
@@ -38,7 +36,6 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     NOT_BACKTESTABLE: _ClassVar[ErrorCode]
     SCENARIO_RUN_LIMIT_REACHED: _ClassVar[ErrorCode]
     BACKTEST_LIMIT_REACHED: _ClassVar[ErrorCode]
-    INDICATOR_SETTINGS_LIMIT_REACHED: _ClassVar[ErrorCode]
     IDEMPOTENCY_CONFLICT: _ClassVar[ErrorCode]
     SERVICE_UNAVAILABLE: _ClassVar[ErrorCode]
     FUNDING_SUBACCOUNT_NOT_FOUND: _ClassVar[ErrorCode]
@@ -161,6 +158,7 @@ class BotRefusalCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SHARE_BASIS_UNKNOWN: _ClassVar[BotRefusalCode]
     SHARE_TOO_SMALL: _ClassVar[BotRefusalCode]
     QUANTITY_BELOW_STEP: _ClassVar[BotRefusalCode]
+    DRY_RUN_UNAVAILABLE: _ClassVar[BotRefusalCode]
 
 class StopMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -221,7 +219,6 @@ SETTINGS_INVALID: ErrorCode
 FUNDING_INVALID: ErrorCode
 VERSION_INVALID: ErrorCode
 SCENARIOS_FAILING: ErrorCode
-BACKTEST_MISSING: ErrorCode
 MARKET_NOT_ALLOWED: ErrorCode
 INSUFFICIENT_FUNDS: ErrorCode
 BOT_CAP_REACHED: ErrorCode
@@ -229,7 +226,6 @@ WINDOW_HAS_NO_DATA: ErrorCode
 NOT_BACKTESTABLE: ErrorCode
 SCENARIO_RUN_LIMIT_REACHED: ErrorCode
 BACKTEST_LIMIT_REACHED: ErrorCode
-INDICATOR_SETTINGS_LIMIT_REACHED: ErrorCode
 IDEMPOTENCY_CONFLICT: ErrorCode
 SERVICE_UNAVAILABLE: ErrorCode
 FUNDING_SUBACCOUNT_NOT_FOUND: ErrorCode
@@ -334,6 +330,7 @@ NOT_SENT_NOT_ENABLED: BotRefusalCode
 SHARE_BASIS_UNKNOWN: BotRefusalCode
 SHARE_TOO_SMALL: BotRefusalCode
 QUANTITY_BELOW_STEP: BotRefusalCode
+DRY_RUN_UNAVAILABLE: BotRefusalCode
 STOP_UNSPECIFIED: StopMode
 KEEP_ORDERS: StopMode
 CANCEL_ORDERS: StopMode
@@ -1497,6 +1494,7 @@ class Bot(_message.Message):
         ORDER_UPDATE_UNREADABLE: _ClassVar[Bot.PauseReason]
         START_FAILED: _ClassVar[Bot.PauseReason]
         MISSING_EXIT_ORDER: _ClassVar[Bot.PauseReason]
+        MARKET_CLOSED: _ClassVar[Bot.PauseReason]
     PAUSE_REASON_UNSPECIFIED: Bot.PauseReason
     BOT_DECIDED: Bot.PauseReason
     ENVIRONMENT_RESET: Bot.PauseReason
@@ -1506,6 +1504,7 @@ class Bot(_message.Message):
     ORDER_UPDATE_UNREADABLE: Bot.PauseReason
     START_FAILED: Bot.PauseReason
     MISSING_EXIT_ORDER: Bot.PauseReason
+    MARKET_CLOSED: Bot.PauseReason
     BOT_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]

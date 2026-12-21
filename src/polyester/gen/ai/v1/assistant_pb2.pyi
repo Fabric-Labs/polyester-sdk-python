@@ -3,7 +3,6 @@ import datetime
 from polyester.gen.alerts.v1 import price_alerts_pb2 as _price_alerts_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from polyester.gen.chain.deposit.v1 import deposit_pb2 as _deposit_pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import field_mask_pb2 as _field_mask_pb2
 from google.protobuf import struct_pb2 as _struct_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2

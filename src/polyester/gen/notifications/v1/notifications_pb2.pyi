@@ -3,7 +3,6 @@ import datetime
 from polyester.gen.alerts.v1 import price_alerts_pb2 as _price_alerts_pb2
 from polyester.gen.auth.v1 import subaccounts_pb2 as _subaccounts_pb2
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
-from polyester.gen.gnostic.openapi.v3 import annotations_pb2 as _annotations_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.lending.v1 import lending_pb2 as _lending_pb2
 from polyester.gen.lending.v1 import lending_explorer_pb2 as _lending_explorer_pb2

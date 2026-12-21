@@ -204,7 +204,8 @@ class AsyncMarketDataService(BaseService):
         trade ID, oldest first and gap-free, to backfill trades a live stream
         missed: pass ``0`` to start from the first trade, then the result's
         ``next_after_trade_id``. Every trade up to ``complete_through_trade_id``
-        is returned; when ``next_after_trade_id`` equals the ``after_trade_id``
+        is returned by the backfill, across its calls rather than in one page;
+        when ``next_after_trade_id`` equals the ``after_trade_id``
         you sent, nothing newer is available yet, so retry later with backoff.
         ``after_trade_id`` cannot be combined with the time range, side or
         page token.

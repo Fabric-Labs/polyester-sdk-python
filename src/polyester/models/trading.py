@@ -134,6 +134,9 @@ class Order(msgspec.Struct, kw_only=True, omit_defaults=True):
     lineage: OrderLineage | None = None
     # How the order was created; ``None`` when the server does not say.
     origin: OrderOrigin | None = None
+    # The order list that placed the order and its role in it; ``None`` for
+    # an order no list placed. Order history keeps it once the order ends.
+    order_list: OrderListMembership | None = None
     # A MARKET order's slippage protection: the reference price it was
     # measured from, and its cap as a price distance or in basis points.
     # ``None`` or 0 when the order has none of that form.
@@ -322,6 +325,19 @@ class OrderLineage(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     id: str = ""
     generation: int = 0
+
+
+class OrderListMembership(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """The order list that placed an order.
+
+    ``order_list_id`` is the list's public ID, as ``orders.get_order_list``
+    takes it. ``role`` is ``working`` for the list's working limit or
+    ``pending`` for its second limit, placed once the working one settles (a
+    role newer than this SDK reads as its number).
+    """
+
+    order_list_id: str = ""
+    role: str = ""
 
 
 class OrderOrigin(msgspec.Struct, kw_only=True, omit_defaults=True):

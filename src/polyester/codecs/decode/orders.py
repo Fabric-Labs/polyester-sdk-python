@@ -67,6 +67,7 @@ from polyester.models import (
     OrderFeeTotal,
     OrderFieldViolation,
     OrderLineage,
+    OrderListMembership,
     OrderMutationResult,
     OrderOrigin,
     OrdersList,
@@ -311,6 +312,16 @@ def order_lineage_from_proto(msg: ProtoOrderLineage | None) -> OrderLineage | No
     return OrderLineage(id=id_text(msg, "id"), generation=int(msg.generation))
 
 
+def _order_list_membership_from_proto(
+    msg: orders_read_pb2.OrderListMembership,
+) -> OrderListMembership:
+    # ``working`` or ``pending``: the role's name without its ``LIST_`` prefix.
+    role = proto_enum_name(orders_read_pb2.OrderListRole, int(msg.role))
+    return OrderListMembership(
+        order_list_id=id_text(msg, "order_list_id"), role=role.removeprefix("list_")
+    )
+
+
 def _order_origin_from_proto(msg: ProtoOrderOrigin) -> OrderOrigin | None:
     origin = OrderOrigin(
         scope=proto_enum_name(orders_read_pb2.OrderOriginScope, int(msg.scope)),
@@ -445,6 +456,11 @@ def order_from_proto(
             else None
         ),
         origin=_order_origin_from_proto(msg.origin) if msg.HasField("origin") else None,
+        order_list=(
+            _order_list_membership_from_proto(msg.order_list)
+            if msg.HasField("order_list")
+            else None
+        ),
         market_client_ref_price=(
             _price(msg.market_client_ref_price_ticks, symbol=symbol)
             if msg.market_client_ref_price_ticks > 0

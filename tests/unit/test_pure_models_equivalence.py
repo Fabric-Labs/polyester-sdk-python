@@ -49,6 +49,7 @@ MODEL_NAMES = [
     "TriggerTrailingDetails",
     "TriggerTwapDetails",
     "TriggerLadderDetails",
+    "OrderListMembership",
 ]
 
 

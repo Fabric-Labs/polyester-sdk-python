@@ -637,7 +637,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``dry_run_result.rejection`` with the same code; the exchange decides
         again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         # The ID is checked before the account scope, as before.
         built = call(pure._cancel_trigger, trigger_id)
@@ -796,7 +799,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``dry_run_result.rejection`` with the same code; the exchange decides
         again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         request = CancelOcoRequest(
             order_list_id=id_value(CancelOcoRequest, "order_list_id", order_list_id)
@@ -1025,7 +1031,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``dry_run_result.rejection`` with the same code; the exchange decides
         again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         # Request validation's trigger_id comes first, before the catalogs are
         # awaited and before the market is checked. It lists the patch's fields
@@ -1118,7 +1127,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``dry_run_result.rejection`` with the same code; the exchange decides
         again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         request = PauseTriggerRequest(trigger_id=trigger_id_to_int(trigger_id, PauseTriggerRequest))
         parsed_sub = parse_optional_subaccount_id(
@@ -1171,7 +1183,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         ``dry_run_result.rejection`` with the same code; the exchange decides
         again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         request = ResumeTriggerRequest(
             trigger_id=trigger_id_to_int(trigger_id, ResumeTriggerRequest)

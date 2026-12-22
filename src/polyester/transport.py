@@ -7,13 +7,14 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import partial
 from http import HTTPStatus
 from typing import Any, Literal, NoReturn, TypeVar
 from urllib.parse import urlsplit
 
 import pyqwest
 from connectrpc.code import Code
-from connectrpc.codec import proto_binary_codec
+from connectrpc.codec import Codec, proto_binary_codec
 from connectrpc.errors import ConnectError
 from connectrpc.interceptor import UnaryInterceptor
 from connectrpc.request import RequestContext
@@ -900,10 +901,36 @@ def codec_for_config(config: TransportConfig):
     return proto_binary_codec()
 
 
+def is_dry_run(request: object) -> bool:
+    """Whether ``request`` is a message with a ``dry_run`` field that is true,
+    whichever message it is."""
+    return getattr(request, "dry_run", False) is True
+
+
+def codec_for_request(codec: Codec, request: object) -> Codec:
+    """The codec ``request`` is sent with: JSON for a dry run, else ``codec``.
+
+    A server that does not know a request's ``dry_run`` drops it from a binary
+    body, as protobuf drops every unknown field, and applies the request for
+    real. It refuses the same field in a JSON body.
+    """
+    return _PROTO_JSON_CODEC if is_dry_run(request) else codec
+
+
+def _names_an_unknown_field(exc: ConnectError) -> bool:
+    """Whether an answer refuses a field its server does not know, in the JSON
+    decoder's words: ``unknown field "`` and the field's name. The quote tells
+    it from a service's own refusal that mentions an unknown field. Read for
+    the error's words only, never for what the refusal means."""
+    return exc.code is Code.INVALID_ARGUMENT and 'unknown field "' in (exc.message or "")
+
+
 @dataclass(frozen=True, slots=True)
 class TransportConfig:
     api_url: str
     timeout: float = 10.0
+    # The body of every request but a dry run, which is always sent as JSON
+    # (see codec_for_request).
     wire_format: WireFormat = "binary"
     # Receive window of every signed ConnectRPC request, in milliseconds (1 to
     # 60000), sent as the signed X-API-RECV-WINDOW header. None sends none, and
@@ -963,7 +990,7 @@ class TransportFactory:
                 ApiKeyAuthUnaryInterceptor(
                     credentials,
                     base_url=config.api_url,
-                    codec=self._codec,
+                    codec_for=partial(codec_for_request, self._codec),
                     recv_window_ms=config.recv_window_ms,
                 )
             )
@@ -974,7 +1001,6 @@ class TransportFactory:
 
     def _client_kwargs(self) -> dict:
         return {
-            "codec": self._codec,
             "timeout_ms": int(self.config.timeout * 1000),
             "read_max_bytes": MAX_CONNECT_RESPONSE_BYTES,
             # Signing hashes the protobuf/JSON body; gzip would break API-key auth.
@@ -982,12 +1008,38 @@ class TransportFactory:
             "http_client": self._connect_http,
         }
 
+    def _new_client(self, client_cls: type, interceptors: list[Any], **overrides: Any) -> Any:
+        """A generated client whose dry runs are sent as JSON, whatever the
+        configured wire format (see ``codec_for_request``)."""
+
+        def build(codec: Codec) -> Any:
+            return client_cls(
+                self.config.api_url,
+                interceptors=interceptors,
+                **{**self._client_kwargs(), **overrides, "codec": codec},
+            )
+
+        client = build(self._codec)
+        execute = client.execute_unary
+
+        async def execute_unary(*, request: Any, **kwargs: Any) -> Any:
+            if not is_dry_run(request):
+                return await execute(request=request, **kwargs)
+            # A client's codec sets its content type, its body and how it reads
+            # the answer, so a dry run goes through a client of its own.
+            json_client = build(codec_for_request(self._codec, request))
+            try:
+                return await json_client.execute_unary(request=request, **kwargs)
+            except ConnectError as exc:
+                if _names_an_unknown_field(exc):
+                    exc.dry_run_not_accepted = True  # type: ignore[attr-defined]
+                raise
+
+        client.execute_unary = execute_unary
+        return client
+
     def create_public_client(self, client_cls: type):
-        return client_cls(
-            self.config.api_url,
-            interceptors=self._public_interceptors,
-            **self._client_kwargs(),
-        )
+        return self._new_client(client_cls, self._public_interceptors)
 
     @asynccontextmanager
     async def fresh_public_client(self, client_cls: type) -> AsyncIterator[Any]:
@@ -1000,15 +1052,12 @@ class TransportFactory:
         transport = self._new_http_transport()
         try:
             http = pyqwest.Client(transport)
-            yield client_cls(
-                self.config.api_url,
-                interceptors=self._public_interceptors,
-                **{
-                    **self._client_kwargs(),
-                    "http_client": _ConnectHTTPClient(
-                        http, signed=http, update_warning=self.config.update_warning
-                    ),
-                },
+            yield self._new_client(
+                client_cls,
+                self._public_interceptors,
+                http_client=_ConnectHTTPClient(
+                    http, signed=http, update_warning=self.config.update_warning
+                ),
             )
         finally:
             await transport.aclose()
@@ -1016,11 +1065,7 @@ class TransportFactory:
     def create_auth_client(self, client_cls: type):
         if self.credentials is None:
             raise PolyesterAuthError("This endpoint requires Polyester API-key credentials")
-        return client_cls(
-            self.config.api_url,
-            interceptors=self._auth_interceptors,
-            **self._client_kwargs(),
-        )
+        return self._new_client(client_cls, self._auth_interceptors)
 
     def refuse_calls(self) -> None:
         """Refuse every call from now on with :class:`PolyesterError`; see ``aclose``."""

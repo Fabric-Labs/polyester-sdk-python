@@ -8,9 +8,11 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any
+from typing import Any, TypeVar
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from google.protobuf.json_format import MessageToJson, Parse
+from google.protobuf.message import Message
 from pytest_httpserver import HTTPServer
 from websockets.asyncio.server import ServerConnection, serve
 from werkzeug.wrappers import Request, Response
@@ -18,6 +20,8 @@ from werkzeug.wrappers import Request, Response
 from polyester.auth import ApiKeyCredentials
 
 CENTRIFUGE_PROTOBUF = "centrifuge-protobuf"
+
+TMessage = TypeVar("TMessage", bound=Message)
 
 
 @dataclass(frozen=True)
@@ -550,3 +554,22 @@ def connect_proto_response(body: bytes) -> HttpScript:
         headers=[("Content-Type", "application/proto")],
         body=body,
     )
+
+
+def is_json_request(req: ParsedRequest) -> bool:
+    return req.headers.get("content-type") == "application/json"
+
+
+def read_connect_request(req: ParsedRequest, request_type: type[TMessage]) -> TMessage:
+    """The message of a unary request, sent as protobuf or, as every dry run
+    is, as JSON."""
+    if is_json_request(req):
+        return Parse(req.body, request_type())
+    return request_type.FromString(req.body)
+
+
+def connect_response(req: ParsedRequest, response: Message) -> HttpScript:
+    """Unary success answer to ``req``, in the format it was sent in."""
+    if is_json_request(req):
+        return HttpScript.json(200, MessageToJson(response))
+    return connect_proto_response(response.SerializeToString())

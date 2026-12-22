@@ -23,8 +23,9 @@ from tests.hardening_support import (
     HttpScript,
     MockHttpServer,
     ParsedRequest,
-    connect_proto_response,
+    connect_response,
     make_test_credentials,
+    read_connect_request,
 )
 
 SERVICE = "/orders.v1.OrdersService/"
@@ -64,8 +65,8 @@ async def server() -> AsyncIterator[Server]:
             seen.append((req.path, None))
             return HttpScript.not_found()
         request_type, response = ANSWERS[method]
-        seen.append((method, request_type.FromString(req.body)))
-        return connect_proto_response(response.SerializeToString())
+        seen.append((method, read_connect_request(req, request_type)))
+        return connect_response(req, response)
 
     http = await MockHttpServer.spawn(handler)
     out = Server(http.base_url)

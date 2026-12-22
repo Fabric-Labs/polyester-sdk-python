@@ -66,6 +66,9 @@ class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
     anything is signed or sent: a GET carries the message in its query, which
     the signature does not cover.
 
+    ``codec_for`` names the codec a request is sent with, so the signature
+    covers the body sent: a dry run's is JSON whatever the wire format is.
+
     The request's deadline starts before signing, so a wait for signing
     capacity (see ``_SigningTimestampAllocator``) spends its time: the wait
     ends at the deadline as the transport's own timeout does, before anything
@@ -77,12 +80,12 @@ class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
         credentials: ApiKeyCredentials,
         *,
         base_url: str,
-        codec: Codec,
+        codec_for: Callable[[object], Codec],
         recv_window_ms: int | None = None,
     ) -> None:
         self._credentials = credentials
         self._base_url = base_url.rstrip("/")
-        self._codec = codec
+        self._codec_for = codec_for
         self._recv_window_ms = recv_window_ms
 
     async def intercept_unary(
@@ -101,7 +104,7 @@ class ApiKeyAuthUnaryInterceptor(UnaryInterceptor):
             # signature can't verify. Refused before signing or sending.
             raise PolyesterValidationError(SIGNED_GET_MESSAGE, code="ERROR_CODE_INVALID_REQUEST")
         url = f"{self._base_url}/{info.service_name}/{info.name}"
-        body = self._codec.encode(request)
+        body = self._codec_for(request).encode(request)
         try:
             headers = await _sign_request_async(
                 self._credentials,

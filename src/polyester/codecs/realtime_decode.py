@@ -10,7 +10,10 @@ from polyester.codecs.decode.api_keys import api_key_from_proto
 from polyester.codecs.decode.common import require_id, required_id_text
 from polyester.codecs.decode.lifecycle import flow_detail_from_proto, flow_summary_from_proto
 from polyester.codecs.decode.market_data import candle_point_from_proto
-from polyester.codecs.decode.market_overview import market_overview_entry_from_proto
+from polyester.codecs.decode.market_overview import (
+    live_price_band_from_response,
+    market_overview_entry_from_proto,
+)
 from polyester.codecs.decode.orders import (
     OrderScales,
     PairSymbols,
@@ -32,7 +35,7 @@ from polyester.errors import PolyesterRealtimeError
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
 from polyester.models import ApiData, LedgerTransfer, UserTrade
 from polyester.models.auth import AccountIdentity
-from polyester.models.market import Candle, MarketOverviewList, MarketTrade
+from polyester.models.market import Candle, LivePriceBand, MarketOverviewList, MarketTrade
 from polyester.models.policies import ApiPolicy, SubaccountPolicy
 from polyester.models.realtime import AddressBookViewInvalidation, OrderBookDeltaUpdate
 from polyester.models.sub_accounts import SubAccount
@@ -299,6 +302,15 @@ def decode_candle_point_bytes(
         return candle_point_from_proto(point, volume_scale=volume_scale)
 
     _ = (symbol_id, timeframe)
+    return decode
+
+
+def decode_price_band_bytes(*, symbol: str | None) -> Callable[[bytes], LivePriceBand]:
+    from polyester.gen.marketdata.v1.marketdata_pb2 import GetPriceBandResponse
+
+    def decode(payload: bytes) -> LivePriceBand:
+        return live_price_band_from_response(_parse_proto(payload, GetPriceBandResponse), symbol)
+
     return decode
 
 

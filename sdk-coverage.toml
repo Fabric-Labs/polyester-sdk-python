@@ -203,10 +203,6 @@ procedure = "/chain.withdraw.v1.WithdrawService/CreateWalletTradingToFundingBatc
 reason = "The Trading to Funding withdraw batch (1 to 100 amounts) takes an interactive session with a wallet signature and recent MFA or a fresh step-up; API keys are not accepted. The SDK sets no leg-count limit of its own."
 
 [[allowlist]]
-procedure = "/marketdata.v1.MarketDataService/GetPriceBand"
-reason = "The public live price band read is not wrapped in this SDK yet; call it with the generated MarketDataService client."
-
-[[allowlist]]
 procedure = "/marketdata.v1.MarketDataService/GetAuction"
 reason = "The public call auction state read is not wrapped in this SDK yet; call it with the generated MarketDataService client."
 

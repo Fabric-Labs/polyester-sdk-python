@@ -163,6 +163,8 @@ METHODS: list[tuple[str, Call]] = [
     ),
     ("market_data.get_current_candle", lambda c, s: c.market_data.get_current_candle(**s)),
     ("market_data.subscribe_candles", lambda c, s: c.market_data.subscribe_candles(**s)),
+    ("market_data.get_price_band", lambda c, s: c.market_data.get_price_band(**s)),
+    ("market_data.subscribe_price_band", lambda c, s: c.market_data.subscribe_price_band(**s)),
     ("heatmap.get", lambda c, s: c.heatmap.get(**s)),
     ("heatmap.subscribe_live", lambda c, s: c.heatmap.subscribe_live(**s)),
     (

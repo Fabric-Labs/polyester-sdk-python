@@ -141,6 +141,15 @@ def live_price_band_from_proto(
     )
 
 
+def live_price_band_from_response(
+    msg: marketdata_pb2.GetPriceBandResponse, symbol: str | None = None
+) -> LivePriceBand:
+    """The band of a price band read or publication, which always names its
+    pair."""
+    require_id("LivePriceBand", "symbol_id", int(msg.band.symbol_id))
+    return live_price_band_from_proto(msg.band, symbol)
+
+
 def market_overview_entry_from_proto(
     msg: marketoverview_pb2.MarketOverview,
     catalogs: CatalogManager | None = None,

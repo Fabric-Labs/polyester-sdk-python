@@ -117,7 +117,7 @@ def test_every_sync_subscription_kind_is_let_go_after_its_close(
     client = Polyester(api_url="http://127.0.0.1:9", hydrate_catalogs=False)
     try:
         methods = list(_subscribe_methods(client))
-        assert len(methods) == 21
+        assert len(methods) == 22
         for label, view, method_name, method in methods:
             stream = Stream()
 

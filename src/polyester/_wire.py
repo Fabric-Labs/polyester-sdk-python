@@ -93,6 +93,12 @@ from polyester.transport import (
 from polyester.user_agent import cloudflare_1010_message, is_cloudflare_browser_ban
 
 _EMPTY_ERROR_MESSAGE = "request failed without server error details"
+# Said before the server's own words when it refuses a dry run for a field it
+# does not know (see transport.codec_for_request).
+_DRY_RUN_NOT_ACCEPTED = (
+    "the server did not accept the dry run and nothing was applied: "
+    "it does not know a field of this request"
+)
 _SERVER_FAILURE_CODES = AMBIGUOUS_CONNECT_CODES | {"internal", "unavailable", "deadline_exceeded"}
 # Every published service's error detail -> its error enum.
 _SERVICE_ERROR_ENUMS = {
@@ -606,6 +612,8 @@ def _map_connect_error(exc: ConnectError):
         if mapped is not None:
             return mapped
     error_message = exc.message or _EMPTY_ERROR_MESSAGE
+    if getattr(exc, "dry_run_not_accepted", False):
+        error_message = f"{_DRY_RUN_NOT_ACCEPTED}: {error_message}"
     # A detail with no code says nothing about the outcome, but its field
     # violations still name what to fix on a recognised Connect code.
     placeholder_violations: list[OrderFieldViolation] = []

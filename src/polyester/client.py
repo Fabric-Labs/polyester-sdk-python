@@ -222,6 +222,14 @@ class AsyncPolyester:
         default, sends no header, and the server applies 5000. Realtime token
         requests always use the default.
 
+        ``wire_format`` is the body of every API request: ``"binary"``
+        protobuf, the default, or ``"json"``. A dry run (``dry_run=True``) is
+        always sent as JSON, whichever is set: a server too old to know a
+        request's ``dry_run`` ignores it in a binary body and applies the
+        request for real, and refuses it in a JSON one. That refusal is a
+        :class:`PolyesterApiError` with ``code`` ``invalid_argument`` that says
+        nothing was applied; it is final, so do not retry it.
+
         ``timeout`` is the deadline of each request, in seconds. With
         ``hydrate_catalogs`` the client loads the spot config and the funding
         (deposit/withdraw) config when it is created, each on its own, and

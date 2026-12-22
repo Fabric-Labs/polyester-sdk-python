@@ -12,8 +12,9 @@ from polyester.models.order_key import OrderId
 from tests.hardening_support import (
     MockHttpServer,
     ParsedRequest,
-    connect_proto_response,
+    connect_response,
     make_test_credentials,
+    read_connect_request,
 )
 
 REQUESTS = {
@@ -56,7 +57,7 @@ async def scope_client(default):
         rpc = req.path.rsplit("/", 1)[-1]
         if rpc not in REQUESTS:
             raise AssertionError(f"unexpected request: {req.path}")
-        seen.append((rpc, REQUESTS[rpc].FromString(req.body)))
+        seen.append((rpc, read_connect_request(req, REQUESTS[rpc])))
         if rpc == "ListTriggers":
             response = triggers.ListTriggersResponse(
                 triggers=[triggers.Trigger(trigger_id=9, status=triggers.STATUS_ARMED)]
@@ -67,7 +68,7 @@ async def scope_client(default):
             response = orders.CreateOrderResponse(order_id=9)
         else:
             response = orders.BatchCreateOrdersResponse()
-        return connect_proto_response(response.SerializeToString())
+        return connect_response(req, response)
 
     http = await MockHttpServer.spawn(handler)
     creds = make_test_credentials()

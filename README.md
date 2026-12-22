@@ -2374,6 +2374,13 @@ await client.orders.modify(
 )
 ```
 
+`orders.modify`, `orders.cancel`, `orders.cancel_order_list`, `triggers.modify`,
+`triggers.pause`, `triggers.resume`, `triggers.cancel` and `triggers.cancel_oco`
+take `dry_run=True`: the result's `dry_run_result` says what the request would do
+now, and nothing is changed. A dry run is always sent as JSON, so a server that
+does not support it refuses it instead of applying the request; see
+[Transport](#transport).
+
 When a modify's outcome is unknown (a timeout, a dropped connection), read it
 by its `request_id` with `orders.get_modify_result`, for 5 minutes after the
 modify: `phase` is `in_flight` until the modification has its final answer,
@@ -4322,6 +4329,13 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 Connect RPC over HTTP via generated clients in `src/polyester/gen/`. Wire format
 defaults to **binary protobuf**; pass `wire_format="json"` for debugging.
+
+A dry run (`dry_run=True`) is always sent as JSON, whatever `wire_format` says.
+A server too old to know a request's `dry_run` ignores the field in a binary
+body and applies the request for real; in a JSON body it refuses it. You then
+get a `PolyesterApiError` with `code` `invalid_argument` and `status_code` 400
+that says the server did not accept the dry run and nothing was applied. It is
+final: retrying it gets the same answer until the server is upgraded.
 
 ### Startup catalogs, timeouts and proxies
 

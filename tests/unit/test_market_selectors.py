@@ -26,6 +26,7 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
     make_test_credentials,
+    read_connect_request,
 )
 
 REQUESTS: dict[str, Any] = {
@@ -74,7 +75,7 @@ async def selector_client() -> AsyncIterator[tuple[AsyncPolyester, list[tuple[st
         rpc = req.path.rsplit("/", 1)[-1]
         if rpc not in REQUESTS:
             raise AssertionError(f"unexpected request: {req.path}")
-        seen.append((rpc, REQUESTS[rpc].FromString(req.body)))
+        seen.append((rpc, read_connect_request(req, REQUESTS[rpc])))
         return connect_proto_response(b"")
 
     http = await MockHttpServer.spawn(handler)

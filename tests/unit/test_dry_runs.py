@@ -18,7 +18,6 @@ from typing import Any
 import msgspec
 import pytest
 import pytest_asyncio
-from google.protobuf.json_format import MessageToJson, Parse
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
@@ -39,8 +38,9 @@ from tests.hardening_support import (
     HttpScript,
     MockHttpServer,
     ParsedRequest,
-    connect_proto_response,
+    connect_response,
     make_test_credentials,
+    read_connect_request,
 )
 
 EVALUATED = Timestamp(seconds=1_700_000_000, nanos=5_000_000)
@@ -216,12 +216,8 @@ async def client() -> AsyncIterator[tuple[AsyncPolyester, _Answers]]:
     async def handler(req: ParsedRequest) -> HttpScript:
         rpc = req.path.rsplit("/", 1)[-1]
         request_type, answer = ANSWERS[rpc]
-        # A dry run is sent as JSON, and answered as it was sent.
-        if req.headers["content-type"] == "application/json":
-            answers.seen.append(Parse(req.body, request_type()))
-            return HttpScript.json(200, MessageToJson(answer(answers.dry)))
-        answers.seen.append(request_type.FromString(req.body))
-        return connect_proto_response(answer(answers.dry).SerializeToString())
+        answers.seen.append(read_connect_request(req, request_type))
+        return connect_response(req, answer(answers.dry))
 
     http = await MockHttpServer.spawn(handler)
     creds = make_test_credentials()

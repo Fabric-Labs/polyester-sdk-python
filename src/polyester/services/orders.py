@@ -791,7 +791,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``dry_run_result.rejection`` with the same code; the exchange decides
         again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         if symbol is not None and symbol_id is not None:
             raise PolyesterValidationError("cancel accepts only one of symbol or symbol_id")
@@ -862,7 +865,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         get is reported in ``dry_run_result.rejection`` with the same code; the
         exchange decides again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         # Checked before the catalogs are awaited: a failed or pending catalog
         # load never hides them. They come in request validation's order: no
@@ -1732,7 +1738,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``dry_run_result.rejection`` with the same code; the exchange decides
         again when it is sent for real. A dry run counts against the
         account's trading read budget. ``dry_run`` that is not a ``bool``
-        raises :class:`PolyesterValidationError`.
+        raises :class:`PolyesterValidationError`. A dry run is sent as JSON
+        whatever the client's ``wire_format`` is, so a server that does not
+        know this ``dry_run`` refuses it (:class:`PolyesterApiError`,
+        ``invalid_argument``) and applies nothing.
         """
         request = orders_pb2.CancelOrderListRequest(
             order_list_id=id_value(

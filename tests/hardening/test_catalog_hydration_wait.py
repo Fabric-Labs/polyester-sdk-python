@@ -32,6 +32,7 @@ from tests.hardening_support import (
     ParsedRequest,
     connect_proto_response,
     make_test_credentials,
+    read_connect_request,
 )
 
 SYMBOL = "DOGE-USDT"
@@ -145,8 +146,7 @@ class _Harness:
         service_name, _, method_name = req.path.strip("/").rpartition("/")
         method = descriptor_pool.Default().FindServiceByName(service_name)
         input_type = method.FindMethodByName(method_name).input_type
-        request = message_factory.GetMessageClass(input_type)()
-        request.ParseFromString(req.body)
+        request = read_connect_request(req, message_factory.GetMessageClass(input_type))
         self.reached = True
         self.symbol_ids.extend(_symbol_ids(request))
 

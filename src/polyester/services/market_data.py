@@ -15,8 +15,9 @@ from polyester.codecs.decode.market_data import (
     index_price_candles_from_proto,
     market_trades_from_proto,
 )
+from polyester.codecs.decode.market_overview import live_price_band_from_response
 from polyester.codecs.proto_helpers import optional_datetime_to_timestamp
-from polyester.codecs.realtime_decode import decode_candle_point_bytes
+from polyester.codecs.realtime_decode import decode_candle_point_bytes, decode_price_band_bytes
 from polyester.codecs.scalars import UINT64_MAX, exact_integer
 from polyester.codecs.spot_config import spot_config_from_dict
 from polyester.errors import PolyesterValidationError
@@ -25,6 +26,7 @@ from polyester.gen.marketdata.v1.marketdata_connect import MarketDataServiceClie
 from polyester.gen.marketdata.v1.marketdata_pb2 import (
     GetCandlesRequest,
     GetIndexPriceCandlesRequest,
+    GetPriceBandRequest,
     GetSpotConfigRequest,
     GetTradesRequest,
 )
@@ -32,6 +34,7 @@ from polyester.models import (
     Candle,
     CandlesResult,
     IndexPriceCandlesResult,
+    LivePriceBand,
     MarketTradesResult,
     SpotConfig,
 )
@@ -472,6 +475,36 @@ class AsyncMarketDataService(BaseService):
             ),
         )
 
+    async def get_price_band(
+        self, *, symbol: str | None = None, symbol_id: int | None = None
+    ) -> LivePriceBand:
+        """A pair's live price band: its reference price and the limit prices
+        the pair admits now (``MarketDataService/GetPriceBand``).
+
+        The band was confirmed current within the last 5 seconds. When none
+        was, the read raises :class:`~polyester.errors.PolyesterServerError`
+        with ``PRICE_BAND_STALE`` or ``PRICE_BAND_UNKNOWN`` as its message:
+        read again after a second. It is advisory: the pair checks every order
+        against its own band when the order arrives. After
+        ``valid_until_ts_ns`` the band is unknown (see
+        :meth:`~polyester.models.LivePriceBand.is_fresh`).
+        """
+        # The catalogs name the pair; an ID alone is read without them.
+        await self._ensure_catalogs(required=bool(symbol))
+        request = GetPriceBandRequest(
+            symbol_id=resolve_symbol_id(
+                self._catalogs, symbol=symbol, symbol_id=symbol_id, label="get_price_band"
+            )
+        )
+        name = display_symbol_for_id(self._catalogs, request.symbol_id) or None
+        return await unary_public_decoded(
+            self._transport,
+            MarketDataServiceClient,
+            lambda client, req: client.get_price_band(req),
+            request,
+            lambda msg: live_price_band_from_response(msg, name),
+        )
+
     def subscribe_trades(
         self,
         *,
@@ -536,6 +569,32 @@ class AsyncMarketDataService(BaseService):
                 symbol_id=resolved_symbol_id,
                 timeframe=channel_timeframe,
                 volume_scale=volume_scale,
+            ),
+        )
+
+    async def subscribe_price_band(
+        self, *, symbol: str | None = None, symbol_id: int | None = None
+    ) -> AsyncSubscription[SubscriptionEvent[LivePriceBand]]:
+        """Stream a pair's live price band.
+
+        A changed band arrives at once, and an unchanged one again about every
+        2 seconds while it stays current. When no band was confirmed within
+        the last 5 seconds, one with ``state`` ``"unknown"`` and no prices
+        arrives, then nothing until the band returns. The stream starts with
+        the next publication, so read the current band with
+        :meth:`get_price_band`. Of two bands keep the one with the greater
+        ``epoch``, then ``update_id``, then ``as_of_ts_ns``; at equal ones,
+        ``"unknown"`` replaces the other.
+        """
+        await self._ensure_catalogs(required=bool(symbol))
+        resolved_symbol_id = resolve_symbol_id(
+            self._catalogs, symbol=symbol, symbol_id=symbol_id, label="subscribe_price_band"
+        )
+        return await subscribe_public_proto(
+            self._realtime,
+            channel=f"public:spot:market:price_band:{resolved_symbol_id}:proto",
+            decode=decode_price_band_bytes(
+                symbol=display_symbol_for_id(self._catalogs, resolved_symbol_id) or None
             ),
         )
 

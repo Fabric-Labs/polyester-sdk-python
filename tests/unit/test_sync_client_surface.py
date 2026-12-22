@@ -104,7 +104,7 @@ def _subscribe_methods(client: Polyester) -> Iterator[tuple[str, _SyncService, s
 
 def test_subscribe_sync_methods_take_the_async_keywords(client: Polyester) -> None:
     declared = list(_subscribe_methods(client))
-    assert len(declared) == 21
+    assert len(declared) == 22
     for label, view, _method_name, method in declared:
         target_name = method.__sync_subscribes__  # type: ignore[attr-defined]
         target = inspect.signature(getattr(type(view._service), target_name))

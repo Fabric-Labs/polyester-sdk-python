@@ -16,7 +16,11 @@ from polyester import PolyesterAuthError, PolyesterBatchReplaceTimeoutError, for
 from polyester.auth import ApiKeyCredentials
 from polyester.codecs.decode.orders import batch_replace_status_from_proto
 from polyester.codecs.proto_helpers import order_error_code_from_name
-from polyester.errors import PolyesterResponseContractError
+from polyester.errors import (
+    PolyesterError,
+    PolyesterRateLimitError,
+    PolyesterResponseContractError,
+)
 from polyester.gen.orders.v1 import orders_pb2, orders_read_pb2
 from polyester.services import orders as orders_module
 from polyester.services.orders import AsyncOrdersService
@@ -433,6 +437,44 @@ async def test_wait_batch_replace_deadline_bounds_an_in_flight_read(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("processing", "timeout"),
+    [(0.4, 0.4), (1.2, 0.4), (90.0, None)],
+    ids=["at_the_timeout", "past_the_timeout", "at_the_window_end"],
+)
+async def test_wait_batch_replace_never_returns_a_status_read_after_the_deadline(
+    httpserver: HTTPServer,
+    poll_clock: PollClock,
+    monkeypatch: pytest.MonkeyPatch,
+    processing: float,
+    timeout: float | None,
+) -> None:
+    # The answer is settled and arrives in time, but the event loop is busy
+    # with it until the deadline has passed, so no timeout can cut it short.
+    _respond(httpserver, _status(_working(), accepted=1))
+    decode = orders_module.batch_replace_status_from_proto
+
+    def slow_decode(msg: orders_read_pb2.GetBatchReplaceStatusResponse) -> Any:
+        poll_clock.now += processing
+        return decode(msg)
+
+    monkeypatch.setattr(orders_module, "batch_replace_status_from_proto", slow_decode)
+    orders, transport = _orders_service(httpserver)
+    try:
+        with pytest.raises(PolyesterBatchReplaceTimeoutError, match="reconcile") as caught:
+            await orders.wait_batch_replace(
+                batch_request_id=format_public_id("batch_request", BATCH_ID), timeout=timeout
+            )
+    finally:
+        await transport.aclose()
+
+    assert len(httpserver.log) == 1
+    # The error still carries the late status.
+    assert caught.value.last_status is not None
+    assert caught.value.last_status.items[0].phase == "working"
+
+
+@pytest.mark.asyncio
 async def test_wait_batch_replace_persistent_unavailable_ends_in_the_timeout_error(
     httpserver: HTTPServer, poll_clock: PollClock
 ) -> None:
@@ -481,6 +523,87 @@ async def test_wait_batch_replace_caller_cancellation_still_cancels(
         await held.finish(httpserver, requests=1)
 
     assert len(httpserver.log) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "status", "error"),
+    [
+        ("unauthenticated", 401, PolyesterAuthError),
+        ("resource_exhausted", 429, PolyesterRateLimitError),
+    ],
+)
+async def test_wait_batch_replace_in_a_cancelled_tasks_cleanup_raises_the_servers_error(
+    httpserver: HTTPServer, code: str, status: int, error: type[PolyesterError]
+) -> None:
+    httpserver.expect_request(STATUS_PATH, method="POST").respond_with_json(
+        {"code": code, "message": "refused"}, status=status
+    )
+    orders, transport = _orders_service(httpserver)
+    raised: list[BaseException] = []
+    started = asyncio.Event()
+
+    async def work() -> None:
+        try:
+            started.set()
+            await asyncio.Event().wait()
+        finally:
+            try:
+                await orders.wait_batch_replace(
+                    batch_request_id=format_public_id("batch_request", BATCH_ID)
+                )
+            except BaseException as exc:
+                raised.append(exc)
+
+    task = asyncio.create_task(work())
+    try:
+        await started.wait()
+        task.cancel()
+        # The task's own cancellation still ends it once its cleanup is done.
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, HANG)
+    finally:
+        await transport.aclose()
+
+    assert [type(exc) for exc in raised] == [error]
+
+
+@pytest.mark.asyncio
+async def test_wait_batch_replace_in_cleanup_is_cancelled_by_a_new_cancel(
+    httpserver: HTTPServer, poll_clock: PollClock
+) -> None:
+    held = _Held(_status(_working(), accepted=1))
+    httpserver.expect_request(STATUS_PATH, method="POST").respond_with_handler(held)
+    orders, transport = _orders_service(httpserver)
+    raised: list[BaseException] = []
+    started = asyncio.Event()
+
+    async def work() -> None:
+        try:
+            started.set()
+            await asyncio.Event().wait()
+        finally:
+            try:
+                await orders.wait_batch_replace(
+                    batch_request_id=format_public_id("batch_request", BATCH_ID)
+                )
+            except BaseException as exc:
+                raised.append(exc)
+
+    task = asyncio.create_task(work())
+    try:
+        await started.wait()
+        task.cancel()
+        await held.wait_arrived()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, HANG)
+        assert not held.answered.is_set()
+    finally:
+        await transport.aclose()
+        await held.finish(httpserver, requests=1)
+
+    assert [type(exc) for exc in raised] == [asyncio.CancelledError]
 
 
 async def test_snapshot_refresh_retries_gateway_504_even_when_flag_is_false(httpserver):

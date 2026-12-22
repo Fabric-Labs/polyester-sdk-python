@@ -202,7 +202,7 @@ def test_every_sync_subscription_kind_closes_when_its_callback_fails(
     client = Polyester(api_url="http://127.0.0.1:9", hydrate_catalogs=False)
     try:
         methods = list(_subscribe_methods(client))
-        assert len(methods) == 21
+        assert len(methods) == 22
         for label, view, method_name, method in methods:
             failure = RuntimeError(f"{label}-proof")
             stream = Stream(["first", "second", "third"])

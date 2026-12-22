@@ -71,6 +71,7 @@ if TYPE_CHECKING:
         LedgerTransfer,
         LifecycleFlowDetail,
         LifecycleFlowSummary,
+        LivePriceBand,
         MarketOverviewEntry,
         OrderbookData,
         OrderMutationResult,
@@ -323,10 +324,12 @@ class SyncMarketDataService(_SyncSubscribeService):
     get_candles_columns = call(AsyncMarketDataService.get_candles_columns)
     get_index_price_candles = call(AsyncMarketDataService.get_index_price_candles)
     get_current_candle = call(AsyncMarketDataService.get_current_candle)
+    get_price_band = call(AsyncMarketDataService.get_price_band)
     get_spot_config = call(AsyncMarketDataService.get_spot_config)
     get_trades = call(AsyncMarketDataService.get_trades)
     list_asset_info = call(AsyncMarketDataService.list_asset_info)
     subscribe_candles = call(AsyncMarketDataService.subscribe_candles)
+    subscribe_price_band = call(AsyncMarketDataService.subscribe_price_band)
     subscribe_trades = plain(AsyncMarketDataService.subscribe_trades)
 
     @subscribes("subscribe_trades")
@@ -359,6 +362,19 @@ class SyncMarketDataService(_SyncSubscribeService):
             symbol=symbol,
             symbol_id=symbol_id,
             timeframe=timeframe,
+        )
+
+    @subscribes("subscribe_price_band")
+    def subscribe_price_band_sync(
+        self,
+        *,
+        on_event: Callable[[SubscriptionEvent[LivePriceBand]], object],
+        on_error: Callable[[Exception], object] | None = None,
+        symbol: str | None = None,
+        symbol_id: int | None = None,
+    ) -> SyncSubscription:
+        return self._subscribe_sync(
+            "subscribe_price_band", on_event, on_error, symbol=symbol, symbol_id=symbol_id
         )
 
 

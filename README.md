@@ -3517,6 +3517,31 @@ for candle in page.candles:
     print(candle.ts_sec, candle.close, candle.source)
 ```
 
+`market_data.get_price_band(symbol="BTC-USDT")` reads a pair's live price band,
+the limit prices the pair admits now, as a `LivePriceBand`, and
+`market_data.subscribe_price_band(symbol="BTC-USDT")` streams it
+(`subscribe_price_band_sync` on `Polyester`). Check order prices against these:
+a market overview row's `price_band` is a copy that is not refreshed on every
+confirmation. A band is known for 5 seconds after its confirmation
+(`band.is_fresh()`), and the stream sends an unchanged one again about every 2
+seconds. When none was confirmed in that time, the read raises
+`PolyesterServerError` with the message `PRICE_BAND_STALE` or `PRICE_BAND_UNKNOWN`, so read
+again after a second, and the stream sends one band with `state` `"unknown"`. The
+stream starts with the next publication, not the current band:
+
+```python
+from polyester.realtime import Publication
+
+band = await client.market_data.get_price_band(symbol="BTC-USDT")
+print(band.state, band.min_sell_price, band.max_buy_price)
+async with await client.market_data.subscribe_price_band(symbol="BTC-USDT") as bands:
+    async for event in bands:
+        if isinstance(event, Publication):
+            band = event.value
+            print(band.state, band.min_sell_price, band.max_buy_price, band.is_fresh())
+            break
+```
+
 `market_overview.list` pages through the market overview rows. `order_by` picks
 the sort key (`"change_24h_bps"`, the absolute 24h change; `"volume_24h_usd"`;
 `"last_price"`; `"date_added"`, the listing time) and `sort` the direction

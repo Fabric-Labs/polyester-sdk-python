@@ -222,6 +222,11 @@ PROBES: list[tuple[str, Probe]] = [
         "market_data.subscribe_candles",
         lambda c, s: c.market_data.subscribe_candles(symbol=s),
     ),
+    ("market_data.get_price_band", lambda c, s: c.market_data.get_price_band(symbol=s)),
+    (
+        "market_data.subscribe_price_band",
+        lambda c, s: c.market_data.subscribe_price_band(symbol=s),
+    ),
     ("heatmap.get", lambda c, s: c.heatmap.get(symbol=s)),
     ("heatmap.subscribe_live", lambda c, s: c.heatmap.subscribe_live(symbol=s)),
     ("market_overview.list", lambda c, s: c.market_overview.list(symbols=[s])),

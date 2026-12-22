@@ -25,7 +25,11 @@ def test_sync_client_exposes_catalogs_and_nested_profile(
             "zipper": ("subscribe_sync",),
             "transfers": ("subscribe_sync",),
             "triggers": ("subscribe_sync", "subscribe_events_sync"),
-            "market_data": ("subscribe_trades_sync", "subscribe_candles_sync"),
+            "market_data": (
+                "subscribe_trades_sync",
+                "subscribe_candles_sync",
+                "subscribe_price_band_sync",
+            ),
             "heatmap": ("subscribe_sync",),
             "lifecycle": ("subscribe_open_flows_sync", "subscribe_flow_detail_sync"),
             "api_keys": ("subscribe_sync",),

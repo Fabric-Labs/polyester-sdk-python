@@ -4213,11 +4213,18 @@ page = await client.lifecycle.list_account_flows(participation="recipient", limi
 flow = await client.lifecycle.get_account_flow(flow_id=page.flows[0].intent_id)
 ```
 
-The public `list_flows`, `get_flow` and `list_flows_by_tx` read only flows a
-chain transaction started, and identify an account by its
-`smart_account_address`, the account's public identity on Polyester Chain;
+The public `list_flows` and `list_flows_by_tx` list only flows that carry a
+chain transaction (`source_tx_hash`). The public reads identify an account by
+its `smart_account_address`, the account's public identity on Polyester Chain;
 `list_flows(smart_account_address=...)` selects one account and accepts
 `participation=`, which the server refuses without an account.
+
+The public `get_flow` reads one flow by its ID. It finds the flows that carry a
+chain transaction, and the flows the ledger settled without one: each transfer
+of an atomic batch between Trading accounts, or a single transfer whose
+Polyester Chain transaction is not observed yet. Any other flow without a chain
+transaction, such as a Trading withdrawal not yet sent to a chain, is not
+found: its account reads it with `get_account_flow`.
 
 A page token is bound to the request it was returned for: continue with the
 same account, participation, scope and order; only `limit` may change.

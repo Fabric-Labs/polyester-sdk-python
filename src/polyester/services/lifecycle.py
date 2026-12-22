@@ -555,8 +555,16 @@ class AsyncLifecycleService(ScopedSubAccountMixin, BaseService):
         intent_id: str | None = None,
         flow_id: str | None = None,
     ) -> LifecycleFlowDetail:
-        """One flow a chain transaction started, by its ID: its summary and its
-        observed steps (:class:`~polyester.models.LifecycleFlowDetail`)."""
+        """One flow by its ID: its summary and its observed steps
+        (:class:`~polyester.models.LifecycleFlowDetail`). Public and unsigned.
+
+        It finds the flows that carry a chain transaction
+        (``source_tx_hash``), and the flows the ledger settled without one:
+        each transfer of an atomic batch between Trading accounts, or a single
+        transfer whose Polyester Chain transaction is not observed yet. Any
+        other flow without a chain transaction, such as a Trading withdrawal
+        not yet sent to a chain, is not found: its account reads it with
+        :meth:`get_account_flow`."""
         # A supplied flow_id is used or refused, never replaced by intent_id.
         if flow_id is not None:
             resolved_flow_id = _flow_id(flow_id, "flow_id")

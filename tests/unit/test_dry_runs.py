@@ -18,6 +18,7 @@ from typing import Any
 import msgspec
 import pytest
 import pytest_asyncio
+from google.protobuf.json_format import MessageToJson, Parse
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
@@ -215,6 +216,10 @@ async def client() -> AsyncIterator[tuple[AsyncPolyester, _Answers]]:
     async def handler(req: ParsedRequest) -> HttpScript:
         rpc = req.path.rsplit("/", 1)[-1]
         request_type, answer = ANSWERS[rpc]
+        # A dry run is sent as JSON, and answered as it was sent.
+        if req.headers["content-type"] == "application/json":
+            answers.seen.append(Parse(req.body, request_type()))
+            return HttpScript.json(200, MessageToJson(answer(answers.dry)))
         answers.seen.append(request_type.FromString(req.body))
         return connect_proto_response(answer(answers.dry).SerializeToString())
 

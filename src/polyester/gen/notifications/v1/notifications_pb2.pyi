@@ -98,6 +98,7 @@ class TelegramApprovalNotSentReason(int, metaclass=_enum_type_wrapper.EnumTypeWr
     REASON_UNSPECIFIED: _ClassVar[TelegramApprovalNotSentReason]
     EXPIRED_BEFORE_SEND: _ClassVar[TelegramApprovalNotSentReason]
     SEND_NOT_STARTED: _ClassVar[TelegramApprovalNotSentReason]
+    TRIGGER_CHANGED_BEFORE_SEND: _ClassVar[TelegramApprovalNotSentReason]
 
 class BrokerAllowlistEvent(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -178,6 +179,7 @@ UNCONFIRMED: TelegramApprovalResult
 REASON_UNSPECIFIED: TelegramApprovalNotSentReason
 EXPIRED_BEFORE_SEND: TelegramApprovalNotSentReason
 SEND_NOT_STARTED: TelegramApprovalNotSentReason
+TRIGGER_CHANGED_BEFORE_SEND: TelegramApprovalNotSentReason
 BROKER_ALLOWLIST_EVENT_UNSPECIFIED: BrokerAllowlistEvent
 CHANGE_REQUESTED: BrokerAllowlistEvent
 CHANGE_APPLIED: BrokerAllowlistEvent

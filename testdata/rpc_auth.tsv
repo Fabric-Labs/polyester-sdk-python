@@ -23,7 +23,7 @@
 # `python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb`.
 # A guard test holds the SDK's session-only list to the `session` rows, and
 # another refuses each session-only wrapper before it sends anything.
-# descriptor-sha256: 7fdfa3d40024f57d9a4c458a8e88b12c1b1581eb33692052b69839d1ca0e12d1
+# descriptor-sha256: 87d9de578ce18ea58830437d0ddd4094c51b9b271c14a02f06fa37c2aa69d2a3
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session

@@ -4736,7 +4736,8 @@ the answer has always raised.
    `PAIR_BACKLOGGED`, `CELL_BACKLOGGED` or `SHARD_BACKLOGGED` answering a whole
    `orders.batch_create` or `orders.batch_cancel` is an unknown outcome, since
    other items may be in effect: resend the same request ID and items within 90
-   seconds of the first attempt, otherwise read the orders back.
+   seconds of the first attempt, otherwise read the orders back. Pass your own
+   `request_id` to be able to resend it, because a generated one is not returned.
    Any other code answered unavailable or 503 proves no
    refusal: outcome unknown (a price alert's other refusals and
    authentication codes keep their own reading). That includes the market

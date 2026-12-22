@@ -39,11 +39,13 @@ from google.protobuf.message import Message
 
 from polyester._contract_codes import (
     RETRY,
+    RETRY_SHORTLY_ORDER_CODES,
     RETRYABLE_ADMISSION_CODES,
     SERVICE_READING,
     SPECIFIC_ADMISSION_REFUSALS,
     STATUS_ECHO_CODES,
     UNKNOWN,
+    another_service_names,
     answer_code,
     bare_code,
     classify_code,
@@ -263,9 +265,12 @@ def _status_verdict(status: str, message: str) -> str:
             return RETRY
         known = named in _ORDER_CODES
         if known or (_REST_CODE_FORM.fullmatch(text) and text != "REQUEST_TOO_LARGE"):
-            return (
-                RETRY if known and classify_code("orders.v1", named, status) == RETRY else DEFINITE
-            )
+            # A message names no service: an orders "retry shortly" code that
+            # another service names too may be that service's, read by its own
+            # contract, so it is not retried here.
+            shared = bare_code(named) in RETRY_SHORTLY_ORDER_CODES and another_service_names(named)
+            retry = known and not shared and classify_code("orders.v1", named, status) == RETRY
+            return RETRY if retry else DEFINITE
     if status in ("unauthenticated", "permission_denied"):
         return DEFINITE
     if status in (

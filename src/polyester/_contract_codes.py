@@ -424,6 +424,24 @@ def names_code(package: str, code: str) -> bool:
     return any(c in names for c in (name, "ERROR_CODE_" + name, "AUTH_" + name))
 
 
+# The orders codes retried at any status: "retry shortly", with no status.
+RETRY_SHORTLY_ORDER_CODES = frozenset(
+    {
+        "BORROW_CAPACITY_UNAVAILABLE",
+        "INDEX_PRICE_STALE",
+        "LENDING_POOL_UNAVAILABLE",
+        "CAPITAL_VIEW_UNAVAILABLE",
+    }
+)
+
+
+def another_service_names(code: str) -> bool:
+    """Whether a service other than orders and triggers names ``code``, as the
+    withdraw and internal transfer services name their own
+    ``CAPITAL_VIEW_UNAVAILABLE``."""
+    return any(names_code(package, code) for package in _PACKAGE_CODES if package != _ORDERS)
+
+
 def is_auth_code(code: str) -> bool:
     """Whether ``code``, with or without ``AUTH_``, is an auth.v1 code: an
     authentication answer any service can give."""

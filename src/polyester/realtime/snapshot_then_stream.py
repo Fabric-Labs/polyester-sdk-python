@@ -64,6 +64,16 @@ _RECONNECT_SNAPSHOT_BACKOFF = 0.05
 # back. A server that asks for longer closes the stream at once with its
 # refusal, which carries the delay: the view would stay unready that long.
 _SNAPSHOT_RETRY_AFTER_MAX_DELAY = 30.0
+# What a callback's failure is caught as. The callbacks are plain calls, and
+# asyncio cancels a task only where it awaits, so a CancelledError one raises
+# is its own, for example from ``result()`` of a cancelled future: a failure
+# like any other, never a cancellation of the stream.
+_CALLBACK_ERRORS = (Exception, asyncio.CancelledError)
+
+
+def _callback_failure(name: str, error: BaseException) -> PolyesterRealtimeError:
+    # A CancelledError usually has no text: name it.
+    return PolyesterRealtimeError(f"{name} callback failed: {str(error) or type(error).__name__}")
 
 
 class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TDecoded, TPublication]):
@@ -319,8 +329,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TDecoded, TPublicat
             buffered = self._take_pending()
             try:
                 self._apply_snapshot(snapshot, buffered)
-            except Exception as exc:
-                self._fail_closed(PolyesterRealtimeError(f"apply_snapshot callback failed: {exc}"))
+            except _CALLBACK_ERRORS as exc:
+                self._fail_closed(_callback_failure("apply_snapshot", exc))
                 return False
             while True:
                 next_buffered = self._take_pending_or_mark_ready(generation)
@@ -330,10 +340,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TDecoded, TPublicat
                     break
                 try:
                     self._apply_drained_publications(next_buffered)
-                except Exception as exc:
-                    self._fail_closed(
-                        PolyesterRealtimeError(f"apply_live_publications callback failed: {exc}")
-                    )
+                except _CALLBACK_ERRORS as exc:
+                    self._fail_closed(_callback_failure("apply_live_publications", exc))
                     return False
             self._last_error = None
             self._notify(self._on_snapshot_refresh)
@@ -426,10 +434,8 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TDecoded, TPublicat
             return
         try:
             self._apply_live_publications(publications)
-        except Exception as exc:
-            self._fail_closed(
-                PolyesterRealtimeError(f"apply_live_publications callback failed: {exc}")
-            )
+        except _CALLBACK_ERRORS as exc:
+            self._fail_closed(_callback_failure("apply_live_publications", exc))
 
     def request_refresh(self) -> None:
         """Coalesce refresh requests into one bounded fail-closed worker."""

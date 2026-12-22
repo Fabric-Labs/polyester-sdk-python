@@ -15,7 +15,7 @@ unknown outcome into a refusal or a retry.
    refusal under every status.
 5. HTTP 504 (REST): an unknown outcome.
 6. A code the answering service does not define, behind a server failure.
-7. Rate refusals.
+7. Rate refusals; a rate limiter that could not decide is an unknown outcome.
 8. Codes whose reading the contract fixes.
 9. A code answered with its own unavailable status.
 10. Authentication answers.
@@ -65,6 +65,7 @@ from polyester._contract_codes import (
 from polyester.gen.auth.v1 import auth_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
+from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
 
 # A refusal: the server decided, and the same request is refused again.
 DEFINITE = "definite"
@@ -113,6 +114,17 @@ def _retry_or_definite(package: str, code: str, status: str | None) -> str:
 
 def _unavailable_refusal(package: str, code: str, status: str) -> bool:
     return status == "unavailable" and classify_code(package, code, status) == RETRY
+
+
+def is_rate_limit_authority_failure(status: str, detail: Message) -> bool:
+    """Whether a ``RateLimitDetail`` answered ``status`` says the rate limiter
+    could not decide, as REST's ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503)
+    does. The contract: "not proof the mutation failed or succeeded"."""
+    return (
+        status == "unavailable"
+        and cast(ratelimit_pb2.RateLimitDetail, detail).reason
+        == ratelimit_pb2.AUTHORITY_UNAVAILABLE
+    )
 
 
 def connect_verdict(status: str, message: str, details: list[Message | None]) -> str:
@@ -173,7 +185,7 @@ def connect_verdict(status: str, message: str, details: list[Message | None]) ->
                 return RETRY
             return DEFINITE
         if name == "polyester.ratelimit.v1.RateLimitDetail":
-            return RETRY
+            return UNKNOWN if is_rate_limit_authority_failure(status, detail) else RETRY
         if name == "orders.v1.ErrorDetail":
             _, code = _code_of(detail)
             order_detail = cast(orders_pb2.ErrorDetail, detail)
@@ -386,4 +398,12 @@ def _rest_auth_temporarily_unavailable(code: str) -> bool:
     return code == "AUTH_TEMPORARILY_UNAVAILABLE"
 
 
-__all__ = ["DEFINITE", "RETRY", "SERVICE_READING", "UNKNOWN", "connect_verdict", "rest_verdict"]
+__all__ = [
+    "DEFINITE",
+    "RETRY",
+    "SERVICE_READING",
+    "UNKNOWN",
+    "connect_verdict",
+    "is_rate_limit_authority_failure",
+    "rest_verdict",
+]

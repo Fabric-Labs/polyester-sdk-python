@@ -19,7 +19,13 @@ from polyester._contract_codes import (
     is_placeholder_code,
     is_placeholder_detail,
 )
-from polyester._precedence import UNKNOWN, connect_verdict, rest_verdict
+from polyester._precedence import (
+    DEFINITE,
+    UNKNOWN,
+    connect_verdict,
+    is_rate_limit_authority_failure,
+    rest_verdict,
+)
 from polyester._redact import redact_exception_chain
 from polyester.codecs.decode.ratelimit import (
     rate_limit_detail_from_json,
@@ -48,6 +54,7 @@ from polyester.errors import (
     AUTH_TIMESTAMP_SKEW,
     CREDENTIAL_AUTH_ERROR_CODES,
     ORDER_PERMISSION_REFUSAL_CODES,
+    RATE_LIMIT_AUTHORITY_UNAVAILABLE,
     REQUEST_TOO_LARGE,
     STATEMENT_HISTORY_UNAVAILABLE,
     TIMESTAMP_SKEW,
@@ -869,6 +876,14 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             ),
         )
     if full_name == "polyester.ratelimit.v1.RateLimitDetail":
+        if is_rate_limit_authority_failure(exc.code.value, unpacked):
+            # Not a rate limit: the same error as the REST problem.
+            return PolyesterServerError(
+                error_message,
+                code=RATE_LIMIT_AUTHORITY_UNAVAILABLE,
+                status_code=503,
+                raw=unpacked,
+            )
         return _rate_limit_error(error_message, proto_detail=unpacked)
     if full_name == "orders.v1.ErrorDetail":
         order_detail = cast(orders_pb2.ErrorDetail, unpacked)
@@ -892,6 +907,24 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 if exc.code.value == "permission_denied"
                 else (401 if exc.code.value == "unauthenticated" else None),
             )
+        violations = [
+            OrderFieldViolation(
+                field_path=item.field_path,
+                rule_id=item.rule_id,
+                message=item.message,
+            )
+            for item in order_detail.violations
+        ]
+        if (
+            exc.code.value == "unimplemented"
+            and code_name not in _FINAL_RESOURCE_CODES
+            and _verdict(exc) == DEFINITE
+        ):
+            # The same error as the REST problem at HTTP 501
+            # (ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED).
+            return PolyesterNotImplementedError(
+                error_message, code=code_name, raw=order_detail, violations=violations
+            )
         error = PolyesterApiError(
             error_message,
             code=code_name,
@@ -901,14 +934,7 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
                 if order_detail.existing_order_id
                 else None
             ),
-            violations=[
-                OrderFieldViolation(
-                    field_path=item.field_path,
-                    rule_id=item.rule_id,
-                    message=item.message,
-                )
-                for item in order_detail.violations
-            ],
+            violations=violations,
             cause_code=_ladder_cause(order_detail)[0],
             level_index=_ladder_cause(order_detail)[1],
         )

@@ -848,9 +848,10 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         further requests. An empty, longer or repeating list, or an ID of 0,
         raises ``PolyesterValidationError`` before sending.
 
-        ``request_id`` identifies the request for 2 minutes: sending the same
-        ``trigger_ids`` again with it returns the original results and cancels
-        nothing again, so retry a request that timed out unchanged. The same
+        ``request_id`` identifies the request for 90 seconds from the first
+        attempt: sending the same ``trigger_ids`` again with it returns the
+        original results and cancels nothing again, so retry a request that
+        timed out unchanged. After that a repeat is a new request. The same
         ``request_id`` with other ``trigger_ids`` rejects every item with
         ``CONFLICT_IDEMPOTENCY_KEY_REUSE``. It is sent exactly as given: one
         that is not 1 to 64 of ``[A-Za-z0-9._:/-]``, an empty, blank or padded

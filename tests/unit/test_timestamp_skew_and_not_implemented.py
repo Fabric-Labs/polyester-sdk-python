@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 
 import pytest
@@ -20,9 +21,11 @@ from polyester import (
     mutation_outcome_unknown,
 )
 from polyester._wire import map_connect_error
+from polyester.gen.orders.v1 import orders_pb2
 from polyester.realtime.auth import _auth_http_error
 from polyester.services.market_data import AsyncMarketDataService
 from polyester.transport import TransportConfig, TransportFactory
+from tests.unit.test_typed_codes_are_definite import _answer
 
 SPOT_CONFIG_PATH = "/marketdata.v1.MarketDataService/GetSpotConfig"
 
@@ -147,3 +150,52 @@ async def test_bare_http_501_proves_nothing_about_a_mutation(httpserver: HTTPSer
     assert error.status_code == 501
     assert not is_retryable_error(error)
     assert mutation_outcome_unknown(error)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", ["rest", "connect"])
+async def test_unsupported_attached_risk_is_not_implemented(
+    httpserver: HTTPServer, transport: str
+) -> None:
+    body: dict = {"code": "ATTACHED_RISK_NOT_SUPPORTED", "detail": "Nothing changed."}
+    content_type = "application/problem+json"
+    if transport == "connect":
+        detail = orders_pb2.ErrorDetail(code=orders_pb2.ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED)
+        content_type = "application/json"
+        body = {
+            "code": "unimplemented",
+            "message": "Nothing changed.",
+            "details": [
+                {
+                    "type": "orders.v1.ErrorDetail",
+                    "value": base64.b64encode(detail.SerializeToString()).decode(),
+                }
+            ],
+        }
+    error = await _answer(
+        httpserver, "orders.v1.OrdersService/ModifyOrder", 501, body, content_type=content_type
+    )
+
+    assert type(error) is PolyesterNotImplementedError
+    assert error.code == "ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED"
+    assert error.status_code == 501
+    assert str(error) == "Nothing changed."
+    assert not is_retryable_error(error)
+    assert not mutation_outcome_unknown(error)
+
+
+def test_unimplemented_keeps_the_readings_that_come_first() -> None:
+    def mapped(name: str) -> BaseException:
+        detail = orders_pb2.ErrorDetail(code=orders_pb2.ErrorCode.Value(name))
+        return map_connect_error(ConnectError(Code.UNIMPLEMENTED, "refused", details=[detail]))
+
+    for name in ("ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN", "ERROR_CODE_INTERNAL_ERROR"):
+        error = mapped(name)
+        assert not isinstance(error, PolyesterNotImplementedError), name
+        assert mutation_outcome_unknown(error), name
+    error = mapped("ERROR_CODE_ACCOUNT_REPAIRING")
+    assert not isinstance(error, PolyesterNotImplementedError)
+    assert is_retryable_error(error)
+    error = mapped("ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED")
+    assert not isinstance(error, PolyesterNotImplementedError)
+    assert not is_retryable_error(error)

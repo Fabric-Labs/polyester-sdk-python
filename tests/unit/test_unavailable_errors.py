@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+
 import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
@@ -218,5 +220,61 @@ def test_connect_unavailable_keeps_rate_limit_classification(module):
     mapped = map_connect_error(ConnectError(Code.UNAVAILABLE, "back off", details=[detail]))
 
     assert isinstance(mapped, PolyesterRateLimitError)
+    assert is_retryable_error(mapped)
+    assert not mutation_outcome_unknown(mapped)
+
+
+@pytest.mark.parametrize("transport", ["rest", "connect"])
+async def test_rate_limit_authority_failure_is_an_unknown_outcome(httpserver, transport) -> None:
+    # The limiter could not decide: no proof the write failed or succeeded.
+    if transport == "rest":
+        content_type = "application/problem+json"
+        body: dict = {
+            "code": "RATE_LIMIT_AUTHORITY_UNAVAILABLE",
+            "detail": "Rate limit authority unavailable",
+            "rateLimit": {"reason": "AUTHORITY_UNAVAILABLE", "operationId": "orders.create"},
+        }
+    else:
+        content_type = "application/json"
+        detail = ratelimit_pb2.RateLimitDetail(
+            reason=ratelimit_pb2.AUTHORITY_UNAVAILABLE,
+            operation_id="orders.create",
+            policy_class=ratelimit_pb2.TRADING_PLACE,
+        )
+        body = {
+            "code": "unavailable",
+            "message": "rate limit authority unavailable",
+            "details": [
+                {
+                    "type": "polyester.ratelimit.v1.RateLimitDetail",
+                    "value": base64.b64encode(detail.SerializeToString()).decode(),
+                }
+            ],
+        }
+    error = await _answer(
+        httpserver,
+        "orders.v1.OrdersService/CreateOrder",
+        503,
+        body,
+        content_type=content_type,
+        headers={"Retry-After": "5"},
+    )
+
+    assert type(error) is PolyesterServerError
+    assert error.code == "RATE_LIMIT_AUTHORITY_UNAVAILABLE"
+    assert error.status_code == 503
+    assert error.retry_after == 5
+    assert mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)
+
+
+def test_exhausted_quota_stays_a_retryable_rate_limit() -> None:
+    detail = ratelimit_pb2.RateLimitDetail(reason=ratelimit_pb2.QUOTA_EXCEEDED, retry_after_ms=1250)
+    mapped = map_connect_error(
+        ConnectError(Code.RESOURCE_EXHAUSTED, "rate limit exceeded", details=[detail])
+    )
+
+    assert isinstance(mapped, PolyesterRateLimitError)
+    assert mapped.retry_after == 1.25
     assert is_retryable_error(mapped)
     assert not mutation_outcome_unknown(mapped)

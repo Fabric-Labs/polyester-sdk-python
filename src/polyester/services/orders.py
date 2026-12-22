@@ -1285,8 +1285,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ends there, or after ``timeout`` seconds when that comes first, even
         during a read, with
         :class:`~polyester.errors.PolyesterBatchReplaceTimeoutError` carrying
-        the last status read: a ``not_found`` proves nothing, so reconcile the
-        orders themselves. Other errors, rate limits included, are raised as
+        the last status read. A status whose read finishes after that is never
+        returned, only carried by the error. A ``not_found`` proves nothing,
+        so reconcile the orders themselves. Other errors, rate limits included, are raised as
         they come; cancelling the call cancels it.
         """
         request = GetBatchReplaceStatusRequest(
@@ -1350,6 +1351,11 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             else:
                 wait = delay
                 last = current
+                # A read answered in time can finish after the deadline, for
+                # example while it decodes: the timeout cannot fire during
+                # that, so check the clock before accepting the status.
+                if _monotonic() >= deadline:
+                    raise expired()
                 if is_batch_replace_settled(last):
                     return last
                 if not window_known and last.accepted_ts_ns:

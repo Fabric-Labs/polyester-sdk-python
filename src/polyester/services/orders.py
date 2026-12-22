@@ -1299,6 +1299,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         )
         if parsed_sub is not None:
             request.subaccount_id = parsed_sub
+        task = asyncio.current_task()
+        # A task cancelled before this call, such as one running its cleanup,
+        # still counts that cancellation: only a new one is this call's.
+        cancelling = task.cancelling() if task is not None else 0
         started = _monotonic()
         deadline = started + BATCH_REPLACE_STATUS_WINDOW_SECONDS
         if timeout is not None:
@@ -1335,8 +1339,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             except Exception as exc:
                 if read_deadline.expired():
                     raise expired(exc) from exc
-                task = asyncio.current_task()
-                if task is not None and task.cancelling():
+                if task is not None and task.cancelling() > cancelling:
                     # connectrpc reports a cancelled request as an error;
                     # the caller cancelled, so cancel.
                     raise asyncio.CancelledError() from exc

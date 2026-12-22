@@ -70,6 +70,63 @@ async def test_overflow_during_the_first_fetch_fails_start_at_once() -> None:
             await rt.aclose()
 
 
+async def test_overflow_during_the_first_fetch_fails_a_start_in_a_cancelled_tasks_cleanup() -> None:
+    # The task was cancelled before its cleanup called start(): that is not a
+    # cancellation of start(), which raises its own failure.
+    fetching = asyncio.Event()
+    raised: list[BaseException] = []
+
+    async def fetch() -> str:
+        fetching.set()
+        await asyncio.Event().wait()
+        return "snapshot"
+
+    async with HistoryServer() as server:
+        server.keep_history(CHANNEL, "e1")
+        rt = AsyncRealtimeClient(server.url)
+        errors: list[Exception] = []
+        stream = AsyncSnapshotThenStreamSubscription[str, bytes, bytes](
+            realtime=rt,
+            channel=CHANNEL,
+            decode=lambda data: data,
+            fetch_snapshot=fetch,
+            read_publication=lambda p: [p],
+            apply_snapshot=lambda _snapshot, _pending: None,
+            apply_live_publications=lambda _items: None,
+            max_buffered_publications=2,
+            on_error=errors.append,
+        )
+        started = asyncio.Event()
+
+        async def work() -> None:
+            try:
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                try:
+                    await stream.start()
+                except BaseException as exc:
+                    raised.append(exc)
+
+        task = asyncio.create_task(work())
+        try:
+            await started.wait()
+            task.cancel()
+            await server.wait_subscribed(CHANNEL)
+            async with asyncio.timeout(10):
+                await fetching.wait()
+            for payload in (b"1", b"2", b"3"):
+                await server.publish(CHANNEL, payload)
+            async with asyncio.timeout(10):
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            assert [type(exc) for exc in raised] == [PolyesterRealtimeOverflowError]
+            assert errors == raised
+        finally:
+            task.cancel()
+            await rt.aclose()
+
+
 async def test_close_after_a_dropped_connection_during_the_first_fetch_is_no_failure() -> None:
     # A lost connection is recorded while the stream reconnects; it is not
     # why a close during the first fetch stopped the stream.

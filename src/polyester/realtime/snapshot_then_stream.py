@@ -198,13 +198,16 @@ class AsyncSnapshotThenStreamSubscription(Generic[TSnapshot, TDecoded, TPublicat
         """The first snapshot: start()'s own refresh, or, when a newer one
         superseded it, such as a gap's, the outcome of the refresh in flight.
         A close or a failure ends it."""
+        task = asyncio.current_task()
+        # A caller cancelled before this call, such as one in its cleanup, is
+        # not cancelled again by a fetch that a failure cancels.
+        cancelling = task.cancelling() if task is not None else 0
         while True:
             self._setup_refresh = asyncio.ensure_future(self._refresh())
             try:
                 outcome = await self._setup_refresh
             except asyncio.CancelledError:
-                task = asyncio.current_task()
-                if self._disposed and task is not None and not task.cancelling():
+                if self._disposed and task is not None and task.cancelling() <= cancelling:
                     # The fetch was cancelled by a close or a failure, not
                     # this caller.
                     if self._failure is not None:

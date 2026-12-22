@@ -61,6 +61,33 @@ def batch_create_answer(request: Any) -> Any:
     )
 
 
+def one_order_canceled() -> Any:
+    """A batch cancel answer to one item: its order is canceled."""
+    from polyester.gen.orders.v1 import orders_pb2
+
+    accepted = orders_pb2.BatchCancelResultItem(
+        status=orders_pb2.BatchCancelResultItem.ACCEPTED, order_id=7
+    )
+    return orders_pb2.BatchCancelOrdersResponse(results=[accepted], accepted_count=1)
+
+
+def one_order_replace_admitted() -> Any:
+    """A batch replace answer to one item: it is admitted, to amend its order."""
+    from polyester.gen.orders.v1 import orders_pb2
+
+    admitted = orders_pb2.BatchReplaceAdmissionItem(
+        status=orders_pb2.BATCH_REPLACE_ITEM_ADMISSION_STATUS_ADMITTED,
+        action_taken=orders_pb2.AMENDED,
+        old_order_id=42,
+    )
+    return orders_pb2.BatchReplaceOrdersResponse(
+        batch_request_id=42,
+        status=orders_pb2.BATCH_REPLACE_ADMISSION_STATUS_ADMITTED,
+        results=[admitted],
+        accepted_count=1,
+    )
+
+
 class PublicationQueue(asyncio.Queue[Any]):
     """The queue of a fake realtime subscription: each item a test puts is a
     publication of the stream, as ``Publication(item)``. ``None`` stays the end

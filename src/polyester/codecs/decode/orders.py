@@ -7,7 +7,7 @@ from typing import NamedTuple
 from google.protobuf.message import Message
 
 from polyester.codecs.decode.balances import u128_from_proto
-from polyester.codecs.decode.common import require_id, required_id_text
+from polyester.codecs.decode.common import require_id, require_result_count, required_id_text
 from polyester.codecs.decode.invariants import (
     paired_ts_ns,
     qty_scaled_from_response,
@@ -1045,8 +1045,13 @@ def _require_replacement(operation: str, item) -> None:
 
 
 def batch_replace_from_proto(
-    msg: orders_pb2.BatchReplaceOrdersResponse,
+    msg: orders_pb2.BatchReplaceOrdersResponse, *, items: int | None = None
 ) -> BatchReplaceOrdersResult:
+    """Decode a batch replace answer. ``items`` is the number of requested
+    items: an answer with another number of results raises
+    ``PolyesterResponseContractError``. ``None`` leaves it unchecked."""
+    if items is not None:
+        require_result_count("BatchReplaceOrders", len(msg.results), items)
     if not msg.batch_request_id:
         raise PolyesterResponseContractError("BatchReplaceOrders", "missing batch_request_id")
     status = _batch_replace_admission_status(msg.status)
@@ -1255,12 +1260,7 @@ def batch_create_from_proto(
     of results raises ``PolyesterResponseContractError``: a result could not
     be matched to its item, so its quantity could be bound to another pair.
     """
-    if len(msg.results) != len(markets):
-        raise PolyesterResponseContractError(
-            "BatchCreateOrders",
-            "batch create response has a result count that does not match the request: "
-            f"results={len(msg.results)} items={len(markets)}",
-        )
+    require_result_count("BatchCreateOrders", len(msg.results), len(markets))
     results = [
         _batch_create_result_item(item, market)
         for item, market in zip(msg.results, markets, strict=True)
@@ -1288,7 +1288,14 @@ def batch_create_from_proto(
     )
 
 
-def batch_cancel_from_proto(msg: orders_pb2.BatchCancelOrdersResponse) -> BatchCancelOrdersResult:
+def batch_cancel_from_proto(
+    msg: orders_pb2.BatchCancelOrdersResponse, *, items: int | None = None
+) -> BatchCancelOrdersResult:
+    """Decode a batch cancel answer. ``items`` is the number of requested
+    items: an answer with another number of results raises
+    ``PolyesterResponseContractError``. ``None`` leaves it unchecked."""
+    if items is not None:
+        require_result_count("BatchCancelOrders", len(msg.results), items)
     decoded_accepted = 0
     decoded_rejected = 0
     for item in msg.results:

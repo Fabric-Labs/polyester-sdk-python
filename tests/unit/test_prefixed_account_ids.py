@@ -21,7 +21,6 @@ from polyester.codecs.scalars import parse_account_id
 from polyester.errors import PolyesterValidationError
 from polyester.gen.auth.v1 import activity_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
-from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2
 from polyester.models import OrderId
 from polyester.realtime.client import AsyncRealtimeClient, AsyncSubscription
@@ -31,7 +30,7 @@ from polyester.services.internal_transfers import AsyncInternalTransfersService
 from polyester.services.orders import AsyncOrdersService
 from polyester.services.sub_accounts import AsyncSubAccountsService
 from tests.ids import base58
-from tests.unit.support import CaptureUnary
+from tests.unit.support import CaptureUnary, one_order_canceled
 
 ACCOUNT = 2305843009213693953
 # The base58 digits, which follow ``acc_`` in a channel name, and the public ID.
@@ -224,7 +223,7 @@ async def test_connect_reads_and_writes_send_a_prefixed_sub_account() -> None:
         await balances.list(account={"subaccountId": format_public_id("account", 45)})
         assert capture.request.subaccount_id == 45
 
-    capture = CaptureUnary(orders_pb2.BatchCancelOrdersResponse())
+    capture = CaptureUnary(one_order_canceled())
     orders = AsyncOrdersService(MagicMock(), MagicMock(), None)
     with patch("polyester.services.orders.unary_auth_decoded", capture):
         await orders.batch_cancel(sub_account_id=sub, items=[{"key": OrderId(7)}])

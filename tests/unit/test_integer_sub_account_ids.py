@@ -20,7 +20,7 @@ from polyester.services._scope import (
 from polyester.services.balances import AsyncBalancesService
 from polyester.services.orders import AsyncOrdersService
 from tests.ids import base58
-from tests.unit.support import CaptureUnary
+from tests.unit.support import CaptureUnary, one_order_canceled
 
 # 42's digits are base58 too ("acc_42" decodes to 175); the large value is a
 # valid uint64 whose decimal digits are not.
@@ -93,7 +93,7 @@ async def test_balances_list_sends_the_int_sub_account(value: int) -> None:
 
 @pytest.mark.asyncio
 async def test_order_write_sends_the_int_sub_account() -> None:
-    capture = CaptureUnary(orders_pb2.BatchCancelOrdersResponse())
+    capture = CaptureUnary(one_order_canceled())
     service = AsyncOrdersService(MagicMock(), MagicMock(), None)
     with patch("polyester.services.orders.unary_auth_decoded", capture):
         await service.batch_cancel(sub_account_id=42, items=[{"key": OrderId(7)}])

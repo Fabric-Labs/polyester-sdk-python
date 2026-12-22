@@ -1205,7 +1205,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             OrdersServiceClient,
             lambda client, req: client.batch_replace_orders(req),
             proto_request,
-            batch_replace_from_proto,
+            lambda response: batch_replace_from_proto(response, items=len(proto_request.items)),
         )
 
     async def get_batch_replace_status(
@@ -1551,7 +1551,7 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
             OrdersServiceClient,
             lambda client, req: client.batch_cancel_orders(req),
             proto_request,
-            batch_cancel_from_proto,
+            lambda response: batch_cancel_from_proto(response, items=len(proto_request.items)),
         )
 
     async def cancel_all_after(

@@ -19,6 +19,7 @@ from tests.hardening_support import (
     connect_proto_response,
     make_test_credentials,
 )
+from tests.unit.support import one_order_replace_admitted
 
 SUB_ACCOUNT = 77
 PAIRS = {
@@ -29,7 +30,7 @@ PAIRS = {
 ANSWERS = {
     "/orders.v1.OrdersService/BatchReplaceOrders": (
         orders.BatchReplaceOrdersRequest,
-        orders.BatchReplaceOrdersResponse(batch_request_id=42, status=1),
+        one_order_replace_admitted(),
     ),
     "/orders.v1.OrdersService/ModifyOrder": (
         orders.ModifyOrderRequest,

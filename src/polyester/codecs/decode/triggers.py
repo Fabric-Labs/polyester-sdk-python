@@ -6,7 +6,7 @@ from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import Message
 
 from polyester.codecs.decode.balances import u128_from_proto
-from polyester.codecs.decode.common import require_id
+from polyester.codecs.decode.common import require_id, require_result_count
 from polyester.codecs.decode.invariants import (
     paired_ts_ns,
     qty_scaled_from_response,
@@ -620,8 +620,13 @@ def _batch_cancel_trigger_status(value: int) -> str:
 
 
 def batch_cancel_triggers_from_proto(
-    msg: triggers_pb2.BatchCancelTriggersResponse,
+    msg: triggers_pb2.BatchCancelTriggersResponse, *, items: int | None = None
 ) -> BatchCancelTriggersResult:
+    """Decode a trigger batch cancel answer. ``items`` is the number of
+    requested triggers: an answer with another number of results raises
+    ``PolyesterResponseContractError``. ``None`` leaves it unchecked."""
+    if items is not None:
+        require_result_count("BatchCancelTriggers", len(msg.results), items)
     results: list[BatchCancelTriggerResultItem] = []
     for item in msg.results:
         status = _batch_cancel_trigger_status(item.status)

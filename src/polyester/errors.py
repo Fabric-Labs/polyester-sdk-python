@@ -130,6 +130,14 @@ AUTH_WALLET_ALREADY_LINKED = "AUTH_WALLET_ALREADY_LINKED"
 # same body is refused again: reduce it to fit the limit.
 REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
 
+# The code of a :class:`PolyesterServerError` for a rate limiter that could not
+# decide: REST problem ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503), or
+# ConnectRPC ``unavailable`` with a ``RateLimitDetail`` whose reason is
+# ``AUTHORITY_UNAVAILABLE``. It proves neither that a write failed nor that it
+# succeeded: keep the idempotency key, wait ``retry_after`` and reconcile
+# before sending a new request.
+RATE_LIMIT_AUTHORITY_UNAVAILABLE = "RATE_LIMIT_AUTHORITY_UNAVAILABLE"
+
 # Gateway code for an API-key request whose signed timestamp is outside the
 # allowed skew window.
 TIMESTAMP_SKEW = "TIMESTAMP_SKEW"
@@ -1020,10 +1028,18 @@ def is_mfa_last_factor_required(err: BaseException) -> bool:
 
 class PolyesterNotImplementedError(PolyesterApiError):
     """Raised for Connect ``unimplemented`` or a contract code at HTTP 501: the
-    server does not offer this RPC or feature. Not retryable."""
+    server does not offer this RPC or feature. Not retryable. ``code`` keeps a
+    service's code, such as ``ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED``."""
 
-    def __init__(self, message: str, *, code: str | None = "unimplemented") -> None:
-        super().__init__(message, code=code)
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = "unimplemented",
+        raw: object | None = None,
+        violations: list[OrderFieldViolation] | None = None,
+    ) -> None:
+        super().__init__(message, code=code, raw=raw, violations=violations)
 
 
 class PolyesterRouteNotFoundError(PolyesterNotImplementedError):
@@ -1180,7 +1196,8 @@ def is_retryable_error(err: BaseException) -> bool:
     An answer is read in one fixed order, the same in every Polyester SDK
     (see :mod:`polyester._precedence`). Retryable are:
 
-    - a rate or capacity refusal: a rate-limit detail or hint,
+    - a rate or capacity refusal: a rate-limit detail or hint (but not a rate
+      limiter that could not decide, ``RATE_LIMIT_AUTHORITY_UNAVAILABLE``),
       ``ERROR_CODE_RATE_LIMIT_EXCEEDED`` and the orders capacity codes such as
       ``ERROR_CODE_TWAP_CAPACITY_REACHED`` from any service, and replay
       capacity;
@@ -1241,6 +1258,10 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       ``ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE`` and the final order codes; over
       REST, a code at 502 other than those, and a recognised code at 500 or a
       later 5xx but 501 without field violations;
+    - a rate limiter that could not decide: REST
+      ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503), or ConnectRPC
+      ``unavailable`` with a rate-limit detail whose reason is
+      ``AUTHORITY_UNAVAILABLE``;
     - a REST 504, but a final order code from the orders or triggers service;
     - an answer with no code at a status other than 401 or 403, a transport
       failure, a client timeout or deadline, a bare 404, a malformed answer (a

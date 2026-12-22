@@ -4697,7 +4697,12 @@ the answer has always raised.
    answered by every service.
 7. A rate or capacity refusal: retryable. That is a rate-limit detail or
    hint, `RATE_LIMIT_EXCEEDED` and the retry-later capacity codes below from
-   any service, and replay capacity.
+   any service, and replay capacity. A rate limiter that could not decide is no
+   refusal but an unknown outcome, on both transports: REST
+   `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or ConnectRPC `unavailable`
+   with a `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`. Both raise
+   `PolyesterServerError` with that code: wait `retry_after`, then reconcile
+   before sending the write again.
 8. Codes the contract fixes: `ACCOUNT_ROUTING_INVALID` answered unavailable is
    a refusal (the trigger was not admitted; contact support if it persists);
    `AUTH_TEMPORARILY_UNAVAILABLE` and claims `CLAIM_TEMPORARILY_UNAVAILABLE` are

@@ -21,8 +21,10 @@ from polyester._contract_codes import (
 )
 from polyester._precedence import (
     DEFINITE,
+    RETRY,
     UNKNOWN,
     connect_verdict,
+    is_batch_backlogged,
     is_rate_limit_authority_failure,
     rest_verdict,
 )
@@ -536,6 +538,10 @@ def map_connect_error(exc: ConnectError):
         # How the answer reads, in the order every SDK reads it: the mapping
         # above only chose the exception class.
         mapped._verdict = _verdict(exc)
+        if mapped._verdict == RETRY and is_batch_backlogged(
+            getattr(exc, "procedure", "") or "", getattr(mapped, "code", None)
+        ):
+            mapped._verdict = UNKNOWN
     if isinstance(mapped, PolyesterApiError):
         mapped.reason = _market_data_reason(exc)
         dust_detail = _dust_not_eligible(exc)

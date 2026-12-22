@@ -1262,6 +1262,10 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503), or ConnectRPC
       ``unavailable`` with a rate-limit detail whose reason is
       ``AUTHORITY_UNAVAILABLE``;
+    - ``ERROR_CODE_PAIR_BACKLOGGED``, ``ERROR_CODE_CELL_BACKLOGGED`` or
+      ``ERROR_CODE_SHARD_BACKLOGGED`` answering a whole ``orders.batch_create``
+      or ``orders.batch_cancel``: other items may be in effect. To any other
+      call they are a retryable refusal;
     - a REST 504, but a final order code from the orders or triggers service;
     - an answer with no code at a status other than 401 or 403, a transport
       failure, a client timeout or deadline, a bare 404, a malformed answer (a

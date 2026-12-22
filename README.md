@@ -4732,7 +4732,12 @@ the answer has always raised.
    `FEE_UNAVAILABLE`, `STEP_UP_UNAVAILABLE` and `SUPPLY_UNAVAILABLE`; the
    internal transfer codes `ACCOUNT_SHARD_UNAVAILABLE`,
    `CAPITAL_VIEW_UNAVAILABLE` and `STEP_UP_UNAVAILABLE`; ledger
-   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`. Any other code answered unavailable or 503 proves no
+   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`. One exception:
+   `PAIR_BACKLOGGED`, `CELL_BACKLOGGED` or `SHARD_BACKLOGGED` answering a whole
+   `orders.batch_create` or `orders.batch_cancel` is an unknown outcome, since
+   other items may be in effect: resend the same request ID and items within 90
+   seconds of the first attempt, otherwise read the orders back.
+   Any other code answered unavailable or 503 proves no
    refusal: outcome unknown (a price alert's other refusals and
    authentication codes keep their own reading). That includes the market
    overview, Swap and Quick Swap codes, whose status the contract's code

@@ -1413,6 +1413,12 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         generates a ``batch-create-*`` one but does not return it, so such a
         batch cannot be retried safely.
 
+        When the whole batch is refused with ``ERROR_CODE_PAIR_BACKLOGGED``,
+        ``ERROR_CODE_CELL_BACKLOGGED`` or ``ERROR_CODE_SHARD_BACKLOGGED``,
+        other items may be in effect: resend the same request ID and items
+        within 90 seconds of the first attempt, otherwise read the orders back.
+        :func:`~polyester.errors.mutation_outcome_unknown` is true for it.
+
         Every refusal of an item before sending names it. One that names a
         field keeps its message, as a single order
         words it (``qty supports at most 8 decimal places: ...``), and its
@@ -1522,6 +1528,12 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         sending, never trimmed or replaced. Left out (``None``), the SDK
         generates one but does not return it, so such a batch cannot be
         retried safely.
+
+        When the whole batch is refused with ``ERROR_CODE_PAIR_BACKLOGGED``,
+        ``ERROR_CODE_CELL_BACKLOGGED`` or ``ERROR_CODE_SHARD_BACKLOGGED``,
+        other items may be in effect: resend the same request ID and items
+        within 90 seconds of the first attempt, otherwise read the orders back.
+        :func:`~polyester.errors.mutation_outcome_unknown` is true for it.
         """
         # A batch too large, or one with an item that is no item, comes first:
         # a refusal with no code would give way to a held sub-account.

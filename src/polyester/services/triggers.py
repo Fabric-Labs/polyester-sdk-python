@@ -872,7 +872,9 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
             TriggersServiceClient,
             lambda client, req: client.batch_cancel_triggers(req),
             request,
-            batch_cancel_triggers_from_proto,
+            lambda response: batch_cancel_triggers_from_proto(
+                response, items=len(request.trigger_ids)
+            ),
         )
 
     async def cancel_all(

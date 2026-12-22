@@ -23,6 +23,18 @@ def require_id(operation: str, field: str, value: int | str) -> None:
         raise PolyesterResponseContractError(operation, f"missing {field}")
 
 
+def require_result_count(operation: str, results: int, items: int) -> None:
+    """Refuse a batch reply without exactly one result per requested item: its
+    results are matched to the items by position, and the call may have
+    applied."""
+    if results != items:
+        raise PolyesterResponseContractError(
+            operation,
+            "batch response has a result count that does not match the request: "
+            f"results={results} items={items}",
+        )
+
+
 def required_id_text(operation: str, msg: Message, field: str, name: str | None = None) -> str:
     """``msg.<field>``, a required public ID, as its public ID, checked as the
     SDK shows it: one that names none (0, ``""``, or ``"0"`` for a 128-bit ID

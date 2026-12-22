@@ -15,7 +15,7 @@ from tests.hardening_support import (
     connect_proto_response,
     make_test_credentials,
 )
-from tests.unit.support import batch_create_answer
+from tests.unit.support import batch_create_answer, one_order_replace_admitted
 
 
 @pytest_asyncio.fixture(loop_scope="function")
@@ -38,7 +38,7 @@ async def order_client():
             )
         elif req.path.endswith("/BatchReplaceOrders"):
             request = orders.BatchReplaceOrdersRequest.FromString(req.body)
-            response = orders.BatchReplaceOrdersResponse(batch_request_id=42, status=1)
+            response = one_order_replace_admitted()
         elif req.path.endswith("/CreateTrigger"):
             request = triggers.CreateTriggerRequest.FromString(req.body)
             response = triggers.CreateTriggerResponse(trigger_id=42)

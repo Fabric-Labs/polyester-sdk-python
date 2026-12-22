@@ -408,9 +408,18 @@ async def test_batch_cancel_without_a_request_id_sends_a_generated_one(oco_clien
 
 async def test_batch_cancel_takes_fifty_ids(oco_client) -> None:
     client, server = oco_client
-    server.answers["BatchCancelTriggers"] = _ok(triggers.BatchCancelTriggersResponse())
+    accepted = triggers.BatchCancelTriggersResultItem.ACCEPTED
+    server.answers["BatchCancelTriggers"] = _ok(
+        triggers.BatchCancelTriggersResponse(
+            results=[
+                triggers.BatchCancelTriggersResultItem(status=accepted, trigger_id=n)
+                for n in range(1, 51)
+            ],
+            accepted_count=50,
+        )
+    )
     result = await client.triggers.batch_cancel(trigger_ids=list(range(1, 51)))
-    assert result == BatchCancelTriggersResult(results=[])
+    assert (len(result.results), result.accepted_count) == (50, 50)
     [request] = server.requests("BatchCancelTriggers")
     assert list(request.trigger_ids) == list(range(1, 51))
 

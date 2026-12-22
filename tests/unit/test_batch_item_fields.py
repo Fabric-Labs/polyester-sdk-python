@@ -13,7 +13,7 @@ from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.models import AttachedRisk, BatchReplaceItem, OrderId, RiskLeg
 from polyester.services.orders import AsyncOrdersService
-from tests.unit.support import CaptureUnary
+from tests.unit.support import CaptureUnary, one_order_replace_admitted
 
 STOP_LOSS = {"stop_loss": {"trigger_price": "30000", "order_type": "market"}}
 
@@ -103,7 +103,7 @@ def test_batch_cancel_dict_refuses_unknown_field_by_name(unknown: str) -> None:
 
 @pytest.mark.asyncio
 async def test_batch_replace_service_sends_attached_risk_and_refuses_unknown() -> None:
-    capture = CaptureUnary(orders_pb2.BatchReplaceOrdersResponse(batch_request_id=9, status=1))
+    capture = CaptureUnary(one_order_replace_admitted())
     service = AsyncOrdersService(MagicMock(), _catalogs(), None)
     with patch("polyester.services.orders.unary_auth_decoded", capture):
         await service.batch_replace(

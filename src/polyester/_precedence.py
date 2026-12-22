@@ -116,6 +116,27 @@ def _unavailable_refusal(package: str, code: str, status: str) -> bool:
     return status == "unavailable" and classify_code(package, code, status) == RETRY
 
 
+# The whole-request busy refusals that prove nothing for a batch create or
+# batch cancel: other items of the request may already be in effect.
+_BATCH_BACKLOGGED_CODES = frozenset({"PAIR_BACKLOGGED", "CELL_BACKLOGGED", "SHARD_BACKLOGGED"})
+_BATCH_BACKLOGGED_PROCEDURES = frozenset(
+    {
+        "/orders.v1.OrdersService/BatchCreateOrders",
+        "/orders.v1.OrdersService/BatchCancelOrders",
+    }
+)
+
+
+def is_batch_backlogged(procedure: str, code: str | None) -> bool:
+    """Whether ``procedure`` is a batch create or batch cancel answered with a
+    ``code`` that leaves its outcome unknown, where the same code refuses a
+    single order."""
+    return (
+        procedure in _BATCH_BACKLOGGED_PROCEDURES
+        and bare_code(code or "") in _BATCH_BACKLOGGED_CODES
+    )
+
+
 def is_rate_limit_authority_failure(status: str, detail: Message) -> bool:
     """Whether a ``RateLimitDetail`` answered ``status`` says the rate limiter
     could not decide, as REST's ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503)
@@ -404,6 +425,7 @@ __all__ = [
     "SERVICE_READING",
     "UNKNOWN",
     "connect_verdict",
+    "is_batch_backlogged",
     "is_rate_limit_authority_failure",
     "rest_verdict",
 ]

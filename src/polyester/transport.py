@@ -918,9 +918,11 @@ def codec_for_request(codec: Codec, request: object) -> Codec:
 
 
 def _names_an_unknown_field(exc: ConnectError) -> bool:
-    """Whether an answer refuses a field its server does not know. Read for
+    """Whether an answer refuses a field its server does not know, in the JSON
+    decoder's words: ``unknown field "`` and the field's name. The quote tells
+    it from a service's own refusal that mentions an unknown field. Read for
     the error's words only, never for what the refusal means."""
-    return exc.code is Code.INVALID_ARGUMENT and "unknown field" in (exc.message or "")
+    return exc.code is Code.INVALID_ARGUMENT and 'unknown field "' in (exc.message or "")
 
 
 @dataclass(frozen=True, slots=True)

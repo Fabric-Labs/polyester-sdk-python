@@ -10,6 +10,7 @@ refusal is final and says that nothing was applied.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import Callable
 from typing import Any
@@ -165,8 +166,16 @@ def test_a_server_that_does_not_know_dry_run_is_a_final_refusal(
 
 @pytest.mark.parametrize(
     ("dry_run", "message"),
-    [(True, "order_id: must be greater than 0"), (False, 'unmarshal message: unknown field "x"')],
-    ids=["another refusal of a dry run", "an unknown field in a real request"],
+    [
+        (True, "order_id: must be greater than 0"),
+        (True, "The trigger modification names an unknown field."),
+        (False, 'unmarshal message: unknown field "x"'),
+    ],
+    ids=[
+        "another refusal of a dry run",
+        "a refusal that only mentions an unknown field",
+        "an unknown field in a real request",
+    ],
 )
 def test_another_refusal_keeps_the_servers_words(
     httpserver: HTTPServer, dry_run: bool, message: str
@@ -182,6 +191,37 @@ def test_another_refusal_keeps_the_servers_words(
         )
     assert "dry run" not in str(caught.value)
     assert message in str(caught.value)
+
+
+@pytest.mark.parametrize("kind", ["async", "sync"])
+def test_a_trigger_refusal_that_names_an_unknown_field_keeps_its_code(
+    httpserver: HTTPServer, kind: str
+) -> None:
+    """A server that knows the dry run refused the change itself."""
+    path = "/triggers.v1.TriggersService/CancelTrigger"
+    message = "The trigger modification names an unknown field."
+    code = "ERROR_CODE_TRIGGER_PATCH_FIELD_UNKNOWN"
+    detail = orders.ErrorDetail(code=code)  # type: ignore[arg-type]
+    httpserver.expect_request(path).respond_with_json(
+        {
+            "code": "invalid_argument",
+            "message": message,
+            "details": [
+                {
+                    "type": "orders.v1.ErrorDetail",
+                    "value": base64.b64encode(detail.SerializeToString()).decode(),
+                }
+            ],
+        },
+        status=400,
+    )
+    api_url = httpserver.url_for("").rstrip("/")
+    with pytest.raises(PolyesterApiError) as caught:
+        _run(kind, api_url, CALLS[path][0], "binary", dry_run=True)
+    assert len(httpserver.log) == 1
+    assert caught.value.code == code
+    assert message in str(caught.value)
+    assert "dry run" not in str(caught.value)
 
 
 def _future_method(name: str) -> MethodInfo[Any, Any]:

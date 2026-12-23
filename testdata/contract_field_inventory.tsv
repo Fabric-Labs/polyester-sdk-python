@@ -518,6 +518,8 @@ lending.v1.EmergencyFund.pool_version	omitted	lending reads are not wrapped in t
 lending.v1.GetLendingAccountRequest.subaccount_id	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
 lending.v1.GetLendingAccountResponse.positions	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
 lending.v1.GetLendingAccountResponse.version	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.GetLendingAccountResponse.health	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
+lending.v1.GetLendingAccountResponse.health_status	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
 lending.v1.LendingPosition.asset_id	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
 lending.v1.LendingPosition.borrowed_e18	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)
 lending.v1.LendingPosition.borrowed_unbooked_e18	omitted	lending reads are not wrapped in this SDK yet (sdk-coverage.toml)

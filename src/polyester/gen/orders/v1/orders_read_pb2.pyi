@@ -50,6 +50,8 @@ class CancelReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CANCEL_REASON_STP_DECREMENT: _ClassVar[CancelReason]
     CANCEL_REASON_PRICE_BAND: _ClassVar[CancelReason]
     CANCEL_REASON_CANCEL_ON_DISCONNECT: _ClassVar[CancelReason]
+    CANCEL_REASON_LIQUIDATION: _ClassVar[CancelReason]
+    CANCEL_REASON_BORROW_PAUSED: _ClassVar[CancelReason]
 
 class BatchReplacePhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -130,6 +132,8 @@ CANCEL_REASON_ATTACHED_EXIT_FIRED: CancelReason
 CANCEL_REASON_STP_DECREMENT: CancelReason
 CANCEL_REASON_PRICE_BAND: CancelReason
 CANCEL_REASON_CANCEL_ON_DISCONNECT: CancelReason
+CANCEL_REASON_LIQUIDATION: CancelReason
+CANCEL_REASON_BORROW_PAUSED: CancelReason
 BATCH_REPLACE_PHASE_UNSPECIFIED: BatchReplacePhase
 BATCH_REPLACE_PHASE_ADMITTED: BatchReplacePhase
 BATCH_REPLACE_PHASE_WORKING: BatchReplacePhase

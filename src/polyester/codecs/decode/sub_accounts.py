@@ -25,6 +25,7 @@ from polyester.models.sub_accounts import (
     SubAccountActivityList,
     SubAccountInvite,
     SubAccountInvitesList,
+    SubAccountLimit,
     SubAccountMember,
     SubAccountMembersList,
     SubAccountsList,
@@ -79,6 +80,12 @@ def subaccounts_list_from_proto(msg: subaccounts_pb2.ListSubaccountsResponse) ->
     return SubAccountsList(
         subaccounts=[subaccount_from_proto(item) for item in msg.subaccounts],
         total_created=int(msg.total_created),
+        subaccount_limit=SubAccountLimit(
+            limit=int(msg.subaccount_limit.limit),
+            used=int(msg.subaccount_limit.used),
+        )
+        if has_field(msg, "subaccount_limit")
+        else None,
     )
 
 

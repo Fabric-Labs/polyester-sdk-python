@@ -41,9 +41,29 @@ class SubAccount(msgspec.Struct, kw_only=True, omit_defaults=True):
     strategy_bot: bool = False
 
 
+class SubAccountLimit(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """How many sub-accounts a main account may create for itself."""
+
+    # The most sub-accounts the main account may have. It grows with its VIP
+    # level, and can be higher or lower for some main accounts. At or below
+    # ``used``, creating another one fails with AUTH_SUBACCOUNT_LIMIT_REACHED;
+    # existing sub-accounts are never affected, even when the limit falls
+    # below ``used``.
+    limit: int
+    # The sub-accounts counted against the limit: those the main account
+    # created for itself, disabled ones included. Sub-accounts created for
+    # strategy bots do not count.
+    used: int
+
+
 class SubAccountsList(msgspec.Struct, kw_only=True, omit_defaults=True):
     subaccounts: list[SubAccount]
     total_created: int = 0
+    # How many sub-accounts the caller's main account may create, and how many
+    # count against that. None for an API key scoped to a sub-account, and
+    # while the server cannot read the limit: creating a sub-account can still
+    # succeed then.
+    subaccount_limit: SubAccountLimit | None = None
 
 
 class SubAccountMember(msgspec.Struct, kw_only=True, omit_defaults=True):

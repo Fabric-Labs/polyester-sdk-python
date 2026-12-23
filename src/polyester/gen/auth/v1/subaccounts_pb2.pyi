@@ -485,13 +485,23 @@ class ListSubaccountsRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class SubaccountLimit(_message.Message):
+    __slots__ = ("limit", "used")
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    USED_FIELD_NUMBER: _ClassVar[int]
+    limit: int
+    used: int
+    def __init__(self, limit: _Optional[int] = ..., used: _Optional[int] = ...) -> None: ...
+
 class ListSubaccountsResponse(_message.Message):
-    __slots__ = ("subaccounts", "total_created")
+    __slots__ = ("subaccounts", "total_created", "subaccount_limit")
     SUBACCOUNTS_FIELD_NUMBER: _ClassVar[int]
     TOTAL_CREATED_FIELD_NUMBER: _ClassVar[int]
+    SUBACCOUNT_LIMIT_FIELD_NUMBER: _ClassVar[int]
     subaccounts: _containers.RepeatedCompositeFieldContainer[Subaccount]
     total_created: int
-    def __init__(self, subaccounts: _Optional[_Iterable[_Union[Subaccount, _Mapping]]] = ..., total_created: _Optional[int] = ...) -> None: ...
+    subaccount_limit: SubaccountLimit
+    def __init__(self, subaccounts: _Optional[_Iterable[_Union[Subaccount, _Mapping]]] = ..., total_created: _Optional[int] = ..., subaccount_limit: _Optional[_Union[SubaccountLimit, _Mapping]] = ...) -> None: ...
 
 class CreateSubaccountChallengeRequest(_message.Message):
     __slots__ = ("owner_address", "uri")

@@ -65,6 +65,7 @@ class TriggerCancelReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV: _ClassVar[TriggerCancelReason]
     TRIGGER_CANCEL_REASON_MARKET_HALTED: _ClassVar[TriggerCancelReason]
     TRIGGER_CANCEL_REASON_CANCEL_ALL: _ClassVar[TriggerCancelReason]
+    TRIGGER_CANCEL_REASON_LIQUIDATION: _ClassVar[TriggerCancelReason]
     TRIGGER_CANCEL_REASON_MISSING_REASON_CODE: _ClassVar[TriggerCancelReason]
     TRIGGER_CANCEL_REASON_INTERNAL_ERROR: _ClassVar[TriggerCancelReason]
 
@@ -232,6 +233,7 @@ TRIGGER_CANCEL_REASON_EXPIRED: TriggerCancelReason
 TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV: TriggerCancelReason
 TRIGGER_CANCEL_REASON_MARKET_HALTED: TriggerCancelReason
 TRIGGER_CANCEL_REASON_CANCEL_ALL: TriggerCancelReason
+TRIGGER_CANCEL_REASON_LIQUIDATION: TriggerCancelReason
 TRIGGER_CANCEL_REASON_MISSING_REASON_CODE: TriggerCancelReason
 TRIGGER_CANCEL_REASON_INTERNAL_ERROR: TriggerCancelReason
 TRIGGER_FAILURE_REASON_UNSPECIFIED: TriggerFailureReason

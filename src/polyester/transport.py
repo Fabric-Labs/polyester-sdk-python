@@ -24,6 +24,7 @@ from google.protobuf.message import Message
 
 from polyester._answer import retry_after_from_headers
 from polyester._contract_codes import (
+    attempt_refused_code,
     carries_contract_code,
     decode_coded_detail,
     final_order_code,
@@ -424,11 +425,12 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # deadline passed, read as the deadline it is, whatever its message
         # or detail says. Still an unknown outcome that reads retry.
         deadline = not outcome and code == "deadline_exceeded"
-        if not outcome and connect_json and _final_order_code(details):
-            # The one exception: a ConnectRPC error whose typed orders detail
-            # names one of the five final order codes. It goes to the
-            # ConnectRPC mapping, which reads an unknown outcome and the
-            # generic set before it.
+        if not outcome and connect_json and _service_refusal(details):
+            # The exceptions: a ConnectRPC error whose typed orders detail
+            # names one of the five final order codes, or whose withdraw or
+            # internal transfer detail says that this attempt was not
+            # committed in time. It goes to the ConnectRPC mapping, which reads
+            # an unknown outcome and the generic set before it.
             raise _AnswerError(
                 Code(code) if has_connect_code else Code.UNAVAILABLE,
                 str((body.get("message") if isinstance(body, dict) else None) or ""),
@@ -542,10 +544,14 @@ def _answer_without_a_code(
     raise _no_recognised_code_error(response, body, code=_future_code(details))
 
 
-def _final_order_code(details: list[AnyMessage]) -> str:
-    """The orders final limit a typed orders detail names, or ``""``."""
+def _service_refusal(details: list[AnyMessage]) -> str:
+    """The orders final limit, or the refusal of this attempt alone, a typed
+    detail names, or ``""``."""
     for item in details:
-        name = final_order_code(item.type_url.removeprefix(_TYPE_URL_PREFIX), item.value)
+        detail_type = item.type_url.removeprefix(_TYPE_URL_PREFIX)
+        name = final_order_code(detail_type, item.value) or attempt_refused_code(
+            detail_type, item.value
+        )
         if name:
             return name
     return ""

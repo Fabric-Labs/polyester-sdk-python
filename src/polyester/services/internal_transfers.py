@@ -191,7 +191,8 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         batch is final for its key: submit a new batch under a new key. A
         server failure (HTTP 5xx) raises an error whose outcome is unknown
         (:func:`~polyester.errors.mutation_outcome_unknown`), with its status,
-        ``retry_after`` and code: the batch may or may not have been admitted.
+        ``retry_after`` and code, ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``
+        included: the batch may or may not have been admitted.
         Send it again with the same ``idempotency_key`` and the same legs,
         which is safe either way: it returns the batch's state, or admits it
         once. A ``RATE_LIMIT_EXCEEDED`` refusal without a retry delay means the

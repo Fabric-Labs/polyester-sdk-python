@@ -367,7 +367,9 @@ and any other value raises `PolyesterValidationError` before anything is sent. `
 sends no header, and the server applies 5000. A request that arrives after its window raises the
 retryable `PolyesterTimestampSkewError`; one that waited past it before admission raises
 `PolyesterApiError` with `code` `REQUEST_DEADLINE_EXCEEDED`, also retryable. Both changed nothing,
-and a retry signs again with a fresh timestamp, which makes it a new request. Neither says anything
+and a retry signs again with a fresh timestamp, which makes it a new request. A withdrawal or an
+internal transfer is retried with the same idempotency key, since an earlier attempt may have been
+accepted. Neither says anything
 of an earlier attempt: if one has an unknown outcome, reconcile it (read the order back by its
 client order ID) instead of sending the write again, since a create without a client order ID can
 place a second order. Realtime token requests always use the default window. `polyester.auth.sign_request` and `canonical_signing_string` take the same
@@ -402,10 +404,11 @@ it to fit the limit. A ConnectRPC call over the limit answers `resource_exhauste
 limit it is over in `error.limit_bytes`, and is never retried. A `resource_exhausted` without that
 detail stays a retryable rate limit.
 
-A market data request the caller can correct (candles, trades and the other
-`client.market_data` reads) is refused with its stable code as the error's message:
-`BAD_REQUEST`, `INVALID_ARGUMENT`, `UNKNOWN_SYMBOL`, `NOT_FOUND` or `PAGE_TOKEN_INVALID`. Branch on
-that. `error.reason` holds the server's text for it, from its `marketdata.v1.ErrorDetail`, for
+A market data, heatmap or order book error names its code in `error.code`: `INVALID_ARGUMENT`,
+`INVALID_DEPTH`, `UNKNOWN_SYMBOL` or `PAGE_TOKEN_INVALID` for a request the caller can correct, and
+`UNAVAILABLE`, `PRICE_BAND_STALE`, `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` or `AUCTION_UNKNOWN` for one
+to read again shortly (`is_retryable_error`). Branch on that. A server older than these codes sends
+none: a `client.market_data` read then has the code as the error's message only. `error.reason` holds the server's text for it, from its `marketdata.v1.ErrorDetail`, for
 display: for example `"bad page_token"` against `"page_token does not match request"`, either way
 request the first page again. Its wording can change; `reason` is `None` on any other error, and
 over REST the problem's `detail` carries the same text.
@@ -630,10 +633,12 @@ surrounding whitespace breaks the rule and is refused before sending, as the
 API refuses it (a `batch_create` item's is sent for the API to refuse that
 item alone). `None` or `""` sends no client order ID; a whitespace-only one is
 refused with `PolyesterValidationError`, never sent as none. The prefix `trg:` (lower case, exactly) is reserved for the orders a
-trigger places (`trg:<n>:<child_seq>`, an opaque name): `create` and
-`preview` refuse a client order ID that starts with it with
-`PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, the code
-the API answers) before sending; `TRG:1` or `xtrg:1` are not refused. A
+trigger places (`trg:<n>:<child_seq>`, an opaque name), and `liq:` for the
+orders the exchange places to liquidate an account: `create` and
+`preview` refuse a client order ID that starts with either with
+`PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID` and the
+violation `order.client_order_id` / `reserved_prefix`, as the API answers)
+before sending; `TRG:1` or `xtrg:1` are not refused. A
 `batch_create` item's is sent, and the API rejects that item alone. A
 modify's or batch replace's `new_client_order_id` is sent as given and left to
 the API, since an order a trigger placed may keep its own `trg:` name when it
@@ -650,13 +655,13 @@ A `batch_create` item's own mistake that the API answers on the item is sent
 as given, not refused before sending: the item's result is `"rejected"` with
 the API's `code` and, when the API names a field, its violation at
 `order.<field>`, and the valid items are placed. A refusal that names no field
-(a duplicate or `trg:` client order ID, a sell's 10000 bps market slippage cap,
+(a duplicate client order ID, a sell's 10000 bps market slippage cap,
 a `mark` trigger price source, a trailing stop's 10000 bps slippage cap) leaves
 `violations` empty. That covers a `symbol_id` of 0 with its base quantity given
 scaled (`Quantity.from_scaled`); a missing side, sizing or `order_type`; a
 quantity or price that is not positive; quote sizing on the wrong side or on a
 resting limit order; a base fee on a sell; a client order ID's format, length
-or `trg:` prefix, or one an earlier item uses (the API rejects the later item);
+or reserved prefix, or one an earlier item uses (the API rejects the later item);
 a GTD expiry that is missing or out of range; a peg the order can't take; a
 slippage cap out of range; and the attached-risk mistakes the API refuses. What
 can't reach the API as an item is still refused before sending, naming the
@@ -4706,11 +4711,12 @@ the answer has always raised.
    `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`, from the
    orders or triggers service: a refusal, not retryable, under every
    ConnectRPC code and at every REST status, 500 to 504 included.
-5. A REST 504: outcome unknown.
+5. An HTTP 504: outcome unknown. The one exception is a withdrawal's or an
+   internal transfer's `REQUEST_DEADLINE_EXCEEDED` detail (step 8).
 6. A code the answering service does not define, behind a server failure:
    outcome unknown. Over REST the requested service decides whose code a name
    is; a code it does not define, or any code of a procedure no service with
-   typed codes answers (market data, the order book), is unrecognised there.
+   typed codes answers, is unrecognised there.
    So a REST 503 `UNAVAILABLE` from a withdrawal, or `ACCOUNT_SHARD_UNAVAILABLE`
    from an order create, is an unknown outcome. Authentication codes are
    answered by every service.
@@ -4727,10 +4733,15 @@ the answer has always raised.
    `AUTH_TEMPORARILY_UNAVAILABLE` and claims `CLAIM_TEMPORARILY_UNAVAILABLE` are
    retryable; claims `CLAIM_PAYOUT_UNAVAILABLE` is a refusal (the claim is
    kept); Swap `INTERNAL_ERROR` is a failure that changed nothing (no Swap was
-   created, reserved or canceled), not retryable.
+   created, reserved or canceled), not retryable; and a withdrawal's or an
+   internal transfer's `REQUEST_DEADLINE_EXCEEDED` (HTTP 503, ConnectRPC
+   `deadline_exceeded`) is retryable, with the same request and idempotency
+   key: this attempt moved no funds, but an earlier one with the key may have.
+   `internal_transfers.batch_create` keeps reading every HTTP 5xx as an unknown
+   outcome, this code included, with the same next step.
 9. A code whose own contract status is unavailable, answered ConnectRPC
    `unavailable` or HTTP 503 by the orders, triggers, withdrawal, internal
-   transfer or ledger service, means the request changed nothing
+   transfer, ledger, market data, heatmap or order book service, means the request changed nothing
    and may succeed later: retryable. These are the orders codes
    `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE`,
    `RATE_LIMIT_POLICY_UNAVAILABLE`, `PAIR_BACKLOGGED`, `CELL_BACKLOGGED`,
@@ -4740,11 +4751,16 @@ the answer has always raised.
    `QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE` and
    `QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the withdrawal codes
    `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE`,
-   `CHAIN_METADATA_UNAVAILABLE`, `DESTINATION_VALIDATION_UNAVAILABLE`,
+   `DESTINATION_VALIDATION_UNAVAILABLE`,
    `FEE_UNAVAILABLE`, `STEP_UP_UNAVAILABLE` and `SUPPLY_UNAVAILABLE`; the
    internal transfer codes `ACCOUNT_SHARD_UNAVAILABLE`,
    `CAPITAL_VIEW_UNAVAILABLE` and `STEP_UP_UNAVAILABLE`; ledger
-   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`. One exception:
+   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`; and the market data,
+   heatmap and order book reads' `UNAVAILABLE`, `PRICE_BAND_STALE`,
+   `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN`, each only as the
+   answer to a read of its own service, and the last four only to the price band
+   and auction reads: to any other call, a write above all, such a code is an
+   unknown outcome. One exception:
    `PAIR_BACKLOGGED`, `CELL_BACKLOGGED` or `SHARD_BACKLOGGED` answering a whole
    `orders.batch_create` or `orders.batch_cancel` is an unknown outcome, since
    other items may be in effect: resend the same request ID and items within 90

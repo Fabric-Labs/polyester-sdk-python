@@ -13,7 +13,8 @@ unknown outcome into a refusal or a retry.
    :data:`~polyester._contract_codes.GENERIC_OUTCOME_UNKNOWN_CODES`).
 4. The five final order codes, from the orders or triggers service: a
    refusal under every status.
-5. HTTP 504 (REST): an unknown outcome.
+5. HTTP 504: an unknown outcome, but for a ConnectRPC error whose withdraw or
+   internal transfer detail refuses this attempt alone (step 8).
 6. A code the answering service does not define, behind a server failure.
 7. Rate refusals; a rate limiter that could not decide is an unknown outcome.
 8. Codes whose reading the contract fixes.
@@ -60,6 +61,7 @@ from polyester._contract_codes import (
     is_placeholder_code,
     is_placeholder_detail,
     is_price_band_refusal,
+    market_read_answers,
     procedure_package,
     service_answers,
 )
@@ -236,9 +238,7 @@ def connect_verdict(
                 return UNKNOWN
             if _auth_like(code, status):
                 return DEFINITE
-            if package == "transfer.v1":
-                return _retry_or_definite(package, code, status)
-            return DEFINITE
+            return _retry_or_definite(package, code, status)
         if name == "alerts.v1.ErrorDetail":
             package, code = _code_of(detail)
             if _unavailable_refusal(package, code, status):
@@ -275,6 +275,12 @@ def connect_verdict(
             # was created, reserved or canceled.
             if code == "INTERNAL_ERROR":
                 return DEFINITE
+        if name in ("marketdata.v1.ErrorDetail", "orderbook.v1.ErrorDetail"):
+            package, code = _code_of(detail)
+            if _unavailable_refusal(package, code, status) and market_read_answers(
+                procedure, package, code
+            ):
+                return RETRY
         # Any other published service's detail reads by the status below.
     return _status_verdict(status, message, procedure)
 

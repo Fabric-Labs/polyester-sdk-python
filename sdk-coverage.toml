@@ -337,3 +337,7 @@ reason = "Session controls are new in this contract release and take an interact
 [[allowlist]]
 procedure = "/auth.v1.AuthService/SignOut"
 reason = "Session controls are new in this contract release and take an interactive session. A wrapper follows."
+
+[[allowlist]]
+service = "partner.v1.PartnerService"
+reason = "The broker and ambassador application forms take no account or API key; outside the API-key SDK surface."

@@ -1233,6 +1233,10 @@ def polyester(
     # A batch item sends a non-blank ID as given, for the API to answer.
     if not (s and isinstance(client_id, str) and client_id.strip()):
       client_id = _optional_client_id(client_id, path="order.client_order_id", rule="format")
+      for prefix, orders in {"trg:": "a trigger places", "liq:": "the exchange places to liquidate an account"}.items():
+        if client_id and client_id.startswith(prefix):
+          message = f"client_order_id must not start with '{prefix}': the API reserves it for the orders {orders}"
+          raise _verr(message, _INVALID_CLIENT_ORDER_ID, "order.client_order_id", "reserved_prefix")
     _put(intent, "clientOrderId", client_id)
     fee_asset = request.get("fee_asset")
     if fee_asset is not None:

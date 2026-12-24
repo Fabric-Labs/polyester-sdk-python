@@ -16,9 +16,11 @@ from polyester._contract_codes import (
     detail_code,
     future_code_label,
     has_future_code,
+    is_attempt_refused_code,
     is_placeholder_code,
     is_placeholder_detail,
     is_price_band_refusal,
+    procedure_package,
 )
 from polyester._precedence import (
     DEFINITE,
@@ -447,6 +449,11 @@ def _map_rest_problem(exc: GatewayProblemError):
             code=auth_error_code_from_rest(exc.problem_code) or order_code or code,
         )
     if exc.http_status == 503 and order_code == "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
+        return PolyesterApiError(message, code=order_code)
+    if is_attempt_refused_code(
+        procedure_package(getattr(exc, "procedure", "") or ""), exc.problem_code
+    ):
+        # As its ConnectRPC detail reads: this attempt was not committed.
         return PolyesterApiError(message, code=order_code)
     if order_code in _CLAIM_PAYOUT_DELAY_CODES:
         # As its ConnectRPC detail reads: nothing is paid now.

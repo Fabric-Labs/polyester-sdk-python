@@ -104,7 +104,7 @@ async def test_get_price_band_without_a_current_band_is_a_refusal_to_retry(
     code: str, coded: bool
 ) -> None:
     # Over ConnectRPC the message is the code. Newer servers also send it as
-    # the detail's field 2, which the generated ErrorDetail does not have.
+    # the code of the detail.
     number = {"PRICE_BAND_STALE": 6, "PRICE_BAND_UNKNOWN": 7}[code]
     detail = {
         "type": "marketdata.v1.ErrorDetail",

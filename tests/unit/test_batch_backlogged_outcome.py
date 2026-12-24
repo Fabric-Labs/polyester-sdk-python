@@ -11,9 +11,11 @@ import base64
 from typing import Any
 
 import pytest
+from google.protobuf.message import Message
 
 from polyester import AsyncPolyester, format_public_id
 from polyester.errors import PolyesterServerError, is_retryable_error, mutation_outcome_unknown
+from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.models import OrderId
 from tests.hardening_support import (
@@ -48,14 +50,18 @@ def _refusal(code: str, form: str) -> HttpScript:
         return HttpScript.json(503, {"code": code, "status": 503, "detail": "busy"})
     if form == "connect_message":
         return HttpScript.json(503, {"code": "unavailable", "message": code})
-    detail = orders_pb2.ErrorDetail(code=orders_pb2.ErrorCode.Value(f"ERROR_CODE_{code}"))
+    detail: Message = (
+        marketdata_pb2.ErrorDetail(code=marketdata_pb2.ErrorCode.Value(code))
+        if form == "market_data_detail"
+        else orders_pb2.ErrorDetail(code=orders_pb2.ErrorCode.Value(f"ERROR_CODE_{code}"))
+    )
     value = base64.b64encode(detail.SerializeToString()).decode()
     return HttpScript.json(
         503,
         {
             "code": "unavailable",
             "message": "busy",
-            "details": [{"type": "orders.v1.ErrorDetail", "value": value}],
+            "details": [{"type": detail.DESCRIPTOR.full_name, "value": value}],
         },
     )
 
@@ -113,7 +119,7 @@ async def test_another_busy_refusal_of_a_batch_stays_retryable(method: str) -> N
     assert not mutation_outcome_unknown(error)
 
 
-@pytest.mark.parametrize("form", ["connect_message", "rest"])
+@pytest.mark.parametrize("form", ["connect_message", "market_data_detail", "rest"])
 @pytest.mark.parametrize("code", ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"])
 @pytest.mark.parametrize("method", ["create", "batch_create", "cancel", "batch_cancel"])
 async def test_a_price_band_code_never_makes_an_order_write_retryable(

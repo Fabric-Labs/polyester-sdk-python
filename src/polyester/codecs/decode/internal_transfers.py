@@ -131,8 +131,8 @@ def _batch_leg_from_proto(
         ),
         destination=(
             ResolvedDestination(
-                root_account_public_id=id_text(msg.destination, "root_account_public_id"),
-                subaccount_public_id=id_text(msg.destination, "subaccount_public_id"),
+                root_account_id=id_text(msg.destination, "root_account_id"),
+                account_id=id_text(msg.destination, "account_id"),
                 smart_account_address=msg.destination.smart_account_address,
             )
             if msg.HasField("destination")

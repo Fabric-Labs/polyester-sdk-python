@@ -29,9 +29,10 @@ SOURCE = Path(pure.__file__).read_text(encoding="utf-8")
 # five size distributions, a ratio and weights, with their contract checks,
 # and to 109 KiB for a TWAP's jitter_enabled and slice_size_variance_bps, to
 # 113 KiB for the field violations a trigger modify's and an OCO's refusals carry,
-# to 115 KiB for those of the API's published order-check vectors, and to
-# 117 KiB for the order in which those vectors answer two mistakes.
-MAX_BYTES = 117 * 1024
+# to 115 KiB for those of the API's published order-check vectors, to
+# 117 KiB for the order in which those vectors answer two mistakes, and to
+# 118 KiB for the reserved client order ID prefixes among them.
+MAX_BYTES = 118 * 1024
 
 ALLOWED_MODULES = {
     "bisect",

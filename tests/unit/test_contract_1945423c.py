@@ -1193,8 +1193,8 @@ async def test_ladder_refused_for_request_quota_keeps_its_cause_on_the_rate_limi
 
 async def test_batch_create_reads_each_legs_resolved_destination() -> None:
     destination = it_pb2.ResolvedDestination(
-        root_account_public_id="AAo8yKqygTg",
-        subaccount_public_id="AAo8yKqygTh",
+        root_account_id=4940726176876722577,
+        account_id=17736512160136953005,
         smart_account_address=_ADDRESS,
     )
     reply = it_pb2.BatchCreateInternalTransfersResponse(
@@ -1206,9 +1206,8 @@ async def test_batch_create_reads_each_legs_resolved_destination() -> None:
         result = await client.internal_transfers.batch_create(legs=_legs(2), idempotency_key="k")
     got = result.legs[0].destination
     assert got is not None
-    # Sent as bare base58, shown as the account's public ID.
-    assert got.root_account_public_id == "acc_AAo8yKqygTg"
-    assert got.subaccount_public_id == "acc_AAo8yKqygTh"
+    assert got.root_account_id == "acc_CUBQmfueYNk"
+    assert got.account_id == "acc_iAuFFcyniuz"
     assert got.smart_account_address == _ADDRESS
     assert result.legs[1].destination is None
 

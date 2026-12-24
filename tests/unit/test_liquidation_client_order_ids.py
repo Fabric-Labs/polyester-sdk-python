@@ -44,6 +44,10 @@ async def test_an_id_named_liq_is_refused_before_sending(
         f"{field} must not start with 'liq:': the API reserves it for the orders "
         "the exchange places to liquidate an account"
     )
+    # A new order's names its field, as the API's order check does.
+    assert [(v.field_path, v.rule_id) for v in error.value.violations] == (
+        [] if call == MODIFY else [("order.client_order_id", "reserved_prefix")]
+    )
 
 
 async def test_a_create_trims_the_id_before_the_prefix_is_read(httpserver: HTTPServer) -> None:

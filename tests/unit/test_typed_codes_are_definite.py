@@ -54,8 +54,10 @@ from polyester.gen.auth.v1 import auth_pb2, profile_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.marketoverview.v1 import marketoverview_pb2
 from polyester.gen.notifications.v1 import notifications_pb2
+from polyester.gen.orderbook.v1 import orderbook_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
 from polyester.gen.strategies.v1 import strategies_pb2
@@ -125,6 +127,8 @@ DETAILS: dict[str, type[Message]] = {
     "alerts": price_alerts_pb2.ErrorDetail,
     "notifications": notifications_pb2.ErrorDetail,
     "marketoverview": marketoverview_pb2.ErrorDetail,
+    "marketdata": marketdata_pb2.ErrorDetail,
+    "orderbook": orderbook_pb2.ErrorDetail,
     "quickswap": quickswap_pb2.ErrorDetail,
 }
 
@@ -147,7 +151,6 @@ GENERIC_OUTCOME_UNKNOWN = [
 DEFINITE_RETRYABLE_UNAVAILABLE = [
     ("withdraw", "ACCOUNT_SHARD_UNAVAILABLE"),
     ("withdraw", "CAPITAL_VIEW_UNAVAILABLE"),
-    ("withdraw", "CHAIN_METADATA_UNAVAILABLE"),
     ("withdraw", "DESTINATION_VALIDATION_UNAVAILABLE"),
     ("withdraw", "FEE_UNAVAILABLE"),
     ("withdraw", "STEP_UP_UNAVAILABLE"),
@@ -162,6 +165,10 @@ DEFINITE_RETRYABLE_UNAVAILABLE = [
     ("orders", "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE"),
     ("orders", "FEE_SCHEDULE_UNAVAILABLE"),
     ("claims", "CLAIM_TEMPORARILY_UNAVAILABLE"),
+    ("marketdata", "UNAVAILABLE"),
+    ("marketdata", "PRICE_BAND_STALE"),
+    ("marketdata", "PRICE_BAND_UNKNOWN"),
+    ("orderbook", "UNAVAILABLE"),
 ]
 
 # The same kind of codes from a service whose codes the contract's code table
@@ -418,6 +425,71 @@ async def test_typed_unavailable_codes_are_definite_and_retryable(
     _assert_definite(error, retryable=True)
 
 
+MARKET_DATA = "marketdata.v1.MarketDataService"
+
+
+@pytest.mark.parametrize("name", ["AUCTION_STALE", "AUCTION_UNKNOWN"])
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_the_auction_codes_are_a_refusal_to_retry_the_auction_read(httpserver, name, shape):
+    body = (
+        {"code": name, "status": 503, "detail": "d"}
+        if shape == "rest"
+        else _connect_body(_detail("marketdata", name))
+    )
+    error = await _answer(httpserver, f"{MARKET_DATA}/GetAuction", 503, body)
+    assert error.code == name
+    _assert_definite(error, retryable=True)
+
+
+@pytest.mark.parametrize(
+    "service,name,path",
+    [
+        *(
+            (service, name, path)
+            for service, name in [
+                ("marketdata", "UNAVAILABLE"),
+                ("orderbook", "UNAVAILABLE"),
+                ("marketdata", "PRICE_BAND_STALE"),
+                ("marketdata", "PRICE_BAND_UNKNOWN"),
+                ("marketdata", "AUCTION_STALE"),
+                ("marketdata", "AUCTION_UNKNOWN"),
+            ]
+            for path in (
+                "orders.v1.OrdersService/CreateOrder",
+                "orders.v1.OrdersService/CancelOrder",
+                "orders.v1.OrdersService/BatchCreateOrders",
+                "triggers.v1.TriggersService/CancelTrigger",
+                "chain.withdraw.v1.WithdrawService/CreateTradingWithdraw",
+                "transfer.v1.InternalTransferService/CreateInternalTransfer",
+            )
+        ),
+        *(
+            ("marketdata", name, f"{MARKET_DATA}/{read}")
+            for name, reads in {
+                "PRICE_BAND_STALE": ("GetTrades", "GetAuction"),
+                "PRICE_BAND_UNKNOWN": ("GetTrades", "GetAuction"),
+                "AUCTION_STALE": ("GetTrades", "GetPriceBand"),
+                "AUCTION_UNKNOWN": ("GetTrades", "GetPriceBand"),
+            }.items()
+            for read in reads
+        ),
+    ],
+)
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_a_market_data_code_proves_nothing_of_another_call(
+    httpserver, service, name, path, shape
+):
+    # Not even in a typed detail: a write keeps an unknown outcome.
+    body = (
+        {"code": name, "status": 503, "detail": "d"}
+        if shape == "rest"
+        else _connect_body(_detail(service, name))
+    )
+    error = await _answer(httpserver, path, 503, body)
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error), repr(error)
+
+
 @pytest.mark.parametrize("service,name,path", _cases(DEFINITE_FINAL_UNAVAILABLE))
 @pytest.mark.parametrize("shape", ["rest", "connect"])
 async def test_typed_unavailable_codes_that_retrying_cannot_help_are_final(
@@ -463,10 +535,12 @@ async def test_a_code_answered_unavailable_by_a_service_without_its_status_is_un
     assert not is_retryable_error(error)
 
 
-@pytest.mark.parametrize("service", ["marketoverview", "marketdata", "orderbook"])
-async def test_rest_unavailable_of_a_read_service_is_outcome_unknown(httpserver, service):
+async def test_rest_unavailable_of_the_market_overview_is_outcome_unknown(httpserver):
     error = await _answer(
-        httpserver, _paths(service)[0], 503, {"code": "UNAVAILABLE", "status": 503, "detail": "d"}
+        httpserver,
+        _paths("marketoverview")[0],
+        503,
+        {"code": "UNAVAILABLE", "status": 503, "detail": "d"},
     )
     assert mutation_outcome_unknown(error)
     assert not is_retryable_error(error)
@@ -701,8 +775,8 @@ async def test_another_services_code_at_a_4xx_is_a_refusal(httpserver, service, 
         ("orders", "NOT_FOUND"),
         ("orders", "BAD_PRICE"),
         ("withdraw", "CONFLICT"),
-        ("withdraw", "NOT_FOUND"),
-        ("transfer", "CONFLICT"),
+        ("withdraw", "SUBACCOUNT_NOT_FOUND"),
+        ("transfer", "IDEMPOTENCY_CONFLICT"),
         ("transfer", "INSUFFICIENT_FUNDS"),
         ("ledger", "INVALID_ACCOUNT_ID"),
         ("claims", "CLAIM_UNAVAILABLE"),
@@ -900,8 +974,6 @@ NAME_RETRYABLE = [
     # does not define it)
     ("ACCOUNT_REPAIRING", 400, "withdraw"),
     ("ACCOUNT_REPAIRING", 400, "transfer"),
-    ("REQUEST_DEADLINE_EXCEEDED", 400, "withdraw"),
-    ("REQUEST_DEADLINE_EXCEEDED", 400, "transfer"),
     ("DUST_BUSY", 429, "orders"),
     ("DUST_BUSY", 429, "triggers"),
     ("DUST_BUSY", 429, "withdraw"),
@@ -1265,6 +1337,9 @@ OWN_SERVICE_RETRYABLE = {
     ("orders", "LENDING_POOL_UNAVAILABLE"),
     ("orders", "REQUEST_DEADLINE_EXCEEDED"),
     ("orders", "REQUEST_TIMESTAMP_AHEAD"),
+    # "Send the request again, with the same idempotency key."
+    ("withdraw", "REQUEST_DEADLINE_EXCEEDED"),
+    ("transfer", "REQUEST_DEADLINE_EXCEEDED"),
     ("transfer", "DUST_BUSY"),
     ("claims", "CONFLICT"),
     ("claims", "CLAIM_TEMPORARILY_UNAVAILABLE"),

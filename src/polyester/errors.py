@@ -103,6 +103,14 @@ AUTH_REPLAY_CAPACITY_EXHAUSTED = "AUTH_REPLAY_CAPACITY_EXHAUSTED"
 # earlier attempt of the same write has an unknown outcome, reconcile that
 # attempt (read the order back by its client order ID) instead of sending it
 # again: a create without a client order ID sent again can place a second order.
+#
+# A withdrawal, an auto-withdraw rule change, an internal transfer and a dust
+# conversion answer the same code (ConnectRPC ``deadline_exceeded``, REST 503)
+# when their time limit passed before they were committed. It is retryable too,
+# but it speaks of this attempt alone: this attempt moved no funds, and an
+# earlier one with the same idempotency key may have. Send the same request
+# again with the same key, which returns the earlier one if it was accepted;
+# never use a new key.
 REQUEST_DEADLINE_EXCEEDED = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
 
 # orders.v1.ErrorCode of an order or trigger write whose deadline (its
@@ -920,10 +928,12 @@ def is_replay_capacity_exhausted(err: BaseException) -> bool:
 
 
 def is_request_deadline_exceeded(err: BaseException) -> bool:
-    """True when a write's receive window ended before admission
-    (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). This attempt changed nothing;
-    retryable. If an earlier attempt has an unknown outcome, reconcile it
-    instead of sending the write again."""
+    """True when a write's time limit passed before it was admitted or
+    committed (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). This attempt changed
+    nothing; retryable. If an earlier attempt of an order or trigger write has
+    an unknown outcome, reconcile it instead of sending the write again. Send a
+    withdrawal or an internal transfer again with the same idempotency key,
+    never a new one."""
     return isinstance(err, PolyesterApiError) and err.code == REQUEST_DEADLINE_EXCEEDED
 
 
@@ -1203,7 +1213,7 @@ def is_retryable_error(err: BaseException) -> bool:
       capacity;
     - a code whose own contract status is unavailable, answered ConnectRPC
       ``unavailable`` or HTTP 503 by the orders, triggers, withdraw, internal
-      transfer or ledger service, such as
+      transfer, ledger, market data, heatmap or order book service, such as
       ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or
       ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
       ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
@@ -1217,6 +1227,8 @@ def is_retryable_error(err: BaseException) -> bool:
       internal transfer service, under any ConnectRPC code but ``unavailable``
       and at a REST 4xx other than 401 and 403 (or, with field violations, at
       a REST 500);
+    - ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`` from the withdraw or internal
+      transfer service, to send again with the same idempotency key;
     - ``AUTH_TEMPORARILY_UNAVAILABLE``, a timestamp skew, and a price alert's
       ``PRICE_UNAVAILABLE`` detail.
 
@@ -1268,7 +1280,9 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       ``ERROR_CODE_SHARD_BACKLOGGED`` answering a whole ``orders.batch_create``
       or ``orders.batch_cancel``: other items may be in effect. To any other
       call they are a retryable refusal;
-    - a REST 504, but a final order code from the orders or triggers service;
+    - an HTTP 504, but a final order code from the orders or triggers service
+      and a withdraw or internal transfer detail's
+      ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``;
     - an answer with no code at a status other than 401 or 403, a transport
       failure, a client timeout or deadline, a bare 404, a malformed answer (a
       ConnectRPC error with a null detail, or a success response that breaks

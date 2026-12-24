@@ -1764,13 +1764,14 @@ class InternalTransferBatchLegResult(msgspec.Struct, kw_only=True, omit_defaults
 
 
 class ResolvedDestination(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """The destination the server resolved for a transfer: the destination's
-    root account public ID, its sub-account public ID when the transfer
-    targets one, and its smart account address. Each is "" when the server
-    does not name it."""
+    """The destination the server resolved for a transfer. ``account_id`` is
+    the public ID of the account that receives it, a sub-account or the main
+    account itself, and ``root_account_id`` its main account's: the two are
+    equal when the main account receives it. ``smart_account_address`` is its
+    smart account address. Each is "" when the server does not name it."""
 
-    root_account_public_id: str = ""
-    subaccount_public_id: str = ""
+    root_account_id: str = ""
+    account_id: str = ""
     smart_account_address: str = ""
 
 

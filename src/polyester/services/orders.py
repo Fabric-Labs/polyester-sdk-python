@@ -1576,6 +1576,10 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
 
         ``timeout_sec`` is an ``int``, 10 to 120, or 0 to disarm the switch;
         any other value raises ``PolyesterValidationError`` before sending.
+        Each API key has its own switch on an account: this call arms or
+        disarms the calling key's alone, and a switch another key armed can
+        still fire. One that fires cancels the account's orders in its scope,
+        whichever key placed them.
 
         ``symbol`` limits the switch to one market; left out (``None``) it
         covers every market. A blank ``symbol`` (empty or whitespace-only)

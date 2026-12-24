@@ -190,8 +190,7 @@ GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
     _ORDERS: frozenset({"UPSTREAM_ERROR", "UNAVAILABLE", "INTERNAL_ERROR"}),
     # The withdraw contract says to send the same withdrawal again with the
     # same idempotency key on each of these: an earlier attempt may have moved
-    # the funds. Internal transfers use some of the same names as refusals to
-    # retry.
+    # the funds.
     "chain.withdraw.v1": frozenset(
         {
             "SERVICE_UNAVAILABLE",
@@ -207,7 +206,16 @@ GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
             "SUPPLY_UNAVAILABLE",
         }
     ),
-    "transfer.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
+    # So does the internal transfer contract on these.
+    "transfer.v1": frozenset(
+        {
+            "SERVICE_UNAVAILABLE",
+            "INTERNAL_ERROR",
+            "ACCOUNT_SHARD_UNAVAILABLE",
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "STEP_UP_UNAVAILABLE",
+        }
+    ),
     _CLAIMS: frozenset({"INTERNAL_ERROR"}),
     "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),

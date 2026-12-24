@@ -1,4 +1,4 @@
-"""A withdrawal answered with a code whose contract says to send the same
+"""A withdrawal or internal transfer answered with a code whose contract says to send the same
 request again with the same idempotency key may have been accepted by an
 earlier attempt: an unknown outcome over ConnectRPC and REST, never a refusal
 and never a plain retry. The codes that settle a key stay final refusals."""
@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import pytest
 
-from polyester.errors import is_retryable_error, mutation_outcome_unknown
+from polyester.errors import (
+    is_idempotency_key_abandoned,
+    is_retryable_error,
+    mutation_outcome_unknown,
+)
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer_pb2
 from tests.unit.test_typed_codes_are_definite import _answer, _connect_body
@@ -18,6 +22,7 @@ CREATES = [
     f"{SERVICE}/CreateWalletTradingWithdraw",
     f"{SERVICE}/CreateWalletTradingToFundingBatch",
 ]
+TRANSFER = "transfer.v1.InternalTransferService/CreateInternalTransfer"
 UNKNOWN = [
     ("CONFLICT", "aborted", 409),
     ("FUNDS_LOCK_CONFLICT", "aborted", 409),
@@ -73,14 +78,29 @@ async def test_a_withdrawal_refused_for_its_key_is_final(
 
 @pytest.mark.parametrize("shape", ["rest", "connect"])
 @pytest.mark.parametrize(
-    "name", ["ACCOUNT_SHARD_UNAVAILABLE", "CAPITAL_VIEW_UNAVAILABLE", "STEP_UP_UNAVAILABLE"]
+    "name",
+    [
+        "SERVICE_UNAVAILABLE",
+        "ACCOUNT_SHARD_UNAVAILABLE",
+        "CAPITAL_VIEW_UNAVAILABLE",
+        "STEP_UP_UNAVAILABLE",
+    ],
 )
-async def test_transfer_codes_of_the_same_name_read_as_before(httpserver, name, shape) -> None:
+async def test_a_transfer_an_earlier_attempt_may_have_made_is_unknown(
+    httpserver, name, shape
+) -> None:
     error = await _answer(
-        httpserver,
-        "transfer.v1.InternalTransferService/CreateInternalTransfer",
-        503,
-        _body(transfer_pb2, shape, name, "unavailable", 503),
+        httpserver, TRANSFER, 503, _body(transfer_pb2, shape, name, "unavailable", 503)
     )
-    assert is_retryable_error(error), repr(error)
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error), repr(error)
+    assert str(getattr(error, "code", "")).removeprefix("ERROR_CODE_") == name
+
+
+@pytest.mark.parametrize("shape", ["rest", "connect"])
+async def test_a_transfer_under_an_abandoned_key_is_final(httpserver, shape) -> None:
+    body = _body(transfer_pb2, shape, "IDEMPOTENCY_KEY_ABANDONED", "failed_precondition", 400)
+    error = await _answer(httpserver, TRANSFER, 400, body)
+    assert is_idempotency_key_abandoned(error), repr(error)
     assert not mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error), repr(error)

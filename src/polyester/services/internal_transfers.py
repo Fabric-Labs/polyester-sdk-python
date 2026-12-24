@@ -121,6 +121,16 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         destination_smart_account_address: str | None = None,
         quantity_scale: int | None = None,
     ) -> InternalTransferResult:
+        """Move funds from a Trading account to another, once per
+        ``idempotency_key``: a retry with the same key and values is answered
+        by the transfer that key holds.
+
+        While :func:`~polyester.errors.mutation_outcome_unknown` is true of the
+        error raised, send the same request again with the same key, never a new
+        one. When :func:`~polyester.errors.is_idempotency_key_abandoned` is true
+        nothing moved under the key and nothing ever will: send the transfer
+        again under a new key.
+        """
         request = CreateInternalTransferRequest()
         leg = self._transfer_leg(
             request,

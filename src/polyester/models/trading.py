@@ -1671,7 +1671,8 @@ class LedgerTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     destination: TransferSide | None = None
     # Public ID (``xfr_`` and base58 of an unsigned 128-bit ID) shared by both
     # legs of one transfer; with ``account_code`` and ``is_debit`` it
-    # identifies a leg, so a repeated leg replaces the earlier copy. An
+    # identifies a leg, and a later leg with the same identity replaces the
+    # earlier one: it can carry details the first one lacked. An
     # order's settlement legs carry it as ``OrderTransfer.tx_id``. Statement
     # and ledger files generated before devnet 0.94.2 carry the decimal:
     # ``format_transfer_ref`` and ``parse_transfer_ref`` (``polyester.models``)

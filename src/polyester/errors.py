@@ -202,12 +202,14 @@ ROUTE_SUSPENDED = "ERROR_CODE_ROUTE_SUSPENDED"
 # ``history_available_from`` is that instant. Not retryable as is.
 STATEMENT_HISTORY_UNAVAILABLE = "ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE"
 
-# transfer.v1.ErrorCode of an internal transfer batch whose idempotency key was
-# abandoned with ``internal_transfers.abandon_batch`` before any batch was
-# submitted under it (38; REST 400 ``IDEMPOTENCY_KEY_ABANDONED``, ConnectRPC
-# ``failed_precondition``). Nothing moved under the key and nothing ever will.
-# Final for that key, not retryable: submit the batch under a new idempotency
-# key.
+# transfer.v1.ErrorCode of an internal transfer or batch whose idempotency key
+# is finished (38; REST 400 ``IDEMPOTENCY_KEY_ABANDONED``, ConnectRPC
+# ``failed_precondition``): a batch's key abandoned with
+# ``internal_transfers.abandon_batch`` before any batch was submitted under it,
+# or a single transfer's whose funds could not be reserved and whose retry
+# another check then refused. Nothing moved under the key and nothing ever will.
+# Final for that key, not retryable: submit the transfer or batch under a new
+# idempotency key.
 IDEMPOTENCY_KEY_ABANDONED = "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED"
 
 # transfer.v1.ErrorCode of ``internal_transfers.abandon_batch_matching`` when
@@ -954,9 +956,10 @@ def is_route_suspended(err: BaseException) -> bool:
 
 
 def is_idempotency_key_abandoned(err: BaseException) -> bool:
-    """Whether ``err`` refuses an internal transfer batch because its
-    idempotency key was abandoned (:data:`IDEMPOTENCY_KEY_ABANDONED`). Nothing
-    moved under the key; final: submit the batch under a new key."""
+    """Whether ``err`` refuses an internal transfer or batch because its
+    idempotency key is finished (:data:`IDEMPOTENCY_KEY_ABANDONED`). Nothing
+    moved under the key and nothing ever will; final: submit the transfer or
+    batch under a new key."""
     return isinstance(err, PolyesterApiError) and err.code == IDEMPOTENCY_KEY_ABANDONED
 
 
@@ -1214,10 +1217,11 @@ def is_retryable_error(err: BaseException) -> bool:
     - a code whose own contract status is unavailable, answered ConnectRPC
       ``unavailable`` or HTTP 503 by the orders, triggers, withdraw, internal
       transfer, ledger, market data, heatmap or order book service, such as
-      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or an internal transfer's
-      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
-      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, nor a withdraw code that leaves
-      the outcome unknown (:func:`mutation_outcome_unknown`);
+      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or ledger
+      ``ERROR_CODE_UPSTREAM_ERROR``, but not
+      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, nor a withdraw or internal
+      transfer code that leaves the outcome unknown
+      (:func:`mutation_outcome_unknown`);
     - ``PRICE_BAND_STALE`` and ``PRICE_BAND_UNKNOWN``, answered so by the price
       band read;
     - claims ``ERROR_CODE_CONFLICT`` answered ConnectRPC ``aborted`` or HTTP
@@ -1262,8 +1266,11 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
       ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE``, ``ERROR_CODE_FEE_UNAVAILABLE``,
       ``ERROR_CODE_SUPPLY_UNAVAILABLE``, ``ERROR_CODE_STEP_UP_UNAVAILABLE`` and
-      ``ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE``: an earlier attempt
-      with the same idempotency key may have moved the funds.
+      ``ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE``, and the internal
+      transfer codes ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
+      ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`` and
+      ``ERROR_CODE_STEP_UP_UNAVAILABLE``: an earlier attempt with the same
+      idempotency key may have moved the funds.
       It is read before anything else the answer carries, so a rate-limit
       hint, field violations or an HTTP 401, 403 or 501 does not change it.
       Send the same request or idempotency key again, or read the mutation

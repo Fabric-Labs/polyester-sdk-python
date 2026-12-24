@@ -79,8 +79,9 @@ def test_another_services_capital_view_code_is_read_by_its_own_contract(
 ) -> None:
     error = _connect_error(service, "CAPITAL_VIEW_UNAVAILABLE", connect_code)
     assert not is_retryable_error(error), error
-    # A withdrawal answered so may have been accepted by an earlier attempt.
-    assert mutation_outcome_unknown(error) is (service == "withdraw"), error
+    # A withdrawal or transfer answered so may have gone through in an earlier
+    # attempt.
+    assert mutation_outcome_unknown(error), error
 
 
 @pytest.mark.parametrize("status", [400, 409, 429])

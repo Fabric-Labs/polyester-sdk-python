@@ -445,7 +445,14 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         symbols: Iterable[str] | None = None,
         symbol_ids: Iterable[int] | None = None,
     ) -> OrdersList:
-        """List order history.
+        """List order history, the order that ended last first, however long it
+        was open: by ``terminal_ts_ns``, the time the window filters too, not by
+        ``created_ts_ns``. To stop paging at a date, compare
+        ``terminal_ts_ns``. A page can hold fewer orders than ``limit``, or
+        none, and not be the last: only an empty ``next_page_token`` ends the
+        list. An order that ends while you page is not on the later pages; read
+        the first page again to see it. An order that ended without a fill is
+        kept for at least 90 days after it ended, and may be gone after.
 
         ``side``, ``symbols`` and ``symbol_ids`` filter as for
         :meth:`list_open`, and ``status`` (``"filled"``, ``"canceled"`` or
@@ -554,6 +561,9 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         ``limit`` / ``page_token``. Continue pagination with the same physical
         ``order_id`` and ``next_page_token``. An empty page is not a
         settlement watermark; ``cum_qty`` / ``avg_px`` are lineage-cumulative.
+
+        An order that ended without a fill is found for at least 90 days after
+        it ended, and may be not found after.
         """
         if include_execution_history is False and (
             limit is not None or (page_token is not None and page_token != "")

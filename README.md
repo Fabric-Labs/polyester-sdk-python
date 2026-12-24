@@ -1586,6 +1586,17 @@ raise `PolyesterValidationError` before sending with
 page, and a start after any other end raises `PolyesterValidationError` before
 sending.
 
+`orders.list_history` lists the order that ended last first, however long it was
+open: by `terminal_ts_ns`, the time its window filters too, not by
+`created_ts_ns`. To stop paging at a date compare `terminal_ts_ns`, and to show
+the newest placed order first sort by `created_ts_ns` yourself. A page can hold
+fewer orders than the limit, or none, and not be the last: only an empty
+`next_page_token` ends the list. An order that ends while you page is not on the
+later pages, so read the first page again to see it. An order that ended without
+a fill is kept for at least 90 days after it ended, here, in `orders.get` and in
+an order history export, and may be gone from them after that. One with a filled
+quantity stays.
+
 `transfers.list` takes `since=` / `until=` (inclusive, UTC epoch microseconds)
 under another rule: without `since` (or with 0) its pages lead through the whole
 transfer history up to `until` (the server's clock without one), so follow
@@ -3671,7 +3682,10 @@ the list; a root key cannot subscribe to a sub-account's channels.
   order. An event that fails to decode is reported through `set_on_error(...)`
   without dropping the rest of its batch. Both legs of a ledger transfer share
   `LedgerTransfer.transfer_id`; a leg is identified by `(transfer_id,
-  account_code, is_debit)`, and a repeated leg replaces the earlier copy. An
+  account_code, is_debit)`, and a later leg with the same identity replaces the
+  earlier one, so do not drop it as a duplicate: a deposit or withdrawal leg can
+  arrive without its flow ID, external chain or address, and usually again once
+  they are known. An
   order's settlement legs (`OrderTransfer`, from `orders.get` or
   `trades.list(include_transfers=True)`) join to ledger transfers on
   `OrderTransfer.tx_id` = `LedgerTransfer.transfer_id`. `LedgerTransfer.balance_after` is
@@ -4715,7 +4729,9 @@ service.
    and `INTERNAL_ERROR`; withdrawal `CONFLICT`, `FUNDS_LOCK_CONFLICT`,
    `WITHDRAWAL_UNRESOLVED`, `ACCOUNT_SHARD_UNAVAILABLE`,
    `CAPITAL_VIEW_UNAVAILABLE`, `FEE_UNAVAILABLE`, `SUPPLY_UNAVAILABLE`,
-   `STEP_UP_UNAVAILABLE` and `DESTINATION_VALIDATION_UNAVAILABLE`; claims `INTERNAL_ERROR`; and Swap, assistant,
+   `STEP_UP_UNAVAILABLE` and `DESTINATION_VALIDATION_UNAVAILABLE`; internal
+   transfer `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` and
+   `STEP_UP_UNAVAILABLE`; claims `INTERNAL_ERROR`; and Swap, assistant,
    Strategies and price alert `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
    code and HTTP status, never retryable: send the write again only with the
    same request or idempotency key, or read it back first. A read wrote
@@ -4765,8 +4781,7 @@ service.
    `TRIGGER_CONTROL_IN_PROGRESS`, `QUICKSWAP_ACCOUNT_OWNER_UNKNOWN`,
    `QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE` and
    `QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the
-   internal transfer codes `ACCOUNT_SHARD_UNAVAILABLE`,
-   `CAPITAL_VIEW_UNAVAILABLE` and `STEP_UP_UNAVAILABLE`; ledger
+   internal transfer code `BATCH_OUTCOME_UNAVAILABLE`; ledger
    `UPSTREAM_ERROR`; and the market data,
    heatmap and order book reads' `UNAVAILABLE`, `PRICE_BAND_STALE`,
    `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN`, each only as the
@@ -4816,6 +4831,14 @@ refused with `RATE_LIMIT_EXCEEDED` is retryable after its delay, with the same
 key too. `WITHDRAWAL_NOT_ACCEPTED` (it will not be paid, and its reserved funds
 are given back) and `WITHDRAWAL_CAPACITY_EXCEEDED` (nothing was taken) are final
 refusals for their key: send a new request with a new idempotency key.
+
+An internal transfer or dust conversion answered `ACCOUNT_SHARD_UNAVAILABLE`,
+`CAPITAL_VIEW_UNAVAILABLE` or `STEP_UP_UNAVAILABLE` did not go through, or its
+outcome is not known yet: an unknown outcome too, so send the same request again
+with the same idempotency key, never a new one, and the same after a
+`RATE_LIMIT_EXCEEDED` and its delay. `IDEMPOTENCY_KEY_ABANDONED`
+(`is_idempotency_key_abandoned`) is final: nothing moved under the key and
+nothing ever will, so send the transfer again with a new one.
 
 A ConnectRPC error is read by its ConnectRPC code, whatever HTTP status
 carried it. A ConnectRPC answer whose message alone names a code, with no

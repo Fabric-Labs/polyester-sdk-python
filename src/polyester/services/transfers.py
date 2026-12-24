@@ -262,6 +262,15 @@ class AsyncTransfersService(ScopedSubAccountMixin, BaseService):
         *,
         account_id: str | int | None = None,
     ) -> AsyncSubscription[SubscriptionEvent[LedgerTransfer]]:
+        """Stream the account's ledger transfer legs.
+
+        ``(transfer_id, account_code, is_debit)`` identifies a leg, and a later
+        leg with the same identity replaces the earlier one: do not drop it as a
+        duplicate, it can carry details the first one lacked. A deposit or
+        withdrawal leg whose details take longer than a few minutes arrives
+        without its flow ID, external chain or address, and usually again once
+        they are known.
+        """
         return await subscribe_account_proto_batch(
             self._realtime,
             channel_template="private:ledger:transfers:{account_id}:proto",

@@ -64,6 +64,9 @@ GENERIC_OUTCOME_UNKNOWN = {
     (withdraw_pb2, "ERROR_CODE_STEP_UP_UNAVAILABLE"),
     (withdraw_pb2, "ERROR_CODE_SUPPLY_UNAVAILABLE"),
     (transfer_pb2, "ERROR_CODE_SERVICE_UNAVAILABLE"),
+    (transfer_pb2, "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE"),
+    (transfer_pb2, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"),
+    (transfer_pb2, "ERROR_CODE_STEP_UP_UNAVAILABLE"),
 }
 # The service each module's codes belong to, called over REST.
 REST_PROCEDURES = {

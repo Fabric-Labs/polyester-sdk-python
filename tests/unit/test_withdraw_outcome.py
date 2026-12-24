@@ -98,6 +98,30 @@ async def test_a_transfer_an_earlier_attempt_may_have_made_is_unknown(
 
 
 @pytest.mark.parametrize("shape", ["rest", "connect"])
+@pytest.mark.parametrize(
+    "connect_code,status",
+    [("aborted", 409), ("failed_precondition", 400), ("unavailable", 503), ("internal", 500)],
+)
+@pytest.mark.parametrize(
+    "procedure",
+    [
+        TRANSFER,
+        "transfer.v1.InternalTransferService/BatchCreateInternalTransfers",
+        "transfer.v1.DustConversionService/CreateDustConversion",
+    ],
+)
+async def test_a_transfer_funds_lock_conflict_is_unknown(
+    httpserver, procedure, connect_code, status, shape
+) -> None:
+    # The conflicting reservation may be the earlier attempt's own.
+    body = _body(transfer_pb2, shape, "FUNDS_LOCK_CONFLICT", connect_code, status)
+    error = await _answer(httpserver, procedure, status, body)
+    assert mutation_outcome_unknown(error), repr(error)
+    assert not is_retryable_error(error), repr(error)
+    assert str(getattr(error, "code", "")).removeprefix("ERROR_CODE_") == "FUNDS_LOCK_CONFLICT"
+
+
+@pytest.mark.parametrize("shape", ["rest", "connect"])
 async def test_a_transfer_under_an_abandoned_key_is_final(httpserver, shape) -> None:
     body = _body(transfer_pb2, shape, "IDEMPOTENCY_KEY_ABANDONED", "failed_precondition", 400)
     error = await _answer(httpserver, TRANSFER, 400, body)

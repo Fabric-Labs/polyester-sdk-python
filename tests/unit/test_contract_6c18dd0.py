@@ -372,6 +372,12 @@ _BATCH_FAILURES = [
         503,
         lambda: _connect(503, [_service("ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE")]),
     ),
+    (
+        "typed-funds-lock-conflict",
+        409,
+        lambda: _connect(409, [_service("ERROR_CODE_FUNDS_LOCK_CONFLICT")], code="aborted"),
+    ),
+    ("problem-funds-lock-conflict", 409, lambda: _problem(409, "FUNDS_LOCK_CONFLICT")),
     ("typed-504", 504, lambda: _connect(504, [_service()])),
     ("typed-502", 502, lambda: _connect(502, [_service()])),
     ("problem-504", 504, lambda: _problem(504, "SERVICE_UNAVAILABLE")),

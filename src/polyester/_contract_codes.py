@@ -211,6 +211,7 @@ GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
         {
             "SERVICE_UNAVAILABLE",
             "INTERNAL_ERROR",
+            "FUNDS_LOCK_CONFLICT",
             "ACCOUNT_SHARD_UNAVAILABLE",
             "CAPITAL_VIEW_UNAVAILABLE",
             "STEP_UP_UNAVAILABLE",

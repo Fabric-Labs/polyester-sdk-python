@@ -1267,7 +1267,8 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE``, ``ERROR_CODE_FEE_UNAVAILABLE``,
       ``ERROR_CODE_SUPPLY_UNAVAILABLE``, ``ERROR_CODE_STEP_UP_UNAVAILABLE`` and
       ``ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE``, and the internal
-      transfer codes ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
+      transfer codes ``ERROR_CODE_FUNDS_LOCK_CONFLICT``,
+      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
       ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`` and
       ``ERROR_CODE_STEP_UP_UNAVAILABLE``: an earlier attempt with the same
       idempotency key may have moved the funds.

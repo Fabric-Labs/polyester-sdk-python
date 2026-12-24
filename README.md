@@ -4730,7 +4730,7 @@ service.
    `WITHDRAWAL_UNRESOLVED`, `ACCOUNT_SHARD_UNAVAILABLE`,
    `CAPITAL_VIEW_UNAVAILABLE`, `FEE_UNAVAILABLE`, `SUPPLY_UNAVAILABLE`,
    `STEP_UP_UNAVAILABLE` and `DESTINATION_VALIDATION_UNAVAILABLE`; internal
-   transfer `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` and
+   transfer `FUNDS_LOCK_CONFLICT`, `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` and
    `STEP_UP_UNAVAILABLE`; claims `INTERNAL_ERROR`; and Swap, assistant,
    Strategies and price alert `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
    code and HTTP status, never retryable: send the write again only with the
@@ -4832,13 +4832,18 @@ key too. `WITHDRAWAL_NOT_ACCEPTED` (it will not be paid, and its reserved funds
 are given back) and `WITHDRAWAL_CAPACITY_EXCEEDED` (nothing was taken) are final
 refusals for their key: send a new request with a new idempotency key.
 
-An internal transfer or dust conversion answered `ACCOUNT_SHARD_UNAVAILABLE`,
-`CAPITAL_VIEW_UNAVAILABLE` or `STEP_UP_UNAVAILABLE` did not go through, or its
+An internal transfer, batch or dust conversion answered `FUNDS_LOCK_CONFLICT`,
+`ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` or
+`STEP_UP_UNAVAILABLE` did not go through, or its
 outcome is not known yet: an unknown outcome too, so send the same request again
 with the same idempotency key, never a new one, and the same after a
 `RATE_LIMIT_EXCEEDED` and its delay. `IDEMPOTENCY_KEY_ABANDONED`
 (`is_idempotency_key_abandoned`) is final: nothing moved under the key and
 nothing ever will, so send the transfer again with a new one.
+If a resend of a transfer with the same idempotency key answers
+`INSUFFICIENT_FUNDS` while an earlier attempt may still be running, treat the
+outcome as unknown: send the same key again or read the transfer, do not switch
+to a new key.
 
 A ConnectRPC error is read by its ConnectRPC code, whatever HTTP status
 carried it. A ConnectRPC answer whose message alone names a code, with no

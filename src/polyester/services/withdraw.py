@@ -341,6 +341,14 @@ class AsyncWithdrawService(ScopedSubAccountMixin, BaseService):
     prepare_api_key_to_external = prepare_api_key_to_external_chain
 
     async def submit_prepared(self, prepared: PreparedTradingWithdraw) -> WithdrawIntentResult:
+        """Submit the exact request that was prepared or restored.
+
+        While :func:`~polyester.errors.mutation_outcome_unknown` is true of the
+        answer (``ERROR_CODE_CONFLICT`` and ``ERROR_CODE_SUPPLY_UNAVAILABLE``
+        among others), submit the same prepared request again: its idempotency
+        key returns the withdrawal an earlier attempt made. Never prepare a new
+        one for it.
+        """
         if not isinstance(prepared, PreparedTradingWithdraw):
             raise TypeError("prepared must be PreparedTradingWithdraw")
         return await self._create_trading_withdraw(prepared._request())

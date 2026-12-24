@@ -188,7 +188,25 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
 # outcome unknown under every status. Without ``ERROR_CODE_``.
 GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
     _ORDERS: frozenset({"UPSTREAM_ERROR", "UNAVAILABLE", "INTERNAL_ERROR"}),
-    "chain.withdraw.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
+    # The withdraw contract says to send the same withdrawal again with the
+    # same idempotency key on each of these: an earlier attempt may have moved
+    # the funds. Internal transfers use some of the same names as refusals to
+    # retry.
+    "chain.withdraw.v1": frozenset(
+        {
+            "SERVICE_UNAVAILABLE",
+            "INTERNAL_ERROR",
+            "CONFLICT",
+            "FUNDS_LOCK_CONFLICT",
+            "WITHDRAWAL_UNRESOLVED",
+            "ACCOUNT_SHARD_UNAVAILABLE",
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "DESTINATION_VALIDATION_UNAVAILABLE",
+            "FEE_UNAVAILABLE",
+            "STEP_UP_UNAVAILABLE",
+            "SUPPLY_UNAVAILABLE",
+        }
+    ),
     "transfer.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
     _CLAIMS: frozenset({"INTERNAL_ERROR"}),
     "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
@@ -234,7 +252,6 @@ UNAVAILABLE_STATUS_CODES = frozenset(
         "TRIGGER_CONTROL_IN_PROGRESS",
         "UNAVAILABLE",
         "UPSTREAM_ERROR",
-        "WALLET_RESOLUTION_UNAVAILABLE",
     }
 )
 

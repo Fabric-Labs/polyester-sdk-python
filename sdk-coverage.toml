@@ -340,4 +340,4 @@ reason = "Session controls are new in this contract release and take an interact
 
 [[allowlist]]
 service = "partner.v1.PartnerService"
-reason = "The broker and ambassador application forms take no account or API key; outside the API-key SDK surface."
+reason = "Not wrapped: the broker and ambassador application forms take no account or API key, so they are outside the API-key SDK surface."

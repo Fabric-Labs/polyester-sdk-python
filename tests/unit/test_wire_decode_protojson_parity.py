@@ -751,7 +751,13 @@ _DRY_RUN = orders_pb2.DryRunResult(
         orders_pb2.DryRunOrderEffect(order_id=123, effect=orders_pb2.DryRunOrderEffect.CANCELED)
     ],
     triggers=[
-        orders_pb2.DryRunTriggerEffect(trigger_id=9, effect=orders_pb2.DryRunTriggerEffect.PAUSED)
+        orders_pb2.DryRunTriggerEffect(trigger_id=9, effect=orders_pb2.DryRunTriggerEffect.PAUSED),
+        orders_pb2.DryRunTriggerEffect(
+            trigger_id=10,
+            effect=orders_pb2.DryRunTriggerEffect.RESUMED,
+            trigger_price_ticks=67_000_000_000_000,
+            self_trade_prevention_mode=orders_pb2.EXPIRE_MAKER,
+        ),
     ],
 )
 _REFUSED_DRY_RUN = orders_pb2.DryRunResult(

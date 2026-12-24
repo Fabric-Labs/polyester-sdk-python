@@ -2386,7 +2386,10 @@ await client.orders.modify(
 `orders.modify`, `orders.cancel`, `orders.cancel_order_list`, `triggers.modify`,
 `triggers.pause`, `triggers.resume`, `triggers.cancel` and `triggers.cancel_oco`
 take `dry_run=True`: the result's `dry_run_result` says what the request would do
-now, and nothing is changed. A dry run is always sent as JSON, so a server that
+now, and nothing is changed. A trigger it would resume names the
+`trigger_price` and `self_trade_prevention_mode` it resumes with, and an exit it
+would leave too small to place an order reads `ends_below_minimum`. A dry run is
+always sent as JSON, so a server that
 does not support it refuses it instead of applying the request; see
 [Transport](#transport).
 
@@ -3276,8 +3279,10 @@ is applied to the client's catalogs: `catalogs.zipper`,
 `catalogs.deposit_withdraw_config` and the `catalogs.zipper_config` dict all
 report the route's latest `supply`, `supply_status` and `supply_observed_at`.
 A withdrawal to a network whose destination supply is
-missing or stale is refused with `ERROR_CODE_SUPPLY_UNAVAILABLE`, retryable;
-nothing was reserved.
+missing or stale is answered `ERROR_CODE_SUPPLY_UNAVAILABLE`: this attempt
+reserved nothing, but an earlier one with the same idempotency key may have, so
+its outcome is unknown. Once the status is `"available"` again, send the same
+request with the same idempotency key, never a new one.
 
 `destination_chain_id` in withdrawals and destination checks is the Polyester
 chain ID of the destination network, `chain_id` of a chain in
@@ -4707,7 +4712,10 @@ service.
 3. The generic codes a service can answer after it forwarded a write, from
    that service: orders `UNAVAILABLE`, `UPSTREAM_ERROR` and `INTERNAL_ERROR` (on
    trigger calls too); withdrawal and internal transfer `SERVICE_UNAVAILABLE`
-   and `INTERNAL_ERROR`; claims `INTERNAL_ERROR`; and Swap, assistant,
+   and `INTERNAL_ERROR`; withdrawal `CONFLICT`, `FUNDS_LOCK_CONFLICT`,
+   `WITHDRAWAL_UNRESOLVED`, `ACCOUNT_SHARD_UNAVAILABLE`,
+   `CAPITAL_VIEW_UNAVAILABLE`, `FEE_UNAVAILABLE`, `SUPPLY_UNAVAILABLE`,
+   `STEP_UP_UNAVAILABLE` and `DESTINATION_VALIDATION_UNAVAILABLE`; claims `INTERNAL_ERROR`; and Swap, assistant,
    Strategies and price alert `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
    code and HTTP status, never retryable: send the write again only with the
    same request or idempotency key, or read it back first. A read wrote
@@ -4756,13 +4764,10 @@ service.
    `ORDER_MODIFY_IN_PROGRESS`, `ORDER_PLACEMENT_PENDING`, `TRIGGER_CONTROLS_BUSY`,
    `TRIGGER_CONTROL_IN_PROGRESS`, `QUICKSWAP_ACCOUNT_OWNER_UNKNOWN`,
    `QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE` and
-   `QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the withdrawal codes
-   `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE`,
-   `DESTINATION_VALIDATION_UNAVAILABLE`,
-   `FEE_UNAVAILABLE`, `STEP_UP_UNAVAILABLE` and `SUPPLY_UNAVAILABLE`; the
+   `QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the
    internal transfer codes `ACCOUNT_SHARD_UNAVAILABLE`,
    `CAPITAL_VIEW_UNAVAILABLE` and `STEP_UP_UNAVAILABLE`; ledger
-   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`; and the market data,
+   `UPSTREAM_ERROR`; and the market data,
    heatmap and order book reads' `UNAVAILABLE`, `PRICE_BAND_STALE`,
    `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN`, each only as the
    answer to a read of its own service, and the last four only to the price band
@@ -4801,6 +4806,16 @@ service.
 15. No code: by the status. A 401 or 403 is an authentication refusal, a
     bare 404 a missing route, and anything else a server failure whose
     outcome is unknown.
+
+A withdrawal answered with one of the withdrawal codes of step 3 may have been
+accepted by an earlier attempt with the same idempotency key: send the same
+request again with the same key (`withdraw.submit_prepared` with the prepared
+request you stored), never a new one. After `WITHDRAWAL_UNRESOLVED` keep the key
+and send no other withdrawal in its place: Polyester resolves it. A withdrawal
+refused with `RATE_LIMIT_EXCEEDED` is retryable after its delay, with the same
+key too. `WITHDRAWAL_NOT_ACCEPTED` (it will not be paid, and its reserved funds
+are given back) and `WITHDRAWAL_CAPACITY_EXCEEDED` (nothing was taken) are final
+refusals for their key: send a new request with a new idempotency key.
 
 A ConnectRPC error is read by its ConnectRPC code, whatever HTTP status
 carried it. A ConnectRPC answer whose message alone names a code, with no

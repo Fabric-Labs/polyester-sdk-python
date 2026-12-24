@@ -140,6 +140,15 @@ GENERIC_OUTCOME_UNKNOWN = [
     ("triggers", "UNAVAILABLE"),
     ("triggers", "UPSTREAM_ERROR"),
     ("withdraw", "SERVICE_UNAVAILABLE"),
+    ("withdraw", "CONFLICT"),
+    ("withdraw", "FUNDS_LOCK_CONFLICT"),
+    ("withdraw", "WITHDRAWAL_UNRESOLVED"),
+    ("withdraw", "ACCOUNT_SHARD_UNAVAILABLE"),
+    ("withdraw", "CAPITAL_VIEW_UNAVAILABLE"),
+    ("withdraw", "DESTINATION_VALIDATION_UNAVAILABLE"),
+    ("withdraw", "FEE_UNAVAILABLE"),
+    ("withdraw", "STEP_UP_UNAVAILABLE"),
+    ("withdraw", "SUPPLY_UNAVAILABLE"),
     ("transfer", "SERVICE_UNAVAILABLE"),
     ("swap", "SERVICE_UNAVAILABLE"),
     ("ai", "SERVICE_UNAVAILABLE"),
@@ -149,18 +158,11 @@ GENERIC_OUTCOME_UNKNOWN = [
 
 # Typed codes answered unavailable (HTTP 503): definite, and retryable.
 DEFINITE_RETRYABLE_UNAVAILABLE = [
-    ("withdraw", "ACCOUNT_SHARD_UNAVAILABLE"),
-    ("withdraw", "CAPITAL_VIEW_UNAVAILABLE"),
-    ("withdraw", "DESTINATION_VALIDATION_UNAVAILABLE"),
-    ("withdraw", "FEE_UNAVAILABLE"),
-    ("withdraw", "STEP_UP_UNAVAILABLE"),
-    ("withdraw", "SUPPLY_UNAVAILABLE"),
     ("transfer", "ACCOUNT_SHARD_UNAVAILABLE"),
     ("transfer", "CAPITAL_VIEW_UNAVAILABLE"),
     ("transfer", "STEP_UP_UNAVAILABLE"),
     ("transfer", "BATCH_OUTCOME_UNAVAILABLE"),
     ("ledger", "UPSTREAM_ERROR"),
-    ("ledger", "WALLET_RESOLUTION_UNAVAILABLE"),
     ("orders", "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE"),
     ("orders", "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE"),
     ("orders", "FEE_SCHEDULE_UNAVAILABLE"),
@@ -678,9 +680,8 @@ async def test_claims_conflict_is_definite_and_retryable(httpserver, shape):
         httpserver.clear()
 
 
-@pytest.mark.parametrize("service", ["withdraw", "transfer"])
-async def test_other_services_conflict_stays_a_final_refusal(httpserver, service):
-    for path in _paths(service):
+async def test_a_transfer_conflict_stays_a_final_refusal(httpserver):
+    for path in _paths("transfer"):
         error = await _answer(
             httpserver, path, 409, {"code": "CONFLICT", "status": 409, "detail": "d"}
         )
@@ -715,7 +716,7 @@ MONEY_WRITES = {
         ("withdraw", "FEE_SCHEDULE_UNAVAILABLE"),
         ("transfer", "ACCOUNT_ROUTING_INVALID"),
         ("withdraw", "CLAIM_PAYOUT_UNAVAILABLE"),
-        ("orders", "WALLET_RESOLUTION_UNAVAILABLE"),
+        ("orders", "BATCH_OUTCOME_UNAVAILABLE"),
         ("transfer", "PRICE_BAND_STALE"),
     ],
 )
@@ -778,7 +779,6 @@ async def test_another_services_code_at_a_4xx_is_a_refusal(httpserver, service, 
         ("withdraw", "SUBACCOUNT_NOT_FOUND"),
         ("transfer", "IDEMPOTENCY_CONFLICT"),
         ("transfer", "INSUFFICIENT_FUNDS"),
-        ("ledger", "INVALID_ACCOUNT_ID"),
         ("claims", "CLAIM_UNAVAILABLE"),
         ("strategies", "BOT_NOT_FOUND"),
         ("quickswap", "IDEMPOTENCY_CONFLICT"),
@@ -834,7 +834,7 @@ def test_an_alert_service_unavailable_off_unavailable_keeps_its_reading(connect_
 def test_an_unavailable_code_behind_a_server_failure_keeps_its_reading(service, name, connect_code):
     error = _connect_error(service, name, connect_code)
     main = {  # as each reads for a status other than its own
-        "withdraw": False,
+        "withdraw": True,
         "ledger": False,
         "orders": False,
         "notifications": True,
@@ -1290,6 +1290,15 @@ GENERIC_NAMES = {
     ("orders", "INTERNAL_ERROR"),
     ("withdraw", "SERVICE_UNAVAILABLE"),
     ("withdraw", "INTERNAL_ERROR"),
+    ("withdraw", "CONFLICT"),
+    ("withdraw", "FUNDS_LOCK_CONFLICT"),
+    ("withdraw", "WITHDRAWAL_UNRESOLVED"),
+    ("withdraw", "ACCOUNT_SHARD_UNAVAILABLE"),
+    ("withdraw", "CAPITAL_VIEW_UNAVAILABLE"),
+    ("withdraw", "DESTINATION_VALIDATION_UNAVAILABLE"),
+    ("withdraw", "FEE_UNAVAILABLE"),
+    ("withdraw", "STEP_UP_UNAVAILABLE"),
+    ("withdraw", "SUPPLY_UNAVAILABLE"),
     ("transfer", "SERVICE_UNAVAILABLE"),
     ("transfer", "INTERNAL_ERROR"),
     ("claims", "INTERNAL_ERROR"),
@@ -1480,6 +1489,15 @@ GENERIC_CODES = [
     ("orders", "INTERNAL_ERROR"),
     ("withdraw", "SERVICE_UNAVAILABLE"),
     ("withdraw", "INTERNAL_ERROR"),
+    ("withdraw", "CONFLICT"),
+    ("withdraw", "FUNDS_LOCK_CONFLICT"),
+    ("withdraw", "WITHDRAWAL_UNRESOLVED"),
+    ("withdraw", "ACCOUNT_SHARD_UNAVAILABLE"),
+    ("withdraw", "CAPITAL_VIEW_UNAVAILABLE"),
+    ("withdraw", "DESTINATION_VALIDATION_UNAVAILABLE"),
+    ("withdraw", "FEE_UNAVAILABLE"),
+    ("withdraw", "STEP_UP_UNAVAILABLE"),
+    ("withdraw", "SUPPLY_UNAVAILABLE"),
     ("transfer", "SERVICE_UNAVAILABLE"),
     ("transfer", "INTERNAL_ERROR"),
     ("claims", "INTERNAL_ERROR"),

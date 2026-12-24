@@ -22,6 +22,7 @@ from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from polyester import AsyncPolyester, format_public_id
+from polyester.codecs.decode.orders import dry_run_result_from_proto
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2 as orders
 from polyester.gen.triggers.v1 import triggers_pb2 as triggers
@@ -301,3 +302,42 @@ async def test_a_dry_run_that_is_not_a_bool_is_refused_before_sending(
     with pytest.raises(PolyesterValidationError, match="dry_run must be a bool"):
         await CALLS[rpc](polyester, {"dry_run": "yes"})
     assert answers.seen == []
+
+
+def test_a_dry_run_names_a_resumes_terms_and_an_exit_too_small() -> None:
+    """A resumed trigger names its price, which a trailing stop has none of,
+    and its order's self-trade prevention mode. An exit too small to place an
+    order is named, and an effect this SDK does not know never reads as none."""
+    effect = orders.DryRunTriggerEffect
+    unknown = effect(trigger_id=12)
+    unknown.MergeFromString(b"\x10\x63")  # effect = 99
+    result = dry_run_result_from_proto(
+        orders.DryRunResult(
+            triggers=[
+                effect(
+                    trigger_id=9,
+                    effect=effect.RESUMED,
+                    trigger_price_ticks=67_000_000_000_000,
+                    self_trade_prevention_mode=orders.EXPIRE_MAKER,
+                ),
+                effect(
+                    trigger_id=10,
+                    effect=effect.RESUMED,
+                    self_trade_prevention_mode=orders.EXPIRE_TAKER,
+                ),
+                effect(trigger_id=11, effect=effect.ENDS_BELOW_MINIMUM, leg=effect.STOP_LOSS),
+                unknown,
+            ]
+        ),
+        symbol="BTC-USDT",
+    )
+    stop, trailing, small, newer = result.triggers
+    assert stop.effect == "resumed"
+    assert stop.trigger_price is not None
+    assert (stop.trigger_price.ticks, stop.trigger_price.symbol) == (67_000_000_000_000, "BTC-USDT")
+    assert stop.self_trade_prevention_mode == "expire_maker"
+    assert trailing.trigger_price is None
+    assert trailing.self_trade_prevention_mode == "expire_taker"
+    assert (small.effect, small.leg) == ("ends_below_minimum", "stop_loss")
+    assert (small.trigger_price, small.self_trade_prevention_mode) == (None, "")
+    assert newer.effect

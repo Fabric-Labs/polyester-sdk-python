@@ -1214,9 +1214,10 @@ def is_retryable_error(err: BaseException) -> bool:
     - a code whose own contract status is unavailable, answered ConnectRPC
       ``unavailable`` or HTTP 503 by the orders, triggers, withdraw, internal
       transfer, ledger, market data, heatmap or order book service, such as
-      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or
+      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or an internal transfer's
       ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
-      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
+      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, nor a withdraw code that leaves
+      the outcome unknown (:func:`mutation_outcome_unknown`);
     - ``PRICE_BAND_STALE`` and ``PRICE_BAND_UNKNOWN``, answered so by the price
       band read;
     - claims ``ERROR_CODE_CONFLICT`` answered ConnectRPC ``aborted`` or HTTP
@@ -1256,7 +1257,13 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       (on trigger calls too); ``ERROR_CODE_INTERNAL_ERROR`` from orders,
       triggers, withdraw, internal transfers and claims; ``SERVICE_UNAVAILABLE``
       from withdraw, internal transfers, Swap, the assistant, Strategies and
-      price alerts.
+      price alerts; and the withdraw codes ``ERROR_CODE_CONFLICT``,
+      ``ERROR_CODE_FUNDS_LOCK_CONFLICT``, ``ERROR_CODE_WITHDRAWAL_UNRESOLVED``,
+      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
+      ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE``, ``ERROR_CODE_FEE_UNAVAILABLE``,
+      ``ERROR_CODE_SUPPLY_UNAVAILABLE``, ``ERROR_CODE_STEP_UP_UNAVAILABLE`` and
+      ``ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE``: an earlier attempt
+      with the same idempotency key may have moved the funds.
       It is read before anything else the answer carries, so a rate-limit
       hint, field violations or an HTTP 401, 403 or 501 does not change it.
       Send the same request or idempotency key again, or read the mutation

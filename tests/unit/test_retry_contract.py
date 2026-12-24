@@ -46,7 +46,9 @@ async def test_contract_bad_requests_are_definite_refusals(httpserver, case):
         content_type="application/problem+json",
     )
     assert is_retryable_error(error) is case["retryable"]
-    assert not mutation_outcome_unknown(error)
+    # The one 400 that refuses nothing: the withdrawal exists and its funds may
+    # have moved.
+    assert mutation_outcome_unknown(error) is (case["code"] == "WITHDRAWAL_UNRESOLVED")
 
 
 @pytest.mark.parametrize("shape", ["rest", "message", "detail", "hint"])

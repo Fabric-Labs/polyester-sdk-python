@@ -568,12 +568,23 @@ class DryRunTriggerEffect(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``effect`` is ``ends``, ``moves_to_replacement`` (keeps its ID and moves
     to the replacement order, its pause state included), ``replaced`` (a new
     leg under a new ID takes its place, never paused), ``kept``, ``changed``,
-    ``paused``, ``resumed`` or ``installed`` (new: ``trigger_id`` is "" and
-    ``replaces_trigger_id`` names the leg it replaces, if any). ``leg`` is
+    ``paused``, ``resumed``, ``installed`` (new: ``trigger_id`` is "" and
+    ``replaces_trigger_id`` names the leg it replaces, if any) or
+    ``ends_below_minimum`` (the order's filled quantity is too small for this
+    exit to place an order: once the fill has settled the exit ends failed,
+    and what was filled is left without it). Read an effect this SDK does not
+    name as "cannot preview", never as "no effect". ``leg`` is
     ``stop_loss``, ``take_profit`` or ``trailing_stop``, and "" for a
     standalone trigger. ``if_unfilled`` is true when the effect happens only
     if the order is still unfilled when the submit applies. ``pause_kept`` is
     true when the leg keeps its pause state.
+
+    ``trigger_price`` and ``self_trade_prevention_mode`` are the terms a
+    ``resumed`` trigger resumes with, and unset for any other effect: the
+    trigger price of a stop-loss or take-profit (``None`` for a trailing stop,
+    whose trigger price follows the market), and the mode of the order the
+    trigger places (``expire_taker``, ``expire_maker``, ``expire_both`` or
+    ``decrement``).
     """
 
     trigger_id: str = ""
@@ -582,6 +593,8 @@ class DryRunTriggerEffect(msgspec.Struct, kw_only=True, omit_defaults=True):
     if_unfilled: bool = False
     pause_kept: bool = False
     replaces_trigger_id: str = ""
+    trigger_price: Price | None = None
+    self_trade_prevention_mode: str = ""
 
 
 class DryRunUnplacedLeg(msgspec.Struct, kw_only=True, omit_defaults=True):

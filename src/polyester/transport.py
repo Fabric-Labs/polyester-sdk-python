@@ -109,8 +109,14 @@ class GatewayProblemError(ConnectError):
         claim_id: str = "",
         outcome_code: str = "",
         answer_message: str = "",
+        answer_details: list[AnyMessage] | None = None,
+        names_code: bool = True,
     ) -> None:
         super().__init__(code, problem_code)
+        # At a 504, the typed details the answer carried, and whether the
+        # answer names a code beside them: if not, they name its code.
+        self.answer_details = list(answer_details or [])
+        self.names_code = names_code
         # At a 504, the outcome-unknown code the answer names (its code, its
         # message or a typed detail) and the ConnectRPC message it sent.
         self.outcome_code = outcome_code
@@ -430,7 +436,8 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             # names one of the five final order codes, or whose withdraw or
             # internal transfer detail says that this attempt was not
             # committed in time. It goes to the ConnectRPC mapping, which reads
-            # an unknown outcome and the generic set before it.
+            # every detail: another that is unknown, or another service's,
+            # leaves the outcome unknown.
             raise _AnswerError(
                 Code(code) if has_connect_code else Code.UNAVAILABLE,
                 str((body.get("message") if isinstance(body, dict) else None) or ""),
@@ -445,6 +452,9 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             claim_id=_typed_claim_id(details),
             outcome_code=outcome,
             answer_message=str((body.get("message") if isinstance(body, dict) else None) or ""),
+            # Read only from a body Connect would decode.
+            answer_details=details if connect_json else None,
+            names_code=bool(rest_code or _outcome_unknown_name(code, body, [])),
         )
     if has_connect_code:
         # These say nothing a 401 or 403 doesn't already say better.
@@ -576,6 +586,8 @@ def _raise_problem(
     claim_id: str = "",
     outcome_code: str = "",
     answer_message: str = "",
+    answer_details: list[AnyMessage] | None = None,
+    names_code: bool = True,
 ) -> NoReturn:
     if not isinstance(body, dict):
         body = {}
@@ -609,6 +621,8 @@ def _raise_problem(
         claim_id=claim_id,
         outcome_code=outcome_code,
         answer_message=answer_message,
+        answer_details=answer_details,
+        names_code=names_code,
         violations=(
             [item for item in violations if isinstance(item, dict)]
             if isinstance(violations, list)

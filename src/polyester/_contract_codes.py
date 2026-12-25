@@ -12,7 +12,9 @@ from polyester.gen.auth.v1 import auth_pb2, profile_pb2
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
+from polyester.gen.integrators.v1 import integrators_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.gen.lending.v1 import lending_pb2
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.marketoverview.v1 import marketoverview_pb2
 from polyester.gen.notifications.v1 import notifications_pb2
@@ -72,6 +74,8 @@ SERVICE_ERROR_DETAILS: tuple[type[Message], ...] = (
     quickswap_pb2.ErrorDetail,
     profile_pb2.ProfileErrorDetail,
     lifecycle_read_pb2.ErrorDetail,
+    lending_pb2.ErrorDetail,
+    integrators_pb2.IntegratorErrorDetail,
 )
 
 _ENUM_CODES = frozenset(
@@ -223,6 +227,8 @@ GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
     "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     # The price alert service can answer it after its write committed.
     "alerts.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    # Lending's own outcome-unknown code: the request may have been taken.
+    "lending.v1": frozenset({"OUTCOME_UNKNOWN"}),
 }
 
 # The codes whose own contract status is unavailable (HTTP 503), without
@@ -507,6 +513,12 @@ def service_answers(procedure: str, code: str) -> bool:
     return bool(package) and names_code(package, code)
 
 
+def is_single_read_code(code: str) -> bool:
+    """Whether ``code`` is a price band or auction code, which one market data
+    read alone answers (:func:`market_read_answers`)."""
+    return bare_code(code) in PRICE_BAND_REFUSALS | _AUCTION_REFUSALS
+
+
 def market_read_answers(procedure: str, package: str, code: str) -> bool:
     """Whether ``procedure`` is a read that answers ``code``, a code of the
     market data or order book service ``package``: the price band read for its
@@ -609,6 +621,28 @@ def is_placeholder_detail(detail: Message) -> bool:
     ):
         return False
     return detail_code(detail) == 0
+
+
+def is_service_detail(detail_type: str) -> bool:
+    """Whether ``detail_type`` names one service's typed error detail, which
+    speaks for that service alone, whether or not this SDK decodes it.
+    Authentication and request details are answered for every service."""
+    package, _, name = detail_type.rpartition(".")
+    return (
+        name.endswith("ErrorDetail")
+        and detail_type != "auth.v1.AuthErrorDetail"
+        and not package.startswith("polyester.")
+    )
+
+
+def typed_code_name(detail: Message) -> str:
+    """The code a service or auth detail names, or ``""`` for another detail
+    or an unset code."""
+    coded = detail.DESCRIPTOR.full_name in _CODED_DETAILS
+    if not coded or "code" not in detail.DESCRIPTOR.fields_by_name or not detail_code(detail):
+        return ""
+    value = code_enum(detail).values_by_number.get(detail_code(detail))
+    return str(value.name) if value is not None else future_code_label(detail)
 
 
 def has_future_code(detail: Message) -> bool:

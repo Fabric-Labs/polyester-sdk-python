@@ -4013,19 +4013,19 @@ is refused.
 
 `polyester/pure_models.py` decodes an order or a trigger in canonical
 proto-JSON (as `MessageToDict` writes an `orders.v1.Order` or a
-`triggers.v1.Trigger`, defaults left out or written) into models with the
-fields of the SDK's `Order` and `Trigger`: the same names, types and values,
-with nested attached risk, fee total, lineage, origin and trigger details (a
-trigger's `hold` is the SDK's alone).
+`triggers.v1.Trigger`, defaults left out or written) into models named and typed
+as the SDK's `Order` and `Trigger`, with nested attached risk, fee total,
+lineage, origin and trigger details. It reads a trigger's `fire_refusal_reason`
+and ignores its `hold`: to stay within its size budget the file leaves that
+field out, as it does a POV trigger's details and a ladder's custom prices, side
+and post-only flag. Use the SDK to read them.
 Prices and quantities are `pure.py`'s `Price` and `Quantity`, bound to the
 pair as the SDK binds them; enums are the SDK's lower-case names (a value
 newer than the file reads as its number, as in the SDK); a trigger's times are
 aware `datetime`s, an order's nanosecond times decimal strings and
-`avg_price` a `Decimal`. A bot handed the proto-JSON of an order or a trigger
-gets the objects an SDK user gets. It is one self-contained file, standard
-library only, with no I/O, clock or entropy, under 25 KB; a test decodes a
-generated matrix of orders and triggers with it and with the SDK and requires
-the same models, field for field.
+`avg_price` a `Decimal`. It is one self-contained file, standard library only,
+with no I/O, clock or entropy, under 25 KB; a test decodes a generated matrix of
+orders and triggers with it and with the SDK and compares the fields it reads.
 
 A host runs it after `polyester/pure.py`, in the same namespace (it is
 `importlib.resources.files("polyester") / "pure_models.py"` in the wheel). It
@@ -4734,15 +4734,24 @@ failures within their existing budgets. Creates are never automatically resent.
 
 Every Polyester SDK reads an error answer in the same fixed order, and the
 first step that applies decides. `mutation_outcome_unknown` and
-`is_retryable_error` report what it decided; the exception class stays the one
-the answer has always raised.
+`is_retryable_error` report what it decided.
 
 A typed ConnectRPC detail is a refusal, final or retryable, only as the answer
 to a call of its own service (the triggers service answers with the orders
-codes). Alone in the answer to any other call, a write above all, it proves
-nothing: the outcome is unknown, never retryable, and the error keeps the code.
-Authentication, rate-limit and request-size details are answered for every
-service.
+codes). In the answer to any other call, a write above all, it proves nothing:
+the outcome is unknown, never retryable, and the error keeps the detail's code
+at every status. Authentication, rate-limit and request-size details are
+answered for every service.
+
+An answer with several typed details is read over all of them, in any order. The
+outcome is unknown when any detail is another service's or reads as unknown. It
+is a refusal when any detail refuses and none is unknown, and retryable only
+when every detail says so. A service's detail whose bytes can't be read counts as
+unknown. Of several unknown outcomes the error's code is the called service's,
+else the lowest. The status and the message are read only when no
+detail says anything. An unknown outcome is never a `PolyesterAuthError`, and
+the helpers that name a refusal, such as `is_request_deadline_exceeded` and
+`is_idempotency_key_abandoned`, are then false.
 
 1. A malformed answer, such as a ConnectRPC error with a null detail: outcome
    unknown.
@@ -4757,7 +4766,8 @@ service.
    `STEP_UP_UNAVAILABLE` and `DESTINATION_VALIDATION_UNAVAILABLE`; internal
    transfer `FUNDS_LOCK_CONFLICT`, `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` and
    `STEP_UP_UNAVAILABLE`; claims `INTERNAL_ERROR`; and Swap, assistant,
-   Strategies and price alert `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
+   Strategies and price alert `SERVICE_UNAVAILABLE`; and lending
+   `OUTCOME_UNKNOWN`. Outcome unknown under every ConnectRPC
    code and HTTP status, never retryable: send the write again only with the
    same request or idempotency key, or read it back first. A read wrote
    nothing, so retrying a read is safe. Another service's code of the same
@@ -4780,8 +4790,8 @@ service.
    hint, `RATE_LIMIT_EXCEEDED` and the retry-later capacity codes below from
    any service, and replay capacity. A rate limiter that could not decide is no
    refusal but an unknown outcome, on both transports: REST
-   `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or ConnectRPC `unavailable`
-   with a `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`. Both raise
+   `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or a ConnectRPC
+   `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`. Both raise
    `PolyesterServerError` with that code: wait `retry_after`, then reconcile
    before sending the write again.
 8. Codes the contract fixes: `ACCOUNT_ROUTING_INVALID` answered unavailable is

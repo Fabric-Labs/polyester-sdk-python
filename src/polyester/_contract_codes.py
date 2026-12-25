@@ -173,8 +173,9 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
             *profile_pb2.ProfileErrorCode.DESCRIPTOR.values_by_name,
         }
     ),
-    # The price band read answers these in a REST problem, and over
-    # ConnectRPC as the message; no ErrorDetail this SDK decodes carries them.
+    # Only the price band read answers these, in a REST problem
+    # (service_answers) and over ConnectRPC as the message
+    # (is_price_band_refusal); no ErrorDetail this SDK decodes carries them.
     "marketdata.v1": PRICE_BAND_REFUSALS,
 }
 
@@ -414,6 +415,29 @@ def is_price_band_refusal(procedure: str, status: str, message: str) -> bool:
     )
 
 
+def _is_price_band_route(path: str) -> bool:
+    """Whether ``path`` is the price band read's REST route."""
+    parts = path.rstrip("/").split("/")
+    return (
+        len(parts) >= 5
+        and parts[-5:-2] == ["v1", "spot", "markets"]
+        and parts[-2] != ""
+        and parts[-1] == "price-band"
+    )
+
+
+def service_answers(procedure: str, code: str) -> bool:
+    """Whether the service of ``procedure`` defines the REST problem ``code``.
+    The price band codes are the price band read's alone, over its procedure
+    or its REST route: no other market data call's."""
+    if bare_code(code) in PRICE_BAND_REFUSALS and not (
+        procedure.rstrip("/").endswith(_PRICE_BAND_PROCEDURE) or _is_price_band_route(procedure)
+    ):
+        return False
+    package = procedure_package(procedure)
+    return bool(package) and names_code(package, code)
+
+
 def procedure_package(procedure: str) -> str:
     """The proto package whose error details the service of ``procedure``
     (a path ending ``/package.Service/Method``) answers with, or ``""`` for a
@@ -421,9 +445,9 @@ def procedure_package(procedure: str) -> str:
     orders codes. The price band read's REST route,
     ``/v1/spot/markets/{symbol}/price-band``, answers market data's REST-only
     codes."""
+    if _is_price_band_route(procedure):
+        return "marketdata.v1"
     parts = procedure.rstrip("/").split("/")
-    if len(parts) >= 5 and parts[-5:-2] == ["v1", "spot", "markets"] and parts[-1] == "price-band":
-        return "marketdata.v1" if parts[-2] else ""
     if len(parts) < 2 or "." not in parts[-2]:
         return ""
     package = parts[-2].rsplit(".", 1)[0]

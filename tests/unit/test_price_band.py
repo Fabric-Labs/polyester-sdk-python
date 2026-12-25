@@ -199,3 +199,35 @@ async def test_subscribe_price_band_sync_delivers_to_on_event() -> None:
             await asyncio.to_thread(handle.close)
         finally:
             await asyncio.to_thread(client.close)
+
+
+@pytest.mark.parametrize("wire_format", ["binary", "json"])
+@pytest.mark.parametrize("code", ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"])
+@pytest.mark.parametrize(
+    "call,refusal", [("get_price_band", True), ("get_trades", False), ("get_spot_config", False)]
+)
+async def test_a_price_band_problem_reads_only_for_the_price_band_read(
+    call: str, refusal: bool, code: str, wire_format: str
+) -> None:
+    # As the answer to another market data read the code is none of that
+    # call's: an unknown outcome, with the code kept.
+    async def serve(_: ParsedRequest) -> HttpScript:
+        return HttpScript.raw(
+            503,
+            headers=[("Content-Type", "application/problem+json")],
+            body=json.dumps({"code": code, "status": 503, "detail": "try again"}).encode(),
+        )
+
+    http = await MockHttpServer.spawn(serve)
+    client = AsyncPolyester(api_url=http.base_url, wire_format=wire_format, hydrate_catalogs=False)
+    client.catalogs.hydrate_spot_config(PAIRS)
+    market = {} if call == "get_spot_config" else {"symbol": "DOGE-USDT"}
+    try:
+        with pytest.raises(PolyesterServerError) as caught:
+            await getattr(client.market_data, call)(**market)
+    finally:
+        await client.aclose()
+        await http.aclose()
+    assert caught.value.code == code
+    assert is_retryable_error(caught.value) is refusal
+    assert mutation_outcome_unknown(caught.value) is not refusal

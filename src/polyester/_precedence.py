@@ -60,8 +60,8 @@ from polyester._contract_codes import (
     is_placeholder_code,
     is_placeholder_detail,
     is_price_band_refusal,
-    names_code,
     procedure_package,
+    service_answers,
 )
 from polyester.gen.auth.v1 import auth_pb2
 from polyester.gen.orders.v1 import orders_pb2
@@ -343,7 +343,7 @@ def rest_verdict(
     if is_placeholder_code(code):
         code = ""
     package = procedure_package(procedure)
-    service_code = bool(package) and names_code(package, code)
+    service_code = service_answers(procedure, code)
     final = service_code and is_final_order_code(package, code)
     if status == 504:
         if (

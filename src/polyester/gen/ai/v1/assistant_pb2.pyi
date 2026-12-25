@@ -52,6 +52,9 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     UI_TOOL_RESULT_TOO_LARGE: _ClassVar[ErrorCode]
     PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
     TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT: _ClassVar[ErrorCode]
+    MODEL_KEY_RATE_LIMITED: _ClassVar[ErrorCode]
+    MODEL_KEY_CHECK_REFUSED: _ClassVar[ErrorCode]
+    MODEL_KEY_SAVE_UNCONFIRMED: _ClassVar[ErrorCode]
 
 class MessageRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -123,6 +126,12 @@ class FundingMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CREDITS: _ClassVar[FundingMode]
     OWN_KEY: _ClassVar[FundingMode]
     SPONSORED: _ClassVar[FundingMode]
+
+class BalanceSide(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    SIDE_UNSPECIFIED: _ClassVar[BalanceSide]
+    FUNDING: _ClassVar[BalanceSide]
+    TRADING: _ClassVar[BalanceSide]
 
 class DisplaySetting(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -235,6 +244,9 @@ UI_TOOL_SESSION_MISMATCH: ErrorCode
 UI_TOOL_RESULT_TOO_LARGE: ErrorCode
 PAGE_TOKEN_INVALID: ErrorCode
 TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT: ErrorCode
+MODEL_KEY_RATE_LIMITED: ErrorCode
+MODEL_KEY_CHECK_REFUSED: ErrorCode
+MODEL_KEY_SAVE_UNCONFIRMED: ErrorCode
 ROLE_UNSPECIFIED: MessageRole
 USER: MessageRole
 ASSISTANT: MessageRole
@@ -276,6 +288,9 @@ FUNDING_UNSPECIFIED: FundingMode
 CREDITS: FundingMode
 OWN_KEY: FundingMode
 SPONSORED: FundingMode
+SIDE_UNSPECIFIED: BalanceSide
+FUNDING: BalanceSide
+TRADING: BalanceSide
 SETTING_UNSPECIFIED: DisplaySetting
 APPEARANCE: DisplaySetting
 LANGUAGE: DisplaySetting
@@ -449,12 +464,16 @@ class TriggersTable(_message.Message):
     def __init__(self, triggers: _Optional[_Iterable[_Union[_triggers_pb2.Trigger, _Mapping]]] = ..., truncated: _Optional[bool] = ..., account_id: _Optional[int] = ...) -> None: ...
 
 class BalancesTable(_message.Message):
-    __slots__ = ("balances", "account_id")
+    __slots__ = ("balances", "account_id", "side", "total_value")
     BALANCES_FIELD_NUMBER: _ClassVar[int]
     ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    SIDE_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_VALUE_FIELD_NUMBER: _ClassVar[int]
     balances: _containers.RepeatedCompositeFieldContainer[_ledger_read_pb2.AssetBalance]
     account_id: int
-    def __init__(self, balances: _Optional[_Iterable[_Union[_ledger_read_pb2.AssetBalance, _Mapping]]] = ..., account_id: _Optional[int] = ...) -> None: ...
+    side: BalanceSide
+    total_value: str
+    def __init__(self, balances: _Optional[_Iterable[_Union[_ledger_read_pb2.AssetBalance, _Mapping]]] = ..., account_id: _Optional[int] = ..., side: _Optional[_Union[BalanceSide, str]] = ..., total_value: _Optional[str] = ...) -> None: ...
 
 class PriceChart(_message.Message):
     __slots__ = ("symbol_id", "timeframe", "candles")

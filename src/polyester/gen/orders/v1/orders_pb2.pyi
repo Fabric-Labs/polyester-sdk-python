@@ -307,6 +307,9 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE: _ClassVar[ErrorCode]
     ERROR_CODE_ACCOUNT_LIQUIDATING: _ClassVar[ErrorCode]
     ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE: _ClassVar[ErrorCode]
+    ERROR_CODE_BORROW_APR_ABOVE_LIMIT: _ClassVar[ErrorCode]
+    ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS: _ClassVar[ErrorCode]
+    ERROR_CODE_EXIT_MARGIN_INSUFFICIENT: _ClassVar[ErrorCode]
 
 class TriggerPriceSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -629,6 +632,9 @@ ERROR_CODE_LENDING_POOL_UNAVAILABLE: ErrorCode
 ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE: ErrorCode
 ERROR_CODE_ACCOUNT_LIQUIDATING: ErrorCode
 ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE: ErrorCode
+ERROR_CODE_BORROW_APR_ABOVE_LIMIT: ErrorCode
+ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS: ErrorCode
+ERROR_CODE_EXIT_MARGIN_INSUFFICIENT: ErrorCode
 TRIGGER_PRICE_SOURCE_UNSPECIFIED: TriggerPriceSource
 LAST_PRICE: TriggerPriceSource
 INDEX_PRICE: TriggerPriceSource
@@ -1237,7 +1243,7 @@ class DryRunOrderEffect(_message.Message):
     def __init__(self, order_id: _Optional[int] = ..., effect: _Optional[_Union[DryRunOrderEffect.Effect, str]] = ...) -> None: ...
 
 class DryRunTriggerEffect(_message.Message):
-    __slots__ = ("trigger_id", "effect", "leg", "if_unfilled", "pause_kept", "replaces_trigger_id")
+    __slots__ = ("trigger_id", "effect", "leg", "if_unfilled", "pause_kept", "replaces_trigger_id", "trigger_price_ticks", "self_trade_prevention_mode")
     class Effect(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         TRIGGER_EFFECT_UNSPECIFIED: _ClassVar[DryRunTriggerEffect.Effect]
@@ -1249,6 +1255,7 @@ class DryRunTriggerEffect(_message.Message):
         PAUSED: _ClassVar[DryRunTriggerEffect.Effect]
         RESUMED: _ClassVar[DryRunTriggerEffect.Effect]
         INSTALLED: _ClassVar[DryRunTriggerEffect.Effect]
+        ENDS_BELOW_MINIMUM: _ClassVar[DryRunTriggerEffect.Effect]
     TRIGGER_EFFECT_UNSPECIFIED: DryRunTriggerEffect.Effect
     ENDS: DryRunTriggerEffect.Effect
     MOVES_TO_REPLACEMENT: DryRunTriggerEffect.Effect
@@ -1258,6 +1265,7 @@ class DryRunTriggerEffect(_message.Message):
     PAUSED: DryRunTriggerEffect.Effect
     RESUMED: DryRunTriggerEffect.Effect
     INSTALLED: DryRunTriggerEffect.Effect
+    ENDS_BELOW_MINIMUM: DryRunTriggerEffect.Effect
     class Leg(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         LEG_UNSPECIFIED: _ClassVar[DryRunTriggerEffect.Leg]
@@ -1274,13 +1282,17 @@ class DryRunTriggerEffect(_message.Message):
     IF_UNFILLED_FIELD_NUMBER: _ClassVar[int]
     PAUSE_KEPT_FIELD_NUMBER: _ClassVar[int]
     REPLACES_TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
+    TRIGGER_PRICE_TICKS_FIELD_NUMBER: _ClassVar[int]
+    SELF_TRADE_PREVENTION_MODE_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     effect: DryRunTriggerEffect.Effect
     leg: DryRunTriggerEffect.Leg
     if_unfilled: bool
     pause_kept: bool
     replaces_trigger_id: int
-    def __init__(self, trigger_id: _Optional[int] = ..., effect: _Optional[_Union[DryRunTriggerEffect.Effect, str]] = ..., leg: _Optional[_Union[DryRunTriggerEffect.Leg, str]] = ..., if_unfilled: _Optional[bool] = ..., pause_kept: _Optional[bool] = ..., replaces_trigger_id: _Optional[int] = ...) -> None: ...
+    trigger_price_ticks: int
+    self_trade_prevention_mode: SelfTradePreventionMode
+    def __init__(self, trigger_id: _Optional[int] = ..., effect: _Optional[_Union[DryRunTriggerEffect.Effect, str]] = ..., leg: _Optional[_Union[DryRunTriggerEffect.Leg, str]] = ..., if_unfilled: _Optional[bool] = ..., pause_kept: _Optional[bool] = ..., replaces_trigger_id: _Optional[int] = ..., trigger_price_ticks: _Optional[int] = ..., self_trade_prevention_mode: _Optional[_Union[SelfTradePreventionMode, str]] = ...) -> None: ...
 
 class DryRunUnplacedLeg(_message.Message):
     __slots__ = ("leg", "code")

@@ -25,18 +25,20 @@ PRICE_UNAVAILABLE: VIPMetricStatus
 INCOMPLETE_HISTORY: VIPMetricStatus
 
 class VIPTier(_message.Message):
-    __slots__ = ("tier", "volume_threshold_usd", "aop_threshold_usd", "maker_fee_rate_percent", "taker_fee_rate_percent")
+    __slots__ = ("tier", "volume_threshold_usd", "aop_threshold_usd", "maker_fee_rate_percent", "taker_fee_rate_percent", "subaccount_limit")
     TIER_FIELD_NUMBER: _ClassVar[int]
     VOLUME_THRESHOLD_USD_FIELD_NUMBER: _ClassVar[int]
     AOP_THRESHOLD_USD_FIELD_NUMBER: _ClassVar[int]
     MAKER_FEE_RATE_PERCENT_FIELD_NUMBER: _ClassVar[int]
     TAKER_FEE_RATE_PERCENT_FIELD_NUMBER: _ClassVar[int]
+    SUBACCOUNT_LIMIT_FIELD_NUMBER: _ClassVar[int]
     tier: int
     volume_threshold_usd: str
     aop_threshold_usd: str
     maker_fee_rate_percent: str
     taker_fee_rate_percent: str
-    def __init__(self, tier: _Optional[int] = ..., volume_threshold_usd: _Optional[str] = ..., aop_threshold_usd: _Optional[str] = ..., maker_fee_rate_percent: _Optional[str] = ..., taker_fee_rate_percent: _Optional[str] = ...) -> None: ...
+    subaccount_limit: int
+    def __init__(self, tier: _Optional[int] = ..., volume_threshold_usd: _Optional[str] = ..., aop_threshold_usd: _Optional[str] = ..., maker_fee_rate_percent: _Optional[str] = ..., taker_fee_rate_percent: _Optional[str] = ..., subaccount_limit: _Optional[int] = ...) -> None: ...
 
 class ListVIPTiersRequest(_message.Message):
     __slots__ = ()

@@ -67,6 +67,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     BOT_FUNDING_CLOSED: _ClassVar[ErrorCode]
     BOT_PAUSE_ID_MISMATCH: _ClassVar[ErrorCode]
     WINDOW_TOO_LONG: _ClassVar[ErrorCode]
+    DECISION_NOT_FOUND: _ClassVar[ErrorCode]
 
 class NotBacktestableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -257,6 +258,7 @@ FUNDING_CHANGE_IN_PROGRESS: ErrorCode
 BOT_FUNDING_CLOSED: ErrorCode
 BOT_PAUSE_ID_MISMATCH: ErrorCode
 WINDOW_TOO_LONG: ErrorCode
+DECISION_NOT_FOUND: ErrorCode
 NOT_BACKTESTABLE_REASON_UNSPECIFIED: NotBacktestableReason
 REACTS_TO_TRADES_OR_QUOTES: NotBacktestableReason
 READS_SOCIAL_SIGNALS: NotBacktestableReason

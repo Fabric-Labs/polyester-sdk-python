@@ -5,12 +5,30 @@ from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from polyester.gen.polyester.type.v1 import depth_tier_pb2 as _depth_tier_pb2
 from google.protobuf.internal import containers as _containers
+from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
 from collections.abc import Iterable as _Iterable, Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
+
+class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    ERROR_UNSPECIFIED: _ClassVar[ErrorCode]
+    BAD_REQUEST: _ClassVar[ErrorCode]
+    INVALID_ARGUMENT: _ClassVar[ErrorCode]
+    INVALID_DEPTH: _ClassVar[ErrorCode]
+    UNKNOWN_SYMBOL: _ClassVar[ErrorCode]
+    UNAVAILABLE: _ClassVar[ErrorCode]
+    INTERNAL_ERROR: _ClassVar[ErrorCode]
+ERROR_UNSPECIFIED: ErrorCode
+BAD_REQUEST: ErrorCode
+INVALID_ARGUMENT: ErrorCode
+INVALID_DEPTH: ErrorCode
+UNKNOWN_SYMBOL: ErrorCode
+UNAVAILABLE: ErrorCode
+INTERNAL_ERROR: ErrorCode
 
 class GetOrderBookRequest(_message.Message):
     __slots__ = ("symbol_id", "depth")
@@ -65,3 +83,9 @@ class OrderBookDelta(_message.Message):
     reset: bool
     ts: _timestamp_pb2.Timestamp
     def __init__(self, symbol_id: _Optional[int] = ..., book_seq_start: _Optional[int] = ..., book_seq_end: _Optional[int] = ..., bids: _Optional[_Iterable[_Union[PriceLevel, _Mapping]]] = ..., asks: _Optional[_Iterable[_Union[PriceLevel, _Mapping]]] = ..., reset: _Optional[bool] = ..., ts: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class ErrorDetail(_message.Message):
+    __slots__ = ("code",)
+    CODE_FIELD_NUMBER: _ClassVar[int]
+    code: ErrorCode
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...

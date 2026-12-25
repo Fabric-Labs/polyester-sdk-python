@@ -41,7 +41,6 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_POLICY_DENIED: _ClassVar[ErrorCode]
     ERROR_CODE_FAILED_PRECONDITION: _ClassVar[ErrorCode]
     ERROR_CODE_NOT_FOUND: _ClassVar[ErrorCode]
-    ERROR_CODE_CONFLICT: _ClassVar[ErrorCode]
     ERROR_CODE_DUST_QUOTE_EXPIRED: _ClassVar[ErrorCode]
     ERROR_CODE_DUST_PRICE_MOVED: _ClassVar[ErrorCode]
     ERROR_CODE_DUST_NOT_ELIGIBLE: _ClassVar[ErrorCode]
@@ -57,6 +56,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE: _ClassVar[ErrorCode]
     ERROR_CODE_PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
     ERROR_CODE_ACCOUNT_LIQUIDATING: _ClassVar[ErrorCode]
+    ERROR_CODE_REQUEST_DEADLINE_EXCEEDED: _ClassVar[ErrorCode]
 
 class InternalTransferStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -106,7 +106,6 @@ ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE: ErrorCode
 ERROR_CODE_POLICY_DENIED: ErrorCode
 ERROR_CODE_FAILED_PRECONDITION: ErrorCode
 ERROR_CODE_NOT_FOUND: ErrorCode
-ERROR_CODE_CONFLICT: ErrorCode
 ERROR_CODE_DUST_QUOTE_EXPIRED: ErrorCode
 ERROR_CODE_DUST_PRICE_MOVED: ErrorCode
 ERROR_CODE_DUST_NOT_ELIGIBLE: ErrorCode
@@ -122,6 +121,7 @@ ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH: ErrorCode
 ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE: ErrorCode
 ERROR_CODE_PAGE_TOKEN_INVALID: ErrorCode
 ERROR_CODE_ACCOUNT_LIQUIDATING: ErrorCode
+ERROR_CODE_REQUEST_DEADLINE_EXCEEDED: ErrorCode
 INTERNAL_TRANSFER_STATUS_UNSPECIFIED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_ACCEPTED: InternalTransferStatus
 INTERNAL_TRANSFER_STATUS_REJECTED: InternalTransferStatus
@@ -155,14 +155,14 @@ class CreateInternalTransferRequest(_message.Message):
     def __init__(self, subaccount_id: _Optional[int] = ..., destination_account_id: _Optional[int] = ..., destination_subaccount_id: _Optional[int] = ..., destination_smart_account_address: _Optional[str] = ..., asset_id: _Optional[int] = ..., amount_e18: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., idempotency_key: _Optional[str] = ...) -> None: ...
 
 class ResolvedDestination(_message.Message):
-    __slots__ = ("root_account_public_id", "subaccount_public_id", "smart_account_address")
-    ROOT_ACCOUNT_PUBLIC_ID_FIELD_NUMBER: _ClassVar[int]
-    SUBACCOUNT_PUBLIC_ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("root_account_id", "account_id", "smart_account_address")
+    ROOT_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SMART_ACCOUNT_ADDRESS_FIELD_NUMBER: _ClassVar[int]
-    root_account_public_id: str
-    subaccount_public_id: str
+    root_account_id: int
+    account_id: int
     smart_account_address: str
-    def __init__(self, root_account_public_id: _Optional[str] = ..., subaccount_public_id: _Optional[str] = ..., smart_account_address: _Optional[str] = ...) -> None: ...
+    def __init__(self, root_account_id: _Optional[int] = ..., account_id: _Optional[int] = ..., smart_account_address: _Optional[str] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
     __slots__ = ("code",)

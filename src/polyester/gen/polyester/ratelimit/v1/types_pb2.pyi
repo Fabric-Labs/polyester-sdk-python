@@ -30,6 +30,7 @@ class PolicyClass(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ASSISTANT_MESSAGE: _ClassVar[PolicyClass]
     ASSISTANT_CONTROL: _ClassVar[PolicyClass]
     ASSISTANT_READ: _ClassVar[PolicyClass]
+    PARTNER_APPLICATION: _ClassVar[PolicyClass]
 
 class LimiterScope(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -70,6 +71,7 @@ SOCIAL_PROVIDER: PolicyClass
 ASSISTANT_MESSAGE: PolicyClass
 ASSISTANT_CONTROL: PolicyClass
 ASSISTANT_READ: PolicyClass
+PARTNER_APPLICATION: PolicyClass
 SCOPE_UNSPECIFIED: LimiterScope
 CLIENT_IP: LimiterScope
 API_KEY: LimiterScope

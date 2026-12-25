@@ -160,6 +160,7 @@ _CLAIMS = "claims.v1"
 # What the price band read answers unavailable when no band is current: read
 # again after a second.
 PRICE_BAND_REFUSALS = frozenset({"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"})
+_PRICE_BAND_PROCEDURE = "/marketdata.v1.MarketDataService/GetPriceBand"
 _PACKAGE_CODES: dict[str, frozenset[str]] = {
     **{
         d.DESCRIPTOR.file.package: frozenset(code_enum(d).values_by_name)
@@ -399,6 +400,18 @@ def answer_code(status: int) -> str | None:
     if status >= 500:
         return "internal"
     return None
+
+
+def is_price_band_refusal(procedure: str, status: str, message: str) -> bool:
+    """Whether a ConnectRPC answer to ``procedure`` says that no price band is
+    current. The message names no service, so only the price band read's own
+    answer reads so: named by the answer to any other call, a write above all,
+    the code proves nothing."""
+    return (
+        procedure == _PRICE_BAND_PROCEDURE
+        and status == "unavailable"
+        and message.strip() in PRICE_BAND_REFUSALS
+    )
 
 
 def procedure_package(procedure: str) -> str:

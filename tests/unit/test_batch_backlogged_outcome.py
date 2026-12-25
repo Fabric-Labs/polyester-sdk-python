@@ -111,3 +111,18 @@ async def test_another_busy_refusal_of_a_batch_stays_retryable(method: str) -> N
     error = await _refused(method, "SETTLEMENT_BACKLOGGED", "connect_detail")
     assert is_retryable_error(error)
     assert not mutation_outcome_unknown(error)
+
+
+@pytest.mark.parametrize("form", ["connect_message", "rest"])
+@pytest.mark.parametrize("code", ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"])
+@pytest.mark.parametrize("method", ["create", "batch_create", "cancel", "batch_cancel"])
+async def test_a_price_band_code_never_makes_an_order_write_retryable(
+    method: str, code: str, form: str
+) -> None:
+    # Only the price band read answers these as a refusal to retry. Named by
+    # the answer to a write they prove nothing: the write may have applied.
+    error = await _refused(method, code, form)
+    assert mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)
+    if form == "connect_message":
+        assert error.code is None

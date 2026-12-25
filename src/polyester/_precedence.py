@@ -38,7 +38,6 @@ from typing import cast
 from google.protobuf.message import Message
 
 from polyester._contract_codes import (
-    PRICE_BAND_REFUSALS,
     RETRY,
     RETRY_SHORTLY_ORDER_CODES,
     RETRYABLE_ADMISSION_CODES,
@@ -60,6 +59,7 @@ from polyester._contract_codes import (
     is_generic_outcome_unknown,
     is_placeholder_code,
     is_placeholder_detail,
+    is_price_band_refusal,
     names_code,
     procedure_package,
 )
@@ -149,10 +149,12 @@ def is_rate_limit_authority_failure(status: str, detail: Message) -> bool:
     )
 
 
-def connect_verdict(status: str, message: str, details: list[Message | None]) -> str:
+def connect_verdict(
+    status: str, message: str, details: list[Message | None], procedure: str = ""
+) -> str:
     """How a ConnectRPC error answer reads: ``UNKNOWN``, ``DEFINITE`` or
     ``RETRY``. ``details`` are its decoded details, ``None`` for one this SDK
-    can't decode."""
+    can't decode, and ``procedure`` the called one, ``""`` when not known."""
     text = message.strip()
     typed = [d for d in details if d is not None and "code" in d.DESCRIPTOR.fields_by_name]
     # Steps 2 and 3, over every detail.
@@ -274,10 +276,10 @@ def connect_verdict(status: str, message: str, details: list[Message | None]) ->
             if code == "INTERNAL_ERROR":
                 return DEFINITE
         # Any other published service's detail reads by the status below.
-    return _status_verdict(status, message)
+    return _status_verdict(status, message, procedure)
 
 
-def _status_verdict(status: str, message: str) -> str:
+def _status_verdict(status: str, message: str, procedure: str) -> str:
     """How a ConnectRPC error no typed detail decided reads: by its message
     and its code."""
     from polyester.user_agent import is_cloudflare_browser_ban
@@ -294,7 +296,7 @@ def _status_verdict(status: str, message: str) -> str:
         return DEFINITE
     if status == "unavailable" and named and bare_code(named) in SPECIFIC_ADMISSION_REFUSALS:
         return RETRY
-    if status == "unavailable" and text in PRICE_BAND_REFUSALS:
+    if is_price_band_refusal(procedure, status, message):
         return RETRY
     if status == "resource_exhausted":
         if named and bare_code(named) in RETRYABLE_ADMISSION_CODES:

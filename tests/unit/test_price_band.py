@@ -129,7 +129,20 @@ async def test_get_price_band_without_a_current_band_is_a_refusal_to_retry(
     [(Code.UNAVAILABLE, "UNAVAILABLE"), (Code.INTERNAL, "PRICE_BAND_STALE")],
 )
 def test_other_server_failures_stay_unknown(connect_code: Code, message: str) -> None:
-    error = map_connect_error(ConnectError(connect_code, message))
+    _assert_unknown(connect_code, message, PATH)
+
+
+@pytest.mark.parametrize(
+    "procedure", ["", "/marketdata.v1.MarketDataService/GetTrades", "/v1/GetPriceBand"]
+)
+def test_only_the_price_band_read_answers_its_codes(procedure: str) -> None:
+    _assert_unknown(Code.UNAVAILABLE, "PRICE_BAND_STALE", procedure)
+
+
+def _assert_unknown(connect_code: Code, message: str, procedure: str) -> None:
+    answer = ConnectError(connect_code, message)
+    answer.procedure = procedure  # type: ignore[attr-defined]
+    error = map_connect_error(answer)
     assert isinstance(error, PolyesterServerError) and error.code is None
     assert mutation_outcome_unknown(error)
     assert not is_retryable_error(error)

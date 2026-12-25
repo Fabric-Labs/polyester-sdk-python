@@ -203,14 +203,33 @@ def test_allow_borrow_with_attached_risk_in_the_servers_order(
     assert [v.field_path for v in caught.value.violations] == [path]
 
 
-@pytest.mark.parametrize("value", [1, "true", None])
-async def test_allow_borrow_must_be_a_bool(value: Any) -> None:
-    for request in (
-        {**ORDER, "allow_borrow": value},
-        CreateOrderRequest(**{**ORDER, "allow_borrow": value}),
-    ):
-        with pytest.raises(PolyesterValidationError, match="allow_borrow"):
-            normalize_create_order_request(request)
+@pytest.mark.parametrize("typed", [True, False], ids=["typed", "dict"])
+@pytest.mark.parametrize("method", ["create", "preview"])
+@pytest.mark.parametrize("value", ["false", "true", 1, 0, None], ids=repr)
+async def test_allow_borrow_must_be_a_bool(value: Any, method: str, typed: bool) -> None:
+    order = {**ORDER, "allow_borrow": value}
+    refusals: list[PolyesterValidationError] = []
+
+    async def refused(client: AsyncPolyester) -> None:
+        with pytest.raises(PolyesterValidationError) as caught:
+            if typed:
+                await getattr(client.orders, method)(CreateOrderRequest(**order))
+            else:
+                await getattr(client.orders, method)(**order)
+        refusals.append(caught.value)
+
+    assert await _sent(lambda client: [lambda: refused(client)], sync=False) == []
+    (error,) = refusals
+    assert str(error) == "allow_borrow must be a bool"
+    assert [v.field_path for v in error.violations] == ["order.allow_borrow"]
+
+
+@pytest.mark.parametrize("value", ["false", 1, None], ids=repr)
+def test_polyester_pure_refuses_an_allow_borrow_that_is_no_bool(value: Any) -> None:
+    order = {k: v for k, v in ORDER.items() if k != "symbol"}
+    with pytest.raises(ValueError, match="^allow_borrow must be a bool$") as caught:
+        pure.orders.create(MARKET, **order, allow_borrow=value)
+    assert caught.value.violations[0]["field_path"] == "order.allow_borrow"  # type: ignore[attr-defined]
 
 
 def test_polyester_pure_sends_and_refuses_allow_borrow() -> None:

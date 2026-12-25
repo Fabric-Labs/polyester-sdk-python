@@ -263,11 +263,9 @@ def polyester(
         _tag(exc, violations=[_violation(path, rule, str(exc))])
       raise
 
-  # fn(*args), after held: the refusal of a field rule of request validation that
-  # answers VALIDATION_ERROR. The API answers the first precise code of the fields
-  # it validates, so fn's refusal answers instead only when it is another field's
-  # by request validation (a code with the field's violation, not the handler's,
-  # not a digit past the scale); otherwise held does.
+  # fn(*args), after held, a field rule's VALIDATION_ERROR. The API answers the first
+  # precise code, so fn's refusal answers instead when it is a field's by request
+  # validation (code and violation; not the handler's, nor a digit past the scale).
   def _after(held, fn, *args):
     try:
       out = fn(*args)
@@ -1102,8 +1100,13 @@ def polyester(
     account = data.get("sub_account_id")
     if account is not None and not isinstance(account, str) and not _wire_int(account):
       return "sub_account_id"
-    flags = [k for k in ("post_only", "allow_borrow") if not isinstance(data.get(k, False), bool)]
-    return (flags or [None])[0]
+    return None if "post_only" not in data or isinstance(data["post_only"], bool) else "post_only"
+
+  def _allow_borrow(data):
+    value = data.get("allow_borrow", False)
+    if not isinstance(value, bool):
+      raise _verr("allow_borrow must be a bool", None, "order.allow_borrow", "")
+    return value
 
   def _normalize_create(data, s=0):
     unknown = sorted([str(key) for key in data if key not in _CREATE_ORDER_FIELDS])
@@ -1113,9 +1116,12 @@ def polyester(
     name = _create_type_error(data)
     if name:
       raise _err(f"Invalid orders.create request: {name}")
+    borrow = _allow_borrow(data)
     if data.get("side") is None:
       _create_head(data, s)
-    return _refuse_float_amounts({name: data.get(name) for name in _CREATE_ORDER_FIELDS})
+    request = {name: data.get(name) for name in _CREATE_ORDER_FIELDS}
+    request["allow_borrow"] = borrow
+    return _refuse_float_amounts(request)
 
   def _refuse_float_amounts(request):
     for name in _DECIMAL_FIELDS.split():
@@ -1143,12 +1149,10 @@ def polyester(
       raise _rule_err(sizing, None if sizes else "order.sizing", "required")
     return sizes
 
-  # s 1: a batch create item, sent as given where the API rejects it alone.
-  # A create's OrderIntent. The API answers a batch create item as it answers a
-  # create: an item (s 1) sends a mistake the API rejects in it alone, so one it
-  # cannot send is refused as the create is, at the create's first mistake. A
-  # sizing kind the side cannot take, or borrowing with attached risk, answers only
-  # when no later field breaks a rule with a precise code (_after).
+  # A create's OrderIntent; s 1, a batch create item's, which sends a mistake the
+  # API rejects in it alone: one it cannot send is refused as the create is, at the
+  # create's first mistake. A sizing kind the side cannot take, or borrowing with
+  # attached risk, answers only when no later field has a precise code (_after).
   def _order_intent(request, quantity_scale=None, quote_quantity_scale=None, now=None, s=0):
     args = request, quantity_scale, quote_quantity_scale, now
     try:
@@ -1170,8 +1174,8 @@ def polyester(
         request[k] = given[k].lower()
     symbol, symbol_id = request.get("symbol"), request.get("symbol_id")
     side, order_type, tif = request.get("side"), request.get("order_type"), request.get("tif")
-    # The create handler's order: the market, the side, the sizing, the IDs and labels, the execution, then the
-    # price. A label naming nothing (any case, untrimmed) has no wire form: it is refused where it is read.
+    # In the create handler's order, the price last. A label naming nothing (any case, untrimmed) has no wire
+    # form: it is refused where it is read.
     sizes = _create_head(request, s)
     if order_type is not None and order_type not in _ORDER_TYPES:
       raise _label_err(order_type, "order_type must be 'limit' or 'market'", _INVALID_ORDER_TYPE)
@@ -1179,7 +1183,7 @@ def polyester(
       raise _label_err(tif, f"tif must be one of '{_TIF_VALUES}'", _INVALID_TIF)
     qty, debit, proceeds = [request.get(k) for k in ("qty", "max_quote_debit", "quote_proceeds")]
     is_ioc = order_type == "market" or (tif or "gtc") == "ioc"
-    intent = _put({"side": _SIDES.get(side, 0)}, "allowBorrow", request.get("allow_borrow"))
+    intent = _put({"side": _SIDES.get(side, 0)}, "allowBorrow", _allow_borrow(request))
     # Without a market, an item is sent only as symbol_id 0, its base amounts
     # given scaled: a symbol name, a quote amount or a decimal is refused.
     if s and not symbol_id:
@@ -1282,7 +1286,8 @@ def polyester(
         _PRICE_TICK_SIZE, _BAD_PRICE, path, "price", price, _resolve_price_ticks, price, "price", symbol, not s
       )
     tif = tif or "gtc"
-    expires_at = request.get("expires_at")
+    # The only type check a typed batch item's gets.
+    expires_at = _gtd_text(request.get("expires_at"))
     if expires_at and tif != "gtd":
       raise _err("expires_at is only valid for limit GTD orders", _INVALID_TIF)
     display = 0 if shown else _display_qty_scaled(request, tif, quantity_scale)

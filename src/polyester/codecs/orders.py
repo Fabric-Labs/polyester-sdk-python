@@ -268,9 +268,8 @@ def _normalize_create_request(
         raise PolyesterValidationError("Invalid orders.create request") from exc
     if missing:
         normalized = msgspec.structs.replace(normalized, **missing)
-    if not isinstance(normalized.allow_borrow, bool):
-        # A CreateOrderRequest is not type-checked: "false" would read as true.
-        raise PolyesterValidationError("Invalid orders.create request: allow_borrow")
+    # A CreateOrderRequest does not check its fields' types: "false" is no bool.
+    call(pure._allow_borrow, {"allow_borrow": normalized.allow_borrow})
     gtd_expires_at_text(normalized.expires_at)
     call(pure._refuse_float_amounts, _create_fields(normalized))
     return normalized

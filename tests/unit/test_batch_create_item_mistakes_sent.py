@@ -12,6 +12,7 @@ mistakes, are still refused before sending.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -21,9 +22,10 @@ from google.protobuf import json_format
 
 from polyester import Price, Quantity
 from polyester.catalogs import CatalogManager
+from polyester.codecs.pure_bridge import pure
 from polyester.errors import PolyesterValidationError
 from polyester.gen.orders.v1 import orders_pb2
-from polyester.models import ClientOrderId, OrderFieldViolation
+from polyester.models import ClientOrderId, CreateOrderRequest, OrderFieldViolation
 from polyester.services.orders import AsyncOrdersService
 
 GOOD: dict[str, Any] = {
@@ -714,3 +716,53 @@ async def test_a_trailing_maximum_of_0_without_a_side_answers_the_side() -> None
     assert [(v.field_path, v.rule_id) for v in refused.violations] == [
         ("items[1].side", "required")
     ]
+
+
+# A CreateOrderRequest does not check its fields' types, and a batch create
+# reads a typed item as it is: only the request builder refuses these.
+WRONG_EXPIRY = [0, 1_700_000_000, 0.0, False, b""]
+WRONG_BORROW = ["false", "true", 1, 0, None]
+EXECUTIONS: dict[str, dict[str, Any]] = {
+    "limit gtc": {},
+    "limit ioc": {"tif": "ioc"},
+    "limit fok": {"tif": "fok"},
+    "limit gtd": {"tif": "gtd"},
+    "market": {"order_type": "market", "price": None},
+}
+
+
+def _built(item: dict[str, Any], send: int) -> ValueError:
+    """The refusal of ``polyester.pure``'s builder, which both clients use."""
+    with pytest.raises(ValueError) as refused:
+        pure._order_intent({**item, "symbol_id": 1}, 8, 6, datetime.now(UTC), send)
+    return refused.value
+
+
+@pytest.mark.parametrize("execution", EXECUTIONS)
+@pytest.mark.parametrize("value", WRONG_EXPIRY, ids=repr)
+async def test_a_typed_items_expiry_that_is_no_string_is_refused(
+    value: Any, execution: str
+) -> None:
+    item = {**GOOD, **EXECUTIONS[execution], "expires_at": value}
+    message = f"expires_at must be an RFC3339 UTC timestamp string, not {type(value).__name__}"
+
+    refusal = await _refused([GOOD, CreateOrderRequest(**item)])
+    assert str(refusal) == f"items[1]: {message}"
+    for send in (0, 1):
+        assert str(_built(item, send)) == message
+
+
+@pytest.mark.parametrize("typed", [True, False], ids=["typed", "dict"])
+@pytest.mark.parametrize("value", WRONG_BORROW, ids=repr)
+async def test_an_items_allow_borrow_that_is_no_bool_is_refused_at_its_field(
+    value: Any, typed: bool
+) -> None:
+    item = {**GOOD, "allow_borrow": value}
+
+    refusal = await _refused([GOOD, CreateOrderRequest(**item) if typed else item])
+    assert str(refusal) == "allow_borrow must be a bool"
+    assert [v.field_path for v in refusal.violations] == ["items[1].allow_borrow"]
+    for send in (0, 1):
+        built = _built(item, send)
+        assert str(built) == "allow_borrow must be a bool"
+        assert [v["field_path"] for v in built.violations] == ["order.allow_borrow"]  # type: ignore[attr-defined]

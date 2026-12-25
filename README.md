@@ -83,9 +83,13 @@ sub-account's current `balances`, a `BalancesList` in the shape of
 `reserved`, `available`). Without `include_balances`, `balances` is `None`.
 It needs the `READ_BALANCES` action on the sub-account (its role, its attached
 policy and, for an API key, the key's policy), or the call raises
-`PermissionDenied` with `AUTH_SUBACCOUNT_ACCESS_DENIED`. An API key bound to a
-sub-account reads only that one; a root-scoped API key cannot read a
-sub-account's balances. When balances cannot be read right now the call raises
+`PolyesterApiError` for which `auth_error_code(err)` is
+`AUTH_SUBACCOUNT_ACCESS_DENIED`. A main-account API key always gets that
+refusal: it cannot read a sub-account's balances. An API key bound to a
+sub-account reads only that one: on another it is refused before balances are
+considered, with or without `include_balances`, by a `PolyesterApiError` with
+the code `AUTH_RESOURCE_NOT_FOUND`, as for a sub-account that does not exist.
+When balances cannot be read right now the call raises
 `AUTH_TEMPORARILY_UNAVAILABLE`, which `is_retryable_error(err)` reports
 retryable: retry, or omit `include_balances` for the rest of the view.
 

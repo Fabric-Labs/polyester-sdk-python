@@ -48,6 +48,7 @@
 - Documentation: a repeated `request_id` on `triggers.batch_cancel` returns the original results for 90 seconds from the first attempt, not 2 minutes; after that a repeat is a new request.
 - Documentation: the paths in `BatchReplaceAdmissionItem.violations` and `BatchCreateResultItem.violations` name the item's field under its index in the request, for example `items[1].new_price_ticks` and `items[1].limit_gtc.price_ticks` (REST: `items[1].newPrice`). The comments said the index was left out. The values are unchanged.
 - Documentation: `lifecycle.get_flow` also finds the flows the ledger settled without a chain transaction, such as a transfer between Trading accounts. The docs said it reads only flows a chain transaction started. `list_flows` and `list_flows_by_tx` still list only flows that carry a chain transaction.
+- Documentation: `sub_accounts.get` names the errors a refused read raises. A balance read refused, as it always is for a main-account API key, is a `PolyesterApiError` for which `auth_error_code` is `AUTH_SUBACCOUNT_ACCESS_DENIED`; the docs said `PermissionDenied`. An API key bound to another sub-account gets a `PolyesterApiError` with `AUTH_RESOURCE_NOT_FOUND`, whether or not it asks for balances. The behavior is unchanged.
 
 ## 0.35.0
 

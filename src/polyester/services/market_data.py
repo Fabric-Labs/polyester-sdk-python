@@ -513,8 +513,9 @@ class AsyncMarketDataService(BaseService):
 
         The band was confirmed current within the last 5 seconds. When none
         was, the read raises :class:`~polyester.errors.PolyesterServerError`
-        with ``PRICE_BAND_STALE`` or ``PRICE_BAND_UNKNOWN`` as its message:
-        read again after a second. It is advisory: the pair checks every order
+        whose ``code`` is ``PRICE_BAND_STALE`` or ``PRICE_BAND_UNKNOWN``, which
+        :func:`polyester.is_retryable_error` reports retryable: read again
+        after a second. It is advisory: the pair checks every order
         against its own band when the order arrives. After
         ``valid_until_ts_ns`` the band is unknown (see
         :meth:`~polyester.models.LivePriceBand.is_fresh`).

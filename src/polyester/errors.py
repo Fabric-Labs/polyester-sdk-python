@@ -1207,6 +1207,8 @@ def is_retryable_error(err: BaseException) -> bool:
       ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or
       ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
       ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
+    - ``PRICE_BAND_STALE`` and ``PRICE_BAND_UNKNOWN``, answered so by the price
+      band read;
     - claims ``ERROR_CODE_CONFLICT`` answered ConnectRPC ``aborted`` or HTTP
       409, and claims ``ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE``;
     - ``ERROR_CODE_ACCOUNT_REPAIRING``, ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``

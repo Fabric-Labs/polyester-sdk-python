@@ -3537,8 +3537,8 @@ a market overview row's `price_band` is a copy that is not refreshed on every
 confirmation. A band is known for 5 seconds after its confirmation
 (`band.is_fresh()`), and the stream sends an unchanged one again about every 2
 seconds. When none was confirmed in that time, the read raises
-`PolyesterServerError` with the message `PRICE_BAND_STALE` or `PRICE_BAND_UNKNOWN`, so read
-again after a second, and the stream sends one band with `state` `"unknown"`. The
+`PolyesterServerError` with the `code` `PRICE_BAND_STALE` or `PRICE_BAND_UNKNOWN`,
+which `is_retryable_error(err)` reports retryable, so read again after a second, and the stream sends one band with `state` `"unknown"`. The
 stream starts with the next publication, not the current band:
 
 ```python

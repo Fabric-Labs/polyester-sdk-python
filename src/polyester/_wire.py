@@ -18,6 +18,7 @@ from polyester._contract_codes import (
     has_future_code,
     is_placeholder_code,
     is_placeholder_detail,
+    is_price_band_refusal,
 )
 from polyester._precedence import (
     DEFINITE,
@@ -689,6 +690,8 @@ def _map_connect_error(exc: ConnectError):
         return PolyesterApiError(error_message, code=order_code)
     if code == "unavailable" and _is_known_admission_refusal(order_code):
         return PolyesterServerError(error_message, code=order_code, status_code=503)
+    if is_price_band_refusal(getattr(exc, "procedure", "") or "", code, message_code):
+        return PolyesterServerError(error_message, code=message_code, status_code=503)
     if code == "resource_exhausted":
         if order_code in _RETRYABLE_RESOURCE_CODES:
             return PolyesterRateLimitError(
@@ -1034,4 +1037,5 @@ def _verdict(exc: ConnectError) -> str | None:
         exc.code.value,
         exc.message or "",
         [_unpack_error_detail(detail) for detail in exc.details],
+        getattr(exc, "procedure", "") or "",
     )

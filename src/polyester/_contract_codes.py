@@ -565,6 +565,11 @@ def is_placeholder_code(code: object) -> bool:
     return isinstance(code, str) and code in _PLACEHOLDER_CODES
 
 
+def is_known_detail(detail_type: str) -> bool:
+    """Whether this SDK decodes service details of type name ``detail_type``."""
+    return detail_type in _CODED_DETAILS
+
+
 def is_placeholder_detail(detail: Message) -> bool:
     """Whether a decoded service detail says nothing: no code and no backoff."""
     name = detail.DESCRIPTOR.full_name

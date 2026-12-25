@@ -179,6 +179,13 @@ def _unpack_error_detail(detail: Message) -> Message | None:
     return detail
 
 
+def _detail_type(detail: Message) -> str:
+    """The type name of an error detail, raw or packed in an ``Any``."""
+    if isinstance(detail, AnyMessage) or detail.DESCRIPTOR.full_name == "google.protobuf.Any":
+        return cast(AnyMessage, detail).type_url.rsplit("/", 1)[-1]
+    return detail.DESCRIPTOR.full_name
+
+
 def _market_data_reason(exc: ConnectError) -> str | None:
     """The ``reason`` of the ``marketdata.v1.ErrorDetail`` ``exc`` carries,
     raw or packed in an ``Any``; ``None`` without one, or with an empty one."""
@@ -1045,4 +1052,5 @@ def _verdict(exc: ConnectError) -> str | None:
         exc.message or "",
         [_unpack_error_detail(detail) for detail in exc.details],
         getattr(exc, "procedure", "") or "",
+        [_detail_type(detail) for detail in exc.details],
     )

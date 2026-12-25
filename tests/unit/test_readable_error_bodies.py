@@ -597,9 +597,12 @@ async def test_future_typed_code_keeps_its_label_on_a_recognised_refusal_control
 ) -> None:
     body = _detail_body(detail_type, FUTURE_CODE, code=connect_code)
     error, calls = await _call("write", status, JSON, body)
+    # The call is an order create: a detail of another service proves nothing of
+    # it, and keeps its label.
+    foreign = detail_type not in ("orders.v1.ErrorDetail", "auth.v1.AuthErrorDetail")
     assert isinstance(error, PolyesterApiError), repr(error)
     assert "999999" in str(error.code), repr(error)
-    _assert_flags(error, retryable=False, unknown=False)
+    _assert_flags(error, retryable=False, unknown=foreign)
     assert calls == 1
 
 

@@ -4693,6 +4693,13 @@ first step that applies decides. `mutation_outcome_unknown` and
 `is_retryable_error` report what it decided; the exception class stays the one
 the answer has always raised.
 
+A typed ConnectRPC detail is a refusal, final or retryable, only as the answer
+to a call of its own service (the triggers service answers with the orders
+codes). Alone in the answer to any other call, a write above all, it proves
+nothing: the outcome is unknown, never retryable, and the error keeps the code.
+Authentication, rate-limit and request-size details are answered for every
+service.
+
 1. A malformed answer, such as a ConnectRPC error with a null detail: outcome
    unknown.
 2. A code ending in `_OUTCOME_UNKNOWN`, wherever it sits in the answer:
@@ -4787,8 +4794,8 @@ the answer has always raised.
 13. A recognised code at HTTP 501: not implemented.
 14. Any other code: a refusal. `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`
     and `REQUEST_TIMESTAMP_AHEAD` from the orders or triggers service and
-    `DUST_BUSY` from the internal transfer service stay retryable there; from
-    another service they are refusals that are not retryable. A REST 4xx
+    `DUST_BUSY` from the internal transfer service stay retryable there; in a
+    REST 4xx from another service they are refusals that are not retryable. A REST 4xx
     other than 401 and 403 whose code has the contract's form is a refusal
     even when this SDK can't name the code.
 15. No code: by the status. A 401 or 403 is an authentication refusal, a

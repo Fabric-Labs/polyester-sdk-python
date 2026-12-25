@@ -34,6 +34,7 @@ The mappings decide the exception class; these functions decide how
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import cast
 
 from google.protobuf.message import Message
@@ -58,6 +59,7 @@ from polyester._contract_codes import (
     is_contract_rest_code,
     is_final_order_code,
     is_generic_outcome_unknown,
+    is_known_detail,
     is_placeholder_code,
     is_placeholder_detail,
     is_price_band_refusal,
@@ -151,12 +153,90 @@ def is_rate_limit_authority_failure(status: str, detail: Message) -> bool:
     )
 
 
+def _is_foreign(detail_type: str, procedure: str) -> bool:
+    """Whether ``detail_type`` is the ``ErrorDetail`` of another service than the
+    one ``procedure`` calls. The type name alone says so, whether or not this
+    SDK decodes the detail. False when the call is not known."""
+    package, _, name = detail_type.rpartition(".")
+    if not procedure or name not in ("ErrorDetail", "ProfileErrorDetail"):
+        return False
+    service = procedure.rstrip("/").split("/")[-2:-1]
+    called = service[0].rpartition(".")[0] if service else ""
+    return package not in (called, procedure_package(procedure))
+
+
+def _speaks_for_any_call(detail: Message) -> bool:
+    """Whether a decoded detail that is not another service's decides an answer:
+    the called service's own code, an authentication or rate-limit detail, or a
+    request refusal this SDK names."""
+    name = detail.DESCRIPTOR.full_name
+    if name == "polyester.api.v1.RequestErrorDetail":
+        code = cast(request_error_pb2.RequestErrorDetail, detail).code
+        return bool(code) and code in (
+            request_error_pb2.RequestErrorCode.DESCRIPTOR.values_by_number
+        )
+    return name.endswith(("ErrorDetail", ".RateLimitDetail"))
+
+
 def connect_verdict(
-    status: str, message: str, details: list[Message | None], procedure: str = ""
+    status: str,
+    message: str,
+    details: list[Message | None],
+    procedure: str = "",
+    types: Sequence[str] = (),
 ) -> str:
     """How a ConnectRPC error answer reads: ``UNKNOWN``, ``DEFINITE`` or
     ``RETRY``. ``details`` are its decoded details, ``None`` for one this SDK
-    can't decode, and ``procedure`` the called one, ``""`` when not known."""
+    can't decode, ``types`` their type names (needed only for those), and
+    ``procedure`` the called one, ``""`` when not known.
+
+    A typed service detail speaks for its own service alone (the triggers
+    service answers with the orders codes). In the answer to any other call, a
+    write above all, it is never read, whatever it says: when no detail that
+    speaks for the called service decided the answer, the outcome is unknown.
+    Authentication, rate-limit and request-size details are answered for every
+    service, and a call that is not known reads by any detail."""
+    names = types or ["" if d is None else d.DESCRIPTOR.full_name for d in details]
+    own: list[Message | None] = []
+    foreign = decided = False
+    for detail, name in zip(details, names, strict=True):
+        if detail is None:
+            # Undecodable bytes of a detail this SDK knows say nothing. A type
+            # it does not know still says whose refusal it is.
+            foreign = foreign or (not is_known_detail(name) and _is_foreign(name, procedure))
+        elif is_placeholder_detail(detail) or (
+            status in _SERVER_FAILURES and has_future_code(detail)
+        ):
+            own.append(detail)
+        elif not _is_foreign(name, procedure):
+            own.append(detail)
+            decided = decided or _speaks_for_any_call(detail)
+        elif _names_unknown_outcome(detail):
+            # An unknown outcome stays one, whichever service names it.
+            return UNKNOWN
+        else:
+            foreign = True
+    verdict = _details_verdict(status, message, own, procedure)
+    if foreign and not decided and message != "TIMESTAMP_SKEW":
+        return UNKNOWN
+    return verdict
+
+
+def _names_unknown_outcome(detail: Message) -> bool:
+    """Whether a service detail's code leaves the outcome unknown by itself."""
+    if "code" not in detail.DESCRIPTOR.fields_by_name:
+        return False
+    package, code = _code_of(detail)
+    if package in ("orders.v1", "claims.v1") and code.endswith("_OUTCOME_UNKNOWN"):
+        return True
+    return package != "auth.v1" and is_generic_outcome_unknown(package, code)
+
+
+def _details_verdict(
+    status: str, message: str, details: list[Message | None], procedure: str
+) -> str:
+    """:func:`connect_verdict` of an answer that carries no other service's
+    details."""
     text = message.strip()
     typed = [d for d in details if d is not None and "code" in d.DESCRIPTOR.fields_by_name]
     # Steps 2 and 3, over every detail.

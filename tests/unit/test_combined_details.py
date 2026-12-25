@@ -5,18 +5,24 @@ Their order, the HTTP status and the message never change that."""
 
 from __future__ import annotations
 
+import asyncio
+import json
+from collections.abc import Callable
 from itertools import permutations, product
+from typing import Any
 
 import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
-from google.protobuf.any_pb2 import Any
+from google.protobuf.any_pb2 import Any as AnyMessage
 from google.protobuf.message import Message
 
 import polyester.gen.lending.v1.lending_service_connect  # noqa: F401  (registers the service)
+from polyester import AsyncPolyester, Polyester
 from polyester._wire import map_connect_error
 from polyester.errors import (
     PolyesterAuthError,
+    PolyesterError,
     auth_error_code,
     is_batch_request_hash_mismatch,
     is_destination_swap_deposit_address,
@@ -44,6 +50,8 @@ from polyester.gen.orders.v1 import orders_pb2 as orders
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit
 from polyester.gen.swap.v1 import swap_pb2 as swap
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as transfer
+from polyester.models import OrderId
+from tests.hardening_support import make_test_credentials
 from tests.unit.test_typed_codes_are_definite import _answer, _connect_body
 
 CREATE = "orders.v1.OrdersService/CreateOrder"
@@ -362,7 +370,8 @@ async def test_a_final_problem_code_at_504_does_not_outweigh_an_unknown_detail(h
     details = _connect_body(UNDECIDED, "unavailable")["details"]
     error = await _answer(httpserver, CREATE, 504, {**body, "details": details})
     _assert_unknown(error)
-    assert error.code == "ORDER_SEQUENCE_EXHAUSTED"  # type: ignore[attr-defined]
+    # The code says why, as it does beside the typed final code.
+    assert error.code == "RATE_LIMIT_AUTHORITY_UNAVAILABLE"  # type: ignore[attr-defined]
 
 
 DETAILS: dict[str, Message] = {
@@ -389,7 +398,7 @@ DETAILS: dict[str, Message] = {
 def _read(procedure: str, code: Code, names: tuple[str, ...]) -> tuple[str, str, str | None]:
     packed = []
     for name in names:
-        item = Any()
+        item = AnyMessage()
         item.Pack(DETAILS[name])
         packed.append(item)
     error = ConnectError(code, "refused", details=packed)
@@ -423,3 +432,231 @@ def test_details_combine_as_each_reads_alone(procedure: str, code: Code) -> None
         reads = {_read(procedure, code, order) for order in permutations(group)}
         assert len(reads) == 1, f"{group} reads {reads}"
         assert reads.pop()[0] == want, f"{group} alone {said}"
+
+
+# --- the same through both clients, under both JSON content types --------------------------------
+
+JSON = "application/json"
+PROBLEM = "application/problem+json"
+ORDER_ID = OrderId("ord_2nsoduvuPJr")
+LEG = {"asset_id": 1, "quantity": "1", "destination_account_id": 2}
+CANCEL_SWAP = "swap.v1.SwapService/CancelSwap"
+
+PUBLIC_CALLS: dict[str, tuple[str, Callable[[Any], Any]]] = {
+    "cancel": (CANCEL, lambda c: c.orders.cancel(key=ORDER_ID)),
+    "batch cancel": (
+        "orders.v1.OrdersService/BatchCancelOrders",
+        lambda c: c.orders.batch_cancel(items=[{"key": ORDER_ID}], request_id="batch-1"),
+    ),
+    "abandon": (
+        "transfer.v1.InternalTransferService/AbandonInternalTransferBatch",
+        lambda c: c.internal_transfers.abandon_batch(idempotency_key="k"),
+    ),
+    "batch transfer": (
+        "transfer.v1.InternalTransferService/BatchCreateInternalTransfers",
+        lambda c: c.internal_transfers.batch_create(legs=[LEG], idempotency_key="k"),
+    ),
+}
+
+
+async def _both_clients(
+    httpserver, call: str, status: int, body: dict, content_type: str = JSON
+) -> list[PolyesterError]:
+    """The error each client raises for one answer."""
+    procedure, send = PUBLIC_CALLS[call]
+    httpserver.clear()
+    httpserver.expect_request("/" + procedure, method="POST").respond_with_data(
+        json.dumps(body), status=status, content_type=content_type
+    )
+    creds = make_test_credentials()
+    config: dict[str, Any] = {
+        "api_url": httpserver.url_for("").rstrip("/"),
+        "api_key_id": creds.key_id,
+        "api_private_key": creds.private_key,
+        "hydrate_catalogs": False,
+    }
+
+    def sync() -> PolyesterError:
+        with Polyester(**config) as client, pytest.raises(PolyesterError) as caught:
+            send(client)
+        return caught.value
+
+    async with AsyncPolyester(**config) as client:
+        with pytest.raises(PolyesterError) as caught:
+            await send(client)
+    return [caught.value, await asyncio.to_thread(sync)]
+
+
+def _typed(detail: Message, connect_code: str, message: str = "refused") -> dict:
+    return {**_connect_body(detail, connect_code), "message": message}
+
+
+def _problem(code: str, status: int, *details: Message) -> dict:
+    sent = [_connect_body(detail, "unavailable")["details"][0] for detail in details]
+    return {"code": code, "status": status, "detail": "d", **({"details": sent} if sent else {})}
+
+
+@pytest.mark.parametrize("content_type", [JSON, PROBLEM])
+@pytest.mark.parametrize(
+    "code,status,detail",
+    [
+        ("ORDER_SEQUENCE_EXHAUSTED", 504, UNDECIDED),
+        ("ORDER_SEQUENCE_EXHAUSTED", 429, UNDECIDED),
+        ("RATE_LIMIT_EXCEEDED", 429, LEDGER_DOWN),
+        ("INSUFFICIENT_FUNDS", 400, LEDGER_DOWN),
+        ("PAIR_BACKLOGGED", 503, LATE_SWAP),
+        ("API_KEY_NOT_ACCEPTED", 401, LEDGER_DOWN),
+        ("RATE_LIMIT_EXCEEDED", 429, ledger.ErrorDetail()),
+    ],
+)
+async def test_a_problems_code_is_read_together_with_its_details(
+    httpserver, content_type, code, status, detail
+) -> None:
+    for error in await _both_clients(
+        httpserver, "cancel", status, _problem(code, status), content_type
+    ):
+        assert mutation_outcome_unknown(error) is False, repr(error)
+    for error in await _both_clients(
+        httpserver, "cancel", status, _problem(code, status, detail), content_type
+    ):
+        _assert_unknown(error)
+
+
+@pytest.mark.parametrize("content_type", [JSON, PROBLEM])
+async def test_two_unknown_order_codes_read_one_code_in_any_order(httpserver, content_type) -> None:
+    created = orders.ErrorDetail(code=orders.ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN)
+    canceled = orders.ErrorDetail(code=orders.ERROR_CODE_ORDER_CANCEL_OUTCOME_UNKNOWN)
+    lowest = _code(min(created, canceled, key=lambda detail: detail.code))
+    for sent in permutations((created, canceled)):
+        body = _problem("deadline_exceeded", 504, *sent)
+        for error in await _both_clients(httpserver, "cancel", 504, body, content_type):
+            _assert_unknown(error)
+            assert error.code == lowest, repr(error)  # type: ignore[attr-defined]
+
+
+BLANK_FOREIGN = [
+    ledger.ErrorDetail(),
+    lending.ErrorDetail(),
+    integrators.IntegratorErrorDetail(),
+    marketdata.ErrorDetail(),
+    withdraw.ErrorDetail(),
+    swap.ErrorDetail(),
+]
+
+
+@pytest.mark.parametrize("procedure", [*ORDER_WRITES, TRANSFER])
+@pytest.mark.parametrize("answer", [REFUSED, UNAVAILABLE, LATE, ("unavailable", 504)])
+@pytest.mark.parametrize("message", ["refused", "PAIR_BACKLOGGED", "TIMESTAMP_SKEW"])
+@pytest.mark.parametrize("blank", BLANK_FOREIGN, ids=lambda d: d.DESCRIPTOR.full_name)
+async def test_another_services_blank_detail_is_unknown(
+    httpserver, procedure, answer, message, blank
+) -> None:
+    async for error in _each_order(httpserver, procedure, answer, (blank,), message):
+        _assert_unknown(error)
+    async for error in _each_order(httpserver, procedure, answer, (blank, LIMIT), message):
+        _assert_unknown(error)
+
+
+@pytest.mark.parametrize("message", ["PAIR_BACKLOGGED", "TIMESTAMP_SKEW"])
+async def test_both_clients_read_another_services_blank_detail_as_unknown(
+    httpserver, message
+) -> None:
+    body = _typed(ledger.ErrorDetail(), "unavailable", message)
+    for error in await _both_clients(httpserver, "cancel", 503, body):
+        _assert_unknown(error)
+
+
+async def test_the_called_services_blank_detail_says_nothing(httpserver) -> None:
+    async for error in _each_order(httpserver, CREATE, REFUSED, (orders.ErrorDetail(),)):
+        assert not mutation_outcome_unknown(error) and not is_retryable_error(error)
+
+
+@pytest.mark.parametrize("content_type", [JSON, PROBLEM])
+@pytest.mark.parametrize(
+    "status,code",
+    [
+        (501, "IDEMPOTENCY_KEY_ABANDONED"),
+        (503, "REQUEST_DEADLINE_EXCEEDED"),
+        (504, "REQUEST_DEADLINE_EXCEEDED"),
+    ],
+)
+async def test_a_batch_transfers_unknown_outcome_names_no_refusal(
+    httpserver, content_type, status, code
+) -> None:
+    for error in await _both_clients(
+        httpserver, "batch transfer", status, _problem(code, status), content_type
+    ):
+        _assert_unknown(error)
+
+
+@pytest.mark.parametrize(
+    "answer,detail", [(LATE, LATE_TRANSFER), (("unimplemented", 501), ABANDONED)]
+)
+async def test_a_batch_transfers_typed_unknown_outcome_names_no_refusal(
+    httpserver, answer, detail
+) -> None:
+    connect_code, status = answer
+    for error in await _both_clients(
+        httpserver, "batch transfer", status, _typed(detail, connect_code)
+    ):
+        _assert_unknown(error)
+    # A 4xx keeps its own meaning, so the key is known to be finished.
+    for error in await _both_clients(
+        httpserver, "batch transfer", 400, _typed(ABANDONED, "failed_precondition")
+    ):
+        assert is_idempotency_key_abandoned(error)
+
+
+BACKLOGS = ["PAIR_BACKLOGGED", "CELL_BACKLOGGED", "SHARD_BACKLOGGED"]
+
+
+@pytest.mark.parametrize("code", BACKLOGS)
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 429, 500, 501, 502, 503, 504])
+async def test_a_backlogged_batch_is_unknown_at_every_status(httpserver, code, status) -> None:
+    detail = orders.ErrorDetail(code=orders.ErrorCode.Value(f"ERROR_CODE_{code}"))
+    connect_code = next((c for c, s in ANY_STATUS if s == status), "unavailable")
+    for body, content_type in (
+        (_problem(code, status), JSON),
+        (_problem(code, status), PROBLEM),
+        (_typed(detail, connect_code), JSON),
+    ):
+        for error in await _both_clients(httpserver, "batch cancel", status, body, content_type):
+            _assert_unknown(error)
+            assert str(error.code).endswith(code), repr(error)  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("code", BACKLOGS)
+@pytest.mark.parametrize("procedure", [BATCH, "orders.v1.OrdersService/BatchCancelOrders"])
+@pytest.mark.parametrize("beside", ["POLICY_UNAVAILABLE", "ORDER_SEQUENCE_EXHAUSTED"])
+@pytest.mark.parametrize("answer", [UNAVAILABLE, ("resource_exhausted", 429)])
+async def test_a_batch_backlog_outweighs_what_comes_beside_it(
+    httpserver, code, procedure, beside, answer
+) -> None:
+    backlog = orders.ErrorDetail(code=orders.ErrorCode.Value(f"ERROR_CODE_{code}"))
+    other = orders.ErrorDetail(code=orders.ErrorCode.Value(f"ERROR_CODE_{beside}"))
+    assert await _codes(httpserver, procedure, answer, (backlog, other)) == {f"ERROR_CODE_{code}"}
+
+
+@pytest.mark.parametrize("answer", ANY_STATUS)
+@pytest.mark.parametrize("procedure", [SWAP, CANCEL_SWAP])
+async def test_a_late_swap_request_is_unknown_at_every_status(
+    httpserver, procedure, answer
+) -> None:
+    assert await _codes(httpserver, procedure, answer, (LATE_SWAP,)) == {
+        "REQUEST_DEADLINE_EXCEEDED"
+    }
+    for content_type in (JSON, PROBLEM):
+        httpserver.clear()
+        error = await _answer(
+            httpserver,
+            procedure,
+            answer[1],
+            _problem("REQUEST_DEADLINE_EXCEEDED", answer[1]),
+            content_type=content_type,
+        )
+        _assert_unknown(error)
+
+
+@pytest.mark.parametrize("answer", ANY_STATUS)
+async def test_lendings_unknown_outcome_keeps_its_code_at_every_status(httpserver, answer) -> None:
+    assert await _codes(httpserver, SUPPLY, answer, (LENT_UNKNOWN,)) == {"OUTCOME_UNKNOWN"}

@@ -4747,7 +4747,8 @@ An answer with several typed details is read over all of them, in any order. The
 outcome is unknown when any detail is another service's or reads as unknown. It
 is a refusal when any detail refuses and none is unknown, and retryable only
 when every detail says so. A service's detail whose bytes can't be read counts as
-unknown. Of several unknown outcomes the error's code is the called service's,
+unknown, and so does another service's detail with no code. A REST problem's code
+is read together with the typed details its body carries, by the same rule. Of several unknown outcomes the error's code is the called service's,
 else the lowest. The status and the message are read only when no
 detail says anything. An unknown outcome is never a `PolyesterAuthError`, and
 the helpers that name a refusal, such as `is_request_deadline_exceeded` and
@@ -4766,8 +4767,10 @@ the helpers that name a refusal, such as `is_request_deadline_exceeded` and
    `STEP_UP_UNAVAILABLE` and `DESTINATION_VALIDATION_UNAVAILABLE`; internal
    transfer `FUNDS_LOCK_CONFLICT`, `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` and
    `STEP_UP_UNAVAILABLE`; claims `INTERNAL_ERROR`; and Swap, assistant,
-   Strategies and price alert `SERVICE_UNAVAILABLE`; and lending
-   `OUTCOME_UNKNOWN`. Outcome unknown under every ConnectRPC
+   Strategies and price alert `SERVICE_UNAVAILABLE`; Swap
+   `REQUEST_DEADLINE_EXCEEDED`; lending `OUTCOME_UNKNOWN`; and, answering a whole
+   `orders.batch_create` or `orders.batch_cancel`, `PAIR_BACKLOGGED`,
+   `CELL_BACKLOGGED` and `SHARD_BACKLOGGED`. Outcome unknown under every ConnectRPC
    code and HTTP status, never retryable: send the write again only with the
    same request or idempotency key, or read it back first. A read wrote
    nothing, so retrying a read is safe. Another service's code of the same

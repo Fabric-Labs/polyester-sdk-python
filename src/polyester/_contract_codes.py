@@ -222,7 +222,9 @@ GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
         }
     ),
     _CLAIMS: frozenset({"INTERNAL_ERROR"}),
-    "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    # An earlier attempt with the same idempotency key may have created the
+    # Swap, or a cancel ended it: send the same request again.
+    "swap.v1": frozenset({"SERVICE_UNAVAILABLE", "REQUEST_DEADLINE_EXCEEDED"}),
     "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     # The price alert service can answer it after its write committed.

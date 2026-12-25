@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
 from datetime import UTC
 from typing import Any, cast
 
@@ -29,9 +28,11 @@ from polyester._precedence import (
     RETRY,
     UNKNOWN,
     ConnectReading,
+    DetailReading,
     is_batch_backlogged,
     is_rate_limit_authority_failure,
     read_connect_answer,
+    read_problem_answer,
     rest_verdict,
 )
 from polyester._redact import redact_exception_chain
@@ -532,7 +533,14 @@ def map_connect_error(exc: ConnectError):
     mapped = _map_connect_error(exc, reading)
     deciding = reading.deciding if reading is not None else None
     if reading is not None and deciding is not None and isinstance(mapped, PolyesterError):
-        mapped = _with_deciding_detail(exc, mapped, reading)
+        mapped = _with_deciding_detail(exc, mapped, deciding)
+    if (
+        reading is not None
+        and reading.verdict == UNKNOWN
+        and isinstance(mapped, PolyesterAuthError)
+    ):
+        # An unknown outcome is no refusal of the credentials.
+        mapped = _as_server_error(mapped)
     # The answer's delay, captured once by the transport, rides on whatever
     # error it maps to.
     if isinstance(mapped, PolyesterError):
@@ -606,14 +614,18 @@ def _is_no_answer(exc: ConnectError) -> bool:
     )
 
 
+def _as_server_error(refusal: PolyesterAuthError) -> PolyesterServerError:
+    error = PolyesterServerError(str(refusal), code=refusal.code, status_code=refusal.status_code)
+    error.retry_after = refusal.retry_after
+    error._foreign_code = refusal._foreign_code
+    return error
+
+
 def _with_deciding_detail(
-    exc: ConnectError, mapped: PolyesterError, reading: ConnectReading
+    exc: ConnectError, mapped: PolyesterError, deciding: DetailReading
 ) -> PolyesterError:
     """``mapped`` with what the detail that decided the answer says: another
-    service's code at every status, and never as a refusal of the credentials
-    when the outcome is unknown."""
-    deciding = reading.deciding
-    assert deciding is not None
+    service's code at every status, and a rate limit's delay."""
     detail = deciding.detail
     code = typed_code_name(detail) if detail is not None else ""
     if isinstance(detail, ratelimit_pb2.RateLimitDetail) and is_rate_limit_authority_failure(
@@ -621,12 +633,11 @@ def _with_deciding_detail(
     ):
         code = RATE_LIMIT_AUTHORITY_UNAVAILABLE
     named = getattr(mapped, "code", None)
-    if isinstance(exc, GatewayProblemError):
-        # A 504's code is its own, else its deciding detail's.
-        named = named if exc.names_code else None
-    if reading.verdict == UNKNOWN and isinstance(mapped, PolyesterAuthError):
-        mapped = PolyesterServerError(str(mapped), code=mapped.code, raw=deciding.detail)
-    if code and (not named or (deciding.foreign and not isinstance(exc, GatewayProblemError))):
+    if isinstance(exc, GatewayProblemError) or named == exc.code.value:
+        # No code of a detail: a problem's, which this one outweighs, or the
+        # status's own name.
+        named = None
+    if code and (not named or deciding.foreign):
         mapped.code = code  # type: ignore[attr-defined]
         mapped._foreign_code = deciding.foreign
     if mapped.retry_after is None:
@@ -708,7 +719,11 @@ def _map_connect_error(exc: ConnectError, reading: ConnectReading | None):
                 error_message, code=_error_code_from_rest(error_message.strip())
             )
         request_violations = _request_violations(exc.details)
-        if unpacked is not None and not (server_failure and has_future_code(unpacked)):
+        if (
+            unpacked is not None
+            and not is_placeholder_detail(unpacked)
+            and not (server_failure and has_future_code(unpacked))
+        ):
             mapped = _map_error_detail(exc, unpacked, error_message, reading)
             if mapped is not None:
                 return _with_request_violations(exc, mapped, request_violations)
@@ -1082,20 +1097,25 @@ def _read_answer(exc: ConnectError) -> ConnectReading | None:
             violations=bool(exc.violations),
             outcome_code=exc.outcome_code,
         )
-        # A 504's typed details are read as any answer's: none of them can make
-        # it more certain, and an unknown one outweighs a final code beside it.
-        read = _read_details(exc, exc.answer_details, procedure)
-        if read.deciding is not None and read.verdict == UNKNOWN:
-            verdict = UNKNOWN
-        return ConnectReading(verdict, read.deciding)
-    return _read_details(exc, exc.details, procedure)
-
-
-def _read_details(exc: ConnectError, details: Sequence[Message], procedure: str) -> ConnectReading:
+        read = read_problem_answer(
+            verdict,
+            exc.code.value,
+            [_unpack_error_detail(detail) for detail in exc.answer_details],
+            procedure,
+            [_detail_type(detail) for detail in exc.answer_details],
+        )
+        if exc.names_code:
+            # The problem's own code stands unless a detail made it unknown.
+            takes = verdict != UNKNOWN and read.verdict == UNKNOWN
+        else:
+            takes = exc.connect_body or (
+                read.deciding is not None and read.deciding.verdict == UNKNOWN
+            )
+        return read if takes else ConnectReading(read.verdict)
     return read_connect_answer(
         exc.code.value,
         exc.message or "",
-        [_unpack_error_detail(detail) for detail in details],
+        [_unpack_error_detail(detail) for detail in exc.details],
         procedure,
-        [_detail_type(detail) for detail in details],
+        [_detail_type(detail) for detail in exc.details],
     )

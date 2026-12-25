@@ -111,12 +111,16 @@ class GatewayProblemError(ConnectError):
         answer_message: str = "",
         answer_details: list[AnyMessage] | None = None,
         names_code: bool = True,
+        connect_body: bool = True,
     ) -> None:
         super().__init__(code, problem_code)
-        # At a 504, the typed details the answer carried, and whether the
-        # answer names a code beside them: if not, they name its code.
+        # The typed details the answer carried, and whether it names a code
+        # beside them: only a 504 may not, and they name its code then.
         self.answer_details = list(answer_details or [])
         self.names_code = names_code
+        # Whether a ConnectRPC client would decode the body: a 504 of another
+        # content type takes no refusal's code from its details.
+        self.connect_body = connect_body
         # At a 504, the outcome-unknown code the answer names (its code, its
         # message or a typed detail) and the ConnectRPC message it sent.
         self.outcome_code = outcome_code
@@ -416,6 +420,10 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # no ConnectRPC error is read by its status where its ConnectRPC error
         # would decide: its details only choose that step.
         details = _connect_error_details(body.get("details")) or []
+    elif isinstance(body, dict):
+        # A REST problem's typed details, whatever its JSON content type: they
+        # are read together with its code.
+        details = _connect_error_details(body.get("details")) or []
     if status == 504:
         # The HTTP status decides outcome certainty first. A 504 never proves
         # a refusal: the API answers it only where a write's outcome is
@@ -452,8 +460,8 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             claim_id=_typed_claim_id(details),
             outcome_code=outcome,
             answer_message=str((body.get("message") if isinstance(body, dict) else None) or ""),
-            # Read only from a body Connect would decode.
-            answer_details=details if connect_json else None,
+            answer_details=details,
+            connect_body=connect_json,
             names_code=bool(rest_code or _outcome_unknown_name(code, body, [])),
         )
     if has_connect_code:
@@ -480,11 +488,21 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     ):
         fallback = Code.INTERNAL if status >= 500 else Code.FAILED_PRECONDITION
         _raise_problem(
-            response, body, code, _HTTP_STATUS_TO_CODE.get(status, fallback), retry_after
+            response,
+            body,
+            code,
+            _HTTP_STATUS_TO_CODE.get(status, fallback),
+            retry_after,
+            answer_details=details,
         )
     if status in _REFUSAL_STATUSES:
         _raise_problem(
-            response, body, code, _NO_RECOGNISED_CODE_STATUS_TO_CODE[status], retry_after
+            response,
+            body,
+            code,
+            _NO_RECOGNISED_CODE_STATUS_TO_CODE[status],
+            retry_after,
+            answer_details=details,
         )
     raise _no_recognised_code_error(response, body, code=code)
 
@@ -588,6 +606,7 @@ def _raise_problem(
     answer_message: str = "",
     answer_details: list[AnyMessage] | None = None,
     names_code: bool = True,
+    connect_body: bool = True,
 ) -> NoReturn:
     if not isinstance(body, dict):
         body = {}
@@ -623,6 +642,7 @@ def _raise_problem(
         answer_message=answer_message,
         answer_details=answer_details,
         names_code=names_code,
+        connect_body=connect_body,
         violations=(
             [item for item in violations if isinstance(item, dict)]
             if isinstance(violations, list)

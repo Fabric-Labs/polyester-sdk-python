@@ -155,6 +155,7 @@ GENERIC_OUTCOME_UNKNOWN = [
     ("transfer", "CAPITAL_VIEW_UNAVAILABLE"),
     ("transfer", "STEP_UP_UNAVAILABLE"),
     ("swap", "SERVICE_UNAVAILABLE"),
+    ("swap", "REQUEST_DEADLINE_EXCEEDED"),
     ("ai", "SERVICE_UNAVAILABLE"),
     ("strategies", "SERVICE_UNAVAILABLE"),
     ("alerts", "SERVICE_UNAVAILABLE"),
@@ -1308,6 +1309,7 @@ GENERIC_NAMES = {
     ("transfer", "STEP_UP_UNAVAILABLE"),
     ("claims", "INTERNAL_ERROR"),
     ("swap", "SERVICE_UNAVAILABLE"),
+    ("swap", "REQUEST_DEADLINE_EXCEEDED"),
     ("ai", "SERVICE_UNAVAILABLE"),
     ("strategies", "SERVICE_UNAVAILABLE"),
 }
@@ -1511,6 +1513,7 @@ GENERIC_CODES = [
     ("transfer", "STEP_UP_UNAVAILABLE"),
     ("claims", "INTERNAL_ERROR"),
     ("swap", "SERVICE_UNAVAILABLE"),
+    ("swap", "REQUEST_DEADLINE_EXCEEDED"),
     ("ai", "SERVICE_UNAVAILABLE"),
     ("strategies", "SERVICE_UNAVAILABLE"),
 ]

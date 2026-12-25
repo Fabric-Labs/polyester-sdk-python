@@ -225,10 +225,11 @@ def _readings(
             foreign = _is_foreign(name, None, procedure)
             unknown = foreign or (is_known_detail(name) and is_service_detail(name))
             readings.append(DetailReading(detail, UNKNOWN if unknown else None, foreign))
+        elif _is_foreign(name, detail, procedure):
+            # A blank one too: whatever it left out was not this call's.
+            readings.append(DetailReading(detail, UNKNOWN, foreign=True))
         elif is_placeholder_detail(detail):
             readings.append(DetailReading(detail, None))
-        elif _is_foreign(name, detail, procedure):
-            readings.append(DetailReading(detail, UNKNOWN, foreign=True))
         elif status in _SERVER_FAILURES and has_future_code(detail):
             # It could be a future refusal or a future unknown outcome.
             readings.append(DetailReading(detail, UNKNOWN))
@@ -243,7 +244,7 @@ def _rank(reading: DetailReading) -> tuple[bool, bool, bool, int, str, bytes]:
     (an explicit unknown outcome first), then the lowest code, then by type and
     content."""
     detail = reading.detail
-    if detail is None:
+    if detail is None or is_placeholder_detail(detail):
         return True, reading.foreign, True, 0, "", b""
     code = typed_code_name(detail)
     return (
@@ -290,7 +291,7 @@ def read_connect_answer(
 
     if UNKNOWN in said:
         deciding = decided_by(UNKNOWN)
-        if deciding.detail is None:
+        if deciding.detail is None or is_placeholder_detail(deciding.detail):
             # It names no code: another detail of the answer may.
             deciding = min(readings, key=_rank)
         return ConnectReading(UNKNOWN, deciding)
@@ -303,6 +304,27 @@ def read_connect_answer(
     if message == "TIMESTAMP_SKEW":
         return ConnectReading(RETRY)
     return ConnectReading(_status_verdict(status, message, procedure))
+
+
+def read_problem_answer(
+    verdict: str,
+    status: str,
+    details: Sequence[Message | None],
+    procedure: str,
+    types: Sequence[str],
+) -> ConnectReading:
+    """How a REST problem whose code reads ``verdict`` (:func:`rest_verdict`)
+    reads with the typed details its body also carries: the code is one more
+    detail of the called service, and all are read together as
+    :func:`read_connect_answer` reads them."""
+    readings = _readings(status, "", details, procedure, types)
+    if not readings:
+        return ConnectReading(verdict)
+    read = read_connect_answer(status, "", details, procedure, types)
+    said = {verdict, *(reading.verdict for reading in readings)}
+    if UNKNOWN in said or (DEFINITE not in said and None in said):
+        return ConnectReading(UNKNOWN, read.deciding)
+    return ConnectReading(DEFINITE if DEFINITE in said else RETRY, read.deciding)
 
 
 def connect_verdict(
@@ -459,7 +481,7 @@ def rest_verdict(
     violations: bool = False,
     outcome_code: str = "",
 ) -> str:
-    """How a REST problem answer reads: ``UNKNOWN``, ``DEFINITE`` or ``RETRY``.
+    """How a REST problem's code reads: ``UNKNOWN``, ``DEFINITE`` or ``RETRY``.
     ``outcome_code`` is the ``_OUTCOME_UNKNOWN`` code a 504 answer names
     elsewhere (a typed detail), and ``message`` its ConnectRPC message: both
     are read only at 504."""
@@ -482,6 +504,8 @@ def rest_verdict(
     if code.endswith("_OUTCOME_UNKNOWN"):
         return UNKNOWN
     if service_code and is_generic_outcome_unknown(package, code):
+        return UNKNOWN
+    if service_code and is_batch_backlogged(procedure, code):
         return UNKNOWN
     if status >= 500 and form and not service_code and not is_auth_code(code):
         return UNKNOWN
@@ -556,5 +580,6 @@ __all__ = [
     "is_batch_backlogged",
     "is_rate_limit_authority_failure",
     "read_connect_answer",
+    "read_problem_answer",
     "rest_verdict",
 ]

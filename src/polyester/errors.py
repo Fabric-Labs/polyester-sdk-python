@@ -894,12 +894,16 @@ def auth_error_code_from_rest(code: str | None) -> str | None:
 def _refused_with(err: BaseException, code: str) -> bool:
     """Whether the called service refused the call with ``code``: never when
     the answer leaves the outcome unknown, as another service's code does."""
-    return isinstance(err, PolyesterApiError) and err.code == code and err._verdict != "unknown"
+    return (
+        isinstance(err, PolyesterApiError)
+        and err.code == code
+        and not mutation_outcome_unknown(err)
+    )
 
 
 def _refused_with_auth_code(err: BaseException, code: str) -> bool:
     """:func:`_refused_with`, of an authentication code."""
-    return auth_error_code(err) == code and getattr(err, "_verdict", None) != "unknown"
+    return auth_error_code(err) == code and not mutation_outcome_unknown(err)
 
 
 def auth_error_code(err: BaseException) -> str | None:
@@ -1098,7 +1102,7 @@ def is_not_found(err: BaseException) -> bool:
     """
     if not isinstance(err, PolyesterApiError) or isinstance(err, PolyesterRouteNotFoundError):
         return False
-    if err._verdict == "unknown":
+    if mutation_outcome_unknown(err):
         return False
     code = str(err.code or "").strip().lower().replace("-", "_")
     return code == "not_found" or code.endswith("_not_found")
@@ -1282,7 +1286,8 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       (on trigger calls too); ``ERROR_CODE_INTERNAL_ERROR`` from orders,
       triggers, withdraw, internal transfers and claims; ``SERVICE_UNAVAILABLE``
       from withdraw, internal transfers, Swap, the assistant, Strategies and
-      price alerts; lending ``OUTCOME_UNKNOWN``; and the withdraw codes ``ERROR_CODE_CONFLICT``,
+      price alerts; Swap ``REQUEST_DEADLINE_EXCEEDED``; lending
+      ``OUTCOME_UNKNOWN``; and the withdraw codes ``ERROR_CODE_CONFLICT``,
       ``ERROR_CODE_FUNDS_LOCK_CONFLICT``, ``ERROR_CODE_WITHDRAWAL_UNRESOLVED``,
       ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
       ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE``, ``ERROR_CODE_FEE_UNAVAILABLE``,

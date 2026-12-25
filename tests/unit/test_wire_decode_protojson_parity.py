@@ -606,6 +606,9 @@ PARITY_CASES: dict[str, _Case] = {
             asset_id=2,
             asset_code="BTC",
             amount_e18={"lo": 1_500_000_000_000_000_000},
+            destination=internal_transfer_pb2.ResolvedDestination(
+                root_account_id=42, account_id=7, smart_account_address="0x" + "22" * 20
+            ),
             status="INTERNAL_TRANSFER_STATUS_ACCEPTED",
             flow_id="flow-1",
         ),

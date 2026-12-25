@@ -32,6 +32,20 @@ def _internal_transfer_status_label(value: int) -> str:
     return f"UNKNOWN({value})" if label is None else label
 
 
+def _resolved_destination(
+    msg: internal_transfer_pb2.CreateInternalTransferResponse
+    | internal_transfer_pb2.InternalTransferBatchLegResult,
+) -> ResolvedDestination | None:
+    """The destination the server resolved; ``None`` when it sent none."""
+    if not msg.HasField("destination"):
+        return None
+    return ResolvedDestination(
+        root_account_id=id_text(msg.destination, "root_account_id"),
+        account_id=id_text(msg.destination, "account_id"),
+        smart_account_address=msg.destination.smart_account_address,
+    )
+
+
 def internal_transfer_from_proto(
     msg: internal_transfer_pb2.CreateInternalTransferResponse,
 ) -> InternalTransferResult:
@@ -53,6 +67,8 @@ def internal_transfer_from_proto(
         ),
         status=_internal_transfer_status_label(int(msg.status)),
         flow_id=msg.flow_id,
+        destination=_resolved_destination(msg),
+        accepted_ts_ns=int(msg.accepted_at_ts_ns) or None,
     )
 
 
@@ -129,15 +145,7 @@ def _batch_leg_from_proto(
             domain=QuantityDomain.LEDGER_E18,
             asset_id=asset_id,
         ),
-        destination=(
-            ResolvedDestination(
-                root_account_id=id_text(msg.destination, "root_account_id"),
-                account_id=id_text(msg.destination, "account_id"),
-                smart_account_address=msg.destination.smart_account_address,
-            )
-            if msg.HasField("destination")
-            else None
-        ),
+        destination=_resolved_destination(msg),
         error_code=transfer_error_label(int(msg.error_code)),
         error_message=msg.error_message,
     )

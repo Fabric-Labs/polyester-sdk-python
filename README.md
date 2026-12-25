@@ -2885,7 +2885,10 @@ SDK notes:
 - **Trading → trading (another account):** `client.internal_transfers.create(...)`.
   The receipt's `flow_id` reads the transfer's lifecycle flow with
   `client.lifecycle.get_account_flow(flow_id=...)`; the flow may become readable
-  after the receipt.
+  after the receipt. Its `destination` is the destination the server resolved
+  (`root_account_id`, `account_id` and `smart_account_address`, as on a batch
+  leg), and `accepted_ts_ns` when the service accepted the transfer, in
+  nanoseconds since the Unix epoch.
 - **Several Trading → Trading transfers at once:**
   `client.internal_transfers.batch_create(legs=[...], idempotency_key=...)` moves
   legs together under one idempotency key and one MFA check: every leg is credited,

@@ -1711,6 +1711,12 @@ class InternalTransferResult(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     ``flow_id`` is the transfer's lifecycle flow ID, for
     ``client.lifecycle.get_flow(flow_id=...)``; empty when the response names none.
+
+    ``destination`` is the destination the server resolved for the transfer, as
+    a batch leg's is, ``None`` when the response carries none.
+    ``accepted_ts_ns`` is when the service accepted the transfer, in
+    nanoseconds since the Unix epoch (server time), ``None`` when the server
+    sent no time.
     """
 
     request_id: str = ""
@@ -1720,6 +1726,8 @@ class InternalTransferResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     quantity: AssetAmount | None = None
     status: str = ""
     flow_id: str = ""
+    destination: ResolvedDestination | None = None
+    accepted_ts_ns: int | None = None
 
 
 class InternalTransferLeg(msgspec.Struct, kw_only=True):

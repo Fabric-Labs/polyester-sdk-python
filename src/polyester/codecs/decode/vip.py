@@ -46,6 +46,7 @@ def vip_tier_from_proto(msg: vip_pb2.VIPTier) -> VIPTier:
         aop_threshold_usd=aop,
         maker_fee_rate_percent=msg.maker_fee_rate_percent or "",
         taker_fee_rate_percent=msg.taker_fee_rate_percent or "",
+        subaccount_limit=int(msg.subaccount_limit),
     )
 
 

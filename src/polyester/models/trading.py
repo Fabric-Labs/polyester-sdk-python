@@ -1317,6 +1317,26 @@ class TriggerDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
         return self.pov.participation()
 
 
+class TriggerHold(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """The part of the account's reserved trading balance a trigger holds itself.
+
+    ``asset_id`` is the held asset: the pair's base asset for a sell trigger, its
+    quote asset for a buy trigger. ``amount`` is exact, at the 18-decimal ledger
+    scale, fees included where the hold covers them. It leaves out what the orders
+    the trigger placed hold. It is zero for a TWAP, a ladder, and the sell
+    triggers attached to a buy order until its first fill settles, and it can be
+    zero while an exit order the trigger or its pair placed is working.
+
+    Triggers that protect one position share one hold: the two triggers of an OCO
+    (the same ``Trigger.order_list_id``) and the triggers attached to one order
+    (the same ``Trigger.parent_order_id``). Each shows the whole amount, so count
+    it once.
+    """
+
+    asset_id: int
+    amount: AssetAmount
+
+
 class Trigger(msgspec.Struct, kw_only=True, omit_defaults=True):
     trigger_id: str = ""
     subaccount_id: str = ""
@@ -1363,9 +1383,22 @@ class Trigger(msgspec.Struct, kw_only=True, omit_defaults=True):
     failure_reason: str = ""
     # 1 for the first state, higher for every later state change. Reads and
     # realtime updates carry the same version for the same state: keep the
-    # copy with the highest version and ignore any copy that is not higher.
+    # copy with the highest version and ignore any copy that is not higher, but
+    # take ``hold`` from the latest read, whatever its version.
     # 0 from a server that does not send it.
     version: int = 0
+    # What the trigger itself holds of the trading balance at the time of the
+    # read. ``triggers.get`` and ``triggers.list`` set it while the trigger is
+    # live. ``None`` once the trigger ended, in realtime trigger updates (there
+    # it means not reported, not zero), and from a server that predates it.
+    hold: TriggerHold | None = None
+    # Why the latest fire was refused while the trigger stays live, with the
+    # ``failure_reason`` labels: for example ``exit_price_out_of_bounds`` or
+    # ``exit_margin_insufficient``, for which the trigger waits and tries again.
+    # A ladder shows its last refused level's reason while its other levels
+    # work. Empty after the next accepted fire and once the trigger ended: read
+    # ``status`` to know whether it ended.
+    fire_refusal_reason: str = ""
 
 
 class TriggersList(msgspec.Struct, kw_only=True, omit_defaults=True):

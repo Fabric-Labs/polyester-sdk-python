@@ -392,8 +392,9 @@ your clock agreeing with the server's. A missing or unreadable `Retry-After` fal
 two headers, and `retry_after` is `None` without any of them, as for a refusal of too many
 concurrent requests: back off on your own schedule then. The SDK's own retries of safe reads wait at
 least `retry_after`, and return the error at once when that delay would end past their budget. A 429
-problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be created), raises
-`PolyesterApiError`, which waiting does not resolve.
+problem with another code, such as `AUTH_ACCOUNT_CAPACITY_REACHED` (Polyester cannot take another
+account right now, which is no limit of the caller's), raises `PolyesterApiError`, which is not
+retryable: sending it again at once does not help.
 
 A request body over an endpoint's size limit is refused with HTTP 413 and the problem
 `REQUEST_TOO_LARGE` on every service, before the request is authenticated. It raises
@@ -2807,7 +2808,10 @@ post-only level that would cross, for example) reads as its `fired` event
 followed by `fire_refused` with the same `child_seq`, its reason and the
 level's price, while the ladder keeps working its other levels: that level was
 not placed, so do not count it. A ladder fails only when every level was
-rejected. `is_terminal_trigger_event(event_type)` is true only for
+rejected. When a price, balance, lending pool or margin check delays a fire, one
+event reports the start of the wait and one each change of its reason; retries
+for the same reason take attempt numbers without an event, so `child_seq` can
+have gaps. `is_terminal_trigger_event(event_type)` is true only for
 `canceled` and `failed`; read the trigger's `status` rather than inferring it
 from its last event. `list_events(event_type="fire_refused")` filters them.
 
@@ -2843,6 +2847,22 @@ state change. Reads and realtime trigger updates carry the same version for
 the same state; list results can lag realtime updates, and an update can
 repeat after a reconnect. Keep the copy of each trigger with the highest
 version and ignore any copy whose version is not higher than the one you hold.
+
+`Trigger.hold` is what a live trigger itself holds of the trading balance at the
+time of the read: `asset_id` and an exact `amount`, which open orders do not
+count. `triggers.get` and `triggers.list` set it. It can change without a new
+`version` and realtime updates do not carry it (`None` there means not reported,
+not zero), so always keep the latest read's, and read the trigger again when the
+account's reserved balance changes, or on a realtime update of the trigger or of
+an order it placed. The two triggers of an OCO (the same `order_list_id`) and the
+triggers attached to one order (the same `parent_order_id`) share one hold: each
+shows the whole amount, so count it once.
+
+`Trigger.fire_refusal_reason` is why a live trigger's latest fire was refused,
+with the `failure_reason` labels. With `exit_price_out_of_bounds` (the market
+price is too far from the index price) or `exit_margin_insufficient` (not enough
+margin now) the trigger waits and tries again: do not place a replacement order.
+It is empty again after the next accepted fire.
 
 ## Balances: funding vs trading
 
@@ -3064,7 +3084,8 @@ print(batch.status, [(leg.leg_index, leg.status, leg.transfer_id) for leg in bat
 To give up a batch whose outcome you never learned, abandon its key with
 `internal_transfers.abandon_batch(idempotency_key=...)`. If a batch was
 submitted under the key, it answers that batch, as `get_batch` reads it, and
-changes nothing. Otherwise its `status` is `"abandoned"`, with no `request_id`
+changes nothing. If there is none, or the batch still waits for an MFA proof it
+needs, its `status` is `"abandoned"`, with no `request_id`
 and no legs: nothing moved under the key and nothing ever will. A later
 `batch_create` under that key, a retry included, raises `PolyesterApiError`
 for which `is_idempotency_key_abandoned(err)` is true
@@ -3994,14 +4015,15 @@ is refused.
 proto-JSON (as `MessageToDict` writes an `orders.v1.Order` or a
 `triggers.v1.Trigger`, defaults left out or written) into models with the
 fields of the SDK's `Order` and `Trigger`: the same names, types and values,
-with nested attached risk, fee total, lineage, origin and trigger details.
+with nested attached risk, fee total, lineage, origin and trigger details (a
+trigger's `hold` is the SDK's alone).
 Prices and quantities are `pure.py`'s `Price` and `Quantity`, bound to the
 pair as the SDK binds them; enums are the SDK's lower-case names (a value
 newer than the file reads as its number, as in the SDK); a trigger's times are
 aware `datetime`s, an order's nanosecond times decimal strings and
 `avg_price` a `Decimal`. A bot handed the proto-JSON of an order or a trigger
 gets the objects an SDK user gets. It is one self-contained file, standard
-library only, with no I/O, clock or entropy, under 24 KB; a test decodes a
+library only, with no I/O, clock or entropy, under 25 KB; a test decodes a
 generated matrix of orders and triggers with it and with the SDK and requires
 the same models, field for field.
 

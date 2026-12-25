@@ -463,7 +463,8 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
 
         If a batch was submitted under the key, it answers that batch's outcome
         (``"accepted"``, ``"processing"`` or ``"refused"``, as
-        :meth:`get_batch` reads it) and changes nothing. Otherwise it records
+        :meth:`get_batch` reads it) and changes nothing. If there is none, or
+        the batch still waits for an MFA proof it needs, it records
         the key as abandoned and answers status ``"abandoned"``, with no
         ``request_id`` and no legs: no funds moved under the key and none ever
         will. Every later :meth:`batch_create` under the key, a retry included,

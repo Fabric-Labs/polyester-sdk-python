@@ -177,7 +177,8 @@ async def test_an_omitted_optional_limit_is_not_sent() -> None:
     "call",
     [
         lambda c: c.heatmap.get(symbol_id=1, limit=0),
-        lambda c: c.heatmap.get(symbol_id=1, limit=20001),
+        lambda c: c.heatmap.get(symbol_id=1, limit=5001),
+        lambda c: c.heatmap.get(symbol_id=1, interval="1m", limit=20001),
         lambda c: c.market_data.get_trades(symbol_id=1, limit=1001),
         lambda c: c.market_data.get_candles(symbol_id=1, limit=10001),
         lambda c: c.market_overview.list(limit=2001),

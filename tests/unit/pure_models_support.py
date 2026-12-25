@@ -46,9 +46,11 @@ OTHER_SYMBOL_ID = 99
 # but not its progress or details. The matrix leaves its progress out, the
 # equivalence compares the SDK's decode without POV details, and leaves out
 # the SDK-only models and fields they decode into.
-SDK_ONLY_TRIGGER_FIELDS = ("pov_state",)
-SDK_ONLY_MODELS = frozenset({"TriggerPovDetails"})
+# A trigger's hold is the SDK's alone too.
+SDK_ONLY_TRIGGER_FIELDS = ("pov_state", "hold")
+SDK_ONLY_MODELS = frozenset({"TriggerPovDetails", "TriggerHold"})
 SDK_ONLY_MODEL_FIELDS = {
+    "Trigger": frozenset({"hold"}),
     "TriggerDetails": frozenset({"pov"}),
     # The 0.94.10 ladder summary's fields, which pure_models.py's size budget
     # leaves to the SDK.

@@ -17,6 +17,7 @@ from pathlib import Path
 from google.protobuf import descriptor_pool
 
 import polyester.errors
+import polyester.gen.ai.v1.assistant_pb2  # noqa: F401
 import polyester.gen.auth.v1.auth_pb2  # noqa: F401
 import polyester.gen.auth.v1.sessions_pb2  # noqa: F401
 import polyester.gen.auth.v1.subaccounts_pb2  # noqa: F401
@@ -31,11 +32,13 @@ import polyester.gen.notifications.v1.notifications_pb2  # noqa: F401
 import polyester.gen.orderbook.v1.orderbook_pb2  # noqa: F401
 import polyester.gen.orders.v1.orders_pb2  # noqa: F401
 import polyester.gen.orders.v1.orders_read_pb2  # noqa: F401
+import polyester.gen.partner.v1.partner_pb2  # noqa: F401
 import polyester.gen.pnl.v1.pnl_pb2  # noqa: F401
 import polyester.gen.tradews.v1.trade_ws_pb2  # noqa: F401
 import polyester.gen.transfer.v1.dust_conversion_pb2  # noqa: F401
 import polyester.gen.transfer.v1.internal_transfer_pb2  # noqa: F401
 import polyester.gen.triggers.v1.triggers_pb2  # noqa: F401
+import polyester.gen.vip.v1.vip_pb2  # noqa: F401
 import polyester.models
 from polyester.services.dust_conversions import AsyncDustConversionsService
 from polyester.services.internal_transfers import AsyncInternalTransfersService
@@ -172,6 +175,19 @@ MESSAGES = [
     "orders.v1.OrderListLimit",
     "orders.v1.OrderListMembership",
     "orders.v1.OrderListOco",
+    # The sub-account list and its limit.
+    "auth.v1.ListSubaccountsResponse",
+    "auth.v1.SubaccountLimit",
+    # Public contract 0.94.16.
+    "ai.v1.BalancesTable",
+    "lending.v1.AccountLiquidation",
+    "marketdata.v1.ErrorDetail",
+    "orderbook.v1.ErrorDetail",
+    "orders.v1.DryRunTriggerEffect",
+    "partner.v1.SubmitAmbassadorApplicationRequest",
+    "partner.v1.SubmitBrokerApplicationRequest",
+    "triggers.v1.TriggerHold",
+    "vip.v1.VIPTier",
 ]
 
 # Fields a contract added to a message whose other fields are not listed.
@@ -189,6 +205,10 @@ FIELDS = [
     "tradews.v1.AckResponse.create_order_list",
     "tradews.v1.ClientFrame.cancel_order_list",
     "tradews.v1.ClientFrame.create_order_list",
+    # Public contract 0.94.16.
+    "auth.v1.LoginWithWalletRequest.invitation_code",
+    "triggers.v1.Trigger.fire_refusal_reason",
+    "triggers.v1.Trigger.hold",
 ]
 
 METHODS = {
@@ -268,9 +288,11 @@ def _check_covered(field: str, name: str) -> list[str]:
                 if word not in params:
                     problems.append(f"{field}: no argument {word}")
             elif owner is not None:
-                attrs = set(getattr(owner, "__struct_fields__", ())) or set(
-                    inspect.signature(owner.__init__).parameters  # type: ignore[misc]
-                )
+                # An error's fields are its parameters or its class attributes.
+                attrs = set(getattr(owner, "__struct_fields__", ())) or {
+                    *inspect.signature(owner.__init__).parameters,  # type: ignore[misc]
+                    *vars(owner),
+                }
                 if word not in attrs:
                     problems.append(f"{field}: {owner.__name__} has no {word}")  # type: ignore[attr-defined]
             else:

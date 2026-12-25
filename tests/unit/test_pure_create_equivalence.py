@@ -277,6 +277,7 @@ ORDER_MUTATIONS: list[tuple[str, Any]] = [
     ],
     *[("quote_proceeds", v) for v in ("100", Q(5, quote=True, scale=6), Q(5, scale=6), 2.5)],
     *[("post_only", v) for v in (True, False, 1, None)],
+    *[("allow_borrow", v) for v in (True, False, 1, "true", None)],
     *[
         ("expires_at", v)
         for v in (

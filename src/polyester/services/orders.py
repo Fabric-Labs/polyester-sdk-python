@@ -628,6 +628,14 @@ class AsyncOrdersService(ScopedSubAccountMixin, BaseService):
         exit has no positive protection price at its trigger price (its
         slippage cap leaves none) is refused at creation with
         ``ERROR_CODE_MAX_SLIPPAGE_INVALID``, for a sell as for a buy.
+
+        ``allow_borrow=True`` lets the order be funded by borrowing when the
+        free balance and the account's own lent funds do not cover it. It
+        needs the ``TRADE_MARGIN`` action whatever funds the order, margin
+        enabled for the account and borrowing open for the asset; refused, the
+        order is never placed as a cash order instead. With ``attached_risk``
+        it raises ``PolyesterValidationError`` before sending, with
+        ``ERROR_CODE_VALIDATION_ERROR`` at ``order.allow_borrow``.
         """
         normalized = normalize_create_order_request(request, **kwargs)
         normalized = msgspec.structs.replace(

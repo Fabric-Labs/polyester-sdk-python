@@ -113,6 +113,9 @@ async def create_keywords(client: AsyncPolyester) -> None:
     await client.orders.create(
         symbol="BTC-USDT", side="sell", order_type="market", quote_proceeds="100"
     )
+    await client.orders.preview(
+        symbol="BTC-USDT", side="buy", order_type="market", qty="1", allow_borrow=True
+    )
     await client.orders.batch_create(
         items=[
             {"symbol": "BTC-USDT", "side": "buy", "order_type": "limit", "qty": "1", "price": "1"},

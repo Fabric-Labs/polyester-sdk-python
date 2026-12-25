@@ -1084,7 +1084,7 @@ def polyester(
   _CREATE_ORDER_FIELDS = (
     "symbol symbol_id side order_type tif qty max_quote_debit quote_proceeds price sub_account_id "
     "client_order_id post_only expires_at attached_risk market_client_ref_price fee_asset "
-    "max_slippage_ticks max_slippage_bps self_trade_prevention_mode display_qty peg"
+    "max_slippage_ticks max_slippage_bps self_trade_prevention_mode display_qty peg allow_borrow"
   ).split()
   _DECIMAL_FIELDS = "qty max_quote_debit quote_proceeds display_qty price market_client_ref_price"
 
@@ -1093,10 +1093,7 @@ def polyester(
 
   # The first field of a wrong type, or None.
   def _create_type_error(data):
-    for name in ("side", "order_type"):
-      if data.get(name) is not None and not isinstance(data[name], str):
-        return name
-    for name in "symbol tif client_order_id expires_at fee_asset self_trade_prevention_mode".split():
+    for name in "side order_type symbol tif client_order_id expires_at fee_asset self_trade_prevention_mode".split():
       if data.get(name) is not None and not isinstance(data[name], str):
         return name
     for name in ("symbol_id", "max_slippage_ticks", "max_slippage_bps"):
@@ -1105,7 +1102,8 @@ def polyester(
     account = data.get("sub_account_id")
     if account is not None and not isinstance(account, str) and not _wire_int(account):
       return "sub_account_id"
-    return None if "post_only" not in data or isinstance(data["post_only"], bool) else "post_only"
+    flags = [k for k in ("post_only", "allow_borrow") if not isinstance(data.get(k, False), bool)]
+    return (flags or [None])[0]
 
   def _normalize_create(data, s=0):
     unknown = sorted([str(key) for key in data if key not in _CREATE_ORDER_FIELDS])
@@ -1117,9 +1115,7 @@ def polyester(
       raise _err(f"Invalid orders.create request: {name}")
     if data.get("side") is None:
       _create_head(data, s)
-    request = {name: data.get(name) for name in _CREATE_ORDER_FIELDS}
-    request["post_only"] = bool(data.get("post_only", False))
-    return _refuse_float_amounts(request)
+    return _refuse_float_amounts({name: data.get(name) for name in _CREATE_ORDER_FIELDS})
 
   def _refuse_float_amounts(request):
     for name in _DECIMAL_FIELDS.split():
@@ -1151,8 +1147,8 @@ def polyester(
   # A create's OrderIntent. The API answers a batch create item as it answers a
   # create: an item (s 1) sends a mistake the API rejects in it alone, so one it
   # cannot send is refused as the create is, at the create's first mistake. A
-  # sizing kind the side cannot take answers only when no later field breaks a
-  # rule with a precise code (_after), as the API answers the first precise one.
+  # sizing kind the side cannot take, or borrowing with attached risk, answers only
+  # when no later field breaks a rule with a precise code (_after).
   def _order_intent(request, quantity_scale=None, quote_quantity_scale=None, now=None, s=0):
     args = request, quantity_scale, quote_quantity_scale, now
     try:
@@ -1162,11 +1158,11 @@ def polyester(
         _order_intent(*args)
         raise
       rule = (getattr(exc, "violations", None) or [{}])[0].get("rule_id")
-      if getattr(exc, "code", None) != _VALIDATION_ERROR or rule not in ("buy_only", "sell_only"):
+      if getattr(exc, "code", None) != _VALIDATION_ERROR or rule not in ("buy_only", "sell_only", "no_attached_risk"):
         raise
       return _after(exc, _order_build, *args, 0, True)
 
-  # lax: the sizing's side is not checked (_order_intent).
+  # lax: neither of the two is checked (_order_intent).
   def _order_build(request, quantity_scale=None, quote_quantity_scale=None, now=None, s=0, lax=False):
     given, request = request, dict(request)
     for k in "side", "order_type", "tif":
@@ -1183,7 +1179,7 @@ def polyester(
       raise _label_err(tif, f"tif must be one of '{_TIF_VALUES}'", _INVALID_TIF)
     qty, debit, proceeds = [request.get(k) for k in ("qty", "max_quote_debit", "quote_proceeds")]
     is_ioc = order_type == "market" or (tif or "gtc") == "ioc"
-    intent = {"side": _SIDES.get(side, 0)}
+    intent = _put({"side": _SIDES.get(side, 0)}, "allowBorrow", request.get("allow_borrow"))
     # Without a market, an item is sent only as symbol_id 0, its base amounts
     # given scaled: a symbol name, a quote amount or a decimal is refused.
     if s and not symbol_id:
@@ -1251,7 +1247,7 @@ def polyester(
       raise _rule_err("quote proceeds sizing cannot carry attached risk", f"order.{field}_scaled", "no_attached_risk")
     # The execution, a missing one first, its expiry and display, then quote sizing's time in force, before the price.
     if order_type is None:
-      held = [k for k in "price tif display_qty market_client_ref_price max_slippage_ticks max_slippage_bps".split()]
+      held = "price tif display_qty market_client_ref_price max_slippage_ticks max_slippage_bps".split()
       if (
         not s
         or request.get("post_only")
@@ -1272,6 +1268,9 @@ def polyester(
     )
     if qty is None and not (is_ioc or s):
       raise shown or _rule_err(eligible, f"order.{field}_scaled", "ioc_only")
+    if "allowBorrow" in intent and request.get("attached_risk") is not None and not (s or lax or shown):
+      message = "an order that may borrow cannot carry attached risk"
+      raise _rule_err(message, "order.allow_borrow", "no_attached_risk")
     price, price_ticks = request.get("price"), None
     if price is not None:
       # A market order takes no price, whatever its value: refused before it is read.
@@ -1284,7 +1283,6 @@ def polyester(
       )
     tif = tif or "gtc"
     expires_at = request.get("expires_at")
-    _gtd_text(expires_at)
     if expires_at and tif != "gtd":
       raise _err("expires_at is only valid for limit GTD orders", _INVALID_TIF)
     display = 0 if shown else _display_qty_scaled(request, tif, quantity_scale)

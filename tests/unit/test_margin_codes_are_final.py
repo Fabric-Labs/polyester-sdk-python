@@ -1,13 +1,14 @@
 """The margin and liquidation order codes 347 to 360 change nothing, and only
 those the contract says may pass later are retried.
 
-Margin trading is not available yet. An order that sets ``allow_borrow`` is
+An order that sets ``allow_borrow`` is
 refused by role, API key or sub-account policy (347 to 349, permission denied,
 REST 403), or because the asset cannot be borrowed (350
 ``ASSET_NOT_BORROWABLE``), margin is not enabled (352) or the debt limit is
 reached (353), each failed precondition (REST 400) and the same answer until
 something else changes. An order that adds risk to a borrowing account is
-refused for insufficient margin (355). An account being liquidated takes no
+refused for insufficient margin (355). An order funded by borrowing cannot be
+modified or replaced (358). An account being liquidated takes no
 order or change (359) until the liquidation has ended. None of those is
 retried.
 
@@ -47,6 +48,7 @@ MARGIN_CODES = [
     (355, "ERROR_CODE_INSUFFICIENT_MARGIN", Code.FAILED_PRECONDITION, 400, False),
     (356, "ERROR_CODE_INDEX_PRICE_STALE", Code.UNAVAILABLE, 503, True),
     (357, "ERROR_CODE_LENDING_POOL_UNAVAILABLE", Code.UNAVAILABLE, 503, True),
+    (358, "ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE", Code.FAILED_PRECONDITION, 400, False),
     (359, "ERROR_CODE_ACCOUNT_LIQUIDATING", Code.FAILED_PRECONDITION, 400, False),
     (360, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE", Code.UNAVAILABLE, 503, True),
 ]

@@ -202,6 +202,12 @@ class CreateOrderRequest(msgspec.Struct, kw_only=True, omit_defaults=True):
     # (a BUY's cap, a SELL's floor). Not with market orders, quote sizing or
     # attached_risk.
     peg: Any | None = None
+    # Lets the order be funded by borrowing when the free balance and the
+    # account's own lent funds do not cover it; False never borrows. Needs the
+    # TRADE_MARGIN action whatever funds the order, margin enabled for the
+    # account and borrowing open for the asset. Refused, it is never placed as
+    # a cash order instead. Not with attached_risk.
+    allow_borrow: bool = False
 
 
 class CreateOrderItem(TypedDict, total=False):
@@ -230,6 +236,7 @@ class CreateOrderItem(TypedDict, total=False):
     self_trade_prevention_mode: str | None
     display_qty: Any | None
     peg: OrderPeg | dict[str, Any] | None
+    allow_borrow: bool
 
 
 class CreateOrderParams(CreateOrderItem, total=False):

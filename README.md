@@ -581,7 +581,8 @@ polyester.errors.PolyesterValidationError: trigger ID must be a public ID, trg_ 
 
 ## Create and cancel orders
 
-Margin borrowing is not available yet: every order is a cash order, and the SDK has no option to borrow.
+An order never borrows unless it sets `allow_borrow` (see
+[Orders that may borrow](#orders-that-may-borrow)).
 
 ```python
 from polyester import AsyncPolyester, POLYESTER_TESTNET_ENVIRONMENT
@@ -1090,6 +1091,49 @@ if limits is not None and limits.max_limit_qty_base is not None:
 ```
 `orders.preview(...)` remains the authority for balances, reservations,
 liquidity, and other stateful rules.
+
+### Orders that may borrow
+
+`allow_borrow=True` lets an order be funded by borrowing when the free balance
+and the account's own lent funds do not cover it. It works on `orders.create`,
+`orders.preview` and every `orders.batch_create` item. `False`, the default,
+never borrows, and an order the balance covers is a cash order either way.
+
+```python
+created = await client.orders.create(
+    symbol="BTC-USDT", side="buy", order_type="limit", qty="0.01", price="60000",
+    allow_borrow=True,
+)
+print(created.order_id)
+```
+
+It needs the `TRADE_MARGIN` action whatever funds the order: on the caller's
+role (owner, admin or leveraged trader), on the API key's policy, and on the
+sub-account's policy when the order is for one. Only the main account's owner
+grants it on a policy. Borrowing also needs margin enabled for the account and
+borrowing open for the asset the order pays with. An order that sets
+`allow_borrow` and is refused is never placed as a cash order instead:
+
+| Code | Why | `is_retryable_error` |
+|---|---|---|
+| `ERROR_CODE_ROLE_MARGIN_TRADE_DENY` | the caller's role lacks `TRADE_MARGIN` | false |
+| `ERROR_CODE_API_KEY_MARGIN_TRADE_DENY` | the API key's policy lacks it | false |
+| `ERROR_CODE_POLICY_MARGIN_TRADE_DENY` | the sub-account's policy lacks it | false |
+| `ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED` | margin is not enabled for the account | false |
+| `ERROR_CODE_ASSET_NOT_BORROWABLE` | the asset cannot be borrowed | false |
+| `ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED` | the debt would pass the account's limit | false |
+| `ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE` | no borrow capacity is free now | true: retry later |
+
+The first three answer even when the balance covers the order, the others only
+when it does not.
+
+`allow_borrow` is not allowed with `attached_risk`. `orders.create` and
+`orders.preview` refuse the two together before sending, with
+`ERROR_CODE_VALIDATION_ERROR` at `order.allow_borrow` (rule
+`no_attached_risk`), as the API answers it. A batch create item is sent, and
+the API refuses that item alone. A modify or a replace has no such option, and
+an order funded by borrowing takes neither
+(`ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE`): cancel it and place another.
 
 ### Rounding a quantity down to the pair's grid
 

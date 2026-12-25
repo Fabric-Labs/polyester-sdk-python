@@ -81,6 +81,24 @@ def test_connect_api_key_refusals_are_auth_errors_with_their_code(name: str) -> 
     assert not is_retryable_error(mapped)
 
 
+@pytest.mark.parametrize(
+    ("connect_code", "name"),
+    [
+        (Code.PERMISSION_DENIED, "AUTH_SUBACCOUNT_ACCESS_DENIED"),
+        (Code.NOT_FOUND, "AUTH_RESOURCE_NOT_FOUND"),
+    ],
+)
+def test_connect_subaccount_read_refusals_are_api_errors(connect_code: Code, name: str) -> None:
+    # Refused for its balances, or for a sub-account outside the key's scope:
+    # the credentials were accepted, so neither is a PolyesterAuthError.
+    mapped = _connect_auth_error(auth_pb2.AuthErrorCode.Value(name), "refused", connect_code)
+
+    assert isinstance(mapped, PolyesterApiError)
+    assert not isinstance(mapped, PolyesterAuthError)
+    assert auth_error_code(mapped) == name
+    assert not is_retryable_error(mapped)
+
+
 def test_connect_timestamp_skew_detail_is_the_retryable_skew_error() -> None:
     mapped = _connect_auth_error(auth_pb2.AUTH_TIMESTAMP_SKEW, "request timestamp is too far")
 

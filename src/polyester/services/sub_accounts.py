@@ -108,15 +108,22 @@ class AsyncSubAccountsService(ScopedSubAccountMixin, BaseService):
 
         An API key needs ``READ_SUBACCOUNTS``; the members and invites are
         left out, rather than failing, for a key without
-        ``READ_SUBACCOUNT_MEMBERS`` or ``READ_SUBACCOUNT_INVITES``.
+        ``READ_SUBACCOUNT_MEMBERS`` or ``READ_SUBACCOUNT_INVITES``. A
+        sub-account outside the key's scope, such as any other one for a key
+        bound to a sub-account, raises
+        :class:`~polyester.errors.PolyesterApiError` with
+        ``AUTH_RESOURCE_NOT_FOUND``, as one that does not exist, whether or not
+        balances are asked for.
 
         ``include_balances=True`` also returns the sub-account's current
         ``balances``, in the shape of ``balances.list``. It needs the
         ``READ_BALANCES`` action on the sub-account (its role, its attached
         policy and, for an API key, the key's policy), or the call raises
-        ``PermissionDenied`` (``AUTH_SUBACCOUNT_ACCESS_DENIED``); a root-scoped
-        API key cannot read a sub-account's balances. When balances cannot be
-        read right now it raises ``AUTH_TEMPORARILY_UNAVAILABLE``, which
+        :class:`~polyester.errors.PolyesterApiError` for which
+        :func:`polyester.auth_error_code` is ``AUTH_SUBACCOUNT_ACCESS_DENIED``.
+        A main-account API key always gets that refusal: it cannot read a
+        sub-account's balances. When balances cannot be read right now it raises
+        ``AUTH_TEMPORARILY_UNAVAILABLE``, which
         :func:`polyester.is_retryable_error` reports retryable: retry, or omit
         ``include_balances`` for the rest of the view.
         """

@@ -109,6 +109,14 @@ def _timestamp_ns(timestamp: Timestamp) -> int:
     return timestamp.seconds * 1_000_000_000 + timestamp.nanos
 
 
+def _check_trade_id(trade_id: object, name: str) -> None:
+    """Refuse a ``get_trades`` trade ID that is not a uint64."""
+    if isinstance(trade_id, bool) or not isinstance(trade_id, int):
+        raise PolyesterValidationError(f"get_trades {name} must be an integer")
+    if trade_id < 0 or trade_id > UINT64_MAX:
+        raise PolyesterValidationError(f"get_trades {name} exceeds uint64 range")
+
+
 class AsyncMarketDataService(BaseService):
     def __init__(
         self,
@@ -183,6 +191,7 @@ class AsyncMarketDataService(BaseService):
         after_trade_id: int | None = None,
         start_ts_ns: int | None = None,
         end_ts_ns: int | None = None,
+        through_trade_id: int | None = None,
     ) -> MarketTradesResult:
         """List public trades for one market.
 
@@ -212,6 +221,16 @@ class AsyncMarketDataService(BaseService):
         you sent, nothing newer is available yet, so retry later with backoff.
         ``after_trade_id`` cannot be combined with the time range, side or
         page token.
+
+        With ``through_trade_id`` the call reads back from a known trade: the
+        trades whose ``first_trade_id`` is at or below it, a print whose range
+        contains it included, newest first and gap-free. Continue with
+        ``page_token`` (the previous result's ``next_page_token``) and the same
+        ``through_trade_id``; ``0`` lists nothing. An ID newer than the trades
+        available yet raises :class:`~polyester.errors.PolyesterServerError`
+        (the API answers ``unavailable``): read again after a short wait.
+        ``through_trade_id`` cannot be combined with ``after_trade_id``, the
+        time range or side.
         """
         validated_limit = validate_limit(limit, GetTradesRequest)
         start_ts = _trades_bound(start_time, start_ts_ns, "start")
@@ -227,14 +246,23 @@ class AsyncMarketDataService(BaseService):
                 f"end ({_timestamp_ns(end_ts)} ns) when both are set"
             )
         if after_trade_id is not None:
-            if isinstance(after_trade_id, bool) or not isinstance(after_trade_id, int):
-                raise PolyesterValidationError("get_trades after_trade_id must be an integer")
-            if after_trade_id < 0 or after_trade_id > UINT64_MAX:
-                raise PolyesterValidationError("get_trades after_trade_id exceeds uint64 range")
+            _check_trade_id(after_trade_id, "after_trade_id")
             if start_ts is not None or end_ts is not None or side is not None or page_token:
                 raise PolyesterValidationError(
                     "get_trades after_trade_id cannot be combined with "
                     "start_time, end_time, start_ts_ns, end_ts_ns, side or page_token"
+                )
+        if through_trade_id is not None:
+            _check_trade_id(through_trade_id, "through_trade_id")
+            if (
+                after_trade_id is not None
+                or start_ts is not None
+                or end_ts is not None
+                or side is not None
+            ):
+                raise PolyesterValidationError(
+                    "get_trades through_trade_id cannot be combined with "
+                    "after_trade_id, start_time, end_time, start_ts_ns, end_ts_ns or side"
                 )
         side_filter = None
         if side is not None:
@@ -266,6 +294,8 @@ class AsyncMarketDataService(BaseService):
             request.page_token = page_token
         if after_trade_id is not None:
             request.after_trade_id = after_trade_id
+        if through_trade_id is not None:
+            request.through_trade_id = through_trade_id
         return await unary_public_decoded(
             self._transport,
             MarketDataServiceClient,

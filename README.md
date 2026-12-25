@@ -3348,6 +3348,14 @@ ends (`epoch_ends`). When `next_after_trade_id` equals the ID you sent,
 nothing newer is available yet; retry later with backoff. `after_trade_id`
 cannot be combined with the time range, side or page token.
 
+To read back from a trade you know instead, pass its ID as `through_trade_id`:
+the trades at or before it, a print whose range contains it included, newest
+first and gap-free. Continue with `page_token=result.next_page_token` and the
+same `through_trade_id`. It cannot be combined with `after_trade_id`, the time
+range or side, and an ID newer than the trades available yet raises
+`PolyesterServerError` (the API answers `unavailable`): read again after a short
+wait.
+
 <!-- readme-setup
 def handle(trade: object) -> None: ...
 -->

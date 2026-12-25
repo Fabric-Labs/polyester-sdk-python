@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from polyester import AsyncPolyester, Polyester
 from polyester.catalogs import CatalogManager
-from polyester.errors import PolyesterValidationError
+from polyester.errors import PolyesterServerError, PolyesterValidationError
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.models.market import TradeEpochEnd
 from polyester.services.market_data import AsyncMarketDataService
+from tests.hardening_support import (
+    HttpScript,
+    MockHttpServer,
+    ParsedRequest,
+    connect_proto_response,
+)
 from tests.unit.support import CaptureUnary
 
 EPOCH_2_START = 2**47  # trade IDs of epoch 2 are greater than 2**47
@@ -146,6 +154,125 @@ async def test_after_trade_id_rejects_listing_filters(conflict: dict[str, object
 async def test_after_trade_id_must_be_a_uint64(bad: object) -> None:
     with pytest.raises(PolyesterValidationError, match="after_trade_id"):
         await _service().get_trades(symbol="BTC-USDT", after_trade_id=bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("through", [0, 41, 2**63 - 1])
+@pytest.mark.asyncio
+async def test_through_trade_id_is_sent_and_pages_newest_first(through: int) -> None:
+    capture = CaptureUnary(
+        marketdata_pb2.GetTradesResponse(
+            trades=[
+                marketdata_pb2.MarketTrade(
+                    symbol_id=1, first_trade_id=40, last_trade_id=43, qty_scaled=1
+                ),
+                marketdata_pb2.MarketTrade(
+                    symbol_id=1, first_trade_id=39, last_trade_id=39, qty_scaled=1
+                ),
+            ],
+            next_page_token="cursor-2",
+        )
+    )
+    with patch("polyester.services.market_data.unary_public_decoded", capture):
+        result = await _service().get_trades(
+            symbol="BTC-USDT", through_trade_id=through, page_token="cursor-1", limit=2
+        )
+    request = capture.request
+    assert request.HasField("through_trade_id")
+    assert request.through_trade_id == through
+    assert not request.HasField("after_trade_id")
+    assert request.page_token == "cursor-1"
+    assert [t.last_trade_id for t in result.trades] == [43, 39]
+    assert result.next_page_token == "cursor-2"
+
+
+@pytest.mark.asyncio
+async def test_through_trade_id_left_out_is_not_sent() -> None:
+    capture = CaptureUnary(marketdata_pb2.GetTradesResponse())
+    with patch("polyester.services.market_data.unary_public_decoded", capture):
+        await _service().get_trades(symbol="BTC-USDT")
+    assert not capture.request.HasField("through_trade_id")
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"after_trade_id": 0},
+        {"start_time": datetime(2026, 10, 27, tzinfo=UTC)},
+        {"end_time": datetime(2026, 10, 27, tzinfo=UTC)},
+        {"start_ts_ns": 1},
+        {"end_ts_ns": 1},
+        {"side": "buy"},
+    ],
+    ids=["after_trade_id", "start_time", "end_time", "start_ts_ns", "end_ts_ns", "side"],
+)
+@pytest.mark.asyncio
+async def test_through_trade_id_rejects_the_other_filters(conflict: dict[str, object]) -> None:
+    capture = CaptureUnary(marketdata_pb2.GetTradesResponse())
+    with (
+        patch("polyester.services.market_data.unary_public_decoded", capture),
+        pytest.raises(PolyesterValidationError, match="through_trade_id cannot be combined"),
+    ):
+        await _service().get_trades(symbol="BTC-USDT", through_trade_id=1, **conflict)  # type: ignore[arg-type]
+    assert capture.calls == 0
+
+
+@pytest.mark.parametrize("bad", [-1, 2**64, True, "5"])
+@pytest.mark.asyncio
+async def test_through_trade_id_must_be_a_uint64(bad: object) -> None:
+    capture = CaptureUnary(marketdata_pb2.GetTradesResponse())
+    with (
+        patch("polyester.services.market_data.unary_public_decoded", capture),
+        pytest.raises(PolyesterValidationError, match="through_trade_id"),
+    ):
+        await _service().get_trades(symbol="BTC-USDT", through_trade_id=bad)  # type: ignore[arg-type]
+    assert capture.calls == 0
+
+
+async def test_through_trade_id_reaches_the_api_from_both_clients() -> None:
+    requests: list[ParsedRequest] = []
+
+    async def serve(request: ParsedRequest) -> HttpScript:
+        requests.append(request)
+        return connect_proto_response(marketdata_pb2.GetTradesResponse().SerializeToString())
+
+    pairs = {"pairs": [{"symbol": "BTC-USDT", "symbol_id": 1, "base_quantity_scale": 8}]}
+    http = await MockHttpServer.spawn(serve)
+    async_client = AsyncPolyester(api_url=http.base_url, hydrate_catalogs=False)
+    sync_client = Polyester(api_url=http.base_url, hydrate_catalogs=False)
+    try:
+        async_client.catalogs.hydrate_spot_config(pairs)
+        sync_client.catalogs.hydrate_spot_config(pairs)
+        await async_client.market_data.get_trades(symbol="BTC-USDT", through_trade_id=41)
+        await asyncio.to_thread(
+            sync_client.market_data.get_trades, symbol="BTC-USDT", through_trade_id=42
+        )
+    finally:
+        await async_client.aclose()
+        await asyncio.to_thread(sync_client.close)
+        await http.aclose()
+    sent = [marketdata_pb2.GetTradesRequest.FromString(request.body) for request in requests]
+    assert [request.through_trade_id for request in sent] == [41, 42]
+
+
+async def test_through_trade_id_ahead_of_the_trades_raises_the_unavailable_answer() -> None:
+    async def serve(_: ParsedRequest) -> HttpScript:
+        return HttpScript.raw(
+            503,
+            headers=[("Content-Type", "application/json")],
+            body=b'{"code":"unavailable","message":"UNAVAILABLE"}',
+        )
+
+    http = await MockHttpServer.spawn(serve)
+    client = AsyncPolyester(api_url=http.base_url, hydrate_catalogs=False)
+    client.catalogs.hydrate_spot_config(
+        {"pairs": [{"symbol": "BTC-USDT", "symbol_id": 1, "base_quantity_scale": 8}]}
+    )
+    try:
+        with pytest.raises(PolyesterServerError):
+            await client.market_data.get_trades(symbol="BTC-USDT", through_trade_id=41)
+    finally:
+        await client.aclose()
+        await http.aclose()
 
 
 @pytest.mark.asyncio

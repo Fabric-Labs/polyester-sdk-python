@@ -11,6 +11,7 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import DecodeError, Message
 
 from polyester._contract_codes import (
+    PRICE_BAND_REFUSALS,
     SERVICE_ERROR_DETAILS,
     code_enum,
     detail_code,
@@ -689,6 +690,8 @@ def _map_connect_error(exc: ConnectError):
         return PolyesterApiError(error_message, code=order_code)
     if code == "unavailable" and _is_known_admission_refusal(order_code):
         return PolyesterServerError(error_message, code=order_code, status_code=503)
+    if code == "unavailable" and message_code in PRICE_BAND_REFUSALS:
+        return PolyesterServerError(error_message, code=message_code, status_code=503)
     if code == "resource_exhausted":
         if order_code in _RETRYABLE_RESOURCE_CODES:
             return PolyesterRateLimitError(

@@ -38,6 +38,7 @@ from typing import cast
 from google.protobuf.message import Message
 
 from polyester._contract_codes import (
+    PRICE_BAND_REFUSALS,
     RETRY,
     RETRY_SHORTLY_ORDER_CODES,
     RETRYABLE_ADMISSION_CODES,
@@ -292,6 +293,8 @@ def _status_verdict(status: str, message: str) -> str:
     if status == "unavailable" and bare_code(named) == "ACCOUNT_ROUTING_INVALID" and named:
         return DEFINITE
     if status == "unavailable" and named and bare_code(named) in SPECIFIC_ADMISSION_REFUSALS:
+        return RETRY
+    if status == "unavailable" and text in PRICE_BAND_REFUSALS:
         return RETRY
     if status == "resource_exhausted":
         if named and bare_code(named) in RETRYABLE_ADMISSION_CODES:

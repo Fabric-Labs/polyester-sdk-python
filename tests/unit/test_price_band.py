@@ -4,14 +4,23 @@ price band, read and streamed."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import threading
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from connectrpc.code import Code
+from connectrpc.errors import ConnectError
 
-from polyester import AsyncPolyester, Polyester
+from polyester import (
+    AsyncPolyester,
+    Polyester,
+    is_retryable_error,
+    mutation_outcome_unknown,
+)
+from polyester._wire import map_connect_error
 from polyester.errors import PolyesterResponseContractError, PolyesterServerError
 from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.models import LivePriceBand
@@ -90,14 +99,40 @@ async def test_get_price_band_reads_the_pairs_band(market: dict[str, Any]) -> No
 
 
 @pytest.mark.parametrize("code", ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"])
-async def test_get_price_band_without_a_current_band_raises_its_code(code: str) -> None:
+@pytest.mark.parametrize("coded", [False, True], ids=["message", "message-and-detail"])
+async def test_get_price_band_without_a_current_band_is_a_refusal_to_retry(
+    code: str, coded: bool
+) -> None:
+    # Over ConnectRPC the message is the code. Newer servers also send it as
+    # the detail's field 2, which the generated ErrorDetail does not have.
+    number = {"PRICE_BAND_STALE": 6, "PRICE_BAND_UNKNOWN": 7}[code]
+    detail = {
+        "type": "marketdata.v1.ErrorDetail",
+        "value": base64.b64encode(bytes([2 << 3, number])).decode().rstrip("="),
+    }
     refusal = HttpScript.raw(
         503,
         headers=[("Content-Type", "application/json")],
-        body=json.dumps({"code": "unavailable", "message": code}).encode(),
+        body=json.dumps(
+            {"code": "unavailable", "message": code, "details": [detail] if coded else []}
+        ).encode(),
     )
-    with pytest.raises(PolyesterServerError, match=code):
+    with pytest.raises(PolyesterServerError, match=code) as caught:
         await _read(refusal, symbol="DOGE-USDT")
+    assert caught.value.code == code
+    assert is_retryable_error(caught.value)
+    assert not mutation_outcome_unknown(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("connect_code", "message"),
+    [(Code.UNAVAILABLE, "UNAVAILABLE"), (Code.INTERNAL, "PRICE_BAND_STALE")],
+)
+def test_other_server_failures_stay_unknown(connect_code: Code, message: str) -> None:
+    error = map_connect_error(ConnectError(connect_code, message))
+    assert isinstance(error, PolyesterServerError) and error.code is None
+    assert mutation_outcome_unknown(error)
+    assert not is_retryable_error(error)
 
 
 async def test_get_price_band_refuses_an_answer_without_a_band() -> None:

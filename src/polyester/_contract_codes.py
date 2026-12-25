@@ -157,6 +157,9 @@ def final_order_code(detail_type: str, value: bytes) -> str:
 # service answers with the orders codes.
 _ORDERS = "orders.v1"
 _CLAIMS = "claims.v1"
+# What the price band read answers unavailable when no band is current: read
+# again after a second.
+PRICE_BAND_REFUSALS = frozenset({"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"})
 _PACKAGE_CODES: dict[str, frozenset[str]] = {
     **{
         d.DESCRIPTOR.file.package: frozenset(code_enum(d).values_by_name)
@@ -169,9 +172,9 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
             *profile_pb2.ProfileErrorCode.DESCRIPTOR.values_by_name,
         }
     ),
-    # The price band read answers these over REST only; no ErrorDetail
-    # carries them.
-    "marketdata.v1": frozenset({"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"}),
+    # The price band read answers these in a REST problem, and over
+    # ConnectRPC as the message; no ErrorDetail this SDK decodes carries them.
+    "marketdata.v1": PRICE_BAND_REFUSALS,
 }
 
 # The generic set: generic codes with which a service can answer a write it
@@ -231,7 +234,7 @@ UNAVAILABLE_STATUS_CODES = frozenset(
 # The services whose code, answered with its own unavailable status, is a
 # refusal that changed nothing: those whose codes the contract's code table
 # gives a status (orders and triggers, withdraw, internal transfers,
-# ledger, and market data's REST-only price band codes).
+# ledger, and market data's price band codes).
 UNAVAILABLE_REFUSAL_SERVICES = frozenset(
     {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "marketdata.v1"}
 )

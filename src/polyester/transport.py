@@ -434,18 +434,21 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # body, a ConnectRPC code, a retryable rate-limit, admission or
         # authentication code, or a typed detail included, changes that.
         rest_code = code if isinstance(code, str) and code not in _CONNECT_CODES else ""
-        outcome = _outcome_unknown_name(code, body, details)
+        names_problem_code = not has_connect_code and not has_no_code
+        own_outcome = _outcome_unknown_name(code, body, [])
+        outcome = own_outcome or _outcome_unknown_name(code, body, details)
         # ConnectRPC answers its own deadline_exceeded with 504: the request's
         # deadline passed, read as the deadline it is, whatever its message
         # or detail says. Still an unknown outcome that reads retry.
         deadline = not outcome and code == "deadline_exceeded"
-        if not outcome and connect_json and _service_refusal(details):
+        if not outcome and connect_json and not names_problem_code and _service_refusal(details):
             # The exceptions: a ConnectRPC error whose typed orders detail
             # names one of the five final order codes, or whose withdraw or
             # internal transfer detail says that this attempt was not
             # committed in time. It goes to the ConnectRPC mapping, which reads
             # every detail: another that is unknown, or another service's,
-            # leaves the outcome unknown.
+            # leaves the outcome unknown. A REST problem's code would be lost
+            # there: it is read together with its details below.
             raise _AnswerError(
                 Code(code) if has_connect_code else Code.UNAVAILABLE,
                 str((body.get("message") if isinstance(body, dict) else None) or ""),
@@ -462,7 +465,8 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             answer_message=str((body.get("message") if isinstance(body, dict) else None) or ""),
             answer_details=details,
             connect_body=connect_json,
-            names_code=bool(rest_code or _outcome_unknown_name(code, body, [])),
+            # An unknown outcome its details name outweighs the problem's code.
+            names_code=bool(own_outcome) or (names_problem_code and not outcome),
         )
     if has_connect_code:
         # These say nothing a 401 or 403 doesn't already say better.

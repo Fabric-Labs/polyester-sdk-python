@@ -442,7 +442,57 @@ ORDER_ID = OrderId("ord_2nsoduvuPJr")
 LEG = {"asset_id": 1, "quantity": "1", "destination_account_id": 2}
 CANCEL_SWAP = "swap.v1.SwapService/CancelSwap"
 
+SPOT_CONFIG = {
+    "pairs": [
+        {
+            "symbol": "BTC-USDT",
+            "symbol_id": 1,
+            "base_quantity_scale": 8,
+            "quote_quantity_scale": 6,
+        }
+    ]
+}
+NEW_ORDER: dict[str, Any] = {
+    "symbol": "BTC-USDT",
+    "side": "buy",
+    "order_type": "limit",
+    "qty": "1",
+    "price": "100",
+}
+
 PUBLIC_CALLS: dict[str, tuple[str, Callable[[Any], Any]]] = {
+    "create": (CREATE, lambda c: c.orders.create(**NEW_ORDER)),
+    "modify": (
+        MODIFY,
+        lambda c: c.orders.modify(key=ORDER_ID, symbol="BTC-USDT", new_price="101"),
+    ),
+    "trigger": (
+        TRIGGER,
+        lambda c: c.triggers.create(
+            symbol="BTC-USDT",
+            trigger_type="stop_loss",
+            side="sell",
+            order_type="market",
+            qty="1",
+            trigger_price="90",
+        ),
+    ),
+    "withdraw": (
+        WITHDRAW,
+        lambda c: c.withdraw.create_api_key_to_funding(
+            asset_id=1, quantity="1", idempotency_key="k", destination_address="0x" + "2" * 40
+        ),
+    ),
+    "transfer": (
+        TRANSFER,
+        lambda c: c.internal_transfers.create(
+            asset_id=1, quantity="1", idempotency_key="k", destination_subaccount_id=2
+        ),
+    ),
+    "batch create": (
+        BATCH,
+        lambda c: c.orders.batch_create(items=[NEW_ORDER], request_id="batch-1"),
+    ),
     "cancel": (CANCEL, lambda c: c.orders.cancel(key=ORDER_ID)),
     "batch cancel": (
         "orders.v1.OrdersService/BatchCancelOrders",
@@ -477,11 +527,14 @@ async def _both_clients(
     }
 
     def sync() -> PolyesterError:
-        with Polyester(**config) as client, pytest.raises(PolyesterError) as caught:
-            send(client)
+        with Polyester(**config) as client:
+            client.catalogs.hydrate_spot_config(SPOT_CONFIG)
+            with pytest.raises(PolyesterError) as caught:
+                send(client)
         return caught.value
 
     async with AsyncPolyester(**config) as client:
+        client.catalogs.hydrate_spot_config(SPOT_CONFIG)
         with pytest.raises(PolyesterError) as caught:
             await send(client)
     return [caught.value, await asyncio.to_thread(sync)]
@@ -532,6 +585,97 @@ async def test_two_unknown_order_codes_read_one_code_in_any_order(httpserver, co
         for error in await _both_clients(httpserver, "cancel", 504, body, content_type):
             _assert_unknown(error)
             assert error.code == lowest, repr(error)  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("content_type", [JSON, PROBLEM])
+@pytest.mark.parametrize("code", ["ORDER_SEQUENCE_EXHAUSTED", "BAD_PRICE", "UNAVAILABLE"])
+async def test_a_504_problems_unknown_details_read_one_code_in_any_order(
+    httpserver, content_type, code
+) -> None:
+    created = orders.ErrorDetail(code=orders.ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN)
+    canceled = orders.ErrorDetail(code=orders.ERROR_CODE_ORDER_CANCEL_OUTCOME_UNKNOWN)
+    claimed = claims.ErrorDetail(code=claims.ERROR_CODE_CLAIM_OUTCOME_UNKNOWN)
+    lowest = _code(min(created, canceled, key=lambda detail: detail.code))
+    for group, want in (
+        ((created, canceled), lowest),
+        # The called service's before another's, however low.
+        ((canceled, claimed), _code(canceled)),
+    ):
+        for sent in permutations(group):
+            body = _problem(code, 504, *sent)
+            for error in await _both_clients(httpserver, "cancel", 504, body, content_type):
+                _assert_unknown(error)
+                assert error.code == want, repr(error)  # type: ignore[attr-defined]
+
+
+async def _assert_a_504_problem_is_unknown(httpserver, procedure, code, detail) -> None:
+    """Under both content types alike, and with the problem's own code."""
+    reads = set()
+    for content_type in (JSON, PROBLEM):
+        httpserver.clear()
+        error = await _answer(
+            httpserver, procedure, 504, _problem(code, 504, detail), content_type=content_type
+        )
+        _assert_unknown(error)
+        reads.add((type(error), getattr(error, "code", None)))
+    assert len(reads) == 1, reads
+    assert reads.pop()[1] == code
+
+
+@pytest.mark.parametrize(
+    "procedure,code,detail",
+    [
+        (WITHDRAW, "WITHDRAWAL_UNRESOLVED", LATE_WITHDRAWAL),
+        (WITHDRAW, "CONFLICT", LATE_WITHDRAWAL),
+        (TRANSFER, "FUNDS_LOCK_CONFLICT", LATE_TRANSFER),
+        *(
+            (call, code, FINAL)
+            for call in ORDER_WRITES
+            for code in ("INTERNAL_ERROR", "UNAVAILABLE")
+        ),
+        *(
+            (call, code, FINAL)
+            for call in (BATCH, "orders.v1.OrdersService/BatchCancelOrders")
+            for code in ("PAIR_BACKLOGGED", "CELL_BACKLOGGED", "SHARD_BACKLOGGED")
+        ),
+    ],
+)
+async def test_a_504_problems_code_is_not_lost_beside_a_typed_refusal(
+    httpserver, procedure, code, detail
+) -> None:
+    await _assert_a_504_problem_is_unknown(httpserver, procedure, code, detail)
+
+
+@pytest.mark.parametrize("content_type", [JSON, PROBLEM])
+@pytest.mark.parametrize(
+    "call,code,detail",
+    [
+        ("create", "INTERNAL_ERROR", FINAL),
+        ("create", "UNAVAILABLE", FINAL),
+        ("cancel", "INTERNAL_ERROR", FINAL),
+        ("cancel", "UNAVAILABLE", FINAL),
+        ("modify", "INTERNAL_ERROR", FINAL),
+        ("modify", "UNAVAILABLE", FINAL),
+        ("trigger", "INTERNAL_ERROR", FINAL),
+        ("trigger", "UNAVAILABLE", FINAL),
+        ("transfer", "FUNDS_LOCK_CONFLICT", LATE_TRANSFER),
+        ("withdraw", "WITHDRAWAL_UNRESOLVED", LATE_WITHDRAWAL),
+        ("withdraw", "CONFLICT", LATE_WITHDRAWAL),
+        ("batch create", "PAIR_BACKLOGGED", FINAL),
+        ("batch create", "CELL_BACKLOGGED", FINAL),
+        ("batch create", "SHARD_BACKLOGGED", FINAL),
+        ("batch cancel", "PAIR_BACKLOGGED", FINAL),
+        ("batch cancel", "CELL_BACKLOGGED", FINAL),
+        ("batch cancel", "SHARD_BACKLOGGED", FINAL),
+    ],
+)
+async def test_both_clients_keep_a_504_problems_code(
+    httpserver, content_type, call, code, detail
+) -> None:
+    body = _problem(code, 504, detail)
+    for error in await _both_clients(httpserver, call, 504, body, content_type):
+        _assert_unknown(error)
+        assert error.code == code, repr(error)  # type: ignore[attr-defined]
 
 
 BLANK_FOREIGN = [

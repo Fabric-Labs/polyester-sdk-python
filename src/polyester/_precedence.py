@@ -1,8 +1,12 @@
 """What an error answer says about a call: an unknown outcome, a refusal, or
 a refusal the same request may get past later.
 
-Every Polyester SDK reads an answer in the same fixed order, and the first
-step that applies decides. Steps 1 to 4 are read from the whole answer before
+Every typed detail of a ConnectRPC answer is read alone, by the steps below, and
+then all of them together (:func:`read_connect_answer`): unknown when any is,
+a refusal when any is and none is unknown, a retry only when every one is.
+
+Every Polyester SDK reads one code or detail in the same fixed order, and the
+first step that applies decides. Steps 1 to 4 are read from the whole answer before
 anything else, so nothing later (a backoff hint, ``Retry-After``, field
 violations, another detail, the status, a 401, 403 or 501) can turn an
 unknown outcome into a refusal or a retry.
@@ -13,7 +17,8 @@ unknown outcome into a refusal or a retry.
    :data:`~polyester._contract_codes.GENERIC_OUTCOME_UNKNOWN_CODES`).
 4. The five final order codes, from the orders or triggers service: a
    refusal under every status.
-5. HTTP 504 (REST): an unknown outcome.
+5. HTTP 504: an unknown outcome, but for a ConnectRPC error whose withdraw or
+   internal transfer detail refuses this attempt alone (step 8).
 6. A code the answering service does not define, behind a server failure.
 7. Rate refusals; a rate limiter that could not decide is an unknown outcome.
 8. Codes whose reading the contract fixes.
@@ -33,6 +38,8 @@ The mappings decide the exception class; these functions decide how
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import cast
 
 from google.protobuf.message import Message
@@ -44,6 +51,7 @@ from polyester._contract_codes import (
     SERVICE_READING,
     SPECIFIC_ADMISSION_REFUSALS,
     STATUS_ECHO_CODES,
+    UNAVAILABLE_STATUS_CODES,
     UNKNOWN,
     another_service_names,
     answer_code,
@@ -57,13 +65,17 @@ from polyester._contract_codes import (
     is_contract_rest_code,
     is_final_order_code,
     is_generic_outcome_unknown,
+    is_known_detail,
     is_placeholder_code,
     is_placeholder_detail,
     is_price_band_refusal,
+    is_service_detail,
+    is_single_read_code,
+    market_read_answers,
     procedure_package,
     service_answers,
+    typed_code_name,
 )
-from polyester.gen.auth.v1 import auth_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
@@ -74,6 +86,11 @@ DEFINITE = "definite"
 _SERVER_FAILURES = frozenset(
     {"internal", "unknown", "data_loss", "canceled", "unavailable", "deadline_exceeded"}
 )
+_RETRYABLE_AUTH_CODES = frozenset(
+    {"AUTH_TIMESTAMP_SKEW", "AUTH_REPLAY_CAPACITY_EXHAUSTED", "AUTH_TEMPORARILY_UNAVAILABLE"}
+)
+# Ranks a detail with no code, such as a rate-limit one, after every code.
+_NO_CODE = 2**32
 _REST_CODE_FORM = re.compile(r"[A-Z][A-Z0-9_]*")
 _ROUTE_NOT_FOUND = frozenset({"not found", "404 page not found", "404 not found"})
 _API_KEY_REFUSALS = frozenset(
@@ -138,144 +155,272 @@ def is_batch_backlogged(procedure: str, code: str | None) -> bool:
     )
 
 
-def is_rate_limit_authority_failure(status: str, detail: Message) -> bool:
-    """Whether a ``RateLimitDetail`` answered ``status`` says the rate limiter
-    could not decide, as REST's ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503)
-    does. The contract: "not proof the mutation failed or succeeded"."""
+def is_rate_limit_authority_failure(detail: Message) -> bool:
+    """Whether a ``RateLimitDetail`` says the rate limiter could not decide, as
+    REST's ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503) does. The contract:
+    "not proof the mutation failed or succeeded"."""
+    return cast(ratelimit_pb2.RateLimitDetail, detail).reason == ratelimit_pb2.AUTHORITY_UNAVAILABLE
+
+
+@dataclass(frozen=True)
+class DetailReading:
+    """What one typed detail of an answer says of the call, read alone."""
+
+    detail: Message | None
+    # UNKNOWN, DEFINITE or RETRY; None for a detail that says nothing: no code,
+    # a type of the called service this SDK doesn't know, or an authentication or
+    # request detail whose bytes it can't decode.
+    verdict: str | None
+    # Another service's detail, which proves nothing of the call.
+    foreign: bool = False
+
+
+@dataclass(frozen=True)
+class ConnectReading:
+    """How a ConnectRPC error answer reads: its verdict, and the detail that
+    decided it, ``None`` when no detail did."""
+
+    verdict: str
+    deciding: DetailReading | None = None
+
+
+def _is_foreign(detail_type: str, detail: Message | None, procedure: str) -> bool:
+    """Whether a typed detail is another service's than the one ``procedure``
+    calls. The type name alone says so, whether or not this SDK decodes the
+    detail; a market data code only one read answers is foreign to any other
+    call too. False when the call is not known."""
+    if not procedure or not is_service_detail(detail_type):
+        return False
+    package = detail_type.rpartition(".")[0]
+    service = procedure.rstrip("/").split("/")[-2:-1]
+    called = service[0].rpartition(".")[0] if service else ""
+    if package not in (called, procedure_package(procedure)):
+        return True
     return (
-        status == "unavailable"
-        and cast(ratelimit_pb2.RateLimitDetail, detail).reason
-        == ratelimit_pb2.AUTHORITY_UNAVAILABLE
+        detail is not None
+        and package == "marketdata.v1"
+        and is_single_read_code(typed_code_name(detail))
+        and not market_read_answers(procedure, package, typed_code_name(detail))
     )
 
 
-def connect_verdict(
-    status: str, message: str, details: list[Message | None], procedure: str = ""
-) -> str:
-    """How a ConnectRPC error answer reads: ``UNKNOWN``, ``DEFINITE`` or
-    ``RETRY``. ``details`` are its decoded details, ``None`` for one this SDK
-    can't decode, and ``procedure`` the called one, ``""`` when not known."""
-    text = message.strip()
-    typed = [d for d in details if d is not None and "code" in d.DESCRIPTOR.fields_by_name]
-    # Steps 2 and 3, over every detail.
-    for detail in typed:
-        package, code = _code_of(detail)
-        if package in ("orders.v1", "claims.v1") and code.endswith("_OUTCOME_UNKNOWN"):
-            return UNKNOWN
-    if text.endswith("_OUTCOME_UNKNOWN"):
-        return UNKNOWN
-    for detail in typed:
-        package, code = _code_of(detail)
-        if package != "auth.v1" and is_generic_outcome_unknown(package, code):
-            return UNKNOWN
+def _readings(
+    status: str,
+    message: str,
+    details: Sequence[Message | None],
+    procedure: str,
+    types: Sequence[str],
+) -> list[DetailReading]:
+    """Every typed detail of an answer, each read as if it came alone."""
+    readings = []
+    names = types or ["" if d is None else d.DESCRIPTOR.full_name for d in details]
+    for detail, name in zip(details, names, strict=True):
+        if not (is_known_detail(name) or is_service_detail(name)):
+            # Field violations and the like say nothing of the outcome.
+            continue
+        if detail is None or not is_known_detail(name):
+            # The type alone says whose refusal it is. The bytes of a service
+            # detail this SDK knows, but can't decode, could name an unknown
+            # outcome. An authentication or rate-limit one's can't.
+            foreign = _is_foreign(name, None, procedure)
+            unknown = foreign or (is_known_detail(name) and is_service_detail(name))
+            readings.append(DetailReading(detail, UNKNOWN if unknown else None, foreign))
+        elif _is_foreign(name, detail, procedure):
+            # A blank one too: whatever it left out was not this call's.
+            readings.append(DetailReading(detail, UNKNOWN, foreign=True))
+        elif is_placeholder_detail(detail):
+            readings.append(DetailReading(detail, None))
+        elif status in _SERVER_FAILURES and has_future_code(detail):
+            # It could be a future refusal or a future unknown outcome.
+            readings.append(DetailReading(detail, UNKNOWN))
+        else:
+            readings.append(DetailReading(detail, _own_verdict(status, message, detail, procedure)))
+    return readings
+
+
+def _rank(reading: DetailReading) -> tuple[bool, bool, bool, int, str, bytes]:
+    """Which of the details that read alike names the error, whatever order
+    they came in: one that names a code, the called service's before another's
+    (an explicit unknown outcome first), then the lowest code, then by type and
+    content."""
+    detail = reading.detail
+    if detail is None or is_placeholder_detail(detail):
+        return True, reading.foreign, True, 0, "", b""
+    code = typed_code_name(detail)
+    return (
+        False,
+        reading.foreign,
+        reading.foreign or not code.endswith("_OUTCOME_UNKNOWN"),
+        detail_code(detail) if code else _NO_CODE,
+        detail.DESCRIPTOR.full_name,
+        detail.SerializeToString(deterministic=True),
+    )
+
+
+def read_connect_answer(
+    status: str,
+    message: str,
+    details: Sequence[Message | None],
+    procedure: str = "",
+    types: Sequence[str] = (),
+) -> ConnectReading:
+    """How a ConnectRPC error answer reads. ``details`` are its decoded
+    details, ``None`` for one this SDK can't decode, ``types`` their type names
+    (needed only for those), and ``procedure`` the called one, ``""`` when not
+    known.
+
+    Every typed detail is read alone, then all of them together, so their order
+    never matters:
+
+    - ``UNKNOWN`` when any reads so. Another service's detail always does: a
+      typed service detail speaks for its own service alone (the triggers
+      service answers with the orders codes). So does a rate limiter that could
+      not decide.
+    - ``DEFINITE`` when any reads so and none ``UNKNOWN``.
+    - ``RETRY`` only when every one reads so. Beside one that says nothing, the
+      outcome is ``UNKNOWN``.
+
+    The message and the status are read only when no detail says anything.
+    Authentication, rate-limit and request details are answered for every
+    service, and a call that is not known reads by any detail."""
+    readings = _readings(status, message, details, procedure, types)
+    said = {reading.verdict for reading in readings}
+
+    def decided_by(verdict: str) -> DetailReading:
+        return min((r for r in readings if r.verdict == verdict), key=_rank)
+
+    if UNKNOWN in said:
+        deciding = decided_by(UNKNOWN)
+        if deciding.detail is None or is_placeholder_detail(deciding.detail):
+            # It names no code: another detail of the answer may.
+            deciding = min(readings, key=_rank)
+        return ConnectReading(UNKNOWN, deciding)
+    if message.strip().endswith("_OUTCOME_UNKNOWN"):
+        return ConnectReading(UNKNOWN)
+    if DEFINITE in said:
+        return ConnectReading(DEFINITE, decided_by(DEFINITE))
+    if RETRY in said:
+        return ConnectReading(UNKNOWN if None in said else RETRY, decided_by(RETRY))
     if message == "TIMESTAMP_SKEW":
-        return RETRY
-    # Step 5 of the ConnectRPC order: a final order code in an orders detail.
-    for detail in typed:
-        package, code = _code_of(detail)
+        return ConnectReading(RETRY)
+    return ConnectReading(_status_verdict(status, message, procedure))
+
+
+def read_problem_answer(
+    verdict: str,
+    status: str,
+    details: Sequence[Message | None],
+    procedure: str,
+    types: Sequence[str],
+) -> ConnectReading:
+    """How a REST problem whose code reads ``verdict`` (:func:`rest_verdict`)
+    reads with the typed details its body also carries: the code is one more
+    detail of the called service, and all are read together as
+    :func:`read_connect_answer` reads them."""
+    readings = _readings(status, "", details, procedure, types)
+    if not readings:
+        return ConnectReading(verdict)
+    read = read_connect_answer(status, "", details, procedure, types)
+    said = {verdict, *(reading.verdict for reading in readings)}
+    if UNKNOWN in said or (DEFINITE not in said and None in said):
+        return ConnectReading(UNKNOWN, read.deciding)
+    return ConnectReading(DEFINITE if DEFINITE in said else RETRY, read.deciding)
+
+
+def connect_verdict(
+    status: str,
+    message: str,
+    details: Sequence[Message | None],
+    procedure: str = "",
+    types: Sequence[str] = (),
+) -> str:
+    """The verdict of :func:`read_connect_answer`: ``UNKNOWN``, ``DEFINITE`` or
+    ``RETRY``."""
+    return read_connect_answer(status, message, details, procedure, types).verdict
+
+
+def _own_verdict(status: str, message: str, detail: Message, procedure: str) -> str | None:
+    """How a typed detail that speaks for the call reads alone; ``None`` for a
+    request detail whose code this SDK doesn't know."""
+    name = detail.DESCRIPTOR.full_name
+    if name == "polyester.api.v1.RequestErrorDetail":
+        request_error = cast(request_error_pb2.RequestErrorDetail, detail)
+        if request_error.code == 1:  # REQUEST_TOO_LARGE
+            return DEFINITE if request_error.limit_bytes else UNKNOWN
+        # Any other code this SDK names, such as SDK_VERSION_UNSUPPORTED:
+        # a refusal, nothing done.
+        return None if has_future_code(detail) else DEFINITE
+    if name == "polyester.ratelimit.v1.RateLimitDetail":
+        return UNKNOWN if is_rate_limit_authority_failure(detail) else RETRY
+    package, code = _code_of(detail)
+    if name == "auth.v1.AuthErrorDetail":
+        return RETRY if code in _RETRYABLE_AUTH_CODES else DEFINITE
+    # An explicit unknown outcome, then the generic set, under every status.
+    if package in ("orders.v1", "claims.v1") and code.endswith("_OUTCOME_UNKNOWN"):
+        return UNKNOWN
+    if is_generic_outcome_unknown(package, code):
+        return UNKNOWN
+    if name == "orders.v1.ErrorDetail":
         if is_final_order_code(package, code):
             return DEFINITE
-    # The details, in the order sent.
-    for sent in details:
-        if sent is None or is_placeholder_detail(sent):
-            continue
-        detail = sent
-        name = detail.DESCRIPTOR.full_name
-        if status in _SERVER_FAILURES and has_future_code(detail):
-            continue
-        if name == "polyester.api.v1.RequestErrorDetail":
-            request_error = cast(request_error_pb2.RequestErrorDetail, detail)
-            if request_error.code == 1:  # REQUEST_TOO_LARGE
-                return DEFINITE if request_error.limit_bytes else UNKNOWN
-            # Any other code this SDK names, such as SDK_VERSION_UNSUPPORTED:
-            # a refusal, nothing done.
-            if (
-                request_error.code
-                and request_error.code
-                in request_error_pb2.RequestErrorCode.DESCRIPTOR.values_by_number
-            ):
-                return DEFINITE
-            continue
-        if name == "auth.v1.AuthErrorDetail":
-            auth_code = cast(auth_pb2.AuthErrorDetail, detail).code
-            code = (
-                auth_pb2.AuthErrorCode.Name(auth_code)
-                if auth_code in (auth_pb2.AuthErrorCode.DESCRIPTOR.values_by_number)
-                else future_code_label(detail)
-            )
-            if code in ("AUTH_TIMESTAMP_SKEW", "AUTH_REPLAY_CAPACITY_EXHAUSTED"):
-                return RETRY
-            if code == "AUTH_TEMPORARILY_UNAVAILABLE":
-                return RETRY
+        if is_batch_backlogged(procedure, code):
+            return UNKNOWN
+        order_detail = cast(orders_pb2.ErrorDetail, detail)
+        if order_detail.HasField("rate_limit") and order_detail.rate_limit.ByteSize() > 0:
+            return RETRY
+        if bare_code(code) in RETRYABLE_ADMISSION_CODES:
+            return RETRY
+        if _unavailable_refusal(package, code, status):
+            return RETRY
+        if status == "unavailable" and code != "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
+            return UNKNOWN
+        if len(order_detail.violations) == 0 and _auth_like(code, status):
             return DEFINITE
-        if name == "polyester.ratelimit.v1.RateLimitDetail":
-            return UNKNOWN if is_rate_limit_authority_failure(status, detail) else RETRY
-        if name == "orders.v1.ErrorDetail":
-            _, code = _code_of(detail)
-            order_detail = cast(orders_pb2.ErrorDetail, detail)
-            if order_detail.HasField("rate_limit") and order_detail.rate_limit.ByteSize() > 0:
-                return RETRY
-            if bare_code(code) in RETRYABLE_ADMISSION_CODES:
-                return RETRY
-            if _unavailable_refusal("orders.v1", code, status):
-                return RETRY
-            if status == "unavailable" and code != "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
-                return UNKNOWN
-            if len(order_detail.violations) > 0:
-                return _retry_or_definite("orders.v1", code, status)
-            if _auth_like(code, status):
-                return DEFINITE
-            return _retry_or_definite("orders.v1", code, status)
-        if name in ("chain.withdraw.v1.ErrorDetail", "transfer.v1.ErrorDetail"):
-            package, code = _code_of(detail)
-            if code == "ERROR_CODE_RATE_LIMIT_EXCEEDED":
-                return RETRY
-            if _unavailable_refusal(package, code, status):
-                return RETRY
-            if status == "unavailable":
-                return UNKNOWN
-            if _auth_like(code, status):
-                return DEFINITE
-            if package == "transfer.v1":
-                return _retry_or_definite(package, code, status)
+        return _retry_or_definite(package, code, status)
+    if name in ("chain.withdraw.v1.ErrorDetail", "transfer.v1.ErrorDetail"):
+        if code == "ERROR_CODE_RATE_LIMIT_EXCEEDED":
+            return RETRY
+        if _unavailable_refusal(package, code, status):
+            return RETRY
+        if status == "unavailable":
+            return UNKNOWN
+        if _auth_like(code, status):
             return DEFINITE
-        if name == "alerts.v1.ErrorDetail":
-            package, code = _code_of(detail)
-            if _unavailable_refusal(package, code, status):
-                return RETRY
-            if code == "PRICE_UNAVAILABLE":
-                return RETRY
-            if code == "SERVICE_UNAVAILABLE":
-                return UNKNOWN
-            return DEFINITE
-        if name == "ledger.read.v1.ErrorDetail":
-            package, code = _code_of(detail)
-            if _unavailable_refusal(package, code, status):
-                return RETRY
-            if status == "unavailable":
-                return UNKNOWN
-            return DEFINITE
-        if name == "claims.v1.ErrorDetail":
-            package, code = _code_of(detail)
-            if code == "ERROR_CODE_RATE_LIMIT_EXCEEDED":
-                return RETRY
-            if code in (
-                "ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE",
-                "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE",
-            ):
-                return _retry_or_definite(package, code, status)
-            if status == "unavailable":
-                return UNKNOWN
-            if _auth_like(code, status):
-                return DEFINITE
+        return _retry_or_definite(package, code, status)
+    if name == "alerts.v1.ErrorDetail":
+        if _unavailable_refusal(package, code, status) or code == "PRICE_UNAVAILABLE":
+            return RETRY
+        return DEFINITE
+    if name == "ledger.read.v1.ErrorDetail":
+        if _unavailable_refusal(package, code, status):
+            return RETRY
+        return UNKNOWN if status == "unavailable" else DEFINITE
+    if name == "claims.v1.ErrorDetail":
+        if code == "ERROR_CODE_RATE_LIMIT_EXCEEDED":
+            return RETRY
+        if code in (
+            "ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE",
+            "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE",
+        ):
             return _retry_or_definite(package, code, status)
-        if name == "swap.v1.ErrorDetail":
-            _, code = _code_of(detail)
-            # INTERNAL_ERROR changed nothing, as its contract says: no Swap
-            # was created, reserved or canceled.
-            if code == "INTERNAL_ERROR":
-                return DEFINITE
-        # Any other published service's detail reads by the status below.
+        if status == "unavailable":
+            return UNKNOWN
+        if _auth_like(code, status):
+            return DEFINITE
+        return _retry_or_definite(package, code, status)
+    if name == "swap.v1.ErrorDetail" and code == "INTERNAL_ERROR":
+        # It changed nothing, as its contract says: no Swap was created,
+        # reserved or canceled.
+        return DEFINITE
+    if package in ("marketdata.v1", "orderbook.v1") and bare_code(code) in UNAVAILABLE_STATUS_CODES:
+        if _unavailable_refusal(package, code, status) and market_read_answers(
+            procedure, package, code
+        ):
+            return RETRY
+        if procedure and status in ("unauthenticated", "permission_denied"):
+            # A code that says to read again is no refusal of the credentials.
+            return UNKNOWN
+    # Any other published service's detail reads by the status.
     return _status_verdict(status, message, procedure)
 
 
@@ -336,7 +481,7 @@ def rest_verdict(
     violations: bool = False,
     outcome_code: str = "",
 ) -> str:
-    """How a REST problem answer reads: ``UNKNOWN``, ``DEFINITE`` or ``RETRY``.
+    """How a REST problem's code reads: ``UNKNOWN``, ``DEFINITE`` or ``RETRY``.
     ``outcome_code`` is the ``_OUTCOME_UNKNOWN`` code a 504 answer names
     elsewhere (a typed detail), and ``message`` its ConnectRPC message: both
     are read only at 504."""
@@ -359,6 +504,8 @@ def rest_verdict(
     if code.endswith("_OUTCOME_UNKNOWN"):
         return UNKNOWN
     if service_code and is_generic_outcome_unknown(package, code):
+        return UNKNOWN
+    if service_code and is_batch_backlogged(procedure, code):
         return UNKNOWN
     if status >= 500 and form and not service_code and not is_auth_code(code):
         return UNKNOWN
@@ -432,5 +579,7 @@ __all__ = [
     "connect_verdict",
     "is_batch_backlogged",
     "is_rate_limit_authority_failure",
+    "read_connect_answer",
+    "read_problem_answer",
     "rest_verdict",
 ]

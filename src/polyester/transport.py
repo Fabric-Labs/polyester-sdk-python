@@ -24,6 +24,7 @@ from google.protobuf.message import Message
 
 from polyester._answer import retry_after_from_headers
 from polyester._contract_codes import (
+    attempt_refused_code,
     carries_contract_code,
     decode_coded_detail,
     final_order_code,
@@ -108,8 +109,18 @@ class GatewayProblemError(ConnectError):
         claim_id: str = "",
         outcome_code: str = "",
         answer_message: str = "",
+        answer_details: list[AnyMessage] | None = None,
+        names_code: bool = True,
+        connect_body: bool = True,
     ) -> None:
         super().__init__(code, problem_code)
+        # The typed details the answer carried, and whether it names a code
+        # beside them: only a 504 may not, and they name its code then.
+        self.answer_details = list(answer_details or [])
+        self.names_code = names_code
+        # Whether a ConnectRPC client would decode the body: a 504 of another
+        # content type takes no refusal's code from its details.
+        self.connect_body = connect_body
         # At a 504, the outcome-unknown code the answer names (its code, its
         # message or a typed detail) and the ConnectRPC message it sent.
         self.outcome_code = outcome_code
@@ -409,6 +420,10 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # no ConnectRPC error is read by its status where its ConnectRPC error
         # would decide: its details only choose that step.
         details = _connect_error_details(body.get("details")) or []
+    elif isinstance(body, dict):
+        # A REST problem's typed details, whatever its JSON content type: they
+        # are read together with its code.
+        details = _connect_error_details(body.get("details")) or []
     if status == 504:
         # The HTTP status decides outcome certainty first. A 504 never proves
         # a refusal: the API answers it only where a write's outcome is
@@ -419,16 +434,21 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
         # body, a ConnectRPC code, a retryable rate-limit, admission or
         # authentication code, or a typed detail included, changes that.
         rest_code = code if isinstance(code, str) and code not in _CONNECT_CODES else ""
-        outcome = _outcome_unknown_name(code, body, details)
+        names_problem_code = not has_connect_code and not has_no_code
+        own_outcome = _outcome_unknown_name(code, body, [])
+        outcome = own_outcome or _outcome_unknown_name(code, body, details)
         # ConnectRPC answers its own deadline_exceeded with 504: the request's
         # deadline passed, read as the deadline it is, whatever its message
         # or detail says. Still an unknown outcome that reads retry.
         deadline = not outcome and code == "deadline_exceeded"
-        if not outcome and connect_json and _final_order_code(details):
-            # The one exception: a ConnectRPC error whose typed orders detail
-            # names one of the five final order codes. It goes to the
-            # ConnectRPC mapping, which reads an unknown outcome and the
-            # generic set before it.
+        if not outcome and connect_json and not names_problem_code and _service_refusal(details):
+            # The exceptions: a ConnectRPC error whose typed orders detail
+            # names one of the five final order codes, or whose withdraw or
+            # internal transfer detail says that this attempt was not
+            # committed in time. It goes to the ConnectRPC mapping, which reads
+            # every detail: another that is unknown, or another service's,
+            # leaves the outcome unknown. A REST problem's code would be lost
+            # there: it is read together with its details below.
             raise _AnswerError(
                 Code(code) if has_connect_code else Code.UNAVAILABLE,
                 str((body.get("message") if isinstance(body, dict) else None) or ""),
@@ -443,6 +463,10 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
             claim_id=_typed_claim_id(details),
             outcome_code=outcome,
             answer_message=str((body.get("message") if isinstance(body, dict) else None) or ""),
+            answer_details=details,
+            connect_body=connect_json,
+            # An unknown outcome its details name outweighs the problem's code.
+            names_code=bool(own_outcome) or (names_problem_code and not outcome),
         )
     if has_connect_code:
         # These say nothing a 401 or 403 doesn't already say better.
@@ -468,11 +492,21 @@ def _classify_failed_answer(response: pyqwest.FullResponse) -> pyqwest.FullRespo
     ):
         fallback = Code.INTERNAL if status >= 500 else Code.FAILED_PRECONDITION
         _raise_problem(
-            response, body, code, _HTTP_STATUS_TO_CODE.get(status, fallback), retry_after
+            response,
+            body,
+            code,
+            _HTTP_STATUS_TO_CODE.get(status, fallback),
+            retry_after,
+            answer_details=details,
         )
     if status in _REFUSAL_STATUSES:
         _raise_problem(
-            response, body, code, _NO_RECOGNISED_CODE_STATUS_TO_CODE[status], retry_after
+            response,
+            body,
+            code,
+            _NO_RECOGNISED_CODE_STATUS_TO_CODE[status],
+            retry_after,
+            answer_details=details,
         )
     raise _no_recognised_code_error(response, body, code=code)
 
@@ -542,10 +576,14 @@ def _answer_without_a_code(
     raise _no_recognised_code_error(response, body, code=_future_code(details))
 
 
-def _final_order_code(details: list[AnyMessage]) -> str:
-    """The orders final limit a typed orders detail names, or ``""``."""
+def _service_refusal(details: list[AnyMessage]) -> str:
+    """The orders final limit, or the refusal of this attempt alone, a typed
+    detail names, or ``""``."""
     for item in details:
-        name = final_order_code(item.type_url.removeprefix(_TYPE_URL_PREFIX), item.value)
+        detail_type = item.type_url.removeprefix(_TYPE_URL_PREFIX)
+        name = final_order_code(detail_type, item.value) or attempt_refused_code(
+            detail_type, item.value
+        )
         if name:
             return name
     return ""
@@ -570,6 +608,9 @@ def _raise_problem(
     claim_id: str = "",
     outcome_code: str = "",
     answer_message: str = "",
+    answer_details: list[AnyMessage] | None = None,
+    names_code: bool = True,
+    connect_body: bool = True,
 ) -> NoReturn:
     if not isinstance(body, dict):
         body = {}
@@ -603,6 +644,9 @@ def _raise_problem(
         claim_id=claim_id,
         outcome_code=outcome_code,
         answer_message=answer_message,
+        answer_details=answer_details,
+        names_code=names_code,
+        connect_body=connect_body,
         violations=(
             [item for item in violations if isinstance(item, dict)]
             if isinstance(violations, list)

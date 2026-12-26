@@ -70,6 +70,21 @@ class PriceBandReferenceSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper
     LAST_TRADE: _ClassVar[PriceBandReferenceSource]
     LISTING_REFERENCE: _ClassVar[PriceBandReferenceSource]
     INDEX_PRICE: _ClassVar[PriceBandReferenceSource]
+
+class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    ERROR_UNSPECIFIED: _ClassVar[ErrorCode]
+    BAD_REQUEST: _ClassVar[ErrorCode]
+    INVALID_ARGUMENT: _ClassVar[ErrorCode]
+    INVALID_DEPTH: _ClassVar[ErrorCode]
+    PAGE_TOKEN_INVALID: _ClassVar[ErrorCode]
+    UNKNOWN_SYMBOL: _ClassVar[ErrorCode]
+    PRICE_BAND_STALE: _ClassVar[ErrorCode]
+    PRICE_BAND_UNKNOWN: _ClassVar[ErrorCode]
+    AUCTION_STALE: _ClassVar[ErrorCode]
+    AUCTION_UNKNOWN: _ClassVar[ErrorCode]
+    UNAVAILABLE: _ClassVar[ErrorCode]
+    INTERNAL_ERROR: _ClassVar[ErrorCode]
 SIDE_UNSPECIFIED: SideFilter
 BUY: SideFilter
 SELL: SideFilter
@@ -109,6 +124,18 @@ REFERENCE_SOURCE_UNSPECIFIED: PriceBandReferenceSource
 LAST_TRADE: PriceBandReferenceSource
 LISTING_REFERENCE: PriceBandReferenceSource
 INDEX_PRICE: PriceBandReferenceSource
+ERROR_UNSPECIFIED: ErrorCode
+BAD_REQUEST: ErrorCode
+INVALID_ARGUMENT: ErrorCode
+INVALID_DEPTH: ErrorCode
+PAGE_TOKEN_INVALID: ErrorCode
+UNKNOWN_SYMBOL: ErrorCode
+PRICE_BAND_STALE: ErrorCode
+PRICE_BAND_UNKNOWN: ErrorCode
+AUCTION_STALE: ErrorCode
+AUCTION_UNKNOWN: ErrorCode
+UNAVAILABLE: ErrorCode
+INTERNAL_ERROR: ErrorCode
 
 class GetTradesRequest(_message.Message):
     __slots__ = ("symbol_id", "limit", "start_time", "end_time", "side", "page_token", "after_trade_id", "through_trade_id")
@@ -581,7 +608,9 @@ class GetAuctionResponse(_message.Message):
     def __init__(self, auction: _Optional[_Union[LiveAuction, _Mapping]] = ...) -> None: ...
 
 class ErrorDetail(_message.Message):
-    __slots__ = ("reason",)
+    __slots__ = ("reason", "code")
     REASON_FIELD_NUMBER: _ClassVar[int]
+    CODE_FIELD_NUMBER: _ClassVar[int]
     reason: str
-    def __init__(self, reason: _Optional[str] = ...) -> None: ...
+    code: ErrorCode
+    def __init__(self, reason: _Optional[str] = ..., code: _Optional[_Union[ErrorCode, str]] = ...) -> None: ...

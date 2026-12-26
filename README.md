@@ -367,7 +367,9 @@ and any other value raises `PolyesterValidationError` before anything is sent. `
 sends no header, and the server applies 5000. A request that arrives after its window raises the
 retryable `PolyesterTimestampSkewError`; one that waited past it before admission raises
 `PolyesterApiError` with `code` `REQUEST_DEADLINE_EXCEEDED`, also retryable. Both changed nothing,
-and a retry signs again with a fresh timestamp, which makes it a new request. Neither says anything
+and a retry signs again with a fresh timestamp, which makes it a new request. A withdrawal or an
+internal transfer is retried with the same idempotency key, since an earlier attempt may have been
+accepted. Neither says anything
 of an earlier attempt: if one has an unknown outcome, reconcile it (read the order back by its
 client order ID) instead of sending the write again, since a create without a client order ID can
 place a second order. Realtime token requests always use the default window. `polyester.auth.sign_request` and `canonical_signing_string` take the same
@@ -390,8 +392,9 @@ your clock agreeing with the server's. A missing or unreadable `Retry-After` fal
 two headers, and `retry_after` is `None` without any of them, as for a refusal of too many
 concurrent requests: back off on your own schedule then. The SDK's own retries of safe reads wait at
 least `retry_after`, and return the error at once when that delay would end past their budget. A 429
-problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be created), raises
-`PolyesterApiError`, which waiting does not resolve.
+problem with another code, such as `AUTH_ACCOUNT_CAPACITY_REACHED` (Polyester cannot take another
+account right now, which is no limit of the caller's), raises `PolyesterApiError`, which is not
+retryable: sending it again at once does not help.
 
 A request body over an endpoint's size limit is refused with HTTP 413 and the problem
 `REQUEST_TOO_LARGE` on every service, before the request is authenticated. It raises
@@ -402,10 +405,11 @@ it to fit the limit. A ConnectRPC call over the limit answers `resource_exhauste
 limit it is over in `error.limit_bytes`, and is never retried. A `resource_exhausted` without that
 detail stays a retryable rate limit.
 
-A market data request the caller can correct (candles, trades and the other
-`client.market_data` reads) is refused with its stable code as the error's message:
-`BAD_REQUEST`, `INVALID_ARGUMENT`, `UNKNOWN_SYMBOL`, `NOT_FOUND` or `PAGE_TOKEN_INVALID`. Branch on
-that. `error.reason` holds the server's text for it, from its `marketdata.v1.ErrorDetail`, for
+A market data, heatmap or order book error names its code in `error.code`: `INVALID_ARGUMENT`,
+`INVALID_DEPTH`, `UNKNOWN_SYMBOL` or `PAGE_TOKEN_INVALID` for a request the caller can correct, and
+`UNAVAILABLE`, `PRICE_BAND_STALE`, `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` or `AUCTION_UNKNOWN` for one
+to read again shortly (`is_retryable_error`). Branch on that. A server older than these codes sends
+none: a `client.market_data` read then has the code as the error's message only. `error.reason` holds the server's text for it, from its `marketdata.v1.ErrorDetail`, for
 display: for example `"bad page_token"` against `"page_token does not match request"`, either way
 request the first page again. Its wording can change; `reason` is `None` on any other error, and
 over REST the problem's `detail` carries the same text.
@@ -630,10 +634,12 @@ surrounding whitespace breaks the rule and is refused before sending, as the
 API refuses it (a `batch_create` item's is sent for the API to refuse that
 item alone). `None` or `""` sends no client order ID; a whitespace-only one is
 refused with `PolyesterValidationError`, never sent as none. The prefix `trg:` (lower case, exactly) is reserved for the orders a
-trigger places (`trg:<n>:<child_seq>`, an opaque name): `create` and
-`preview` refuse a client order ID that starts with it with
-`PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, the code
-the API answers) before sending; `TRG:1` or `xtrg:1` are not refused. A
+trigger places (`trg:<n>:<child_seq>`, an opaque name), and `liq:` for the
+orders the exchange places to liquidate an account: `create` and
+`preview` refuse a client order ID that starts with either with
+`PolyesterValidationError` (code `ERROR_CODE_INVALID_CLIENT_ORDER_ID` and the
+violation `order.client_order_id` / `reserved_prefix`, as the API answers)
+before sending; `TRG:1` or `xtrg:1` are not refused. A
 `batch_create` item's is sent, and the API rejects that item alone. A
 modify's or batch replace's `new_client_order_id` is sent as given and left to
 the API, since an order a trigger placed may keep its own `trg:` name when it
@@ -650,13 +656,13 @@ A `batch_create` item's own mistake that the API answers on the item is sent
 as given, not refused before sending: the item's result is `"rejected"` with
 the API's `code` and, when the API names a field, its violation at
 `order.<field>`, and the valid items are placed. A refusal that names no field
-(a duplicate or `trg:` client order ID, a sell's 10000 bps market slippage cap,
+(a duplicate client order ID, a sell's 10000 bps market slippage cap,
 a `mark` trigger price source, a trailing stop's 10000 bps slippage cap) leaves
 `violations` empty. That covers a `symbol_id` of 0 with its base quantity given
 scaled (`Quantity.from_scaled`); a missing side, sizing or `order_type`; a
 quantity or price that is not positive; quote sizing on the wrong side or on a
 resting limit order; a base fee on a sell; a client order ID's format, length
-or `trg:` prefix, or one an earlier item uses (the API rejects the later item);
+or reserved prefix, or one an earlier item uses (the API rejects the later item);
 a GTD expiry that is missing or out of range; a peg the order can't take; a
 slippage cap out of range; and the attached-risk mistakes the API refuses. What
 can't reach the API as an item is still refused before sending, naming the
@@ -1581,6 +1587,17 @@ raise `PolyesterValidationError` before sending with
 page, and a start after any other end raises `PolyesterValidationError` before
 sending.
 
+`orders.list_history` lists the order that ended last first, however long it was
+open: by `terminal_ts_ns`, the time its window filters too, not by
+`created_ts_ns`. To stop paging at a date compare `terminal_ts_ns`, and to show
+the newest placed order first sort by `created_ts_ns` yourself. A page can hold
+fewer orders than the limit, or none, and not be the last: only an empty
+`next_page_token` ends the list. An order that ends while you page is not on the
+later pages, so read the first page again to see it. An order that ended without
+a fill is kept for at least 90 days after it ended, here, in `orders.get` and in
+an order history export, and may be gone from them after that. One with a filled
+quantity stays.
+
 `transfers.list` takes `since=` / `until=` (inclusive, UTC epoch microseconds)
 under another rule: without `since` (or with 0) its pages lead through the whole
 transfer history up to `until` (the server's clock without one), so follow
@@ -2381,7 +2398,10 @@ await client.orders.modify(
 `orders.modify`, `orders.cancel`, `orders.cancel_order_list`, `triggers.modify`,
 `triggers.pause`, `triggers.resume`, `triggers.cancel` and `triggers.cancel_oco`
 take `dry_run=True`: the result's `dry_run_result` says what the request would do
-now, and nothing is changed. A dry run is always sent as JSON, so a server that
+now, and nothing is changed. A trigger it would resume names the
+`trigger_price` and `self_trade_prevention_mode` it resumes with, and an exit it
+would leave too small to place an order reads `ends_below_minimum`. A dry run is
+always sent as JSON, so a server that
 does not support it refuses it instead of applying the request; see
 [Transport](#transport).
 
@@ -2788,7 +2808,10 @@ post-only level that would cross, for example) reads as its `fired` event
 followed by `fire_refused` with the same `child_seq`, its reason and the
 level's price, while the ladder keeps working its other levels: that level was
 not placed, so do not count it. A ladder fails only when every level was
-rejected. `is_terminal_trigger_event(event_type)` is true only for
+rejected. When a price, balance, lending pool or margin check delays a fire, one
+event reports the start of the wait and one each change of its reason; retries
+for the same reason take attempt numbers without an event, so `child_seq` can
+have gaps. `is_terminal_trigger_event(event_type)` is true only for
 `canceled` and `failed`; read the trigger's `status` rather than inferring it
 from its last event. `list_events(event_type="fire_refused")` filters them.
 
@@ -2824,6 +2847,22 @@ state change. Reads and realtime trigger updates carry the same version for
 the same state; list results can lag realtime updates, and an update can
 repeat after a reconnect. Keep the copy of each trigger with the highest
 version and ignore any copy whose version is not higher than the one you hold.
+
+`Trigger.hold` is what a live trigger itself holds of the trading balance at the
+time of the read: `asset_id` and an exact `amount`, which open orders do not
+count. `triggers.get` and `triggers.list` set it. It can change without a new
+`version` and realtime updates do not carry it (`None` there means not reported,
+not zero), so always keep the latest read's, and read the trigger again when the
+account's reserved balance changes, or on a realtime update of the trigger or of
+an order it placed. The two triggers of an OCO (the same `order_list_id`) and the
+triggers attached to one order (the same `parent_order_id`) share one hold: each
+shows the whole amount, so count it once.
+
+`Trigger.fire_refusal_reason` is why a live trigger's latest fire was refused,
+with the `failure_reason` labels. With `exit_price_out_of_bounds` (the market
+price is too far from the index price) or `exit_margin_insufficient` (not enough
+margin now) the trigger waits and tries again: do not place a replacement order.
+It is empty again after the next accepted fire.
 
 ## Balances: funding vs trading
 
@@ -2866,7 +2905,10 @@ SDK notes:
 - **Trading → trading (another account):** `client.internal_transfers.create(...)`.
   The receipt's `flow_id` reads the transfer's lifecycle flow with
   `client.lifecycle.get_account_flow(flow_id=...)`; the flow may become readable
-  after the receipt.
+  after the receipt. Its `destination` is the destination the server resolved
+  (`root_account_id`, `account_id` and `smart_account_address`, as on a batch
+  leg), and `accepted_ts_ns` when the service accepted the transfer, in
+  nanoseconds since the Unix epoch.
 - **Several Trading → Trading transfers at once:**
   `client.internal_transfers.batch_create(legs=[...], idempotency_key=...)` moves
   legs together under one idempotency key and one MFA check: every leg is credited,
@@ -3042,7 +3084,8 @@ print(batch.status, [(leg.leg_index, leg.status, leg.transfer_id) for leg in bat
 To give up a batch whose outcome you never learned, abandon its key with
 `internal_transfers.abandon_batch(idempotency_key=...)`. If a batch was
 submitted under the key, it answers that batch, as `get_batch` reads it, and
-changes nothing. Otherwise its `status` is `"abandoned"`, with no `request_id`
+changes nothing. If there is none, or the batch still waits for an MFA proof it
+needs, its `status` is `"abandoned"`, with no `request_id`
 and no legs: nothing moved under the key and nothing ever will. A later
 `batch_create` under that key, a retry included, raises `PolyesterApiError`
 for which `is_idempotency_key_abandoned(err)` is true
@@ -3271,8 +3314,10 @@ is applied to the client's catalogs: `catalogs.zipper`,
 `catalogs.deposit_withdraw_config` and the `catalogs.zipper_config` dict all
 report the route's latest `supply`, `supply_status` and `supply_observed_at`.
 A withdrawal to a network whose destination supply is
-missing or stale is refused with `ERROR_CODE_SUPPLY_UNAVAILABLE`, retryable;
-nothing was reserved.
+missing or stale is answered `ERROR_CODE_SUPPLY_UNAVAILABLE`: this attempt
+reserved nothing, but an earlier one with the same idempotency key may have, so
+its outcome is unknown. Once the status is `"available"` again, send the same
+request with the same idempotency key, never a new one.
 
 `destination_chain_id` in withdrawals and destination checks is the Polyester
 chain ID of the destination network, `chain_id` of a chain in
@@ -3661,7 +3706,10 @@ the list; a root key cannot subscribe to a sub-account's channels.
   order. An event that fails to decode is reported through `set_on_error(...)`
   without dropping the rest of its batch. Both legs of a ledger transfer share
   `LedgerTransfer.transfer_id`; a leg is identified by `(transfer_id,
-  account_code, is_debit)`, and a repeated leg replaces the earlier copy. An
+  account_code, is_debit)`, and a later leg with the same identity replaces the
+  earlier one, so do not drop it as a duplicate: a deposit or withdrawal leg can
+  arrive without its flow ID, external chain or address, and usually again once
+  they are known. An
   order's settlement legs (`OrderTransfer`, from `orders.get` or
   `trades.list(include_transfers=True)`) join to ledger transfers on
   `OrderTransfer.tx_id` = `LedgerTransfer.transfer_id`. `LedgerTransfer.balance_after` is
@@ -3965,18 +4013,19 @@ is refused.
 
 `polyester/pure_models.py` decodes an order or a trigger in canonical
 proto-JSON (as `MessageToDict` writes an `orders.v1.Order` or a
-`triggers.v1.Trigger`, defaults left out or written) into models with the
-fields of the SDK's `Order` and `Trigger`: the same names, types and values,
-with nested attached risk, fee total, lineage, origin and trigger details.
+`triggers.v1.Trigger`, defaults left out or written) into models named and typed
+as the SDK's `Order` and `Trigger`, with nested attached risk, fee total,
+lineage, origin and trigger details. It reads a trigger's `fire_refusal_reason`
+and ignores its `hold`: to stay within its size budget the file leaves that
+field out, as it does a POV trigger's details and a ladder's custom prices, side
+and post-only flag. Use the SDK to read them.
 Prices and quantities are `pure.py`'s `Price` and `Quantity`, bound to the
 pair as the SDK binds them; enums are the SDK's lower-case names (a value
 newer than the file reads as its number, as in the SDK); a trigger's times are
 aware `datetime`s, an order's nanosecond times decimal strings and
-`avg_price` a `Decimal`. A bot handed the proto-JSON of an order or a trigger
-gets the objects an SDK user gets. It is one self-contained file, standard
-library only, with no I/O, clock or entropy, under 24 KB; a test decodes a
-generated matrix of orders and triggers with it and with the SDK and requires
-the same models, field for field.
+`avg_price` a `Decimal`. It is one self-contained file, standard library only,
+with no I/O, clock or entropy, under 25 KB; a test decodes a generated matrix of
+orders and triggers with it and with the SDK and compares the fields it reads.
 
 A host runs it after `polyester/pure.py`, in the same namespace (it is
 `importlib.resources.files("polyester") / "pure_models.py"` in the wheel). It
@@ -4685,8 +4734,25 @@ failures within their existing budgets. Creates are never automatically resent.
 
 Every Polyester SDK reads an error answer in the same fixed order, and the
 first step that applies decides. `mutation_outcome_unknown` and
-`is_retryable_error` report what it decided; the exception class stays the one
-the answer has always raised.
+`is_retryable_error` report what it decided.
+
+A typed ConnectRPC detail is a refusal, final or retryable, only as the answer
+to a call of its own service (the triggers service answers with the orders
+codes). In the answer to any other call, a write above all, it proves nothing:
+the outcome is unknown, never retryable, and the error keeps the detail's code
+at every status. Authentication, rate-limit and request-size details are
+answered for every service.
+
+An answer with several typed details is read over all of them, in any order. The
+outcome is unknown when any detail is another service's or reads as unknown. It
+is a refusal when any detail refuses and none is unknown, and retryable only
+when every detail says so. A service's detail whose bytes can't be read counts as
+unknown, and so does another service's detail with no code. A REST problem's code
+is read together with the typed details its body carries, by the same rule. Of several unknown outcomes the error's code is the called service's,
+else the lowest. The status and the message are read only when no
+detail says anything. An unknown outcome is never a `PolyesterAuthError`, and
+the helpers that name a refusal, such as `is_request_deadline_exceeded` and
+`is_idempotency_key_abandoned`, are then false.
 
 1. A malformed answer, such as a ConnectRPC error with a null detail: outcome
    unknown.
@@ -4695,8 +4761,16 @@ the answer has always raised.
 3. The generic codes a service can answer after it forwarded a write, from
    that service: orders `UNAVAILABLE`, `UPSTREAM_ERROR` and `INTERNAL_ERROR` (on
    trigger calls too); withdrawal and internal transfer `SERVICE_UNAVAILABLE`
-   and `INTERNAL_ERROR`; claims `INTERNAL_ERROR`; and Swap, assistant,
-   Strategies and price alert `SERVICE_UNAVAILABLE`. Outcome unknown under every ConnectRPC
+   and `INTERNAL_ERROR`; withdrawal `CONFLICT`, `FUNDS_LOCK_CONFLICT`,
+   `WITHDRAWAL_UNRESOLVED`, `ACCOUNT_SHARD_UNAVAILABLE`,
+   `CAPITAL_VIEW_UNAVAILABLE`, `FEE_UNAVAILABLE`, `SUPPLY_UNAVAILABLE`,
+   `STEP_UP_UNAVAILABLE` and `DESTINATION_VALIDATION_UNAVAILABLE`; internal
+   transfer `FUNDS_LOCK_CONFLICT`, `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` and
+   `STEP_UP_UNAVAILABLE`; claims `INTERNAL_ERROR`; and Swap, assistant,
+   Strategies and price alert `SERVICE_UNAVAILABLE`; Swap
+   `REQUEST_DEADLINE_EXCEEDED`; lending `OUTCOME_UNKNOWN`; and, answering a whole
+   `orders.batch_create` or `orders.batch_cancel`, `PAIR_BACKLOGGED`,
+   `CELL_BACKLOGGED` and `SHARD_BACKLOGGED`. Outcome unknown under every ConnectRPC
    code and HTTP status, never retryable: send the write again only with the
    same request or idempotency key, or read it back first. A read wrote
    nothing, so retrying a read is safe. Another service's code of the same
@@ -4706,11 +4780,12 @@ the answer has always raised.
    `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`, from the
    orders or triggers service: a refusal, not retryable, under every
    ConnectRPC code and at every REST status, 500 to 504 included.
-5. A REST 504: outcome unknown.
+5. An HTTP 504: outcome unknown. The one exception is a withdrawal's or an
+   internal transfer's `REQUEST_DEADLINE_EXCEEDED` detail (step 8).
 6. A code the answering service does not define, behind a server failure:
    outcome unknown. Over REST the requested service decides whose code a name
    is; a code it does not define, or any code of a procedure no service with
-   typed codes answers (market data, the order book), is unrecognised there.
+   typed codes answers, is unrecognised there.
    So a REST 503 `UNAVAILABLE` from a withdrawal, or `ACCOUNT_SHARD_UNAVAILABLE`
    from an order create, is an unknown outcome. Authentication codes are
    answered by every service.
@@ -4718,8 +4793,8 @@ the answer has always raised.
    hint, `RATE_LIMIT_EXCEEDED` and the retry-later capacity codes below from
    any service, and replay capacity. A rate limiter that could not decide is no
    refusal but an unknown outcome, on both transports: REST
-   `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or ConnectRPC `unavailable`
-   with a `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`. Both raise
+   `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or a ConnectRPC
+   `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`. Both raise
    `PolyesterServerError` with that code: wait `retry_after`, then reconcile
    before sending the write again.
 8. Codes the contract fixes: `ACCOUNT_ROUTING_INVALID` answered unavailable is
@@ -4727,10 +4802,15 @@ the answer has always raised.
    `AUTH_TEMPORARILY_UNAVAILABLE` and claims `CLAIM_TEMPORARILY_UNAVAILABLE` are
    retryable; claims `CLAIM_PAYOUT_UNAVAILABLE` is a refusal (the claim is
    kept); Swap `INTERNAL_ERROR` is a failure that changed nothing (no Swap was
-   created, reserved or canceled), not retryable.
+   created, reserved or canceled), not retryable; and a withdrawal's or an
+   internal transfer's `REQUEST_DEADLINE_EXCEEDED` (HTTP 503, ConnectRPC
+   `deadline_exceeded`) is retryable, with the same request and idempotency
+   key: this attempt moved no funds, but an earlier one with the key may have.
+   `internal_transfers.batch_create` keeps reading every HTTP 5xx as an unknown
+   outcome, this code included, with the same next step.
 9. A code whose own contract status is unavailable, answered ConnectRPC
    `unavailable` or HTTP 503 by the orders, triggers, withdrawal, internal
-   transfer or ledger service, means the request changed nothing
+   transfer, ledger, market data, heatmap or order book service, means the request changed nothing
    and may succeed later: retryable. These are the orders codes
    `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE`,
    `RATE_LIMIT_POLICY_UNAVAILABLE`, `PAIR_BACKLOGGED`, `CELL_BACKLOGGED`,
@@ -4738,13 +4818,14 @@ the answer has always raised.
    `ORDER_MODIFY_IN_PROGRESS`, `ORDER_PLACEMENT_PENDING`, `TRIGGER_CONTROLS_BUSY`,
    `TRIGGER_CONTROL_IN_PROGRESS`, `QUICKSWAP_ACCOUNT_OWNER_UNKNOWN`,
    `QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE` and
-   `QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the withdrawal codes
-   `ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE`,
-   `CHAIN_METADATA_UNAVAILABLE`, `DESTINATION_VALIDATION_UNAVAILABLE`,
-   `FEE_UNAVAILABLE`, `STEP_UP_UNAVAILABLE` and `SUPPLY_UNAVAILABLE`; the
-   internal transfer codes `ACCOUNT_SHARD_UNAVAILABLE`,
-   `CAPITAL_VIEW_UNAVAILABLE` and `STEP_UP_UNAVAILABLE`; ledger
-   `UPSTREAM_ERROR` and `WALLET_RESOLUTION_UNAVAILABLE`. One exception:
+   `QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE`; the
+   internal transfer code `BATCH_OUTCOME_UNAVAILABLE`; ledger
+   `UPSTREAM_ERROR`; and the market data,
+   heatmap and order book reads' `UNAVAILABLE`, `PRICE_BAND_STALE`,
+   `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN`, each only as the
+   answer to a read of its own service, and the last four only to the price band
+   and auction reads: to any other call, a write above all, such a code is an
+   unknown outcome. One exception:
    `PAIR_BACKLOGGED`, `CELL_BACKLOGGED` or `SHARD_BACKLOGGED` answering a whole
    `orders.batch_create` or `orders.batch_cancel` is an unknown outcome, since
    other items may be in effect: resend the same request ID and items within 90
@@ -4771,13 +4852,41 @@ the answer has always raised.
 13. A recognised code at HTTP 501: not implemented.
 14. Any other code: a refusal. `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`
     and `REQUEST_TIMESTAMP_AHEAD` from the orders or triggers service and
-    `DUST_BUSY` from the internal transfer service stay retryable there; from
-    another service they are refusals that are not retryable. A REST 4xx
+    `DUST_BUSY` from the internal transfer service stay retryable there; in a
+    REST 4xx from another service they are refusals that are not retryable. A REST 4xx
     other than 401 and 403 whose code has the contract's form is a refusal
     even when this SDK can't name the code.
 15. No code: by the status. A 401 or 403 is an authentication refusal, a
     bare 404 a missing route, and anything else a server failure whose
     outcome is unknown.
+
+A withdrawal answered with one of the withdrawal codes of step 3 may have been
+accepted by an earlier attempt with the same idempotency key: send the same
+request again with the same key (`withdraw.submit_prepared` with the prepared
+request you stored), never a new one. After `WITHDRAWAL_UNRESOLVED` keep the key
+and send no other withdrawal in its place: Polyester resolves it. A withdrawal
+refused with `RATE_LIMIT_EXCEEDED` is retryable after its delay, with the same
+key too. `WITHDRAWAL_NOT_ACCEPTED` (it will not be paid, and its reserved funds
+are given back) and `WITHDRAWAL_CAPACITY_EXCEEDED` (nothing was taken) are final
+refusals for their key: send a new request with a new idempotency key.
+
+An internal transfer, batch or dust conversion answered `FUNDS_LOCK_CONFLICT`,
+`ACCOUNT_SHARD_UNAVAILABLE`, `CAPITAL_VIEW_UNAVAILABLE` or
+`STEP_UP_UNAVAILABLE` did not go through, or its
+outcome is not known yet: an unknown outcome too, so send the same request again
+with the same idempotency key, never a new one, and the same after a
+`RATE_LIMIT_EXCEEDED` and its delay. `IDEMPOTENCY_KEY_ABANDONED`
+(`is_idempotency_key_abandoned`) is final: nothing moved under the key and
+nothing ever will, so send the transfer again with a new one.
+If a resend of a transfer with the same idempotency key answers
+`INSUFFICIENT_FUNDS` while an earlier attempt may still be running, treat the
+outcome as unknown: send the same key again or read the transfer, do not switch
+to a new key.
+All of this is about the error of a call. A batch whose `status` is
+`"refused"`, from `batch_create` or a read, is final whatever `error_code` its
+legs carry, `"funds_lock_conflict"` and `"insufficient_funds"` included: nothing
+moved, and the same key answers that refusal every time, so send a new batch
+with a new key.
 
 A ConnectRPC error is read by its ConnectRPC code, whatever HTTP status
 carried it. A ConnectRPC answer whose message alone names a code, with no

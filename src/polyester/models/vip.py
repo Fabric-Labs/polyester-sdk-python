@@ -6,13 +6,20 @@ import msgspec
 
 
 class VIPTier(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """One VIP0–VIP10 catalog row."""
+    """One VIP0–VIP10 catalog row.
+
+    ``subaccount_limit`` is how many sub-accounts a main account at this tier may
+    create for itself, 1 to 10000. It is the tier's limit, not the caller's: one
+    main account's own limit can be higher or lower, as ``sub_accounts.list``
+    returns it. 0 from a server that predates it.
+    """
 
     tier: int = 0
     volume_threshold_usd: str = ""
     aop_threshold_usd: str | None = None
     maker_fee_rate_percent: str = ""
     taker_fee_rate_percent: str = ""
+    subaccount_limit: int = 0
 
 
 class VIPTiersList(msgspec.Struct, kw_only=True, omit_defaults=True):

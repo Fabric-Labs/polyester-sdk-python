@@ -911,6 +911,17 @@ _TRANSFER = "transfer.v1.ErrorDetail"
 _LEDGER = "ledger.read.v1.ErrorDetail"
 
 
+# A detail is read only in the answer to a call of its own service.
+def _validate_destination(c: AsyncPolyester) -> Any:
+    return c.withdraw.validate_destination(destination_chain_id=6, destination_address="0xabc")
+
+
+def _own_call(detail_type: str) -> Callable[[AsyncPolyester], Any]:
+    if detail_type == _LEDGER:
+        return lambda c: c.statements.get_history()
+    return lambda c: c.dust_conversions.list_balances()
+
+
 async def test_route_suspended_withdrawal_is_final_and_safe_to_resubmit_later() -> None:
     answer = _connect_error(
         "failed_precondition",
@@ -918,7 +929,7 @@ async def test_route_suspended_withdrawal_is_final_and_safe_to_resubmit_later() 
         withdraw_pb2.ErrorDetail(code=withdraw_pb2.ERROR_CODE_ROUTE_SUSPENDED),
         400,
     )
-    err = await _raised(answer, lambda c: c.dust_conversions.list_balances())
+    err = await _raised(answer, _validate_destination)
     assert withdraw_pb2.ERROR_CODE_ROUTE_SUSPENDED == 50
     assert isinstance(err, PolyesterWithdrawError) and err.code == ROUTE_SUSPENDED
     assert is_route_suspended(err)
@@ -945,7 +956,7 @@ async def test_swap_deposit_address_destination_is_final(status: str) -> None:
         ),
         400,
     )
-    err = await _raised(answer, lambda c: c.dust_conversions.list_balances())
+    err = await _raised(answer, _validate_destination)
     assert withdraw_pb2.ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS == 51
     assert isinstance(err, PolyesterWithdrawError)
     assert err.code == DESTINATION_SWAP_DEPOSIT_ADDRESS
@@ -1004,7 +1015,7 @@ async def test_dust_busy_is_a_retryable_rate_limit() -> None:
 async def test_hours_long_resource_limits_are_final_not_rate_limits(detail_type, detail) -> None:
     err = await _raised(
         _connect_error("resource_exhausted", detail_type, detail, 429),
-        lambda c: c.dust_conversions.list_balances(),
+        _own_call(detail_type),
     )
     assert type(err) is PolyesterApiError
     assert not is_retryable_error(err) and not mutation_outcome_unknown(err)
@@ -1049,7 +1060,7 @@ async def test_hours_long_resource_limit_problems_are_final(code) -> None:
 async def test_quote_again_and_reused_key_refusals_are_final(detail_type, detail) -> None:
     err = await _raised(
         _connect_error("failed_precondition", detail_type, detail, 400),
-        lambda c: c.dust_conversions.list_balances(),
+        _own_call(detail_type),
     )
     assert type(err) is PolyesterApiError and err.code.startswith("ERROR_CODE_")
     assert not is_retryable_error(err) and not mutation_outcome_unknown(err)
@@ -1193,8 +1204,8 @@ async def test_ladder_refused_for_request_quota_keeps_its_cause_on_the_rate_limi
 
 async def test_batch_create_reads_each_legs_resolved_destination() -> None:
     destination = it_pb2.ResolvedDestination(
-        root_account_public_id="AAo8yKqygTg",
-        subaccount_public_id="AAo8yKqygTh",
+        root_account_id=4940726176876722577,
+        account_id=17736512160136953005,
         smart_account_address=_ADDRESS,
     )
     reply = it_pb2.BatchCreateInternalTransfersResponse(
@@ -1206,9 +1217,8 @@ async def test_batch_create_reads_each_legs_resolved_destination() -> None:
         result = await client.internal_transfers.batch_create(legs=_legs(2), idempotency_key="k")
     got = result.legs[0].destination
     assert got is not None
-    # Sent as bare base58, shown as the account's public ID.
-    assert got.root_account_public_id == "acc_AAo8yKqygTg"
-    assert got.subaccount_public_id == "acc_AAo8yKqygTh"
+    assert got.root_account_id == "acc_CUBQmfueYNk"
+    assert got.account_id == "acc_iAuFFcyniuz"
     assert got.smart_account_address == _ADDRESS
     assert result.legs[1].destination is None
 

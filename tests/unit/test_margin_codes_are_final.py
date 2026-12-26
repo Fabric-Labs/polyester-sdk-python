@@ -1,4 +1,4 @@
-"""The margin and liquidation order codes 347 to 360 change nothing, and only
+"""The margin and liquidation order codes 347 to 361 change nothing, and only
 those the contract says may pass later are retried.
 
 Margin trading is not available yet. An order that sets ``allow_borrow`` is
@@ -8,8 +8,9 @@ REST 403), or because the asset cannot be borrowed (350
 reached (353), each failed precondition (REST 400) and the same answer until
 something else changes. An order that adds risk to a borrowing account is
 refused for insufficient margin (355). An account being liquidated takes no
-order or change (359) until the liquidation has ended. None of those is
-retried.
+order or change (359) until the liquidation has ended. An order that would
+borrow at an estimated APR above the highest the account accepts is refused
+too (361). None of those is retried.
 
 No borrow capacity right now (351, failed precondition, REST 400) may pass a
 later retry, as may a margin check that cannot be made right now: a stale
@@ -49,6 +50,7 @@ MARGIN_CODES = [
     (357, "ERROR_CODE_LENDING_POOL_UNAVAILABLE", Code.UNAVAILABLE, 503, True),
     (359, "ERROR_CODE_ACCOUNT_LIQUIDATING", Code.FAILED_PRECONDITION, 400, False),
     (360, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE", Code.UNAVAILABLE, 503, True),
+    (361, "ERROR_CODE_BORROW_APR_ABOVE_LIMIT", Code.FAILED_PRECONDITION, 400, False),
 ]
 WRITES = ["orders.v1.OrdersService/CreateOrder", "triggers.v1.TriggersService/CreateTrigger"]
 

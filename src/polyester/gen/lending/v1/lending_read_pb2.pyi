@@ -3,6 +3,7 @@ import datetime
 from polyester.gen.buf.validate import validate_pb2 as _validate_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from polyester.gen.lending.v1 import lending_pb2 as _lending_pb2
+from polyester.gen.lending.v1 import lending_explorer_pb2 as _lending_explorer_pb2
 from polyester.gen.polyester.api import options_pb2 as _options_pb2
 from polyester.gen.polyester.type.v1 import u128_pb2 as _u128_pb2
 from google.protobuf.internal import containers as _containers
@@ -31,6 +32,7 @@ class LendingCommand(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     COMMAND_UNSPECIFIED: _ClassVar[LendingCommand]
     SUPPLY: _ClassVar[LendingCommand]
     WITHDRAW: _ClassVar[LendingCommand]
+    REPAY_DEBT: _ClassVar[LendingCommand]
 
 class LendingRequestAnswer(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -76,6 +78,8 @@ class PoolRefusal(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     NOT_PROCESSED: _ClassVar[PoolRefusal]
     POOL_QUEUE_FULL: _ClassVar[PoolRefusal]
     WITHDRAWAL_RESUPPLIED: _ClassVar[PoolRefusal]
+    NOTHING_OWED: _ClassVar[PoolRefusal]
+    REPAY_ALL_NOT_COVERED: _ClassVar[PoolRefusal]
 
 class HealthStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -84,6 +88,13 @@ class HealthStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     NO_DEBT: _ClassVar[HealthStatus]
     PRICE_UNAVAILABLE: _ClassVar[HealthStatus]
     HEALTH_UNAVAILABLE: _ClassVar[HealthStatus]
+
+class LiquidationStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    LIQUIDATION_STATUS_UNSPECIFIED: _ClassVar[LiquidationStatus]
+    LIQUIDATING: _ClassVar[LiquidationStatus]
+    NOT_LIQUIDATING: _ClassVar[LiquidationStatus]
+    LIQUIDATION_UNAVAILABLE: _ClassVar[LiquidationStatus]
 POOL_STATUS_UNSPECIFIED: PoolStatus
 ENABLED: PoolStatus
 DISABLED: PoolStatus
@@ -93,6 +104,7 @@ ONE_HOUR: RateInterval
 COMMAND_UNSPECIFIED: LendingCommand
 SUPPLY: LendingCommand
 WITHDRAW: LendingCommand
+REPAY_DEBT: LendingCommand
 ANSWER_UNSPECIFIED: LendingRequestAnswer
 ADMITTED: LendingRequestAnswer
 NO_EFFECT: LendingRequestAnswer
@@ -126,11 +138,17 @@ POSITION_OUTDATED: PoolRefusal
 NOT_PROCESSED: PoolRefusal
 POOL_QUEUE_FULL: PoolRefusal
 WITHDRAWAL_RESUPPLIED: PoolRefusal
+NOTHING_OWED: PoolRefusal
+REPAY_ALL_NOT_COVERED: PoolRefusal
 HEALTH_STATUS_UNSPECIFIED: HealthStatus
 VALUED: HealthStatus
 NO_DEBT: HealthStatus
 PRICE_UNAVAILABLE: HealthStatus
 HEALTH_UNAVAILABLE: HealthStatus
+LIQUIDATION_STATUS_UNSPECIFIED: LiquidationStatus
+LIQUIDATING: LiquidationStatus
+NOT_LIQUIDATING: LiquidationStatus
+LIQUIDATION_UNAVAILABLE: LiquidationStatus
 
 class PoolCurve(_message.Message):
     __slots__ = ("base_borrow_apr_percent", "kink_utilization_percent", "kink_borrow_apr_percent", "full_borrow_apr_percent", "utilization_cap_percent", "borrow_apr_ceiling_percent")
@@ -402,6 +420,18 @@ class LendingAccountHealth(_message.Message):
     valued_at: _timestamp_pb2.Timestamp
     def __init__(self, health_factor: _Optional[str] = ..., valued_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
+class AccountLiquidation(_message.Message):
+    __slots__ = ("receipt_id", "started_at", "ended_at", "end_reason")
+    RECEIPT_ID_FIELD_NUMBER: _ClassVar[int]
+    STARTED_AT_FIELD_NUMBER: _ClassVar[int]
+    ENDED_AT_FIELD_NUMBER: _ClassVar[int]
+    END_REASON_FIELD_NUMBER: _ClassVar[int]
+    receipt_id: int
+    started_at: _timestamp_pb2.Timestamp
+    ended_at: _timestamp_pb2.Timestamp
+    end_reason: _lending_explorer_pb2.LiquidationEndReason
+    def __init__(self, receipt_id: _Optional[int] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ended_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end_reason: _Optional[_Union[_lending_explorer_pb2.LiquidationEndReason, str]] = ...) -> None: ...
+
 class GetLendingAccountRequest(_message.Message):
     __slots__ = ("subaccount_id",)
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -409,13 +439,19 @@ class GetLendingAccountRequest(_message.Message):
     def __init__(self, subaccount_id: _Optional[int] = ...) -> None: ...
 
 class GetLendingAccountResponse(_message.Message):
-    __slots__ = ("version", "positions", "health_status", "health")
+    __slots__ = ("version", "positions", "health_status", "health", "liquidation_status", "liquidation", "last_liquidation")
     VERSION_FIELD_NUMBER: _ClassVar[int]
     POSITIONS_FIELD_NUMBER: _ClassVar[int]
     HEALTH_STATUS_FIELD_NUMBER: _ClassVar[int]
     HEALTH_FIELD_NUMBER: _ClassVar[int]
+    LIQUIDATION_STATUS_FIELD_NUMBER: _ClassVar[int]
+    LIQUIDATION_FIELD_NUMBER: _ClassVar[int]
+    LAST_LIQUIDATION_FIELD_NUMBER: _ClassVar[int]
     version: str
     positions: _containers.RepeatedCompositeFieldContainer[LendingPosition]
     health_status: HealthStatus
     health: LendingAccountHealth
-    def __init__(self, version: _Optional[str] = ..., positions: _Optional[_Iterable[_Union[LendingPosition, _Mapping]]] = ..., health_status: _Optional[_Union[HealthStatus, str]] = ..., health: _Optional[_Union[LendingAccountHealth, _Mapping]] = ...) -> None: ...
+    liquidation_status: LiquidationStatus
+    liquidation: AccountLiquidation
+    last_liquidation: AccountLiquidation
+    def __init__(self, version: _Optional[str] = ..., positions: _Optional[_Iterable[_Union[LendingPosition, _Mapping]]] = ..., health_status: _Optional[_Union[HealthStatus, str]] = ..., health: _Optional[_Union[LendingAccountHealth, _Mapping]] = ..., liquidation_status: _Optional[_Union[LiquidationStatus, str]] = ..., liquidation: _Optional[_Union[AccountLiquidation, _Mapping]] = ..., last_liquidation: _Optional[_Union[AccountLiquidation, _Mapping]] = ...) -> None: ...

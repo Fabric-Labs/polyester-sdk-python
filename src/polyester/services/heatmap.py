@@ -23,6 +23,7 @@ from polyester.codecs.scalars import (
 from polyester.errors import PolyesterValidationError
 from polyester.gen.marketdata.v1.heatmap_connect import HeatmapServiceClient
 from polyester.gen.marketdata.v1.heatmap_pb2 import (
+    INTERVAL_1S,
     GetOrderbookHeatmapRequest,
     HeatmapTimeRange,
 )
@@ -34,6 +35,10 @@ from polyester.services._generated import unary_public_decoded
 from polyester.services._realtime_subscribe import subscribe_public_proto
 from polyester.services._symbols import resolve_symbol_id
 from polyester.services._validation import validate_limit
+
+# The most buckets one page returns at the one-second interval: the request's
+# ``limit_1s`` rule.
+_SECONDS_LIMIT_MAX = 5_000
 
 
 class AsyncHeatmapService(BaseService):
@@ -93,8 +98,17 @@ class AsyncHeatmapService(BaseService):
         bucket is the same at every page ``limit``. In ``"peak"`` mode the base
         keyframe is only the replay's starting point, not a bucket: do not
         render it.
+
+        ``limit`` is the most buckets one page returns, 1 to 20000, and at most 5000
+        at the one-second interval. A limit outside that is refused before any
+        request; follow the page token for more.
         """
         validated_limit = validate_limit(limit, GetOrderbookHeatmapRequest)
+        interval_enum = resolve_heatmap_interval(interval)
+        if interval_enum == INTERVAL_1S and validated_limit > _SECONDS_LIMIT_MAX:
+            raise PolyesterValidationError(
+                f"limit {validated_limit} is outside 1..{_SECONDS_LIMIT_MAX} for one-second buckets"
+            )
         # A malformed time is refused before the catalog wait or any request.
         time_range = _time_range(from_ts_sec, start_time, end_time, continuation=bool(page_token))
         if symbol:
@@ -105,7 +119,6 @@ class AsyncHeatmapService(BaseService):
             symbol_id=symbol_id,
             label="heatmap.get",
         )
-        interval_enum = resolve_heatmap_interval(interval)
         depth_levels = heatmap_depth(depth)
         depth_enum = depth_tier_value(depth_levels)
         qty_enum = resolve_heatmap_quantity_mode(quantity_mode)

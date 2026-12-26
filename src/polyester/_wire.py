@@ -16,17 +16,23 @@ from polyester._contract_codes import (
     detail_code,
     future_code_label,
     has_future_code,
+    is_attempt_refused_code,
     is_placeholder_code,
     is_placeholder_detail,
     is_price_band_refusal,
+    procedure_package,
+    typed_code_name,
 )
 from polyester._precedence import (
     DEFINITE,
     RETRY,
     UNKNOWN,
-    connect_verdict,
+    ConnectReading,
+    DetailReading,
     is_batch_backlogged,
     is_rate_limit_authority_failure,
+    read_connect_answer,
+    read_problem_answer,
     rest_verdict,
 )
 from polyester._redact import redact_exception_chain
@@ -177,6 +183,13 @@ def _unpack_error_detail(detail: Message) -> Message | None:
     return detail
 
 
+def _detail_type(detail: Message) -> str:
+    """The type name of an error detail, raw or packed in an ``Any``."""
+    if isinstance(detail, AnyMessage) or detail.DESCRIPTOR.full_name == "google.protobuf.Any":
+        return cast(AnyMessage, detail).type_url.rsplit("/", 1)[-1]
+    return detail.DESCRIPTOR.full_name
+
+
 def _market_data_reason(exc: ConnectError) -> str | None:
     """The ``reason`` of the ``marketdata.v1.ErrorDetail`` ``exc`` carries,
     raw or packed in an ``Any``; ``None`` without one, or with an empty one."""
@@ -295,18 +308,6 @@ _RETRYABLE_RESOURCE_CODES = frozenset(
         "ERROR_CODE_DUST_BUSY",
     ]
 )
-
-
-def _error_detail_priority(detail: Message) -> int:
-    full_name = detail.DESCRIPTOR.full_name
-    if full_name not in _SERVICE_ERROR_ENUMS:
-        return 2
-    code = _service_code_name(detail)
-    if code.endswith("_OUTCOME_UNKNOWN"):
-        return 0
-    if full_name == "orders.v1.ErrorDetail" and code in _FINAL_RESOURCE_CODES:
-        return 1
-    return 2
 
 
 def _rate_limit_error(
@@ -448,6 +449,11 @@ def _map_rest_problem(exc: GatewayProblemError):
         )
     if exc.http_status == 503 and order_code == "ERROR_CODE_ACCOUNT_ROUTING_INVALID":
         return PolyesterApiError(message, code=order_code)
+    if is_attempt_refused_code(
+        procedure_package(getattr(exc, "procedure", "") or ""), exc.problem_code
+    ):
+        # As its ConnectRPC detail reads: this attempt was not committed.
+        return PolyesterApiError(message, code=order_code)
     if order_code in _CLAIM_PAYOUT_DELAY_CODES:
         # As its ConnectRPC detail reads: nothing is paid now.
         return PolyesterApiError(message, code=order_code)
@@ -523,7 +529,18 @@ def map_connect_error(exc: ConnectError):
         # answer, read by its status alone, is the error.
         unread.__cause__ = exc
         exc = unread
-    mapped = _map_connect_error(exc)
+    reading = _read_answer(exc)
+    mapped = _map_connect_error(exc, reading)
+    deciding = reading.deciding if reading is not None else None
+    if reading is not None and deciding is not None and isinstance(mapped, PolyesterError):
+        mapped = _with_deciding_detail(exc, mapped, deciding)
+    if (
+        reading is not None
+        and reading.verdict == UNKNOWN
+        and isinstance(mapped, PolyesterAuthError)
+    ):
+        # An unknown outcome is no refusal of the credentials.
+        mapped = _as_server_error(mapped)
     # The answer's delay, captured once by the transport, rides on whatever
     # error it maps to.
     if isinstance(mapped, PolyesterError):
@@ -538,7 +555,7 @@ def map_connect_error(exc: ConnectError):
             mapped.status_code = http_status
         # How the answer reads, in the order every SDK reads it: the mapping
         # above only chose the exception class.
-        mapped._verdict = _verdict(exc)
+        mapped._verdict = reading.verdict if reading is not None else None
         if mapped._verdict == RETRY and is_batch_backlogged(
             getattr(exc, "procedure", "") or "", getattr(mapped, "code", None)
         ):
@@ -546,7 +563,7 @@ def map_connect_error(exc: ConnectError):
     if isinstance(mapped, PolyesterApiError):
         mapped.reason = _market_data_reason(exc)
         dust_detail = _dust_not_eligible(exc)
-        if dust_detail is not None:
+        if dust_detail is not None and not mapped._foreign_code:
             # Imported here: polyester.codecs.decode imports this module.
             from polyester.codecs.decode.dust import dust_not_eligible_from_proto
 
@@ -597,7 +614,43 @@ def _is_no_answer(exc: ConnectError) -> bool:
     )
 
 
-def _map_connect_error(exc: ConnectError):
+def _as_server_error(refusal: PolyesterAuthError) -> PolyesterServerError:
+    error = PolyesterServerError(str(refusal), code=refusal.code, status_code=refusal.status_code)
+    error.retry_after = refusal.retry_after
+    error._foreign_code = refusal._foreign_code
+    return error
+
+
+def _with_deciding_detail(
+    exc: ConnectError, mapped: PolyesterError, deciding: DetailReading
+) -> PolyesterError:
+    """``mapped`` with what the detail that decided the answer says: another
+    service's code at every status, and a rate limit's delay."""
+    detail = deciding.detail
+    code = typed_code_name(detail) if detail is not None else ""
+    if isinstance(detail, ratelimit_pb2.RateLimitDetail) and is_rate_limit_authority_failure(
+        detail
+    ):
+        code = RATE_LIMIT_AUTHORITY_UNAVAILABLE
+    named = getattr(mapped, "code", None)
+    if isinstance(exc, GatewayProblemError) or named == exc.code.value:
+        # No code of a detail: a problem's, which this one outweighs, or the
+        # status's own name.
+        named = None
+    if code and (not named or deciding.foreign):
+        mapped.code = code  # type: ignore[attr-defined]
+        mapped._foreign_code = deciding.foreign
+    if mapped.retry_after is None:
+        delays = [
+            retry_after_seconds_from_detail(rate_limit_detail_from_proto(detail))
+            for detail in map(_unpack_error_detail, exc.details)
+            if isinstance(detail, ratelimit_pb2.RateLimitDetail)
+        ]
+        mapped.retry_after = max((d for d in delays if d is not None), default=None)
+    return mapped
+
+
+def _map_connect_error(exc: ConnectError, reading: ConnectReading | None):
     if isinstance(exc, SignedRedirectRefused):
         return exc.refusal
     if _is_no_answer(exc):
@@ -610,12 +663,14 @@ def _map_connect_error(exc: ConnectError):
         mapped = _map_gateway_problem(exc)
         if mapped is not None:
             return mapped
-    if (exc.message or "").strip() == TIMESTAMP_SKEW:
+    deciding = reading.deciding if reading is not None else None
+    # A message is read only when no typed detail decided the answer.
+    if deciding is None and (exc.message or "").strip() == TIMESTAMP_SKEW:
         return PolyesterTimestampSkewError(
             status_code=401 if exc.code.value == "unauthenticated" else None,
             timestamp_window=timestamp_window_from_json(getattr(exc, "timestamp_window", None)),
         )
-    if (exc.message or "").strip() == AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED:
+    if deciding is None and (exc.message or "").strip() == AUTH_SUBACCOUNT_OWNER_ROLE_LOCKED:
         # A REST problem body (HTTP 412) the gateway answered instead of a
         # Connect error; see transport._raise_for_gateway_rejection.
         return PolyesterSubaccountOwnerRoleLockedError(
@@ -637,17 +692,12 @@ def _map_connect_error(exc: ConnectError):
             d for detail in exc.details if (d := _unpack_error_detail(detail)) is not None
         ]
         # A code this SDK can't name stands only behind a recognised refusal.
-        # Behind a server failure, unavailable included, it decides nothing:
-        # it could be a code that leaves a mutation's outcome unknown.
+        # Behind a server failure, unavailable included, it could be a code
+        # that leaves a mutation's outcome unknown: a server error names it.
         server_failure = exc.code.value in _SERVER_FAILURE_CODES
-        unpacked_details = [
-            d
-            for d in decoded_details
-            if not is_placeholder_detail(d) and not (server_failure and has_future_code(d))
-        ]
         if server_failure:
-            future_code = next(
-                (future_code_label(d) for d in decoded_details if has_future_code(d)), None
+            future_code = min(
+                (future_code_label(d) for d in decoded_details if has_future_code(d)), default=None
             )
         placeholder_violations = [
             OrderFieldViolation(
@@ -657,19 +707,26 @@ def _map_connect_error(exc: ConnectError):
             if is_placeholder_detail(d) and d.DESCRIPTOR.full_name == "orders.v1.ErrorDetail"
             for item in cast(orders_pb2.ErrorDetail, d).violations
         ]
-        unpacked_details.sort(key=_error_detail_priority)
-        if error_message.strip().endswith("_OUTCOME_UNKNOWN") and (
-            not unpacked_details or _error_detail_priority(unpacked_details[0]) != 0
+        unpacked = deciding.detail if deciding is not None else None
+        if error_message.strip().endswith("_OUTCOME_UNKNOWN") and not (
+            deciding is not None
+            and (
+                deciding.foreign
+                or (unpacked is not None and typed_code_name(unpacked).endswith("_OUTCOME_UNKNOWN"))
+            )
         ):
             return PolyesterApiError(
                 error_message, code=_error_code_from_rest(error_message.strip())
             )
         request_violations = _request_violations(exc.details)
-        for unpacked in unpacked_details:
-            mapped = _map_error_detail(exc, unpacked, error_message)
-            if mapped is None:
-                continue
-            return _with_request_violations(exc, mapped, request_violations)
+        if (
+            unpacked is not None
+            and not is_placeholder_detail(unpacked)
+            and not (server_failure and has_future_code(unpacked))
+        ):
+            mapped = _map_error_detail(exc, unpacked, error_message, reading)
+            if mapped is not None:
+                return _with_request_violations(exc, mapped, request_violations)
         if (
             request_violations
             and exc.code.value == "invalid_argument"
@@ -758,7 +815,9 @@ def _with_request_violations(
 _REQUEST_ERROR_CODES = request_error_pb2.RequestErrorCode.DESCRIPTOR.values_by_number
 
 
-def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
+def _map_error_detail(
+    exc: ConnectError, unpacked: Message, error_message: str, reading: ConnectReading | None
+):
     """The error one decoded detail maps ``exc`` to, or ``None`` when the
     detail decides nothing."""
     full_name = unpacked.DESCRIPTOR.full_name
@@ -823,6 +882,9 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             and code_name != "ERROR_CODE_ACCOUNT_ROUTING_INVALID"
             and code_name not in _FINAL_RESOURCE_CODES
             and code_name not in _CLAIM_PAYOUT_DELAY_CODES
+            # This attempt was not committed: a refusal at every status, as its
+            # REST problem reads.
+            and not is_attempt_refused_code(unpacked.DESCRIPTOR.file.package, code_name)
         ):
             return PolyesterServerError(
                 error_message, code=code_name, status_code=503, raw=unpacked
@@ -885,7 +947,7 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
             ),
         )
     if full_name == "polyester.ratelimit.v1.RateLimitDetail":
-        if is_rate_limit_authority_failure(exc.code.value, unpacked):
+        if is_rate_limit_authority_failure(unpacked):
             # Not a rate limit: the same error as the REST problem.
             return PolyesterServerError(
                 error_message,
@@ -927,7 +989,8 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
         if (
             exc.code.value == "unimplemented"
             and code_name not in _FINAL_RESOURCE_CODES
-            and _verdict(exc) == DEFINITE
+            and reading is not None
+            and reading.verdict == DEFINITE
         ):
             # The same error as the REST problem at HTTP 501
             # (ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED).
@@ -1017,25 +1080,42 @@ def _map_error_detail(exc: ConnectError, unpacked: Message, error_message: str):
     return None
 
 
-def _verdict(exc: ConnectError) -> str | None:
+def _read_answer(exc: ConnectError) -> ConnectReading | None:
     """How the answer behind ``exc`` reads (see :mod:`polyester._precedence`),
     or ``None`` for an error no answer decided."""
     if isinstance(exc, SignedRedirectRefused):
         return None
     if getattr(exc, "malformed", False):
-        return UNKNOWN
+        return ConnectReading(UNKNOWN)
+    procedure = getattr(exc, "procedure", "") or ""
     if isinstance(exc, GatewayProblemError):
-        return rest_verdict(
+        verdict = rest_verdict(
             exc.http_status,
             exc.problem_code,
-            getattr(exc, "procedure", "") or "",
+            procedure,
             message=exc.answer_message,
             violations=bool(exc.violations),
             outcome_code=exc.outcome_code,
         )
-    return connect_verdict(
+        read = read_problem_answer(
+            verdict,
+            exc.code.value,
+            [_unpack_error_detail(detail) for detail in exc.answer_details],
+            procedure,
+            [_detail_type(detail) for detail in exc.answer_details],
+        )
+        if exc.names_code:
+            # The problem's own code stands unless a detail made it unknown.
+            takes = verdict != UNKNOWN and read.verdict == UNKNOWN
+        else:
+            takes = exc.connect_body or (
+                read.deciding is not None and read.deciding.verdict == UNKNOWN
+            )
+        return read if takes else ConnectReading(read.verdict)
+    return read_connect_answer(
         exc.code.value,
         exc.message or "",
         [_unpack_error_detail(detail) for detail in exc.details],
-        getattr(exc, "procedure", "") or "",
+        procedure,
+        [_detail_type(detail) for detail in exc.details],
     )

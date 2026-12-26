@@ -23,6 +23,7 @@ from polyester.errors import (
     is_not_found,
 )
 from polyester.gen.transfer.v1 import internal_transfer_pb2 as it_pb2
+from polyester.models import InternalTransferLeg
 from tests.hardening_support import HttpScript, MockHttpServer, ParsedRequest
 from tests.unit.test_internal_transfer_abandon import _CREDS, _GET_PATH, _client, _ok
 
@@ -81,6 +82,47 @@ async def test_a_batch_refused_after_its_request_id_keeps_it_on_either_read() ->
 
     assert (by_key.status, by_key.request_id) == ("refused", _REQUEST_ID)
     assert (by_id.status, by_id.request_id) == ("refused", _REQUEST_ID)
+
+
+@pytest.mark.parametrize(
+    ("code", "label"),
+    [
+        (it_pb2.ERROR_CODE_FUNDS_LOCK_CONFLICT, "funds_lock_conflict"),
+        (it_pb2.ERROR_CODE_INSUFFICIENT_FUNDS, "insufficient_funds"),
+    ],
+)
+@pytest.mark.parametrize("call", ["create", "by_id", "by_key", "abandon"])
+async def test_a_refused_batch_is_final_whatever_its_reason(call: str, code, label: str) -> None:
+    """As a call's error either code can leave the outcome unknown; as a refused
+    leg's reason it is only that, and the call returns the refusal."""
+    legs = [
+        it_pb2.InternalTransferBatchLegResult(
+            leg_index=0, status=it_pb2.LEG_NOT_MOVED, asset_id=1, error_code=code
+        )
+    ]
+    fields = {"request_id": _REQUEST_ID, "status": it_pb2.BATCH_REFUSED, "legs": legs}
+    answer: Message
+    if call == "create":
+        answer = it_pb2.BatchCreateInternalTransfersResponse(**fields)
+    elif call == "abandon":
+        answer = it_pb2.AbandonInternalTransferBatchResponse(**fields)
+    else:
+        answer = it_pb2.GetInternalTransferBatchResponse(**fields, request_hash=_HASH)
+    async with _client(_ok(answer)) as (client, _):
+        transfers = client.internal_transfers
+        if call == "create":
+            leg = InternalTransferLeg(
+                asset_id=1, quantity="1", destination_smart_account_address="0x" + "2" * 40
+            )
+            batch = await transfers.batch_create(legs=[leg], idempotency_key="k")
+        elif call == "by_id":
+            batch = await transfers.get_batch(request_id=_REQUEST_ID)
+        elif call == "by_key":
+            batch = await transfers.get_batch_by_key(idempotency_key="k")
+        else:
+            batch = await transfers.abandon_batch(idempotency_key="k")
+    assert batch.status == "refused"
+    assert [(leg.status, leg.error_code) for leg in batch.legs] == [("not_moved", label)]
 
 
 @pytest.mark.parametrize(

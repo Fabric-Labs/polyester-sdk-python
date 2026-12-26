@@ -5,7 +5,7 @@ from typing import cast
 from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import Message
 
-from polyester.codecs.decode.balances import u128_from_proto
+from polyester.codecs.decode.balances import ledger_amount, u128_from_proto
 from polyester.codecs.decode.common import require_id, require_result_count
 from polyester.codecs.decode.invariants import (
     paired_ts_ns,
@@ -41,6 +41,7 @@ from polyester.models import (
     TriggerDetails,
     TriggerEvent,
     TriggerEventsList,
+    TriggerHold,
     TriggerLadderDetails,
     TriggerMutationResult,
     TriggerPovDetails,
@@ -494,6 +495,20 @@ def trigger_from_proto(
             triggers_pb2.TriggerFailureReason, msg, "failure_reason"
         ),
         version=int(msg.version),
+        hold=_trigger_hold(msg),
+        fire_refusal_reason=_terminal_reason_label(
+            triggers_pb2.TriggerFailureReason, msg, "fire_refusal_reason"
+        ),
+    )
+
+
+def _trigger_hold(msg: triggers_pb2.Trigger) -> TriggerHold | None:
+    if not has_field(msg, "hold"):
+        return None
+    asset_id, amount = int(msg.hold.asset_id), msg.hold.amount
+    return TriggerHold(
+        asset_id=asset_id,
+        amount=ledger_amount((int(amount.hi) << 64) | int(amount.lo), asset_id or None),
     )
 
 

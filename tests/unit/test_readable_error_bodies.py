@@ -310,6 +310,12 @@ DETAIL_TYPES = [
     "ledger.read.v1.ErrorDetail",
     "polyester.ratelimit.v1.RateLimitDetail",
 ]
+# Another service's than the order create's: unknown even with no code.
+FOREIGN_DETAIL_TYPES = {
+    "chain.withdraw.v1.ErrorDetail",
+    "transfer.v1.ErrorDetail",
+    "ledger.read.v1.ErrorDetail",
+}
 
 
 def _detail_body(detail_type: str, value: bytes = b"", code: str | None = None) -> str:
@@ -391,9 +397,11 @@ async def test_undecodable_detail_is_no_code(op: str, detail_type: str, status: 
 @pytest.mark.parametrize("detail_type", DETAIL_TYPES)
 @pytest.mark.parametrize("status", [401, 403])
 async def test_empty_detail_keeps_a_definite_auth_refusal(detail_type: str, status: int) -> None:
+    foreign = detail_type in FOREIGN_DETAIL_TYPES
     error, calls = await _call("write", status, JSON, _detail_body(detail_type))
-    assert type(error) is PolyesterAuthError, repr(error)
-    _assert_flags(error, retryable=False, unknown=False)
+    want = PolyesterServerError if foreign else PolyesterAuthError
+    assert type(error) is want, repr(error)
+    _assert_flags(error, retryable=False, unknown=foreign)
     assert calls == 1
 
 
@@ -431,7 +439,7 @@ async def test_recognised_connect_code_stands_without_its_empty_detail(
     error, calls = await _call("write", status, JSON, _detail_body(detail_type, code=connect_code))
     assert type(error) is PolyesterApiError, repr(error)
     assert error.code == connect_code
-    _assert_flags(error, retryable=False, unknown=False)
+    _assert_flags(error, retryable=False, unknown=detail_type in FOREIGN_DETAIL_TYPES)
     assert calls == 1
 
 
@@ -597,9 +605,12 @@ async def test_future_typed_code_keeps_its_label_on_a_recognised_refusal_control
 ) -> None:
     body = _detail_body(detail_type, FUTURE_CODE, code=connect_code)
     error, calls = await _call("write", status, JSON, body)
+    # The call is an order create: a detail of another service proves nothing of
+    # it, and keeps its label.
+    foreign = detail_type not in ("orders.v1.ErrorDetail", "auth.v1.AuthErrorDetail")
     assert isinstance(error, PolyesterApiError), repr(error)
     assert "999999" in str(error.code), repr(error)
-    _assert_flags(error, retryable=False, unknown=False)
+    _assert_flags(error, retryable=False, unknown=foreign)
     assert calls == 1
 
 

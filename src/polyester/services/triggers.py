@@ -1179,6 +1179,15 @@ class AsyncTriggersService(ScopedSubAccountMixin, BaseService):
         parent order has a settled fill, else ``"created"``; an OCO leg
         ``"running"``. A TWAP, ladder or POV cannot be paused or resumed.
 
+        The trigger is checked at once: when the latest price has already
+        passed its trigger price, it places its order immediately. A standalone
+        stop-loss, take-profit or trailing stop is refused on a market that
+        would refuse creating it now, with the code a create gets there, such
+        as ``ERROR_CODE_MARKET_HALTED``, and stays paused. When the answer to a
+        resume is lost and it is sent again,
+        ``ERROR_CODE_TRIGGER_STATUS_INVALID`` can mean the trigger has already
+        placed its order: read the trigger before acting on it.
+
         ``dry_run=True`` sends the resume as a preview only: the result's
         ``dry_run_result`` (a :class:`~polyester.models.DryRunResult`) says
         what it would do now, and nothing is changed, reserved or claimed.

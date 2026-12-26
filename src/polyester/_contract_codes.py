@@ -12,9 +12,13 @@ from polyester.gen.auth.v1 import auth_pb2, profile_pb2
 from polyester.gen.chain.lifecycle.v1 import lifecycle_read_pb2
 from polyester.gen.chain.withdraw.v1 import withdraw_pb2
 from polyester.gen.claims.v1 import claims_pb2
+from polyester.gen.integrators.v1 import integrators_pb2
 from polyester.gen.ledger.read.v1 import ledger_read_pb2
+from polyester.gen.lending.v1 import lending_pb2
+from polyester.gen.marketdata.v1 import marketdata_pb2
 from polyester.gen.marketoverview.v1 import marketoverview_pb2
 from polyester.gen.notifications.v1 import notifications_pb2
+from polyester.gen.orderbook.v1 import orderbook_pb2
 from polyester.gen.orders.v1 import orders_pb2
 from polyester.gen.polyester.api.v1 import request_error_pb2
 from polyester.gen.polyester.ratelimit.v1 import types_pb2 as ratelimit_pb2
@@ -62,12 +66,16 @@ SERVICE_ERROR_DETAILS: tuple[type[Message], ...] = (
     alerts_pb2.ErrorDetail,
     assistant_pb2.ErrorDetail,
     marketoverview_pb2.ErrorDetail,
+    marketdata_pb2.ErrorDetail,
+    orderbook_pb2.ErrorDetail,
     notifications_pb2.ErrorDetail,
     strategies_pb2.ErrorDetail,
     swap_pb2.ErrorDetail,
     quickswap_pb2.ErrorDetail,
     profile_pb2.ProfileErrorDetail,
     lifecycle_read_pb2.ErrorDetail,
+    lending_pb2.ErrorDetail,
+    integrators_pb2.IntegratorErrorDetail,
 )
 
 _ENUM_CODES = frozenset(
@@ -84,7 +92,6 @@ _REST_ONLY_CODES = frozenset(
     {
         "API_KEY_POLICY_NOT_FOUND",
         "INVALID_BEFORE_TS_NS",
-        "INVALID_DEPTH",
         "INVALID_END_TIME",
         "INVALID_LIMIT",
         "INVALID_OFFSET",
@@ -95,9 +102,6 @@ _REST_ONLY_CODES = frozenset(
         "INVALID_TRIGGER_ID",
         "INVALID_TRIGGER_STATUS",
         "ORDER_ID_REQUIRED",
-        "PAGE_TOKEN_INVALID",
-        "PRICE_BAND_STALE",
-        "PRICE_BAND_UNKNOWN",
         "REQUEST_TOO_LARGE",
         "ROLE_SPOT_TRADE_DENY",
         # Any service, before anything else: this SDK version is older than
@@ -110,7 +114,9 @@ _REST_ONLY_CODES = frozenset(
 )
 
 # An enum's zero value: "no code was provided", never a code of its own.
-_PLACEHOLDER_CODES = frozenset({"UNSPECIFIED", "ERROR_CODE_UNSPECIFIED", "AUTH_UNSPECIFIED"})
+_PLACEHOLDER_CODES = frozenset(
+    {"UNSPECIFIED", "ERROR_UNSPECIFIED", "ERROR_CODE_UNSPECIFIED", "AUTH_UNSPECIFIED"}
+)
 
 _CODED_DETAIL_TYPES: tuple[type[Message], ...] = (
     auth_pb2.AuthErrorDetail,
@@ -161,6 +167,9 @@ _CLAIMS = "claims.v1"
 # again after a second.
 PRICE_BAND_REFUSALS = frozenset({"PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"})
 _PRICE_BAND_PROCEDURE = "/marketdata.v1.MarketDataService/GetPriceBand"
+# What the auction read answers unavailable when no auction state is current.
+_AUCTION_REFUSALS = frozenset({"AUCTION_STALE", "AUCTION_UNKNOWN"})
+_AUCTION_PROCEDURE = "/marketdata.v1.MarketDataService/GetAuction"
 _PACKAGE_CODES: dict[str, frozenset[str]] = {
     **{
         d.DESCRIPTOR.file.package: frozenset(code_enum(d).values_by_name)
@@ -173,10 +182,9 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
             *profile_pb2.ProfileErrorCode.DESCRIPTOR.values_by_name,
         }
     ),
-    # Only the price band read answers these, in a REST problem
-    # (service_answers) and over ConnectRPC as the message
-    # (is_price_band_refusal); no ErrorDetail this SDK decodes carries them.
-    "marketdata.v1": PRICE_BAND_REFUSALS,
+    # Market data's codes come from its ErrorDetail above. The price band ones
+    # are the price band read's alone, in a REST problem (service_answers) and
+    # as a ConnectRPC message with no detail (is_price_band_refusal).
 }
 
 # The generic set: generic codes with which a service can answer a write it
@@ -184,14 +192,45 @@ _PACKAGE_CODES: dict[str, frozenset[str]] = {
 # outcome unknown under every status. Without ``ERROR_CODE_``.
 GENERIC_OUTCOME_UNKNOWN_CODES: dict[str, frozenset[str]] = {
     _ORDERS: frozenset({"UPSTREAM_ERROR", "UNAVAILABLE", "INTERNAL_ERROR"}),
-    "chain.withdraw.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
-    "transfer.v1": frozenset({"SERVICE_UNAVAILABLE", "INTERNAL_ERROR"}),
+    # The withdraw contract says to send the same withdrawal again with the
+    # same idempotency key on each of these: an earlier attempt may have moved
+    # the funds.
+    "chain.withdraw.v1": frozenset(
+        {
+            "SERVICE_UNAVAILABLE",
+            "INTERNAL_ERROR",
+            "CONFLICT",
+            "FUNDS_LOCK_CONFLICT",
+            "WITHDRAWAL_UNRESOLVED",
+            "ACCOUNT_SHARD_UNAVAILABLE",
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "DESTINATION_VALIDATION_UNAVAILABLE",
+            "FEE_UNAVAILABLE",
+            "STEP_UP_UNAVAILABLE",
+            "SUPPLY_UNAVAILABLE",
+        }
+    ),
+    # So does the internal transfer contract on these.
+    "transfer.v1": frozenset(
+        {
+            "SERVICE_UNAVAILABLE",
+            "INTERNAL_ERROR",
+            "FUNDS_LOCK_CONFLICT",
+            "ACCOUNT_SHARD_UNAVAILABLE",
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "STEP_UP_UNAVAILABLE",
+        }
+    ),
     _CLAIMS: frozenset({"INTERNAL_ERROR"}),
-    "swap.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    # An earlier attempt with the same idempotency key may have created the
+    # Swap, or a cancel ended it: send the same request again.
+    "swap.v1": frozenset({"SERVICE_UNAVAILABLE", "REQUEST_DEADLINE_EXCEEDED"}),
     "ai.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     "strategies.v1": frozenset({"SERVICE_UNAVAILABLE"}),
     # The price alert service can answer it after its write committed.
     "alerts.v1": frozenset({"SERVICE_UNAVAILABLE"}),
+    # Lending's own outcome-unknown code: the request may have been taken.
+    "lending.v1": frozenset({"OUTCOME_UNKNOWN"}),
 }
 
 # The codes whose own contract status is unavailable (HTTP 503), without
@@ -200,11 +239,12 @@ UNAVAILABLE_STATUS_CODES = frozenset(
     {
         "ACCOUNT_ROUTING_INVALID",
         "ACCOUNT_SHARD_UNAVAILABLE",
+        "AUCTION_STALE",
+        "AUCTION_UNKNOWN",
         "BATCH_OUTCOME_UNAVAILABLE",
         "CAPITAL_VIEW_UNAVAILABLE",
         "CELL_BACKLOGGED",
         "CELL_BOOK_FULL",
-        "CHAIN_METADATA_UNAVAILABLE",
         "DESTINATION_VALIDATION_UNAVAILABLE",
         "FEE_SCHEDULE_UNAVAILABLE",
         "FEE_UNAVAILABLE",
@@ -229,16 +269,22 @@ UNAVAILABLE_STATUS_CODES = frozenset(
         "TRIGGER_CONTROL_IN_PROGRESS",
         "UNAVAILABLE",
         "UPSTREAM_ERROR",
-        "WALLET_RESOLUTION_UNAVAILABLE",
     }
 )
 
 # The services whose code, answered with its own unavailable status, is a
 # refusal that changed nothing: those whose codes the contract's code table
 # gives a status (orders and triggers, withdraw, internal transfers,
-# ledger, and market data's price band codes).
+# ledger, and the market data and order book reads).
 UNAVAILABLE_REFUSAL_SERVICES = frozenset(
-    {_ORDERS, "chain.withdraw.v1", "transfer.v1", "ledger.read.v1", "marketdata.v1"}
+    {
+        _ORDERS,
+        "chain.withdraw.v1",
+        "transfer.v1",
+        "ledger.read.v1",
+        "marketdata.v1",
+        "orderbook.v1",
+    }
 )
 
 # Refusals that changed nothing and may be retried, read so only from the
@@ -259,6 +305,17 @@ RETRYABLE_REFUSAL_CODES: dict[str, frozenset[str]] = {
         }
     ),
     "transfer.v1": frozenset({"DUST_BUSY"}),
+}
+
+# Refusals of one attempt alone, under any status: a request whose time limit
+# passed before it was committed. This attempt moved no funds and changed
+# nothing, but an earlier one with the same idempotency key may have moved
+# them, so the same request is sent again with the same key, never a new one.
+# ConnectRPC answers them deadline_exceeded and REST HTTP 503. The orders code
+# of the same name is in RETRYABLE_REFUSAL_CODES.
+ATTEMPT_REFUSED_CODES: dict[str, frozenset[str]] = {
+    "chain.withdraw.v1": frozenset({"REQUEST_DEADLINE_EXCEEDED"}),
+    "transfer.v1": frozenset({"REQUEST_DEADLINE_EXCEEDED"}),
 }
 
 # Retryable rate and capacity refusals: retryable from any service.
@@ -367,6 +424,24 @@ def is_final_order_code(package: str, code: str) -> bool:
     return package == _ORDERS and bare_code(code) in FINAL_ORDER_CODES
 
 
+def is_attempt_refused_code(package: str, code: str) -> bool:
+    """Whether ``code``, answered by the service whose details are in proto
+    ``package``, refuses one attempt alone (:data:`ATTEMPT_REFUSED_CODES`)."""
+    return bare_code(code) in ATTEMPT_REFUSED_CODES.get(package, frozenset())
+
+
+def attempt_refused_code(detail_type: str, value: bytes) -> str:
+    """The name of a code that refuses one attempt alone
+    (:func:`is_attempt_refused_code`) an encoded detail carries, or ``""``."""
+    detail = decode_coded_detail(detail_type, value)
+    if not isinstance(detail, (withdraw_pb2.ErrorDetail, transfer_pb2.ErrorDetail)):
+        return ""
+    known = code_enum(detail).values_by_number.get(detail_code(detail))
+    if known is None or not is_attempt_refused_code(detail.DESCRIPTOR.file.package, known.name):
+        return ""
+    return str(known.name)
+
+
 def classify_code(package: str, code: str, status: str | None) -> str:
     """What a reply carrying ``code``, a code of the service whose details are
     in proto ``package``, says where the code alone decides: ``UNKNOWN``,
@@ -376,6 +451,8 @@ def classify_code(package: str, code: str, status: str | None) -> str:
     name = bare_code(code)
     if name.endswith("_OUTCOME_UNKNOWN") or is_generic_outcome_unknown(package, name):
         return UNKNOWN
+    if is_attempt_refused_code(package, name):
+        return RETRY
     if (
         status == "unavailable"
         and package in UNAVAILABLE_REFUSAL_SERVICES
@@ -428,14 +505,35 @@ def _is_price_band_route(path: str) -> bool:
 
 def service_answers(procedure: str, code: str) -> bool:
     """Whether the service of ``procedure`` defines the REST problem ``code``.
-    The price band codes are the price band read's alone, over its procedure
-    or its REST route: no other market data call's."""
-    if bare_code(code) in PRICE_BAND_REFUSALS and not (
-        procedure.rstrip("/").endswith(_PRICE_BAND_PROCEDURE) or _is_price_band_route(procedure)
+    The price band and auction codes are their own read's alone: no other
+    market data call's (:func:`market_read_answers`)."""
+    package = procedure_package(procedure)
+    if bare_code(code) in PRICE_BAND_REFUSALS | _AUCTION_REFUSALS and not market_read_answers(
+        procedure, package, code
     ):
         return False
-    package = procedure_package(procedure)
     return bool(package) and names_code(package, code)
+
+
+def is_single_read_code(code: str) -> bool:
+    """Whether ``code`` is a price band or auction code, which one market data
+    read alone answers (:func:`market_read_answers`)."""
+    return bare_code(code) in PRICE_BAND_REFUSALS | _AUCTION_REFUSALS
+
+
+def market_read_answers(procedure: str, package: str, code: str) -> bool:
+    """Whether ``procedure`` is a read that answers ``code``, a code of the
+    market data or order book service ``package``: the price band read for its
+    codes, over its procedure or its REST route, the auction read for its own,
+    and any read of that service for another. Named by the answer to any other
+    call, or to one not known, a write above all, the code proves nothing, even
+    in a typed detail."""
+    name, called = bare_code(code), procedure.rstrip("/")
+    if name in PRICE_BAND_REFUSALS:
+        return called.endswith(_PRICE_BAND_PROCEDURE) or _is_price_band_route(procedure)
+    if name in _AUCTION_REFUSALS:
+        return called.endswith(_AUCTION_PROCEDURE)
+    return procedure_package(procedure) == package
 
 
 def procedure_package(procedure: str) -> str:
@@ -443,8 +541,7 @@ def procedure_package(procedure: str) -> str:
     (a path ending ``/package.Service/Method``) answers with, or ``""`` for a
     service with no typed error code. The triggers service answers with the
     orders codes. The price band read's REST route,
-    ``/v1/spot/markets/{symbol}/price-band``, answers market data's REST-only
-    codes."""
+    ``/v1/spot/markets/{symbol}/price-band``, answers market data's codes."""
     if _is_price_band_route(procedure):
         return "marketdata.v1"
     parts = procedure.rstrip("/").split("/")
@@ -508,6 +605,11 @@ def is_placeholder_code(code: object) -> bool:
     return isinstance(code, str) and code in _PLACEHOLDER_CODES
 
 
+def is_known_detail(detail_type: str) -> bool:
+    """Whether this SDK decodes service details of type name ``detail_type``."""
+    return detail_type in _CODED_DETAILS
+
+
 def is_placeholder_detail(detail: Message) -> bool:
     """Whether a decoded service detail says nothing: no code and no backoff."""
     name = detail.DESCRIPTOR.full_name
@@ -521,6 +623,28 @@ def is_placeholder_detail(detail: Message) -> bool:
     ):
         return False
     return detail_code(detail) == 0
+
+
+def is_service_detail(detail_type: str) -> bool:
+    """Whether ``detail_type`` names one service's typed error detail, which
+    speaks for that service alone, whether or not this SDK decodes it.
+    Authentication and request details are answered for every service."""
+    package, _, name = detail_type.rpartition(".")
+    return (
+        name.endswith("ErrorDetail")
+        and detail_type != "auth.v1.AuthErrorDetail"
+        and not package.startswith("polyester.")
+    )
+
+
+def typed_code_name(detail: Message) -> str:
+    """The code a service or auth detail names, or ``""`` for another detail
+    or an unset code."""
+    coded = detail.DESCRIPTOR.full_name in _CODED_DETAILS
+    if not coded or "code" not in detail.DESCRIPTOR.fields_by_name or not detail_code(detail):
+        return ""
+    value = code_enum(detail).values_by_number.get(detail_code(detail))
+    return str(value.name) if value is not None else future_code_label(detail)
 
 
 def has_future_code(detail: Message) -> bool:

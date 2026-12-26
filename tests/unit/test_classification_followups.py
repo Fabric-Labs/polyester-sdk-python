@@ -14,6 +14,7 @@ from tests.unit.test_auth_error_codes import _rest_error
 from tests.unit.test_typed_codes_are_definite import _answer
 
 CREATE_ORDER = "orders.v1.OrdersService/CreateOrder"
+CREATE_TRANSFER = "transfer.v1.InternalTransferService/CreateInternalTransfer"
 
 
 @pytest.mark.parametrize("typed", [False, True])
@@ -88,7 +89,8 @@ async def test_connect_auth_refusal_keeps_code_and_status(httpserver, typed, sta
             }
         ]
         expected_code = "ERROR_CODE_PERMISSION_DENIED"
-    error = await _rest_error(httpserver, status, body, content_type="application/json")
+    # The internal transfer service defines this code.
+    error = await _answer(httpserver, CREATE_TRANSFER, status, body)
     assert isinstance(error, PolyesterAuthError)
     assert error.code == expected_code
     assert error.status_code == status

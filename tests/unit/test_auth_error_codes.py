@@ -19,6 +19,7 @@ from polyester import (
     AUTH_TIMESTAMP_SKEW,
     PolyesterApiError,
     PolyesterAuthError,
+    PolyesterRateLimitError,
     PolyesterSessionRequiredError,
     PolyesterTimestampSkewError,
     auth_error_code,
@@ -97,6 +98,25 @@ def test_connect_subaccount_read_refusals_are_api_errors(connect_code: Code, nam
     assert not isinstance(mapped, PolyesterAuthError)
     assert auth_error_code(mapped) == name
     assert not is_retryable_error(mapped)
+
+
+@pytest.mark.parametrize(
+    ("connect_code", "name"),
+    [
+        (Code.RESOURCE_EXHAUSTED, "AUTH_ACCOUNT_CAPACITY_REACHED"),
+        (Code.RESOURCE_EXHAUSTED, "AUTH_SUBACCOUNT_LIMIT_REACHED"),
+        (Code.PERMISSION_DENIED, "AUTH_INVITATION_CODE_REQUIRED"),
+    ],
+)
+def test_connect_account_limits_are_final_refusals(connect_code: Code, name: str) -> None:
+    # A limit of Polyester's or of the main account's own, or a missing
+    # invitation: never a rate limit, and nothing was created.
+    mapped = _connect_auth_error(auth_pb2.AuthErrorCode.Value(name), "refused", connect_code)
+
+    assert not isinstance(mapped, PolyesterRateLimitError)
+    assert auth_error_code(mapped) == name
+    assert not is_retryable_error(mapped)
+    assert not mutation_outcome_unknown(mapped)
 
 
 def test_connect_timestamp_skew_detail_is_the_retryable_skew_error() -> None:

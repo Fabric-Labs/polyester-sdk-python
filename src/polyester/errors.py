@@ -103,6 +103,14 @@ AUTH_REPLAY_CAPACITY_EXHAUSTED = "AUTH_REPLAY_CAPACITY_EXHAUSTED"
 # earlier attempt of the same write has an unknown outcome, reconcile that
 # attempt (read the order back by its client order ID) instead of sending it
 # again: a create without a client order ID sent again can place a second order.
+#
+# A withdrawal, an auto-withdraw rule change, an internal transfer and a dust
+# conversion answer the same code (ConnectRPC ``deadline_exceeded``, REST 503)
+# when their time limit passed before they were committed. It is retryable too,
+# but it speaks of this attempt alone: this attempt moved no funds, and an
+# earlier one with the same idempotency key may have. Send the same request
+# again with the same key, which returns the earlier one if it was accepted;
+# never use a new key.
 REQUEST_DEADLINE_EXCEEDED = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
 
 # orders.v1.ErrorCode of an order or trigger write whose deadline (its
@@ -131,11 +139,10 @@ AUTH_WALLET_ALREADY_LINKED = "AUTH_WALLET_ALREADY_LINKED"
 REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
 
 # The code of a :class:`PolyesterServerError` for a rate limiter that could not
-# decide: REST problem ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503), or
-# ConnectRPC ``unavailable`` with a ``RateLimitDetail`` whose reason is
-# ``AUTHORITY_UNAVAILABLE``. It proves neither that a write failed nor that it
-# succeeded: keep the idempotency key, wait ``retry_after`` and reconcile
-# before sending a new request.
+# decide: REST problem ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503), or a
+# ConnectRPC ``RateLimitDetail`` whose reason is ``AUTHORITY_UNAVAILABLE``. It
+# proves neither that a write failed nor that it succeeded: keep the idempotency
+# key, wait ``retry_after`` and reconcile before sending a new request.
 RATE_LIMIT_AUTHORITY_UNAVAILABLE = "RATE_LIMIT_AUTHORITY_UNAVAILABLE"
 
 # Gateway code for an API-key request whose signed timestamp is outside the
@@ -194,12 +201,14 @@ ROUTE_SUSPENDED = "ERROR_CODE_ROUTE_SUSPENDED"
 # ``history_available_from`` is that instant. Not retryable as is.
 STATEMENT_HISTORY_UNAVAILABLE = "ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE"
 
-# transfer.v1.ErrorCode of an internal transfer batch whose idempotency key was
-# abandoned with ``internal_transfers.abandon_batch`` before any batch was
-# submitted under it (38; REST 400 ``IDEMPOTENCY_KEY_ABANDONED``, ConnectRPC
-# ``failed_precondition``). Nothing moved under the key and nothing ever will.
-# Final for that key, not retryable: submit the batch under a new idempotency
-# key.
+# transfer.v1.ErrorCode of an internal transfer or batch whose idempotency key
+# is finished (38; REST 400 ``IDEMPOTENCY_KEY_ABANDONED``, ConnectRPC
+# ``failed_precondition``): a batch's key abandoned with
+# ``internal_transfers.abandon_batch`` before any batch was submitted under it,
+# or a single transfer's whose funds could not be reserved and whose retry
+# another check then refused. Nothing moved under the key and nothing ever will.
+# Final for that key, not retryable: submit the transfer or batch under a new
+# idempotency key.
 IDEMPOTENCY_KEY_ABANDONED = "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED"
 
 # transfer.v1.ErrorCode of ``internal_transfers.abandon_batch_matching`` when
@@ -284,6 +293,10 @@ class PolyesterError(Exception):
     # answer: "unknown", "definite" or "retry" (see polyester._precedence);
     # None for an error no answer decided.
     _verdict: str | None = None
+
+    # Whether ``code`` is another service's than the called one's: it is kept
+    # for diagnosis and proves nothing of the call.
+    _foreign_code: bool = False
 
 
 class PolyesterAuthError(PolyesterError):
@@ -382,7 +395,10 @@ def _is_not_positive(refusal: BaseException) -> bool:
 
 
 class PolyesterTransportError(PolyesterError):
-    """Raised for network, timeout, or transport/runtime failures."""
+    """Raised for network, timeout, or transport/runtime failures. ``code`` is
+    the code a typed detail of the answer named, if any."""
+
+    code: str | None = None
 
 
 class PolyesterRedirectError(PolyesterError):
@@ -875,6 +891,21 @@ def auth_error_code_from_rest(code: str | None) -> str | None:
     return name
 
 
+def _refused_with(err: BaseException, code: str) -> bool:
+    """Whether the called service refused the call with ``code``: never when
+    the answer leaves the outcome unknown, as another service's code does."""
+    return (
+        isinstance(err, PolyesterApiError)
+        and err.code == code
+        and not mutation_outcome_unknown(err)
+    )
+
+
+def _refused_with_auth_code(err: BaseException, code: str) -> bool:
+    """:func:`_refused_with`, of an authentication code."""
+    return auth_error_code(err) == code and not mutation_outcome_unknown(err)
+
+
 def auth_error_code(err: BaseException) -> str | None:
     """Return the ``auth.v1.AuthErrorCode`` name of an error, or ``None``.
 
@@ -885,6 +916,8 @@ def auth_error_code(err: BaseException) -> str | None:
     reads ``AUTH_AUTHENTICATION_REQUIRED``. ``None`` for an error that carries
     no auth code, such as an orders error.
     """
+    if getattr(err, "_foreign_code", False):
+        return None
     if isinstance(err, PolyesterTimestampSkewError):
         return AUTH_TIMESTAMP_SKEW
     if isinstance(err, (PolyesterApiError, PolyesterAuthError)) and err.code:
@@ -897,34 +930,36 @@ def auth_error_code(err: BaseException) -> str | None:
 def is_session_required(err: BaseException) -> bool:
     """True when a session-only method refused an API key
     (``AUTH_SESSION_KIND_NOT_ALLOWED``); see :class:`PolyesterSessionRequiredError`."""
-    return auth_error_code(err) == AUTH_SESSION_KIND_NOT_ALLOWED
+    return _refused_with_auth_code(err, AUTH_SESSION_KIND_NOT_ALLOWED)
 
 
 def is_wallet_already_linked(err: BaseException) -> bool:
     """True when a wallet login was refused because the wallet is already
     linked to another account (``AUTH_WALLET_ALREADY_LINKED``). It is terminal:
     log in with the account address the wallet already uses."""
-    return auth_error_code(err) == AUTH_WALLET_ALREADY_LINKED
+    return _refused_with_auth_code(err, AUTH_WALLET_ALREADY_LINKED)
 
 
 def is_recv_window_invalid(err: BaseException) -> bool:
     """True when the request's ``X-API-RECV-WINDOW`` header was refused
     (``AUTH_RECV_WINDOW_INVALID``). Not retryable without fixing the window."""
-    return auth_error_code(err) == AUTH_RECV_WINDOW_INVALID
+    return _refused_with_auth_code(err, AUTH_RECV_WINDOW_INVALID)
 
 
 def is_replay_capacity_exhausted(err: BaseException) -> bool:
     """True when the API key's or account's share of the replay record is full
     (``AUTH_REPLAY_CAPACITY_EXHAUSTED``). Retryable after a short backoff."""
-    return auth_error_code(err) == AUTH_REPLAY_CAPACITY_EXHAUSTED
+    return _refused_with_auth_code(err, AUTH_REPLAY_CAPACITY_EXHAUSTED)
 
 
 def is_request_deadline_exceeded(err: BaseException) -> bool:
-    """True when a write's receive window ended before admission
-    (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). This attempt changed nothing;
-    retryable. If an earlier attempt has an unknown outcome, reconcile it
-    instead of sending the write again."""
-    return isinstance(err, PolyesterApiError) and err.code == REQUEST_DEADLINE_EXCEEDED
+    """True when a write's time limit passed before it was admitted or
+    committed (``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``). This attempt changed
+    nothing; retryable. If an earlier attempt of an order or trigger write has
+    an unknown outcome, reconcile it instead of sending the write again. Send a
+    withdrawal or an internal transfer again with the same idempotency key,
+    never a new one."""
+    return _refused_with(err, REQUEST_DEADLINE_EXCEEDED)
 
 
 def is_request_timestamp_ahead(err: BaseException) -> bool:
@@ -932,7 +967,7 @@ def is_request_timestamp_ahead(err: BaseException) -> bool:
     (``ERROR_CODE_REQUEST_TIMESTAMP_AHEAD``). This attempt executed nothing;
     ``err.deadline_horizon`` names what decided. If an earlier attempt has an
     unknown outcome, reconcile it instead of sending the write again."""
-    return isinstance(err, PolyesterApiError) and err.code == REQUEST_TIMESTAMP_AHEAD
+    return _refused_with(err, REQUEST_TIMESTAMP_AHEAD)
 
 
 def is_route_suspended(err: BaseException) -> bool:
@@ -940,14 +975,15 @@ def is_route_suspended(err: BaseException) -> bool:
     temporarily suspended (:data:`ROUTE_SUSPENDED`). Nothing was reserved:
     submit a new request once the route's ``withdrawal_status`` is
     ``"normal"`` again."""
-    return isinstance(err, PolyesterApiError) and err.code == ROUTE_SUSPENDED
+    return _refused_with(err, ROUTE_SUSPENDED)
 
 
 def is_idempotency_key_abandoned(err: BaseException) -> bool:
-    """Whether ``err`` refuses an internal transfer batch because its
-    idempotency key was abandoned (:data:`IDEMPOTENCY_KEY_ABANDONED`). Nothing
-    moved under the key; final: submit the batch under a new key."""
-    return isinstance(err, PolyesterApiError) and err.code == IDEMPOTENCY_KEY_ABANDONED
+    """Whether ``err`` refuses an internal transfer or batch because its
+    idempotency key is finished (:data:`IDEMPOTENCY_KEY_ABANDONED`). Nothing
+    moved under the key and nothing ever will; final: submit the transfer or
+    batch under a new key."""
+    return _refused_with(err, IDEMPOTENCY_KEY_ABANDONED)
 
 
 def is_batch_request_hash_mismatch(err: BaseException) -> bool:
@@ -955,7 +991,7 @@ def is_batch_request_hash_mismatch(err: BaseException) -> bool:
     because the batch stored under the key came from another request
     (:data:`BATCH_REQUEST_HASH_MISMATCH`). The key and the funds are
     unchanged; final, not retryable."""
-    return isinstance(err, PolyesterApiError) and err.code == BATCH_REQUEST_HASH_MISMATCH
+    return _refused_with(err, BATCH_REQUEST_HASH_MISMATCH)
 
 
 def is_destination_swap_deposit_address(err: BaseException) -> bool:
@@ -963,7 +999,7 @@ def is_destination_swap_deposit_address(err: BaseException) -> bool:
     because its destination is a deposit address issued for a Quick Swap
     (:data:`DESTINATION_SWAP_DEPOSIT_ADDRESS`), over ConnectRPC or REST.
     Nothing was reserved; final: choose another destination."""
-    return isinstance(err, PolyesterApiError) and err.code == DESTINATION_SWAP_DEPOSIT_ADDRESS
+    return _refused_with(err, DESTINATION_SWAP_DEPOSIT_ADDRESS)
 
 
 def is_request_too_large(err: BaseException) -> bool:
@@ -972,7 +1008,7 @@ def is_request_too_large(err: BaseException) -> bool:
     ``resource_exhausted`` carrying a ``RequestErrorDetail``, whose limit is
     ``err.limit_bytes``). Nothing changed and it is never retried: reduce the
     request."""
-    return isinstance(err, PolyesterApiError) and err.code == REQUEST_TOO_LARGE
+    return _refused_with(err, REQUEST_TOO_LARGE)
 
 
 def is_order_already_terminal(err: BaseException) -> bool:
@@ -989,7 +1025,7 @@ def is_order_already_terminal(err: BaseException) -> bool:
     ``ERROR_CODE_ORDER_UNKNOWN`` instead, as for an ID never placed: for an
     order the caller placed, read it and treat it as done if it ended.
     """
-    return isinstance(err, PolyesterApiError) and err.code == ORDER_ALREADY_TERMINAL
+    return _refused_with(err, ORDER_ALREADY_TERMINAL)
 
 
 def is_trigger_already_ended(err: BaseException) -> bool:
@@ -1003,27 +1039,27 @@ def is_trigger_already_ended(err: BaseException) -> bool:
     code, which also names an ID that is none of the account's triggers, so
     treat it as ended only for a trigger you know you created.
     """
-    return isinstance(err, PolyesterApiError) and err.code == TRIGGER_STATUS_INVALID
+    return _refused_with(err, TRIGGER_STATUS_INVALID)
 
 
 def is_mfa_enrollment_required(err: BaseException) -> bool:
     """True when the caller must enroll an MFA factor before continuing."""
-    return auth_error_code(err) == AUTH_MFA_NOT_ENROLLED
+    return _refused_with_auth_code(err, AUTH_MFA_NOT_ENROLLED)
 
 
 def is_step_up_required(err: BaseException) -> bool:
     """True when the caller must retry with a fresh X-Auth-Step-Up proof."""
-    return auth_error_code(err) == AUTH_STEP_UP_REQUIRED
+    return _refused_with_auth_code(err, AUTH_STEP_UP_REQUIRED)
 
 
 def is_mfa_elevation_required(err: BaseException) -> bool:
     """True when the caller needs a recent MFA-elevated interactive session."""
-    return auth_error_code(err) == AUTH_MFA_ELEVATION_REQUIRED
+    return _refused_with_auth_code(err, AUTH_MFA_ELEVATION_REQUIRED)
 
 
 def is_mfa_last_factor_required(err: BaseException) -> bool:
     """True when the final active MFA factor cannot be removed."""
-    return auth_error_code(err) == AUTH_MFA_LAST_FACTOR_REQUIRED
+    return _refused_with_auth_code(err, AUTH_MFA_LAST_FACTOR_REQUIRED)
 
 
 class PolyesterNotImplementedError(PolyesterApiError):
@@ -1065,6 +1101,8 @@ def is_not_found(err: BaseException) -> bool:
     successful idempotent delete/cancel.
     """
     if not isinstance(err, PolyesterApiError) or isinstance(err, PolyesterRouteNotFoundError):
+        return False
+    if mutation_outcome_unknown(err):
         return False
     code = str(err.code or "").strip().lower().replace("-", "_")
     return code == "not_found" or code.endswith("_not_found")
@@ -1203,10 +1241,12 @@ def is_retryable_error(err: BaseException) -> bool:
       capacity;
     - a code whose own contract status is unavailable, answered ConnectRPC
       ``unavailable`` or HTTP 503 by the orders, triggers, withdraw, internal
-      transfer or ledger service, such as
-      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or
-      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``, but not
-      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``;
+      transfer, ledger, market data, heatmap or order book service, such as
+      ``ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`` or ledger
+      ``ERROR_CODE_UPSTREAM_ERROR``, but not
+      ``ERROR_CODE_ACCOUNT_ROUTING_INVALID``, nor a withdraw or internal
+      transfer code that leaves the outcome unknown
+      (:func:`mutation_outcome_unknown`);
     - ``PRICE_BAND_STALE`` and ``PRICE_BAND_UNKNOWN``, answered so by the price
       band read;
     - claims ``ERROR_CODE_CONFLICT`` answered ConnectRPC ``aborted`` or HTTP
@@ -1217,6 +1257,8 @@ def is_retryable_error(err: BaseException) -> bool:
       internal transfer service, under any ConnectRPC code but ``unavailable``
       and at a REST 4xx other than 401 and 403 (or, with field violations, at
       a REST 500);
+    - ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`` from the withdraw or internal
+      transfer service, to send again with the same idempotency key;
     - ``AUTH_TEMPORARILY_UNAVAILABLE``, a timestamp skew, and a price alert's
       ``PRICE_UNAVAILABLE`` detail.
 
@@ -1244,7 +1286,18 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       (on trigger calls too); ``ERROR_CODE_INTERNAL_ERROR`` from orders,
       triggers, withdraw, internal transfers and claims; ``SERVICE_UNAVAILABLE``
       from withdraw, internal transfers, Swap, the assistant, Strategies and
-      price alerts.
+      price alerts; Swap ``REQUEST_DEADLINE_EXCEEDED``; lending
+      ``OUTCOME_UNKNOWN``; and the withdraw codes ``ERROR_CODE_CONFLICT``,
+      ``ERROR_CODE_FUNDS_LOCK_CONFLICT``, ``ERROR_CODE_WITHDRAWAL_UNRESOLVED``,
+      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
+      ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE``, ``ERROR_CODE_FEE_UNAVAILABLE``,
+      ``ERROR_CODE_SUPPLY_UNAVAILABLE``, ``ERROR_CODE_STEP_UP_UNAVAILABLE`` and
+      ``ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE``, and the internal
+      transfer codes ``ERROR_CODE_FUNDS_LOCK_CONFLICT``,
+      ``ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE``,
+      ``ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`` and
+      ``ERROR_CODE_STEP_UP_UNAVAILABLE``: an earlier attempt with the same
+      idempotency key may have moved the funds.
       It is read before anything else the answer carries, so a rate-limit
       hint, field violations or an HTTP 401, 403 or 501 does not change it.
       Send the same request or idempotency key again, or read the mutation
@@ -1261,14 +1314,17 @@ def mutation_outcome_unknown(err: BaseException) -> bool:
       REST, a code at 502 other than those, and a recognised code at 500 or a
       later 5xx but 501 without field violations;
     - a rate limiter that could not decide: REST
-      ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503), or ConnectRPC
-      ``unavailable`` with a rate-limit detail whose reason is
-      ``AUTHORITY_UNAVAILABLE``;
+      ``RATE_LIMIT_AUTHORITY_UNAVAILABLE`` (HTTP 503), or a ConnectRPC
+      rate-limit detail whose reason is ``AUTHORITY_UNAVAILABLE``;
+    - a typed ConnectRPC detail of another service than the called one, at any
+      status and whatever other details the answer carries;
     - ``ERROR_CODE_PAIR_BACKLOGGED``, ``ERROR_CODE_CELL_BACKLOGGED`` or
       ``ERROR_CODE_SHARD_BACKLOGGED`` answering a whole ``orders.batch_create``
       or ``orders.batch_cancel``: other items may be in effect. To any other
       call they are a retryable refusal;
-    - a REST 504, but a final order code from the orders or triggers service;
+    - an HTTP 504, but a final order code from the orders or triggers service
+      and a withdraw or internal transfer detail's
+      ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``;
     - an answer with no code at a status other than 401 or 403, a transport
       failure, a client timeout or deadline, a bare 404, a malformed answer (a
       ConnectRPC error with a null detail, or a success response that breaks

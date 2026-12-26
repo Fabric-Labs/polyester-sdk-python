@@ -179,6 +179,8 @@ class TriggerFailureReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING: _ClassVar[TriggerFailureReason]
     TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS: _ClassVar[TriggerFailureReason]
+    TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT: _ClassVar[TriggerFailureReason]
 
 class LadderDistribution(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -344,6 +346,8 @@ TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE: TriggerFailureReason
 TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE: TriggerFailureReason
 TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING: TriggerFailureReason
 TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE: TriggerFailureReason
+TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS: TriggerFailureReason
+TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT: TriggerFailureReason
 LADDER_DISTRIBUTION_UNSPECIFIED: LadderDistribution
 EVEN: LadderDistribution
 LINEAR_INCREASING: LadderDistribution
@@ -1018,7 +1022,7 @@ class PovDetails(_message.Message):
     def __init__(self, executed_qty_scaled: _Optional[int] = ..., eligible_volume_scaled: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ..., slices_placed: _Optional[int] = ..., beyond_limit: _Optional[bool] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class Trigger(_message.Message):
-    __slots__ = ("trigger_id", "subaccount_id", "symbol_id", "status", "parent_order_id", "order_list_id", "cancel_reason", "failure_reason", "qty_scaled", "fee_asset", "self_trade_prevention_mode", "stop_loss", "take_profit", "trailing_stop", "twap", "pov", "stop", "trailing", "twap_state", "ladder_state", "pov_state", "client_trigger_id", "client_list_id", "created_at", "updated_at", "armed_at", "completed_at", "version")
+    __slots__ = ("trigger_id", "subaccount_id", "symbol_id", "status", "parent_order_id", "order_list_id", "cancel_reason", "failure_reason", "qty_scaled", "fee_asset", "self_trade_prevention_mode", "stop_loss", "take_profit", "trailing_stop", "twap", "pov", "stop", "trailing", "twap_state", "ladder_state", "pov_state", "client_trigger_id", "client_list_id", "created_at", "updated_at", "armed_at", "completed_at", "version", "hold", "fire_refusal_reason")
     TRIGGER_ID_FIELD_NUMBER: _ClassVar[int]
     SUBACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SYMBOL_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1047,6 +1051,8 @@ class Trigger(_message.Message):
     ARMED_AT_FIELD_NUMBER: _ClassVar[int]
     COMPLETED_AT_FIELD_NUMBER: _ClassVar[int]
     VERSION_FIELD_NUMBER: _ClassVar[int]
+    HOLD_FIELD_NUMBER: _ClassVar[int]
+    FIRE_REFUSAL_REASON_FIELD_NUMBER: _ClassVar[int]
     trigger_id: int
     subaccount_id: int
     symbol_id: int
@@ -1075,4 +1081,14 @@ class Trigger(_message.Message):
     armed_at: _timestamp_pb2.Timestamp
     completed_at: _timestamp_pb2.Timestamp
     version: int
-    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., parent_order_id: _Optional[int] = ..., order_list_id: _Optional[int] = ..., cancel_reason: _Optional[_Union[TriggerCancelReason, str]] = ..., failure_reason: _Optional[_Union[TriggerFailureReason, str]] = ..., qty_scaled: _Optional[int] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., stop_loss: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., take_profit: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., trailing_stop: _Optional[_Union[TrailingStopTrigger, _Mapping]] = ..., twap: _Optional[_Union[TwapTrigger, _Mapping]] = ..., pov: _Optional[_Union[PovTrigger, _Mapping]] = ..., stop: _Optional[_Union[StopDetails, _Mapping]] = ..., trailing: _Optional[_Union[TrailingDetails, _Mapping]] = ..., twap_state: _Optional[_Union[TwapDetails, _Mapping]] = ..., ladder_state: _Optional[_Union[LadderDetails, _Mapping]] = ..., pov_state: _Optional[_Union[PovDetails, _Mapping]] = ..., client_trigger_id: _Optional[str] = ..., client_list_id: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., armed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., version: _Optional[int] = ...) -> None: ...
+    hold: TriggerHold
+    fire_refusal_reason: TriggerFailureReason
+    def __init__(self, trigger_id: _Optional[int] = ..., subaccount_id: _Optional[int] = ..., symbol_id: _Optional[int] = ..., status: _Optional[_Union[TriggerStatus, str]] = ..., parent_order_id: _Optional[int] = ..., order_list_id: _Optional[int] = ..., cancel_reason: _Optional[_Union[TriggerCancelReason, str]] = ..., failure_reason: _Optional[_Union[TriggerFailureReason, str]] = ..., qty_scaled: _Optional[int] = ..., fee_asset: _Optional[_Union[_orders_pb2.FeeAsset, str]] = ..., self_trade_prevention_mode: _Optional[_Union[_orders_pb2.SelfTradePreventionMode, str]] = ..., stop_loss: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., take_profit: _Optional[_Union[ConditionalTrigger, _Mapping]] = ..., trailing_stop: _Optional[_Union[TrailingStopTrigger, _Mapping]] = ..., twap: _Optional[_Union[TwapTrigger, _Mapping]] = ..., pov: _Optional[_Union[PovTrigger, _Mapping]] = ..., stop: _Optional[_Union[StopDetails, _Mapping]] = ..., trailing: _Optional[_Union[TrailingDetails, _Mapping]] = ..., twap_state: _Optional[_Union[TwapDetails, _Mapping]] = ..., ladder_state: _Optional[_Union[LadderDetails, _Mapping]] = ..., pov_state: _Optional[_Union[PovDetails, _Mapping]] = ..., client_trigger_id: _Optional[str] = ..., client_list_id: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., armed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., completed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., version: _Optional[int] = ..., hold: _Optional[_Union[TriggerHold, _Mapping]] = ..., fire_refusal_reason: _Optional[_Union[TriggerFailureReason, str]] = ...) -> None: ...
+
+class TriggerHold(_message.Message):
+    __slots__ = ("asset_id", "amount")
+    ASSET_ID_FIELD_NUMBER: _ClassVar[int]
+    AMOUNT_FIELD_NUMBER: _ClassVar[int]
+    asset_id: int
+    amount: _u128_pb2.U128
+    def __init__(self, asset_id: _Optional[int] = ..., amount: _Optional[_Union[_u128_pb2.U128, _Mapping]] = ...) -> None: ...

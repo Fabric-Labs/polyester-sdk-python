@@ -106,6 +106,8 @@ class AuthErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AUTH_SESSION_CONTROLS_UNAVAILABLE: _ClassVar[AuthErrorCode]
     AUTH_OWNER_GRANT_REQUIRED: _ClassVar[AuthErrorCode]
     AUTH_SUBACCOUNT_LIMIT_REACHED: _ClassVar[AuthErrorCode]
+    AUTH_INVITATION_CODE_REQUIRED: _ClassVar[AuthErrorCode]
+    AUTH_ACCOUNT_CAPACITY_REACHED: _ClassVar[AuthErrorCode]
 WALLET_PROOF_UNSPECIFIED: WalletChallengePurpose
 LOGIN: WalletChallengePurpose
 AUTH_UNSPECIFIED: AuthErrorCode
@@ -191,6 +193,8 @@ AUTH_SESSION_IDEMPOTENCY_CONFLICT: AuthErrorCode
 AUTH_SESSION_CONTROLS_UNAVAILABLE: AuthErrorCode
 AUTH_OWNER_GRANT_REQUIRED: AuthErrorCode
 AUTH_SUBACCOUNT_LIMIT_REACHED: AuthErrorCode
+AUTH_INVITATION_CODE_REQUIRED: AuthErrorCode
+AUTH_ACCOUNT_CAPACITY_REACHED: AuthErrorCode
 
 class CreateWalletChallengeRequest(_message.Message):
     __slots__ = ("smart_account_address", "signer_address", "uri", "purpose")
@@ -213,7 +217,7 @@ class CreateWalletChallengeResponse(_message.Message):
     def __init__(self, message: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class LoginWithWalletRequest(_message.Message):
-    __slots__ = ("smart_account_address", "signature", "user_agent", "ip", "wallet_provider", "message", "installation_id")
+    __slots__ = ("smart_account_address", "signature", "user_agent", "ip", "wallet_provider", "message", "installation_id", "invitation_code")
     SMART_ACCOUNT_ADDRESS_FIELD_NUMBER: _ClassVar[int]
     SIGNATURE_FIELD_NUMBER: _ClassVar[int]
     USER_AGENT_FIELD_NUMBER: _ClassVar[int]
@@ -221,6 +225,7 @@ class LoginWithWalletRequest(_message.Message):
     WALLET_PROVIDER_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     INSTALLATION_ID_FIELD_NUMBER: _ClassVar[int]
+    INVITATION_CODE_FIELD_NUMBER: _ClassVar[int]
     smart_account_address: str
     signature: str
     user_agent: str
@@ -228,7 +233,8 @@ class LoginWithWalletRequest(_message.Message):
     wallet_provider: str
     message: str
     installation_id: str
-    def __init__(self, smart_account_address: _Optional[str] = ..., signature: _Optional[str] = ..., user_agent: _Optional[str] = ..., ip: _Optional[str] = ..., wallet_provider: _Optional[str] = ..., message: _Optional[str] = ..., installation_id: _Optional[str] = ...) -> None: ...
+    invitation_code: str
+    def __init__(self, smart_account_address: _Optional[str] = ..., signature: _Optional[str] = ..., user_agent: _Optional[str] = ..., ip: _Optional[str] = ..., wallet_provider: _Optional[str] = ..., message: _Optional[str] = ..., installation_id: _Optional[str] = ..., invitation_code: _Optional[str] = ...) -> None: ...
 
 class LoginWithWalletResponse(_message.Message):
     __slots__ = ("access_token", "expires_at", "account_id", "username", "session")

@@ -173,21 +173,21 @@ async def test_rate_limit_problem_carries_its_detail(
     assert not mutation_outcome_unknown(error)
 
 
-async def test_auth_resource_exhausted_problem_is_not_a_rate_limit(httpserver: HTTPServer) -> None:
+async def test_account_capacity_problem_is_not_a_rate_limit(httpserver: HTTPServer) -> None:
     error = await _rest_error(
         httpserver,
         429,
         {
-            "code": "AUTH_RESOURCE_EXHAUSTED",
-            "detail": "no new account can be created",
+            "code": "AUTH_ACCOUNT_CAPACITY_REACHED",
+            "detail": "No new account can be created right now. Try again later.",
             "status": 429,
-            "title": "Resource Exhausted",
-            "type": "https://polyester.dev/problems/auth-resource-exhausted",
+            "title": "Account Capacity Reached",
+            "type": "https://polyester.dev/problems/auth-account-capacity-reached",
         },
     )
     assert not isinstance(error, PolyesterRateLimitError)
     assert isinstance(error, PolyesterApiError)
-    assert error.code == "AUTH_RESOURCE_EXHAUSTED"
+    assert error.code == "AUTH_ACCOUNT_CAPACITY_REACHED"
     assert not is_retryable_error(error)
     assert not mutation_outcome_unknown(error)
 

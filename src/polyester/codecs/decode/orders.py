@@ -821,6 +821,14 @@ def dry_run_result_from_proto(
                 if_unfilled=bool(effect.if_unfilled),
                 pause_kept=bool(effect.pause_kept),
                 replaces_trigger_id=id_text(effect, "replaces_trigger_id"),
+                trigger_price=(
+                    _price(effect.trigger_price_ticks, symbol=symbol)
+                    if effect.HasField("trigger_price_ticks")
+                    else None
+                ),
+                self_trade_prevention_mode=proto_enum_name(
+                    orders_pb2.SelfTradePreventionMode, int(effect.self_trade_prevention_mode)
+                ),
             )
             for effect in msg.triggers
         ],

@@ -46,6 +46,7 @@ def test_vip_tiers_preserve_optional_aop_and_timestamps() -> None:
                 aop_threshold_usd="50000.5",
                 maker_fee_rate_percent="0.01",
                 taker_fee_rate_percent="0.04",
+                subaccount_limit=5,
             ),
         ],
     )
@@ -56,6 +57,7 @@ def test_vip_tiers_preserve_optional_aop_and_timestamps() -> None:
     assert result.tiers[0].aop_threshold_usd is None
     assert result.tiers[1].aop_threshold_usd == "50000.5"
     assert result.tiers[1].volume_threshold_usd == "100000"
+    assert [tier.subaccount_limit for tier in result.tiers] == [0, 5]
 
 
 def test_vip_status_omits_unset_qualification_fields() -> None:

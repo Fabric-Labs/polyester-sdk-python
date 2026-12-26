@@ -82,6 +82,7 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     INTERNAL_ERROR: _ClassVar[ErrorCode]
     IDEMPOTENCY_KEY_RESERVED: _ClassVar[ErrorCode]
     SLICE_COUNT_EXCEEDS_DEPTH: _ClassVar[ErrorCode]
+    REQUEST_DEADLINE_EXCEEDED: _ClassVar[ErrorCode]
 SIDE_UNSPECIFIED: Side
 BUY: Side
 SELL: Side
@@ -136,6 +137,7 @@ MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM: ErrorCode
 INTERNAL_ERROR: ErrorCode
 IDEMPOTENCY_KEY_RESERVED: ErrorCode
 SLICE_COUNT_EXCEEDS_DEPTH: ErrorCode
+REQUEST_DEADLINE_EXCEEDED: ErrorCode
 
 class SwapTerms(_message.Message):
     __slots__ = ("subaccount_id", "source_asset_id", "destination_asset_id", "amount_e18", "execution")

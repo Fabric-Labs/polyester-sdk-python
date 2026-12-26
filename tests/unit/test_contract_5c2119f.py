@@ -357,14 +357,12 @@ async def test_insufficient_funds_rest_problem_is_unchanged() -> None:
 
 
 @pytest.mark.usefixtures("retry_clock")
-@pytest.mark.parametrize(
-    "code", ["SERVICE_UNAVAILABLE", "UPSTREAM_ERROR", "WALLET_RESOLUTION_UNAVAILABLE"]
-)
+@pytest.mark.parametrize("code", ["SERVICE_UNAVAILABLE", "UPSTREAM_ERROR"])
 async def test_503_problem_is_unavailable_with_its_code(code: str) -> None:
     body = json.dumps({"code": code, "detail": "temporarily unavailable", "status": 503})
     # A create may have reached the API: sent once, outcome unknown. Orders
     # UPSTREAM_ERROR can follow a forwarded write, and the order service
-    # defines neither of the other two codes.
+    # does not define the other code.
     error, calls = await _call("write", 503, PROBLEM, body)
     assert type(error) is PolyesterServerError, repr(error)
     assert error.status_code == 503

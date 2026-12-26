@@ -121,6 +121,21 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         destination_smart_account_address: str | None = None,
         quantity_scale: int | None = None,
     ) -> InternalTransferResult:
+        """Move funds from a Trading account to another, once per
+        ``idempotency_key``: a retry with the same key and values is answered
+        by the transfer that key holds.
+
+        While :func:`~polyester.errors.mutation_outcome_unknown` is true of the
+        error raised, send the same request again with the same key, never a new
+        one. When :func:`~polyester.errors.is_idempotency_key_abandoned` is true
+        nothing moved under the key and nothing ever will: send the transfer
+        again under a new key.
+
+        If a resend with the same key answers ``ERROR_CODE_INSUFFICIENT_FUNDS``
+        while an earlier attempt may still be running, treat the outcome as
+        unknown: send the same key again or read the transfer, do not switch to
+        a new key.
+        """
         request = CreateInternalTransferRequest()
         leg = self._transfer_leg(
             request,
@@ -191,7 +206,8 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
         batch is final for its key: submit a new batch under a new key. A
         server failure (HTTP 5xx) raises an error whose outcome is unknown
         (:func:`~polyester.errors.mutation_outcome_unknown`), with its status,
-        ``retry_after`` and code: the batch may or may not have been admitted.
+        ``retry_after`` and code, ``ERROR_CODE_REQUEST_DEADLINE_EXCEEDED``
+        included: the batch may or may not have been admitted.
         Send it again with the same ``idempotency_key`` and the same legs,
         which is safe either way: it returns the batch's state, or admits it
         once. A ``RATE_LIMIT_EXCEEDED`` refusal without a retry delay means the
@@ -447,7 +463,8 @@ class AsyncInternalTransfersService(ScopedSubAccountMixin, BaseService):
 
         If a batch was submitted under the key, it answers that batch's outcome
         (``"accepted"``, ``"processing"`` or ``"refused"``, as
-        :meth:`get_batch` reads it) and changes nothing. Otherwise it records
+        :meth:`get_batch` reads it) and changes nothing. If there is none, or
+        the batch still waits for an MFA proof it needs, it records
         the key as abandoned and answers status ``"abandoned"``, with no
         ``request_id`` and no legs: no funds moved under the key and none ever
         will. Every later :meth:`batch_create` under the key, a retry included,

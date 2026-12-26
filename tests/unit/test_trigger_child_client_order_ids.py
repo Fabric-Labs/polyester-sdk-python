@@ -60,6 +60,9 @@ async def test_a_new_order_named_trg_is_refused_before_sending(
     assert str(error.value) == (
         f"{field} must not start with 'trg:': the API reserves it for the orders a trigger places"
     )
+    assert [(v.field_path, v.rule_id) for v in error.value.violations] == [
+        ("order.client_order_id", "reserved_prefix")
+    ]
 
 
 async def test_a_create_trims_the_id_before_the_prefix_is_read(httpserver: HTTPServer) -> None:

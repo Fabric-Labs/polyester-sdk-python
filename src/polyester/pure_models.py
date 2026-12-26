@@ -225,6 +225,7 @@ def polyester_models(
     cancel_reason: str = ""
     failure_reason: str = ""
     version: int = 0
+    fire_refusal_reason: str = ""
 
   def _num(data, key):
     return int(data.get(key, 0))
@@ -615,7 +616,11 @@ def polyester_models(
     if config.get("trigger_price") is None and details is not None and details.stop is not None:
       config["trigger_price"] = details.stop.trigger_price
     reason = {}
-    for field, key in (("cancel_reason", "cancelReason"), ("failure_reason", "failureReason")):
+    for field, key in (
+      ("cancel_reason", "cancelReason"),
+      ("failure_reason", "failureReason"),
+      ("fire_refusal_reason", "fireRefusalReason"),
+    ):
       if key in data:
         reason[field] = _label(data[key])
     return Trigger(

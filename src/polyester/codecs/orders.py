@@ -15,7 +15,6 @@ from polyester.codecs.correlation_id import (
     check_correlation_id,
     exact_request_id,
     refuse_liquidation_prefix,
-    refuse_trigger_child_prefix,
 )
 from polyester.codecs.public_id import PUBLIC_ID_PREFIXES, field_kind
 from polyester.codecs.pure_bridge import call, message, pure
@@ -323,8 +322,6 @@ def order_intent_from_request(
         datetime.now(UTC),
         1 if send else 0,
     )
-    if not send:
-        refuse_trigger_child_prefix(built.get("clientOrderId"), "client_order_id")
     return message(built, orders_pb2.OrderIntent())
 
 

@@ -568,12 +568,23 @@ class DryRunTriggerEffect(msgspec.Struct, kw_only=True, omit_defaults=True):
     ``effect`` is ``ends``, ``moves_to_replacement`` (keeps its ID and moves
     to the replacement order, its pause state included), ``replaced`` (a new
     leg under a new ID takes its place, never paused), ``kept``, ``changed``,
-    ``paused``, ``resumed`` or ``installed`` (new: ``trigger_id`` is "" and
-    ``replaces_trigger_id`` names the leg it replaces, if any). ``leg`` is
+    ``paused``, ``resumed``, ``installed`` (new: ``trigger_id`` is "" and
+    ``replaces_trigger_id`` names the leg it replaces, if any) or
+    ``ends_below_minimum`` (the order's filled quantity is too small for this
+    exit to place an order: once the fill has settled the exit ends failed,
+    and what was filled is left without it). Read an effect this SDK does not
+    name as "cannot preview", never as "no effect". ``leg`` is
     ``stop_loss``, ``take_profit`` or ``trailing_stop``, and "" for a
     standalone trigger. ``if_unfilled`` is true when the effect happens only
     if the order is still unfilled when the submit applies. ``pause_kept`` is
     true when the leg keeps its pause state.
+
+    ``trigger_price`` and ``self_trade_prevention_mode`` are the terms a
+    ``resumed`` trigger resumes with, and unset for any other effect: the
+    trigger price of a stop-loss or take-profit (``None`` for a trailing stop,
+    whose trigger price follows the market), and the mode of the order the
+    trigger places (``expire_taker``, ``expire_maker``, ``expire_both`` or
+    ``decrement``).
     """
 
     trigger_id: str = ""
@@ -582,6 +593,8 @@ class DryRunTriggerEffect(msgspec.Struct, kw_only=True, omit_defaults=True):
     if_unfilled: bool = False
     pause_kept: bool = False
     replaces_trigger_id: str = ""
+    trigger_price: Price | None = None
+    self_trade_prevention_mode: str = ""
 
 
 class DryRunUnplacedLeg(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1304,6 +1317,26 @@ class TriggerDetails(msgspec.Struct, kw_only=True, omit_defaults=True):
         return self.pov.participation()
 
 
+class TriggerHold(msgspec.Struct, kw_only=True, omit_defaults=True):
+    """The part of the account's reserved trading balance a trigger holds itself.
+
+    ``asset_id`` is the held asset: the pair's base asset for a sell trigger, its
+    quote asset for a buy trigger. ``amount`` is exact, at the 18-decimal ledger
+    scale, fees included where the hold covers them. It leaves out what the orders
+    the trigger placed hold. It is zero for a TWAP, a ladder, and the sell
+    triggers attached to a buy order until its first fill settles, and it can be
+    zero while an exit order the trigger or its pair placed is working.
+
+    Triggers that protect one position share one hold: the two triggers of an OCO
+    (the same ``Trigger.order_list_id``) and the triggers attached to one order
+    (the same ``Trigger.parent_order_id``). Each shows the whole amount, so count
+    it once.
+    """
+
+    asset_id: int
+    amount: AssetAmount
+
+
 class Trigger(msgspec.Struct, kw_only=True, omit_defaults=True):
     trigger_id: str = ""
     subaccount_id: str = ""
@@ -1350,9 +1383,22 @@ class Trigger(msgspec.Struct, kw_only=True, omit_defaults=True):
     failure_reason: str = ""
     # 1 for the first state, higher for every later state change. Reads and
     # realtime updates carry the same version for the same state: keep the
-    # copy with the highest version and ignore any copy that is not higher.
+    # copy with the highest version and ignore any copy that is not higher, but
+    # take ``hold`` from the latest read, whatever its version.
     # 0 from a server that does not send it.
     version: int = 0
+    # What the trigger itself holds of the trading balance at the time of the
+    # read. ``triggers.get`` and ``triggers.list`` set it while the trigger is
+    # live. ``None`` once the trigger ended, in realtime trigger updates (there
+    # it means not reported, not zero), and from a server that predates it.
+    hold: TriggerHold | None = None
+    # Why the latest fire was refused while the trigger stays live, with the
+    # ``failure_reason`` labels: for example ``exit_price_out_of_bounds`` or
+    # ``exit_margin_insufficient``, for which the trigger waits and tries again.
+    # A ladder shows its last refused level's reason while its other levels
+    # work. Empty after the next accepted fire and once the trigger ended: read
+    # ``status`` to know whether it ended.
+    fire_refusal_reason: str = ""
 
 
 class TriggersList(msgspec.Struct, kw_only=True, omit_defaults=True):
@@ -1658,7 +1704,8 @@ class LedgerTransfer(msgspec.Struct, kw_only=True, omit_defaults=True):
     destination: TransferSide | None = None
     # Public ID (``xfr_`` and base58 of an unsigned 128-bit ID) shared by both
     # legs of one transfer; with ``account_code`` and ``is_debit`` it
-    # identifies a leg, so a repeated leg replaces the earlier copy. An
+    # identifies a leg, and a later leg with the same identity replaces the
+    # earlier one: it can carry details the first one lacked. An
     # order's settlement legs carry it as ``OrderTransfer.tx_id``. Statement
     # and ledger files generated before devnet 0.94.2 carry the decimal:
     # ``format_transfer_ref`` and ``parse_transfer_ref`` (``polyester.models``)
@@ -1697,6 +1744,12 @@ class InternalTransferResult(msgspec.Struct, kw_only=True, omit_defaults=True):
 
     ``flow_id`` is the transfer's lifecycle flow ID, for
     ``client.lifecycle.get_flow(flow_id=...)``; empty when the response names none.
+
+    ``destination`` is the destination the server resolved for the transfer, as
+    a batch leg's is, ``None`` when the response carries none.
+    ``accepted_ts_ns`` is when the service accepted the transfer, in
+    nanoseconds since the Unix epoch (server time), ``None`` when the server
+    sent no time.
     """
 
     request_id: str = ""
@@ -1706,6 +1759,8 @@ class InternalTransferResult(msgspec.Struct, kw_only=True, omit_defaults=True):
     quantity: AssetAmount | None = None
     status: str = ""
     flow_id: str = ""
+    destination: ResolvedDestination | None = None
+    accepted_ts_ns: int | None = None
 
 
 class InternalTransferLeg(msgspec.Struct, kw_only=True):
@@ -1764,13 +1819,14 @@ class InternalTransferBatchLegResult(msgspec.Struct, kw_only=True, omit_defaults
 
 
 class ResolvedDestination(msgspec.Struct, kw_only=True, omit_defaults=True):
-    """The destination the server resolved for a transfer: the destination's
-    root account public ID, its sub-account public ID when the transfer
-    targets one, and its smart account address. Each is "" when the server
-    does not name it."""
+    """The destination the server resolved for a transfer. ``account_id`` is
+    the public ID of the account that receives it, a sub-account or the main
+    account itself, and ``root_account_id`` its main account's: the two are
+    equal when the main account receives it. ``smart_account_address`` is its
+    smart account address. Each is "" when the server does not name it."""
 
-    root_account_public_id: str = ""
-    subaccount_public_id: str = ""
+    root_account_id: str = ""
+    account_id: str = ""
     smart_account_address: str = ""
 
 
